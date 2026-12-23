@@ -624,6 +624,10 @@ fn is_blackboard_read_tool(name: &str) -> bool {
         || name.eq_ignore_ascii_case("read_context_slice")
 }
 
+fn is_cancelled(cancellation: Option<&CancellationToken>) -> bool {
+    cancellation.is_some_and(CancellationToken::is_cancelled)
+}
+
 async fn await_with_run_cancellation<F: Future>(
     future: F,
     cancellation: Option<&CancellationToken>,
@@ -1768,6 +1772,11 @@ impl CoreRunner {
                     if let Some(error) = pricing_error {
                         return Err(error);
                     }
+                    // The model can fail in the same poll in which the run was cancelled: the
+                    // select above saw no cancel yet.
+                    if is_cancelled(cancellation.as_ref()) {
+                        cancelled_result!();
+                    }
                     // They count before the request is sent again.
                     budget_check!('turns);
                 }
@@ -1943,6 +1952,20 @@ impl CoreRunner {
                 return Err(error);
             }
             let priced_usage = recorded?;
+            // A run cancelled while the reply came in ends as cancelled, as it does when the select
+            // above sees the cancel first; the reply was billed, so its usage counts.
+            if is_cancelled(cancellation.as_ref()) {
+                attempt_usages.push(usage_data(&ModelUsage {
+                    prompt_tokens: resp.prompt_tokens,
+                    completion_tokens: resp.completion_tokens,
+                    cached_prompt_tokens: resp.cached_prompt_tokens,
+                    ..priced_usage
+                }));
+                for data in attempt_usages {
+                    emit_usage(&mut on_event, data);
+                }
+                cancelled_result!();
+            }
             // A call id is unique within the run before anything sees the reply: some servers
             // send the same id on every turn ("call_0"), and the loop, the approval pause and the
             // session key calls on it. The new id is used for the call and its result alike, so

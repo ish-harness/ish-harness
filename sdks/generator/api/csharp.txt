@@ -111,11 +111,11 @@ Agent.g/Agent: public void Validate()
 Agent.g/AgentStream: public AgentRunResponse Result()
 Agent.g/AgentStream: public IEnumerator<StreamEvent> GetEnumerator()
 Agent.g/AgentStream: public Ish.Harness.Types.AgentStreamDemandResponse Demand(long n)
-Agent.g/AgentStream: public StreamEvent? Next()
+Agent.g/AgentStream: public StreamEvent? Next(Cancellation? cancellation = default)
 Agent.g/AgentStream: public Task CloseAsync()
 Agent.g/AgentStream: public Task<AgentRunResponse> ResultAsync()
 Agent.g/AgentStream: public Task<Ish.Harness.Types.AgentStreamDemandResponse> DemandAsync(long n)
-Agent.g/AgentStream: public Task<StreamEvent?> NextAsync()
+Agent.g/AgentStream: public Task<StreamEvent?> NextAsync(Cancellation? cancellation = default, CancellationToken cancellationToken = default)
 Agent.g/AgentStream: public ValueTask DisposeAsync()
 Agent.g/AgentStream: public void Close()
 Agent.g/AgentStream: public void Dispose()
@@ -509,6 +509,7 @@ Classes.g/Evaluation: public static Ish.Harness.Types.EvalDiffResponse Diff(IRea
 Classes.g/Evaluation: public static Ish.Harness.Types.EvalQualityGateResponse QualityGate(Ish.Harness.Types.EvalArtifact artifact, object policy)
 Classes.g/Evaluation: public static Ish.Harness.Types.EvalReplayArtifactResponse ReplayArtifact(Ish.Harness.Types.EvalArtifact artifact, bool? requireReplayable = default)
 Classes.g/Evaluation: public static Ish.Harness.Types.EvalRunFinishResponse FinishRun(IReadOnlyList<object> cases, IReadOnlyList<object> captures, Ish.Harness.Types.TerminalStatus? status = default, bool? captureArtifact = default, bool? captureInputs = default, Ish.Harness.Persistence? persistence = default, string? runId = default)
+Classes.g/Evaluation: public static Ish.Harness.Types.EvalRunReleaseResponse ReleaseRunClaim(string runId, Ish.Harness.Persistence? persistence = default)
 Classes.g/Evaluation: public static Ish.Harness.Types.EvalRunSaveResponse SaveRun(string runId, Ish.Harness.Types.EvalArtifact artifact, Ish.Harness.Persistence? persistence = default, double? createdAt = default)
 Classes.g/Evaluation: public static Ish.Harness.Types.EvalSuiteResponse BuildSuite(IReadOnlyList<Ish.Harness.Types.EvalArtifactCase> cases, string? handle = default, string? runId = default, IReadOnlyList<Ish.Harness.Types.CaseCapture>? captures = default, bool? captureArtifact = default, bool? captureInputs = default)
 Classes.g/Evaluation: public static Task<IReadOnlyList<Ish.Harness.Types.EvalArtifactCase>> ValidateCasesAsync(IReadOnlyList<object> cases)
@@ -524,6 +525,7 @@ Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalDiffResponse> Dif
 Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalQualityGateResponse> QualityGateAsync(Ish.Harness.Types.EvalArtifact artifact, object policy)
 Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalReplayArtifactResponse> ReplayArtifactAsync(Ish.Harness.Types.EvalArtifact artifact, bool? requireReplayable = default)
 Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalRunFinishResponse> FinishRunAsync(IReadOnlyList<object> cases, IReadOnlyList<object> captures, Ish.Harness.Types.TerminalStatus? status = default, bool? captureArtifact = default, bool? captureInputs = default, Ish.Harness.Persistence? persistence = default, string? runId = default)
+Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalRunReleaseResponse> ReleaseRunClaimAsync(string runId, Ish.Harness.Persistence? persistence = default)
 Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalRunSaveResponse> SaveRunAsync(string runId, Ish.Harness.Types.EvalArtifact artifact, Ish.Harness.Persistence? persistence = default, double? createdAt = default)
 Classes.g/Evaluation: public static Task<Ish.Harness.Types.EvalSuiteResponse> BuildSuiteAsync(IReadOnlyList<Ish.Harness.Types.EvalArtifactCase> cases, string? handle = default, string? runId = default, IReadOnlyList<Ish.Harness.Types.CaseCapture>? captures = default, bool? captureArtifact = default, bool? captureInputs = default)
 Classes.g/Evaluation: public static Task<string> CaseIdAsync(string text, string? id = default)
@@ -568,13 +570,13 @@ Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Subagent> Subagents { get; int
 Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Types.AsyncJob> List()
 Classes.g/Fleet: public IReadOnlyList<Ish.Harness.Types.Warning>? Warnings()
 Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetCancelResponse Cancel(string jobId)
-Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetDrainResponse Drain(double? timeoutSeconds = default)
+Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetDrainResponse Drain(Cancellation? cancellation = default, double? timeoutSeconds = default)
 Classes.g/Fleet: public Ish.Harness.Types.AsyncFleetLaunchResponse Launch(string subagentName, string prompt)
 Classes.g/Fleet: public Ish.Harness.Types.AsyncJob? Get(string jobId)
 Classes.g/Fleet: public Task CloseAsync()
 Classes.g/Fleet: public Task<IReadOnlyList<Ish.Harness.Types.AsyncJob>> ListAsync()
 Classes.g/Fleet: public Task<Ish.Harness.Types.AsyncFleetCancelResponse> CancelAsync(string jobId)
-Classes.g/Fleet: public Task<Ish.Harness.Types.AsyncFleetDrainResponse> DrainAsync(double? timeoutSeconds = default)
+Classes.g/Fleet: public Task<Ish.Harness.Types.AsyncFleetDrainResponse> DrainAsync(Cancellation? cancellation = default, double? timeoutSeconds = default, CancellationToken cancellationToken = default)
 Classes.g/Fleet: public Task<Ish.Harness.Types.AsyncFleetLaunchResponse> LaunchAsync(string subagentName, string prompt)
 Classes.g/Fleet: public Task<Ish.Harness.Types.AsyncJob?> GetAsync(string jobId)
 Classes.g/Fleet: public ValueTask DisposeAsync()
@@ -994,9 +996,9 @@ Classes.g/Security: public static bool CheckDomain(string url, IReadOnlyList<str
 Classes.g/Security: public static string Sanitize(string payload, bool? maskSecrets = default, bool? maskPii = default)
 Classes.g/Security: public static string? FindForgedSecret(object value, IReadOnlyList<IReadOnlyList<object>>? opaquePaths = default)
 Classes.g/SessionEventStream: public IEnumerator<Ish.Harness.Types.CoreEvent> GetEnumerator()
-Classes.g/SessionEventStream: public Ish.Harness.Types.CoreEvent? Next()
+Classes.g/SessionEventStream: public Ish.Harness.Types.CoreEvent? Next(Cancellation? cancellation = default)
 Classes.g/SessionEventStream: public Task CloseAsync()
-Classes.g/SessionEventStream: public Task<Ish.Harness.Types.CoreEvent?> NextAsync()
+Classes.g/SessionEventStream: public Task<Ish.Harness.Types.CoreEvent?> NextAsync(Cancellation? cancellation = default, CancellationToken cancellationToken = default)
 Classes.g/SessionEventStream: public ValueTask DisposeAsync()
 Classes.g/SessionEventStream: public void Close()
 Classes.g/SessionEventStream: public void Dispose()
@@ -1686,6 +1688,7 @@ Types.g/AbiSchemaResponse: public string? Enforcement { get; set; }
 Types.g/AbiSchemaResponse: public string? Operation { get; set; }
 Types.g/AbiSchemaResponse: public string? SchemaDialect { get; set; }
 Types.g/AbiValidateRequest: public object? Payload { get; set; }
+Types.g/AbiValidateRequest: public override string ToString()
 Types.g/AbiValidateRequest: public string Operation { get; set; } = default!
 Types.g/AbiValidation: public IReadOnlyList<string> Errors { get; set; } = default!
 Types.g/AbiValidation: public bool SchemaAvailable { get; set; }
@@ -1708,12 +1711,15 @@ Types.g/AgentHostRunnerPrepareRequest: public object? MaxArtifactRetries { get; 
 Types.g/AgentHostRunnerPrepareRequest: public object? MaxTurns { get; set; }
 Types.g/AgentHostRunnerPrepareRequest: public object? ModelConfig { get; set; }
 Types.g/AgentHostRunnerPrepareRequest: public object? ModelTimeoutOverride { get; set; }
+Types.g/AgentHostRunnerPrepareRequest: public override string ToString()
 Types.g/AgentHostRunnerPrepareRequest: public string? ConfigText { get; set; }
 Types.g/AgentHostRunnerPrepareResponse: public IReadOnlyList<object> ToolNames { get; set; } = default!
 Types.g/AgentHostRunnerPrepareResponse: public IReadOnlyList<string> Warnings { get; set; } = default!
 Types.g/AgentHostRunnerPrepareResponse: public bool HostModel { get; set; }
 Types.g/AgentHostRunnerPrepareResponse: public object Request { get; set; } = default!
+Types.g/AgentHostRunnerPrepareResponse: public override string ToString()
 Types.g/AgentOptionsValidateRequest: public object Options { get; set; } = default!
+Types.g/AgentOptionsValidateRequest: public override string ToString()
 Types.g/AgentOptionsValidateResponse: public IReadOnlyList<string>? Warnings { get; set; }
 Types.g/AgentOptionsValidateResponse: public bool Valid { get; set; }
 Types.g/AgentOptionsValidateResponse: public long MaxDepth { get; set; }
@@ -1721,6 +1727,7 @@ Types.g/AgentOptionsValidateResponse: public string Name { get; set; } = default
 Types.g/AgentRequestComposeRequest: public Ish.Harness.Types.HostDescription? Host { get; set; }
 Types.g/AgentRequestComposeRequest: public object Request { get; set; } = default!
 Types.g/AgentRequestComposeRequest: public object? Planner { get; set; }
+Types.g/AgentRequestComposeRequest: public override string ToString()
 Types.g/AgentRequestComposeResponse: public IReadOnlyList<Ish.Harness.Types.HostMemberChoice> HostMembers { get; set; } = default!
 Types.g/AgentRequestComposeResponse: public IReadOnlyList<Ish.Harness.Types.HostPrimitiveChoice> HostPrimitives { get; set; } = default!
 Types.g/AgentRequestComposeResponse: public IReadOnlyList<Ish.Harness.Types.SubagentRunPlan> SubagentRuns { get; set; } = default!
@@ -1728,8 +1735,11 @@ Types.g/AgentRequestComposeResponse: public IReadOnlyList<string> ContextToolNam
 Types.g/AgentRequestComposeResponse: public IReadOnlyList<string> HostSubagentNames { get; set; } = default!
 Types.g/AgentRequestComposeResponse: public IReadOnlyList<string> PrimitiveOrder { get; set; } = default!
 Types.g/AgentRequestComposeResponse: public object Request { get; set; } = default!
+Types.g/AgentRequestComposeResponse: public override string ToString()
 Types.g/AgentRequestLayerRequest: public IReadOnlyList<object> Layers { get; set; } = default!
+Types.g/AgentRequestLayerRequest: public override string ToString()
 Types.g/AgentRequestLayerResponse: public object Request { get; set; } = default!
+Types.g/AgentRequestLayerResponse: public override string ToString()
 Types.g/AgentResumePlanRequest: public bool? Approved { get; set; }
 Types.g/AgentResumePlanRequest: public object Snapshot { get; set; } = default!
 Types.g/AgentResumePlanRequest: public string? Feedback { get; set; }
@@ -1850,10 +1860,13 @@ Types.g/AgentSessionOptions: public bool? Interactive { get; set; }
 Types.g/AgentSessionOptions: public bool? SettingsFiles { get; set; }
 Types.g/AgentSessionOptions: public double? AnswerTimeoutSeconds { get; set; }
 Types.g/AgentSessionOptions: public string? Cwd { get; set; }
+Types.g/AgentStreamAdvanceRequest: public Cancellation? Cancellation { get; set; }
 Types.g/AgentStreamAdvanceRequest: public bool? Demanded { get; set; }
+Types.g/AgentStreamAdvanceRequest: public long? After { get; set; }
 Types.g/AgentStreamAdvanceRequest: public string Stream { get; set; } = default!
 Types.g/AgentStreamAdvanceResponse: public Ish.Harness.StreamEvent? Event { get; set; }
 Types.g/AgentStreamAdvanceResponse: public long? Pending { get; set; }
+Types.g/AgentStreamAdvanceResponse: public long? Sequence { get; set; }
 Types.g/AgentStreamCloseRequest: public Ish.Harness.Types.StreamFailure? Failure { get; set; }
 Types.g/AgentStreamCloseRequest: public string Stream { get; set; } = default!
 Types.g/AgentStreamCloseResponse: public bool Closed { get; set; }
@@ -2350,6 +2363,7 @@ Types.g/CacheableBlock: public string Text { get; set; } = default!
 Types.g/CacheableBlock: public string Type { get; set; } = default!
 Types.g/CallWithHandlersRequest: public Ish.Harness.Types.HandlerOperation Operation { get; set; } = default!
 Types.g/CallWithHandlersRequest: public object Payload { get; set; } = default!
+Types.g/CallWithHandlersRequest: public override string ToString()
 Types.g/CallbackPlan: public string CallbackId { get; set; } = default!
 Types.g/CallbackPlan: public string HandlerLabel { get; set; } = default!
 Types.g/CaseCapture: public Dictionary<string, JsonElement>? Extra { get; set; }
@@ -3337,6 +3351,7 @@ Types.g/EvalRunRecordCaseResponse: public Ish.Harness.Types.EvalResult? Result {
 Types.g/EvalRunRecordCaseResponse: public bool? Completed { get; set; }
 Types.g/EvalRunRecordCaseResponse: public object? NextAssignment { get; set; }
 Types.g/EvalRunRecordCaseResponse: public string? Id { get; set; }
+Types.g/EvalRunReleaseRequest: public Ish.Harness.Persistence Persistence { get; set; } = default!
 Types.g/EvalRunReleaseRequest: public string RunId { get; set; } = default!
 Types.g/EvalRunReleaseResponse: public bool Released { get; set; }
 Types.g/EvalRunReleaseResponse: public string RunId { get; set; } = default!
@@ -3753,6 +3768,7 @@ Types.g/HostOptionKind: public static bool operator !=(HostOptionKind left, Host
 Types.g/HostOptionKind: public static bool operator ==(HostOptionKind left, HostOptionKind right)
 Types.g/HostOptionKind: public static implicit operator HostOptionKind(string value)
 Types.g/HostOptionKind: public static readonly HostOptionKind HostSubagent
+Types.g/HostOptionKind: public static readonly HostOptionKind ModelConfig
 Types.g/HostOptionKind: public static readonly HostOptionKind Primitive
 Types.g/HostOptionKind: public static readonly HostOptionKind Subagent
 Types.g/HostOptionKind: public static readonly HostOptionKind SubagentDefinition
@@ -3879,6 +3895,7 @@ Types.g/HttpServerOpenResponse: public long HandlerDeadlineMs { get; set; }
 Types.g/HttpServerOpenResponse: public long HandlerTimeoutMs { get; set; }
 Types.g/HttpServerOpenResponse: public long MaxBodyBytes { get; set; }
 Types.g/HttpServerOpenResponse: public long Port { get; set; }
+Types.g/HttpServerOpenResponse: public override string ToString()
 Types.g/HttpServerOpenResponse: public string Host { get; set; } = default!
 Types.g/HttpServerOpenResponse: public string? PublicBaseUrl { get; set; }
 Types.g/HttpServerOpenResponse: public string? WebhookUrl { get; set; }
@@ -4423,7 +4440,9 @@ Types.g/ModelArgumentField: public string Value { get; }
 Types.g/ModelCacheableTextRequest: public string Content { get; set; } = default!
 Types.g/ModelCacheableTextResponse: public Ish.Harness.Types.CacheableBlock Block { get; set; } = default!
 Types.g/ModelCascadeNormalizeRequest: public IReadOnlyList<object> Providers { get; set; } = default!
+Types.g/ModelCascadeNormalizeRequest: public override string ToString()
 Types.g/ModelCascadeNormalizeResponse: public IReadOnlyList<Ish.Harness.Types.ModelProvider> Providers { get; set; } = default!
+Types.g/ModelCascadeNormalizeResponse: public override string ToString()
 Types.g/ModelConfigRequest: public Ish.Harness.Types.ModelProviderKind? Provider { get; set; }
 Types.g/ModelConfigRequest: public bool? AnthropicPromptCaching { get; set; }
 Types.g/ModelConfigRequest: public bool? Images { get; set; }
@@ -4484,6 +4503,7 @@ Types.g/ModelGenerateRequest: public IReadOnlyList<Ish.Harness.Types.ChatMessage
 Types.g/ModelGenerateRequest: public IReadOnlyList<object>? Tools { get; set; }
 Types.g/ModelGenerateRequest: public double? Timeout { get; set; }
 Types.g/ModelGenerateRequest: public object? ModelConfig { get; set; }
+Types.g/ModelGenerateRequest: public override string ToString()
 Types.g/ModelGenerateRequest: public string Prompt { get; set; } = default!
 Types.g/ModelGenerateRequest: public string? Model { get; set; }
 Types.g/ModelGenerateResponse: public IReadOnlyList<Ish.Harness.Types.ToolCall>? ToolCalls { get; set; }
@@ -5707,6 +5727,7 @@ Types.g/RunVerification: public Ish.Harness.Types.VerificationStatus Status { ge
 Types.g/RunVerification: public bool StructuredOutputConfigured { get; set; }
 Types.g/RunVerification: public bool StructuredOutputValidated { get; set; }
 Types.g/RunnerCheckpointFingerprintRequest: public object? ModelConfig { get; set; }
+Types.g/RunnerCheckpointFingerprintRequest: public override string ToString()
 Types.g/RunnerCheckpointFingerprintRequest: public string? ExecutionFingerprint { get; set; }
 Types.g/RunnerCheckpointFingerprintResponse: public string Fingerprint { get; set; } = default!
 Types.g/RunnerCheckpointGetRequest: public string RunId { get; set; } = default!
@@ -6095,6 +6116,7 @@ Types.g/ServerNotifyWebhookRequest: public long? MaxRedirects { get; set; }
 Types.g/ServerNotifyWebhookRequest: public long? Port { get; set; }
 Types.g/ServerNotifyWebhookRequest: public object Action { get; set; } = default!
 Types.g/ServerNotifyWebhookRequest: public object? Data { get; set; }
+Types.g/ServerNotifyWebhookRequest: public override string ToString()
 Types.g/ServerNotifyWebhookRequest: public string Reason { get; set; } = default!
 Types.g/ServerNotifyWebhookRequest: public string SnapshotId { get; set; } = default!
 Types.g/ServerNotifyWebhookRequest: public string Url { get; set; } = default!
@@ -6151,6 +6173,7 @@ Types.g/ServerValidateBindRequest: public double? WebhookTimeoutSeconds { get; s
 Types.g/ServerValidateBindRequest: public long? HandlerTimeoutMs { get; set; }
 Types.g/ServerValidateBindRequest: public long? MaxBodyBytes { get; set; }
 Types.g/ServerValidateBindRequest: public long? Port { get; set; }
+Types.g/ServerValidateBindRequest: public override string ToString()
 Types.g/ServerValidateBindRequest: public string? Host { get; set; }
 Types.g/ServerValidateBindRequest: public string? PublicBaseUrl { get; set; }
 Types.g/ServerValidateBindRequest: public string? WebhookUrl { get; set; }
@@ -6161,6 +6184,7 @@ Types.g/ServerValidateBindResponse: public long HandlerTimeoutMs { get; set; }
 Types.g/ServerValidateBindResponse: public long MaxBodyBytes { get; set; }
 Types.g/ServerValidateBindResponse: public long Port { get; set; }
 Types.g/ServerValidateBindResponse: public object Allowed { get; set; } = default!
+Types.g/ServerValidateBindResponse: public override string ToString()
 Types.g/ServerValidateBindResponse: public string Host { get; set; } = default!
 Types.g/ServerValidateBindResponse: public string? PublicBaseUrl { get; set; }
 Types.g/ServerValidateBindResponse: public string? WebhookUrl { get; set; }
@@ -6226,6 +6250,7 @@ Types.g/SessionCompactResponse: public long MessagesAfter { get; set; }
 Types.g/SessionCompactResponse: public long MessagesBefore { get; set; }
 Types.g/SessionCompactResponse: public string CompactionId { get; set; } = default!
 Types.g/SessionConfigResponse: public IReadOnlyList<Ish.Harness.Types.ConfigOption> Options { get; set; } = default!
+Types.g/SessionDeleteRequest: public override string ToString()
 Types.g/SessionDeleteRequest: public string SessionId { get; set; } = default!
 Types.g/SessionDeleteResponse: public IReadOnlyList<Ish.Harness.Types.JobInfo> JobsNotEnded { get; set; } = default!
 Types.g/SessionDeleteResponse: public IReadOnlyList<string> Warnings { get; set; } = default!
@@ -6241,8 +6266,10 @@ Types.g/SessionEnqueueResponse: public bool Held { get; set; }
 Types.g/SessionEnqueueResponse: public long? Position { get; set; }
 Types.g/SessionEnqueueResponse: public string MessageId { get; set; } = default!
 Types.g/SessionEnqueueResponse: public string? TurnId { get; set; }
+Types.g/SessionEventsAdvanceRequest: public long? After { get; set; }
 Types.g/SessionEventsAdvanceRequest: public string Stream { get; set; } = default!
 Types.g/SessionEventsAdvanceResponse: public Ish.Harness.Types.CoreEvent? Event { get; set; }
+Types.g/SessionEventsAdvanceResponse: public long? Sequence { get; set; }
 Types.g/SessionEventsRequest: public long? AfterSequence { get; set; }
 Types.g/SessionEventsResponse: public string Stream { get; set; } = default!
 Types.g/SessionForkRequest: public string? CheckpointId { get; set; }
@@ -6310,6 +6337,7 @@ Types.g/SessionJobOutputResponse: public long? ExitCode { get; set; }
 Types.g/SessionJobOutputResponse: public string Text { get; set; } = default!
 Types.g/SessionJobsResponse: public IReadOnlyList<Ish.Harness.Types.JobInfo> Jobs { get; set; } = default!
 Types.g/SessionListRequest: public long? Limit { get; set; }
+Types.g/SessionListRequest: public override string ToString()
 Types.g/SessionListRequest: public string? Cursor { get; set; }
 Types.g/SessionListRequest: public string? Cwd { get; set; }
 Types.g/SessionListResponse: public IReadOnlyList<Ish.Harness.Types.ListedSession> Sessions { get; set; } = default!
@@ -6321,6 +6349,7 @@ Types.g/SessionLoadRequest: public bool? Commands { get; set; }
 Types.g/SessionLoadRequest: public bool? Interactive { get; set; }
 Types.g/SessionLoadRequest: public bool? SettingsFiles { get; set; }
 Types.g/SessionLoadRequest: public double? AnswerTimeoutSeconds { get; set; }
+Types.g/SessionLoadRequest: public override string ToString()
 Types.g/SessionLoadRequest: public string SessionId { get; set; } = default!
 Types.g/SessionLoadResponse: public long LastSequence { get; set; }
 Types.g/SessionLoadResponse: public string SessionId { get; set; } = default!
@@ -6396,6 +6425,7 @@ Types.g/SessionSearchMatch: public long? Sequence { get; set; }
 Types.g/SessionSearchRequest: public long? Limit { get; set; }
 Types.g/SessionSearchRequest: public long? SinceMs { get; set; }
 Types.g/SessionSearchRequest: public long? UntilMs { get; set; }
+Types.g/SessionSearchRequest: public override string ToString()
 Types.g/SessionSearchRequest: public string Query { get; set; } = default!
 Types.g/SessionSearchRequest: public string? Cursor { get; set; }
 Types.g/SessionSearchRequest: public string? Cwd { get; set; }
@@ -6410,7 +6440,9 @@ Types.g/SessionSearchResult: public string UpdatedAt { get; set; } = default!
 Types.g/SessionSearchResult: public string? Cwd { get; set; }
 Types.g/SessionSearchResult: public string? Title { get; set; }
 Types.g/SessionServeAcpRequest: public IReadOnlyList<string>? AuthEnvNames { get; set; }
+Types.g/SessionServeAcpRequest: public override string ToString()
 Types.g/SessionServeHttpRequest: public Ish.Harness.Types.SessionHttpServerOptions? Options { get; set; }
+Types.g/SessionServeHttpRequest: public override string ToString()
 Types.g/SessionServeHttpResponse: public long Port { get; set; }
 Types.g/SessionServeHttpResponse: public string Host { get; set; } = default!
 Types.g/SessionServeHttpResponse: public string Url { get; set; } = default!
@@ -6431,6 +6463,7 @@ Types.g/SessionSetTrustResponse: public string SettingsPath { get; set; } = defa
 Types.g/SessionSetTrustResponse: public string? ContentHash { get; set; }
 Types.g/SessionSetTrustResponse: public string? Error { get; set; }
 Types.g/SessionStartRequest: public Ish.Harness.Types.AgentSessionOptions? Options { get; set; }
+Types.g/SessionStartRequest: public override string ToString()
 Types.g/SessionStartResponse: public long LastSequence { get; set; }
 Types.g/SessionStartResponse: public string SessionId { get; set; } = default!
 Types.g/SessionTrustResponse: public IReadOnlyList<Ish.Harness.Types.FolderTrust> Folders { get; set; } = default!
@@ -6861,11 +6894,14 @@ Types.g/SubagentDefinition: public bool? ReturnDirect { get; set; }
 Types.g/SubagentDefinition: public long? MaxDepth { get; set; }
 Types.g/SubagentDefinition: public long? MaxTurns { get; set; }
 Types.g/SubagentDefinition: public object? Model { get; set; }
+Types.g/SubagentDefinition: public override string ToString()
 Types.g/SubagentDefinition: public string Name { get; set; } = default!
 Types.g/SubagentDefinition: public string? Description { get; set; }
 Types.g/SubagentDefinition: public string? Instructions { get; set; }
 Types.g/SubagentDefinitionNormalizeRequest: public object Definition { get; set; } = default!
+Types.g/SubagentDefinitionNormalizeRequest: public override string ToString()
 Types.g/SubagentDefinitionNormalizeResponse: public object Definition { get; set; } = default!
+Types.g/SubagentDefinitionNormalizeResponse: public override string ToString()
 Types.g/SubagentGuardCheckRequest: public IReadOnlyList<string> Chain { get; set; } = default!
 Types.g/SubagentGuardCheckRequest: public bool? Enforce { get; set; }
 Types.g/SubagentGuardCheckRequest: public long Depth { get; set; }
@@ -7446,6 +7482,7 @@ Types.g/WorkflowRunStepRequest: public long? Position { get; set; }
 Types.g/WorkflowRunStepRequest: public long? Retries { get; set; }
 Types.g/WorkflowRunStepRequest: public object? BasePayload { get; set; }
 Types.g/WorkflowRunStepRequest: public object? Input { get; set; }
+Types.g/WorkflowRunStepRequest: public override string ToString()
 Types.g/WorkflowRunStepRequest: public string Operation { get; set; } = default!
 Types.g/WorkflowRunStepRequest: public string WorkflowId { get; set; } = default!
 Types.g/WorkflowRunStepRequest: public string? StepKey { get; set; }

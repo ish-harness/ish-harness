@@ -552,6 +552,9 @@ final class Raw {
       this.session = session;
     }
 
+    /** The number of the event answered last, which the next pull names. */
+    private long answered;
+
     String handleId() {
       return id;
     }
@@ -564,7 +567,8 @@ final class Raw {
 
     Optional<StreamEvent> next() {
       try {
-        JsonNode data = nativeCall("agent.stream.advance", body());
+        JsonNode data = nativeCall("agent.stream.advance", body().put("after", answered));
+        answered = data.path("sequence").asLong();
         JsonNode event = data.get("event");
         return event == null || event.isNull() ? Optional.empty() : Optional.of(StreamEventCodec.decode(event));
       } catch (IshError error) {

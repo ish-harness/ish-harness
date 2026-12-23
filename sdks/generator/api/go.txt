@@ -200,6 +200,7 @@ const types.HookStateStarted HookState = "started"
 const types.HostEntityTypeModel HostEntityType = "model"
 const types.HostEntityTypeTool HostEntityType = "tool"
 const types.HostOptionKindHostSubagent HostOptionKind = "host_subagent"
+const types.HostOptionKindModelConfig HostOptionKind = "model_config"
 const types.HostOptionKindPrimitive HostOptionKind = "primitive"
 const types.HostOptionKindSubagent HostOptionKind = "subagent"
 const types.HostOptionKindSubagentDefinition HostOptionKind = "subagent_definition"
@@ -1482,10 +1483,13 @@ field types.AgentSessionOptions.McpServers []McpServerSpec `json:"mcp_servers,om
 field types.AgentSessionOptions.Mode *SessionMode `json:"mode,omitzero"`
 field types.AgentSessionOptions.Sandbox *SandboxMode `json:"sandbox,omitzero"`
 field types.AgentSessionOptions.SettingsFiles bool `json:"settings_files,omitzero"`
+field types.AgentStreamAdvanceRequest.After *int `json:"after,omitzero"`
+field types.AgentStreamAdvanceRequest.Cancellation *core.Cancellation `json:"-"`
 field types.AgentStreamAdvanceRequest.Demanded bool `json:"demanded,omitzero"`
 field types.AgentStreamAdvanceRequest.Stream string `json:"stream"`
 field types.AgentStreamAdvanceResponse.Event *StreamEvent `json:"event,omitzero"`
 field types.AgentStreamAdvanceResponse.Pending *int `json:"pending,omitzero"`
+field types.AgentStreamAdvanceResponse.Sequence *int `json:"sequence,omitzero"`
 field types.AgentStreamCloseRequest.Failure StreamFailure `json:"failure,omitzero"`
 field types.AgentStreamCloseRequest.Stream string `json:"stream"`
 field types.AgentStreamCloseResponse.Closed bool `json:"closed"`
@@ -1693,6 +1697,7 @@ field types.AsyncFleetCancelResponse.Job *any `json:"job,omitzero"`
 field types.AsyncFleetCancelResponse.Text string `json:"text"`
 field types.AsyncFleetCloseResponse.Cancelled int `json:"cancelled"`
 field types.AsyncFleetCloseResponse.Closed bool `json:"closed"`
+field types.AsyncFleetDrainRequest.Cancellation *core.Cancellation `json:"-"`
 field types.AsyncFleetDrainRequest.TimeoutSeconds *float64 `json:"timeout_seconds,omitzero"`
 field types.AsyncFleetDrainResponse.Idle bool `json:"idle"`
 field types.AsyncFleetDrainResponse.Running int `json:"running"`
@@ -2540,6 +2545,7 @@ field types.EvalRunRecordCaseResponse.Completed *bool `json:"completed,omitzero"
 field types.EvalRunRecordCaseResponse.ID *string `json:"id,omitzero"`
 field types.EvalRunRecordCaseResponse.NextAssignment *any `json:"next_assignment,omitzero"`
 field types.EvalRunRecordCaseResponse.Result *EvalResult `json:"result,omitzero"`
+field types.EvalRunReleaseRequest.Persistence core.Persistence `json:"-"`
 field types.EvalRunReleaseRequest.RunID string `json:"run_id"`
 field types.EvalRunReleaseResponse.Released bool `json:"released"`
 field types.EvalRunReleaseResponse.RunID string `json:"run_id"`
@@ -4351,8 +4357,11 @@ field types.SessionEnqueueResponse.MessageID string `json:"message_id"`
 field types.SessionEnqueueResponse.Position *int `json:"position,omitzero"`
 field types.SessionEnqueueResponse.State EnqueuedState `json:"state"`
 field types.SessionEnqueueResponse.TurnID *string `json:"turn_id,omitzero"`
+field types.SessionEventsAdvanceRequest.After *int `json:"after,omitzero"`
+field types.SessionEventsAdvanceRequest.Cancellation *core.Cancellation `json:"-"`
 field types.SessionEventsAdvanceRequest.Stream string `json:"stream"`
 field types.SessionEventsAdvanceResponse.Event *CoreEvent `json:"event,omitzero"`
+field types.SessionEventsAdvanceResponse.Sequence *int `json:"sequence,omitzero"`
 field types.SessionEventsRequest.AfterSequence *int `json:"after_sequence,omitzero"`
 field types.SessionEventsResponse.Stream string `json:"stream"`
 field types.SessionForkRequest.CheckpointID *string `json:"checkpoint_id,omitzero"`
@@ -5927,6 +5936,8 @@ func ish.(*AgentStream) DemandAsync(n int) *Future[types.AgentStreamDemandRespon
 func ish.(*AgentStream) Events() iter.Seq2[types.StreamEvent, error]
 func ish.(*AgentStream) Next() (*types.StreamEvent, error)
 func ish.(*AgentStream) NextAsync() *Future[*types.StreamEvent]
+func ish.(*AgentStream) NextWith(options types.AgentStreamAdvanceRequest) (*types.StreamEvent, error)
+func ish.(*AgentStream) NextWithAsync(options types.AgentStreamAdvanceRequest) *Future[*types.StreamEvent]
 func ish.(*AgentStream) Result() (types.AgentRunResponse, error)
 func ish.(*AgentStream) ResultAsync() *Future[types.AgentRunResponse]
 func ish.(*AgentsMd) AgentsMdHandle() (string, error)
@@ -6611,6 +6622,8 @@ func ish.(*SessionEventStream) CloseAsync() *Future[struct{}]
 func ish.(*SessionEventStream) Events() iter.Seq2[types.CoreEvent, error]
 func ish.(*SessionEventStream) Next() (*types.CoreEvent, error)
 func ish.(*SessionEventStream) NextAsync() *Future[*types.CoreEvent]
+func ish.(*SessionEventStream) NextWith(options types.SessionEventsAdvanceRequest) (*types.CoreEvent, error)
+func ish.(*SessionEventStream) NextWithAsync(options types.SessionEventsAdvanceRequest) *Future[*types.CoreEvent]
 func ish.(*SideEffect) Execute(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error)) (result any, err error)
 func ish.(*SideEffect) ExecuteAsync(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error)) *Future[any]
 func ish.(*SideEffect) ExecuteWith(intentID string, stepID string, toolName string, capabilityTier types.SideEffectCapabilityTier, function func(map[string]any, *core.Cancellation) (any, error), options types.TransactionalSideEffectRunRequest) (result any, err error)
@@ -6783,6 +6796,10 @@ func ish.(Evaluation) PrepareRunWith(cases []types.EvalCase, options types.EvalR
 func ish.(Evaluation) PrepareRunWithAsync(cases []types.EvalCase, options types.EvalRunPrepareRequest) *Future[*EvalRun]
 func ish.(Evaluation) QualityGate(artifact types.EvalArtifact, policy any) (result types.EvalQualityGateResponse, err error)
 func ish.(Evaluation) QualityGateAsync(artifact types.EvalArtifact, policy any) *Future[types.EvalQualityGateResponse]
+func ish.(Evaluation) ReleaseRunClaim(runID string) (result types.EvalRunReleaseResponse, err error)
+func ish.(Evaluation) ReleaseRunClaimAsync(runID string) *Future[types.EvalRunReleaseResponse]
+func ish.(Evaluation) ReleaseRunClaimWith(runID string, options types.EvalRunReleaseRequest) (result types.EvalRunReleaseResponse, err error)
+func ish.(Evaluation) ReleaseRunClaimWithAsync(runID string, options types.EvalRunReleaseRequest) *Future[types.EvalRunReleaseResponse]
 func ish.(Evaluation) ReplayArtifact(artifact types.EvalArtifact) (result types.EvalReplayArtifactResponse, err error)
 func ish.(Evaluation) ReplayArtifactAsync(artifact types.EvalArtifact) *Future[types.EvalReplayArtifactResponse]
 func ish.(Evaluation) ReplayArtifactWith(artifact types.EvalArtifact, options types.EvalReplayArtifactRequest) (result types.EvalReplayArtifactResponse, err error)
@@ -6803,6 +6820,7 @@ func ish.(HttpServer) Format(s fmt.State, verb rune)
 func ish.(HttpServerOptionsInit) Format(s fmt.State, verb rune)
 func ish.(McpClient) Format(s fmt.State, verb rune)
 func ish.(McpClientOptions) Format(s fmt.State, verb rune)
+func ish.(Model) Format(s fmt.State, verb rune)
 func ish.(Model) Generate(prompt string) (result types.ModelGenerateResponse, err error)
 func ish.(Model) GenerateAsync(prompt string) *Future[types.ModelGenerateResponse]
 func ish.(Model) GenerateWith(prompt string, options types.ModelGenerateRequest) (result types.ModelGenerateResponse, err error)
@@ -7942,6 +7960,7 @@ func types.(*SessionCompactRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionEndJobResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionEnqueueRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionEnqueueResponse) UnmarshalJSON(raw []byte) error
+func types.(*SessionEventsAdvanceRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionEventsAdvanceResponse) UnmarshalJSON(raw []byte) error
 func types.(*SessionEventsRequest) UnmarshalJSON(raw []byte) error
 func types.(*SessionForkRequest) UnmarshalJSON(raw []byte) error
@@ -8096,6 +8115,14 @@ func types.(A2aMessageRouteRequest) MarshalJSON() ([]byte, error)
 func types.(A2aMessageRouteResponse) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaRequest) MarshalJSON() ([]byte, error)
 func types.(AbiSchemaResponse) MarshalJSON() ([]byte, error)
+func types.(AbiValidateRequest) Format(s fmt.State, verb rune)
+func types.(AgentHostRunnerPrepareRequest) Format(s fmt.State, verb rune)
+func types.(AgentHostRunnerPrepareResponse) Format(s fmt.State, verb rune)
+func types.(AgentOptionsValidateRequest) Format(s fmt.State, verb rune)
+func types.(AgentRequestComposeRequest) Format(s fmt.State, verb rune)
+func types.(AgentRequestComposeResponse) Format(s fmt.State, verb rune)
+func types.(AgentRequestLayerRequest) Format(s fmt.State, verb rune)
+func types.(AgentRequestLayerResponse) Format(s fmt.State, verb rune)
 func types.(AgentRunRequest) Format(s fmt.State, verb rune)
 func types.(AgentRunRequest) MarshalJSON() ([]byte, error)
 func types.(AgentRunResponse) MarshalJSON() ([]byte, error)
@@ -8141,6 +8168,7 @@ func types.(AsyncJobsRenewResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsUpdateClaimedRequest) Format(s fmt.State, verb rune)
 func types.(AsyncJobsUpdateClaimedResponse) MarshalJSON() ([]byte, error)
 func types.(AsyncJobsUpdateResponse) MarshalJSON() ([]byte, error)
+func types.(CallWithHandlersRequest) Format(s fmt.State, verb rune)
 func types.(CallWithHandlersResponse) MarshalJSON() ([]byte, error)
 func types.(CaseCapture) MarshalJSON() ([]byte, error)
 func types.(ContextBlackboardActionRequest) MarshalJSON() ([]byte, error)
@@ -8208,6 +8236,7 @@ func types.(FunctionSignature) MarshalJSON() ([]byte, error)
 func types.(GuardrailCheckResponse) MarshalJSON() ([]byte, error)
 func types.(GuardrailCreateResponse) MarshalJSON() ([]byte, error)
 func types.(GuardrailViolation) MarshalJSON() ([]byte, error)
+func types.(HttpServerOpenResponse) Format(s fmt.State, verb rune)
 func types.(HttpServerOptions) Format(s fmt.State, verb rune)
 func types.(IdGenerateRequest) MarshalJSON() ([]byte, error)
 func types.(JsonlCase) MarshalJSON() ([]byte, error)
@@ -8230,11 +8259,14 @@ func types.(MetricsCreateResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsRecordCallResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsRecordErrorResponse) MarshalJSON() ([]byte, error)
 func types.(MetricsSnapshotResponse) MarshalJSON() ([]byte, error)
+func types.(ModelCascadeNormalizeRequest) Format(s fmt.State, verb rune)
+func types.(ModelCascadeNormalizeResponse) Format(s fmt.State, verb rune)
 func types.(ModelConfig) Format(s fmt.State, verb rune)
 func types.(ModelConfig) MarshalJSON() ([]byte, error)
 func types.(ModelConfigRequest) Format(s fmt.State, verb rune)
 func types.(ModelDecideRequest) Format(s fmt.State, verb rune)
 func types.(ModelDecideResponse) MarshalJSON() ([]byte, error)
+func types.(ModelGenerateRequest) Format(s fmt.State, verb rune)
 func types.(ModelGenerateResponse) MarshalJSON() ([]byte, error)
 func types.(ModelProvider) Format(s fmt.State, verb rune)
 func types.(ModelProvider) MarshalJSON() ([]byte, error)
@@ -8274,6 +8306,7 @@ func types.(PersistenceTelemetryResponse) MarshalJSON() ([]byte, error)
 func types.(PlanStepUpdate) MarshalJSON() ([]byte, error)
 func types.(RemoteAgentRunRequest) Format(s fmt.State, verb rune)
 func types.(RunAssignment) MarshalJSON() ([]byte, error)
+func types.(RunnerCheckpointFingerprintRequest) Format(s fmt.State, verb rune)
 func types.(SandboxAssessResponse) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessFormatRequest) MarshalJSON() ([]byte, error)
 func types.(SandboxProcessFormatResponse) MarshalJSON() ([]byte, error)
@@ -8303,9 +8336,12 @@ func types.(SecurityMaskerResolveResponse) Format(s fmt.State, verb rune)
 func types.(SecurityMaskerRevokeResponse) MarshalJSON() ([]byte, error)
 func types.(SecurityMaskerUnmaskResponse) MarshalJSON() ([]byte, error)
 func types.(SecuritySanitizeResponse) MarshalJSON() ([]byte, error)
+func types.(ServerNotifyWebhookRequest) Format(s fmt.State, verb rune)
 func types.(ServerRouteRequest) MarshalJSON() ([]byte, error)
 func types.(ServerSseFrameRequest) MarshalJSON() ([]byte, error)
+func types.(ServerValidateBindRequest) Format(s fmt.State, verb rune)
 func types.(ServerValidateBindRequest) MarshalJSON() ([]byte, error)
+func types.(ServerValidateBindResponse) Format(s fmt.State, verb rune)
 func types.(ServerValidateRequestRequest) Format(s fmt.State, verb rune)
 func types.(ServerValidateRequestRequest) MarshalJSON() ([]byte, error)
 func types.(SessionHttpServerOptions) Format(s fmt.State, verb rune)
@@ -8320,6 +8356,9 @@ func types.(StatisticsPercentilesResponse) MarshalJSON() ([]byte, error)
 func types.(StepResultRecord) MarshalJSON() ([]byte, error)
 func types.(StorageRecord) MarshalJSON() ([]byte, error)
 func types.(StreamFailure) MarshalJSON() ([]byte, error)
+func types.(SubagentDefinition) Format(s fmt.State, verb rune)
+func types.(SubagentDefinitionNormalizeRequest) Format(s fmt.State, verb rune)
+func types.(SubagentDefinitionNormalizeResponse) Format(s fmt.State, verb rune)
 func types.(SubagentTaskFormatReportRequest) MarshalJSON() ([]byte, error)
 func types.(SubagentTaskFormatReportResponse) MarshalJSON() ([]byte, error)
 func types.(SubagentTaskVirtualizedReferenceRequest) MarshalJSON() ([]byte, error)
@@ -8336,6 +8375,7 @@ func types.(WorkflowPositionsNextRequest) MarshalJSON() ([]byte, error)
 func types.(WorkflowPositionsNextResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowRejectResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowRetryPolicyResponse) MarshalJSON() ([]byte, error)
+func types.(WorkflowRunStepRequest) Format(s fmt.State, verb rune)
 func types.(WorkflowRunStepResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowStepDecisionResponse) MarshalJSON() ([]byte, error)
 func types.(WorkflowStepKeyResponse) MarshalJSON() ([]byte, error)

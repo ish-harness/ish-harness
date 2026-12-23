@@ -554,16 +554,30 @@ impl AsyncFleet {
         }
     }
 
-    /// Wait until no job thread is running. `false` means the timeout elapsed first.
-    fn drain(&self, timeout: Duration) -> bool {
+    /// Wait until no job thread is running. `false` means the timeout elapsed first; an error, that
+    /// the call was cancelled while it waited (the jobs keep running).
+    fn drain(&self, timeout: Duration, cancel: Option<CancellationToken>) -> Result<bool, String> {
+        /// How often a waiting drain looks at its call's token.
+        const CANCEL_CHECK: Duration = Duration::from_millis(20);
         let deadline = Instant::now() + timeout;
         let mut state = self.inner.state.lock();
         while !state.running.is_empty() {
-            if self.inner.idle.wait_until(&mut state, deadline).timed_out() {
-                return state.running.is_empty();
+            super::test_pause::at("async_fleet.drain.wait", &self.inner.store_handle);
+            if cancel.as_ref().is_some_and(CancellationToken::is_cancelled) {
+                return Err("StreamCancelled: execution cancelled".into());
             }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok(false);
+            }
+            // Without a token nothing but a job's end or the deadline can end the wait.
+            let next = match cancel {
+                Some(_) => deadline.min(now + CANCEL_CHECK),
+                None => deadline,
+            };
+            self.inner.idle.wait_until(&mut state, next);
         }
-        true
+        Ok(true)
     }
 }
 
@@ -646,6 +660,7 @@ pub(crate) fn open_fleet(
 pub(super) fn release_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
     let (_, fleet) = reg.async_fleets.remove(handle)?;
     reg.async_jobs.remove(fleet.store_handle());
+    super::uses::forget(handle);
     Some(fleet.inner.close_in_background())
 }
 
@@ -659,6 +674,7 @@ pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option
     let cancelled = fleet.shutdown();
     reg.async_fleets.remove(handle);
     reg.async_jobs.remove(fleet.store_handle());
+    super::uses::forget(handle);
     Some(cancelled)
 }
 
@@ -793,7 +809,8 @@ pub(super) fn dispatch(
                     .filter(|value| value.is_finite() && *value >= 0.0)
                     .ok_or("timeout_seconds must be a non-negative number")?,
             };
-            let idle = fleet.drain(Duration::from_secs_f64(seconds.min(86_400.0)));
+            let timeout = Duration::from_secs_f64(seconds.min(86_400.0));
+            let idle = fleet.drain(timeout, super::call_cancellation())?;
             Ok(json!({"idle": idle, "running": fleet.inner.state.lock().running.len()}))
         }
         "async_fleet.close" => {
@@ -1871,5 +1888,107 @@ mod tests {
             .unwrap(),
             json!({"closed": false, "cancelled": 0})
         );
+    }
+
+    #[test]
+    fn a_cancelled_call_ends_a_drain_while_its_job_still_runs() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let fixture = open(json!({"subagents": ["worker"]}), move |_, _| {
+            held.lock().recv().map_err(|error| error.to_string())?;
+            Ok(json!({"content": "done"}))
+        })
+        .unwrap();
+        fixture.launch("worker", "x");
+        let token = CancellationToken::new();
+        token.cancel();
+        let started = Instant::now();
+        let error = super::super::with_call_cancellation(Some(token), || {
+            fixture.op("async_fleet.drain", json!({"timeout_seconds": 30}))
+        })
+        .unwrap_err();
+        assert_eq!(
+            super::super::stable_error_code(&error),
+            Some("stream_cancelled"),
+            "{error}"
+        );
+        assert!(started.elapsed() < Duration::from_secs(20), "{error}");
+        release.send(()).unwrap();
+        fixture.drain();
+    }
+
+    /// A fleet with one job that runs until the sender is told, and the handle its drain's pause point goes by.
+    fn held_fleet() -> (Arc<Fixture>, String, std::sync::mpsc::Sender<()>) {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let fixture = open(json!({"subagents": ["worker"]}), move |_, _| {
+            held.lock().recv().map_err(|error| error.to_string())?;
+            Ok(json!({"content": "done"}))
+        })
+        .unwrap();
+        fixture.launch("worker", "x");
+        let store = fleet(&fixture.reg, &json!({"handle": fixture.handle}))
+            .unwrap()
+            .store_handle()
+            .to_owned();
+        (Arc::new(fixture), store, release)
+    }
+
+    #[test]
+    fn a_token_cancelled_by_another_thread_ends_a_waiting_drain_and_the_jobs_go_on() {
+        let (fixture, store, release) = held_fleet();
+        let (waits, waiting) = std::sync::mpsc::channel::<()>();
+        super::super::test_pause::set("async_fleet.drain.wait", &store, move || {
+            let _ = waits.send(());
+        });
+        let token = CancellationToken::new();
+        let (own, drained) = (token.clone(), fixture.clone());
+        let drain = std::thread::spawn(move || {
+            super::super::with_call_cancellation(Some(own), || {
+                drained.op("async_fleet.drain", json!({"timeout_seconds": 60}))
+            })
+        });
+        // The second look at the token says that the drain has waited once with it unset.
+        for _ in 0..2 {
+            waiting.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
+        token.cancel();
+        let error = drain.join().unwrap().unwrap_err();
+        assert_eq!(
+            super::super::stable_error_code(&error),
+            Some("stream_cancelled"),
+            "{error}"
+        );
+        let jobs = fixture.op("async_fleet.list", json!({})).unwrap();
+        assert_eq!(jobs["jobs"][0]["status"], "running", "{jobs}");
+        release.send(()).unwrap();
+        super::super::test_pause::clear(&store);
+        fixture.drain();
+    }
+
+    #[test]
+    fn a_drain_without_a_token_sleeps_until_its_job_ends() {
+        let (fixture, store, release) = held_fleet();
+        let looks = Arc::new(AtomicUsize::new(0));
+        let (counted, seen) = (looks.clone(), std::sync::mpsc::channel::<()>());
+        let first = seen.0;
+        super::super::test_pause::set("async_fleet.drain.wait", &store, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = first.send(());
+        });
+        let drained = fixture.clone();
+        let drain = std::thread::spawn(move || {
+            drained.op("async_fleet.drain", json!({"timeout_seconds": 60}))
+        });
+        seen.1.recv_timeout(Duration::from_secs(20)).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            looks.load(Ordering::SeqCst),
+            1,
+            "the drain woke for nothing"
+        );
+        release.send(()).unwrap();
+        assert_eq!(drain.join().unwrap().unwrap()["idle"], true);
+        super::super::test_pause::clear(&store);
     }
 }

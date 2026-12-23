@@ -5,6 +5,7 @@ import asyncio
 import gc
 import json
 import math
+import sys
 import threading
 import time
 import weakref
@@ -339,6 +340,19 @@ def test_an_eval_run_works_after_its_persistence_is_unreachable():
     del persistence  # the run is the only object that can reach it
     assert dead(refs), "the persistence was never collected: the test would prove nothing"
     assert run.finish(status="failed").released is True  # releasing the claim goes through the persistence handle
+
+
+def test_a_released_run_claim_lets_the_run_id_be_prepared_again():
+    persistence = ish.Persistence()
+    cases = [{"id": "a", "input": "x"}]
+    abandoned = ish.Evaluation.prepare_run(cases, persistence=persistence, run_id="run-1")
+    with pytest.raises(IshError):
+        ish.Evaluation.prepare_run(cases, persistence=persistence, run_id="run-1")
+    released = ish.Evaluation.release_run_claim("run-1", persistence=persistence)
+    assert (released.released, released.run_id) == (True, "run-1")
+    assert ish.Evaluation.release_run_claim("run-1", persistence=persistence).released is False  # nothing is claimed any more
+    ish.Evaluation.prepare_run(cases, persistence=persistence, run_id="run-1").close()
+    abandoned.close()
 
 
 def test_closing_a_context_a_session_uses_takes_effect_at_once(model_config):
@@ -936,6 +950,30 @@ def test_a_second_ctrl_c_does_not_leave_the_cancelled_run_running():
     assert ended == [True], "the blocking call returned before its cancelled run ended"
 
 
+def test_a_second_ctrl_c_while_the_first_cancels_the_run_does_not_leave_it_running(monkeypatch):
+    """The second interrupt arrives as soon as the cancel took effect, before the call waits for its run's end again."""
+    cancelled, ended, interrupted = Cancellation.cancel, [], []
+
+    def interrupt_once(cancellation):
+        cancelled(cancellation)
+        if threading.current_thread() is threading.main_thread() and not interrupted:
+            interrupted.append(True)
+            raise KeyboardInterrupt
+
+    def tool(arguments, cancellation):
+        _thread.interrupt_main()
+        cancellation.wait(30)
+        time.sleep(0.5)
+        ended.append(True)
+        return "stopped"
+
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", tool, mutates=True)], model_handler=host_model([]))
+    monkeypatch.setattr(Cancellation, "cancel", interrupt_once)
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("x")
+    assert interrupted == [True] and ended == [True], "the blocking call returned before its cancelled run ended"
+
+
 def test_a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled():
     """The Cancellation a handler receives reads its call's token too: once the call is cancelled, `wait` returns at once and `on_cancel` runs
     at once, before (or without) the request's own cancel notice."""
@@ -1316,3 +1354,407 @@ def test_a_chunk_sent_after_the_run_ended_raises_chunk_refused():
     with pytest.raises(IshError) as caught:
         kept[0].send("late")
     assert caught.value.code == "chunk_refused"
+
+
+def test_an_interrupt_while_a_pull_is_answering_loses_no_event(monkeypatch):
+    from ish import _kernel
+
+
+    def kinds(stream):
+        return [event.event_type for event in stream]
+
+    expected = kinds(Agent(model_handler=host_model([1])).stream("x"))
+    assert len(expected) > 1
+    stream = Agent(model_handler=host_model([1])).stream("x")
+    waited, interrupted = _kernel.Envelope.wait, []
+
+    def interrupt_once(envelope):
+        answer = waited(envelope)
+        if not interrupted:
+            interrupted.append(True)
+            raise KeyboardInterrupt
+        return answer
+
+    monkeypatch.setattr(_kernel.Envelope, "wait", interrupt_once)
+    with pytest.raises(KeyboardInterrupt):
+        stream.next()
+    assert kinds(stream) == expected
+    stream.close()
+
+
+def test_an_interrupt_ends_a_fleet_drain_while_a_job_runs():
+    released, main = threading.Event(), threading.get_ident()
+
+    def draining():
+        frame = sys._current_frames()[main]
+        while frame is not None and frame.f_code.co_name != "drain":
+            frame = frame.f_back
+        return frame is not None
+
+    def job(arguments, cancellation):
+        assert eventually(draining, 30)
+        _thread.interrupt_main()
+        released.wait(60)
+        return "done"
+
+    fleet = ish.Fleet([ish.Subagent("worker", "Waits.", job)])
+    fleet.launch("worker", "x")
+    started = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            fleet.drain(timeout_seconds=60)
+        assert time.monotonic() - started < 30
+    finally:
+        released.set()
+    assert fleet.drain(timeout_seconds=30).idle
+    fleet.close()
+
+
+def test_a_required_any_json_member_of_a_decoded_type_is_sent_as_null():
+    assert json.loads(_kernel.encode(types.StreamEvent(event_type="x", data=None))) == {"event_type": "x", "data": None}
+
+
+INTERRUPTED_EVENTS_CHILD = """
+import _thread
+import json
+import sys
+import threading
+
+from ish import Agent
+
+session = Agent(model_config=json.loads(sys.argv[1])).start_session()
+events = session.events()
+seen = 0
+timer = threading.Timer(1.0, _thread.interrupt_main)
+try:
+    timer.start()
+    while events.next() is not None:  # a `for` loop would close the stream on its way out
+        seen += 1
+except KeyboardInterrupt:
+    for _event in session.prompt("x"):
+        pass
+    fresh = session.events()
+    expected = [fresh.next().sequence for _ in range(seen + 1)][-1]
+    print("interrupted", events.next().sequence == expected)
+"""
+
+
+INTERRUPTED_TURN_CHILD = """
+import _thread
+import json
+import sys
+import threading
+import time
+
+from ish import Agent
+
+session = Agent(model_config=json.loads(sys.argv[1])).start_session()
+events = session.events()
+first = []
+ahead = threading.Thread(target=lambda: first.append(events.next()))
+ahead.start()
+while not events._pulls._busy:
+    time.sleep(0.01)
+timer = threading.Timer(1.0, _thread.interrupt_main)
+timer.start()
+started = time.monotonic()
+try:
+    events.next()  # waits for its turn: the pull before it waits for an event that never comes
+except KeyboardInterrupt:
+    early = time.monotonic() - started < 30
+    for _event in session.prompt("x"):
+        pass
+    ahead.join(60)
+    fresh = session.events()
+    print("interrupted", early, [first[0].sequence, events.next().sequence] == [fresh.next().sequence, fresh.next().sequence])
+"""
+
+
+def test_an_interrupt_ends_a_pull_that_waits_for_its_turn(model_config):
+    # `interrupt_main` wakes no lock wait on any system, as Ctrl-C does not on Windows.
+    import subprocess
+    import sys
+
+    child = subprocess.run([sys.executable, "-c", INTERRUPTED_TURN_CHILD, json.dumps(model_config)], capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and child.stdout.strip() == "interrupted True True", child.stdout + child.stderr
+
+
+def test_an_interrupt_ends_a_pull_of_session_events_that_waits(model_config):
+    # No turn runs, so the loop waits for an event that never comes. A pull left waiting in Rust after the interrupt would take the
+    # next turn's first event from the stream.
+    import subprocess
+    import sys
+
+    child = subprocess.run([sys.executable, "-c", INTERRUPTED_EVENTS_CHILD, json.dumps(model_config)], capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and child.stdout.strip() == "interrupted True", child.stdout + child.stderr
+
+
+def gated_chunks(*behind):
+    """A model that sends "a", waits, and sends the rest once it is let go; and its stream, read up to "a"."""
+    released = threading.Event()
+
+    def model(request, chunks):
+        chunks.send("a")
+        released.wait(60)
+        for text in behind:
+            chunks.send(text)
+        return types.ModelResponse(content="done")
+
+    stream = Agent(model_handler=model).stream("x")
+    while stream.next().data != "a":
+        pass
+    return stream, released
+
+
+@pytest.mark.parametrize("given_up", ["cancelled", "timed out"])
+def test_a_pull_whose_task_was_given_up_takes_no_event(given_up):
+    stream, released = gated_chunks("b")
+
+    async def main():
+        if given_up == "timed out":
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(stream.next_async(), 0.01)
+        else:
+            pull = asyncio.ensure_future(stream.next_async())
+            await asyncio.sleep(0)
+            pull.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pull
+        released.set()
+        return await stream.next_async()
+
+    assert asyncio.run(main()).data == "b"
+    stream.close()
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_an_event_that_cannot_be_decoded_fails_its_pull_only(monkeypatch, asynchronous):
+    """The error is raised once, to the caller of that pull; the next pull goes on behind the event."""
+    answered = _kernel.run_operation
+
+    def garbled(*args):
+        answer = answered(*args)
+        return answer | {"event": {"data": "b"}} if (answer.get("event") or {}).get("data") == "b" else answer
+
+    stream, released = gated_chunks("b", "c")
+    released.set()
+    monkeypatch.setattr(_kernel, "run_operation", garbled)
+    pull = (lambda: asyncio.run(stream.next_async())) if asynchronous else stream.next
+    with pytest.raises(Exception) as caught:
+        pull()
+    assert not isinstance(caught.value, IshError) or caught.value.code != "stream_closed"
+    assert pull().data == "c"
+    stream.close()
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_a_cancelled_drain_leaves_the_jobs_running(asynchronous):
+    """A drain cancelled after it started fails with `stream_cancelled`; the jobs it waited for go on, and a later drain waits for their end."""
+    released, started, woken = threading.Event(), threading.Event(), []
+
+    def job(arguments, cancellation):
+        started.set()
+        released.wait(60)
+        woken.append(cancellation.is_cancelled())
+        return "done"
+
+    fleet = ish.Fleet([ish.Subagent("worker", "Waits.", job)])
+    launched = fleet.launch("worker", "x").job.job_id
+    assert started.wait(20)
+    stop, failed = Cancellation(), []
+
+    def drain():
+        try:
+            asyncio.run(fleet.drain_async(cancellation=stop, timeout_seconds=60)) if asynchronous else fleet.drain(cancellation=stop, timeout_seconds=60)
+        except IshError as error:
+            failed.append(error.code)
+
+    def waiting():
+        """A thread waits for the answer of the drain, which Rust therefore started."""
+        for frame in sys._current_frames().values():
+            names = set()
+            while frame is not None:
+                names.add((frame.f_code.co_name, str(frame.f_locals.get("operation", ""))))
+                frame = frame.f_back
+            if ("run_operation", "async_fleet.drain") in names and "wait" in {name for name, _ in names}:
+                return True
+        return False
+
+    drainer = threading.Thread(target=drain, daemon=True)
+    drainer.start()
+    try:
+        assert eventually(waiting, 20), "the drain never started"
+        stop.cancel()
+        drainer.join(20)
+        assert failed == ["stream_cancelled"]
+        assert fleet.get(launched).status == "running" and woken == []
+    finally:
+        released.set()
+    assert fleet.drain(timeout_seconds=30).idle
+    assert fleet.get(launched).status == "completed" and woken == [False]
+    fleet.close()
+
+
+def test_an_interrupt_as_the_call_starts_does_not_leave_the_run_going(monkeypatch):
+    """Ctrl-C right after Rust started the run, before the call waits for its end."""
+    spawned, started, woke, ended = _kernel.Session.spawn, threading.Event(), [], threading.Event()
+
+    def interrupted(session, *arguments):
+        spawned(session, *arguments)
+        assert started.wait(20)
+        raise KeyboardInterrupt
+
+    def tool(arguments, cancellation):
+        started.set()
+        woke.append(cancellation.wait(5))
+        ended.set()
+        return "stopped"
+
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+    monkeypatch.setattr(_kernel.Session, "spawn", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("x")
+    assert ended.wait(8) and woke == [True], "the run went on after the interrupt"
+
+
+def test_an_interrupt_between_two_waits_does_not_leave_the_run_going(monkeypatch):
+    """Ctrl-C a second time before the first one's cancel took effect, and a third as the call goes back to its wait (`continue`)."""
+    import inspect
+
+    lines, first = inspect.getsourcelines(_kernel.end_interrupted)
+    again = first + next(index for index, line in enumerate(lines) if line.strip() == "continue")
+    cancelled, landed = Cancellation.cancel, []
+
+    def interrupt_first(cancellation):
+        if threading.current_thread() is threading.main_thread() and not landed:
+            landed.append("cancel")
+            raise KeyboardInterrupt
+        cancelled(cancellation)
+
+    def interrupt_line(frame, event, _argument):
+        if frame.f_code is not _kernel.end_interrupted.__code__:
+            return None
+        if event == "line" and frame.f_lineno == again:
+            landed.append("continue")
+            raise KeyboardInterrupt
+        return interrupt_line
+
+    woke, ended = [], threading.Event()
+
+    def tool(arguments, cancellation):
+        _thread.interrupt_main()
+        woke.append(cancellation.wait(5))
+        ended.set()
+        return "stopped"
+
+    agent = Agent(tools=[Tool("echo", "Echo", "text: string", tool)], model_handler=host_model([]))
+    monkeypatch.setattr(Cancellation, "cancel", interrupt_first)
+    before = sys.gettrace()
+    sys.settrace(interrupt_line)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            agent.run("x")
+    finally:
+        sys.settrace(before)
+    assert landed == ["cancel", "continue"]
+    assert ended.wait(8) and woke == [True], "the run went on after the interrupt"
+
+
+def test_a_session_start_a_load_a_server_and_a_validation_layer_the_agents_own_members_alone(monkeypatch, model_config):
+    """`agent.request.layer` gets one layer, the agent's members: no prompt and no run option."""
+    called, layers = _kernel.native_call, []
+
+    def seen(operation, payload, *rest):
+        if operation == "agent.request.layer":
+            layers.append(json.loads(payload)["layers"])
+        return called(operation, payload, *rest)
+
+    monkeypatch.setattr(_kernel, "native_call", seen)
+    agent = Agent(model_config=model_config, instructions="alone")
+    agent.validate()
+    session = agent.start_session()
+    session.close()
+    agent.load_session(session.id()).close()
+    asyncio.run(agent.start_session_async()).close()
+    asyncio.run(agent.load_session_async(session.id())).close()
+    agent.serve_http(port=0).close()
+    agents = [sent for sent in layers if sent[0] is not None and "instructions" in sent[0]]  # a method's own request is layered too
+    assert [len(sent) for sent in agents] == [1] * 6, layers
+    assert all(sent[0]["instructions"] == "alone" for sent in agents)
+
+
+def test_an_async_call_runs_in_the_context_of_its_caller():
+    """The worker thread of a call sees the caller's ContextVars: a property of the caller's own dataclass, read as the request is written, and the pull of a stream."""
+    import contextvars
+    import dataclasses
+
+    request_id = contextvars.ContextVar("request_id", default="unset")
+
+    @dataclasses.dataclass
+    class Own:
+        name: str = dataclasses.field(default="", init=False)
+
+        def __getattribute__(self, name):
+            return request_id.get() if name == "name" else super().__getattribute__(name)
+
+    async def main():
+        request_id.set("r-1")
+        context = Context()
+        await context.set_async("k", Own())
+        stored = await context.get_async("k")
+        context.close()
+        return stored.value
+
+    assert asyncio.run(main()) == {"name": "r-1"}
+
+
+def test_an_answer_that_arrives_as_asyncio_run_ends_is_kept_for_the_next_pull(monkeypatch):
+    """The end of `asyncio.run` cancels every task: the pull's own and the one of its worker thread."""
+    expected = [event.event_type for event in Agent(model_handler=host_model([1])).stream("x")]
+    stream = Agent(model_handler=host_model([1])).stream("x")
+    waited, answered, ending = _kernel.Envelope.wait, threading.Event(), threading.Event()
+
+    def hold(envelope):
+        answer = waited(envelope)
+        answered.set()
+        ending.wait(20)
+        return answer
+
+    async def main():
+        asyncio.get_running_loop().call_later(0.3, ending.set)
+        pull = asyncio.ensure_future(stream.next_async())
+        while not answered.is_set():
+            await asyncio.sleep(0.01)
+        return pull  # still pending: asyncio.run cancels it
+
+    monkeypatch.setattr(_kernel.Envelope, "wait", hold)
+    assert asyncio.run(main()).cancelled()
+    monkeypatch.setattr(_kernel.Envelope, "wait", waited)
+    assert [event.event_type for event in stream] == expected
+    stream.close()
+
+
+def test_a_pull_cancelled_before_its_thread_started_takes_nothing_and_ends():
+    from concurrent.futures import ThreadPoolExecutor
+
+    expected = [event.event_type for event in Agent(model_handler=host_model([1])).stream("x")]
+    stream, release = Agent(model_handler=host_model([1])).stream("x"), threading.Event()
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(1))
+        busy = loop.run_in_executor(None, release.wait, 20)
+        pull = asyncio.ensure_future(stream.next_async())
+        await asyncio.sleep(0.05)
+        for task in asyncio.all_tasks() - {asyncio.current_task()}:  # as asyncio.run does at its end
+            task.cancel()
+        started = time.monotonic()
+        with pytest.raises(asyncio.CancelledError):
+            await pull
+        assert time.monotonic() - started < 5, "the pull waited for a thread that never started"
+        release.set()
+        await busy
+
+    asyncio.run(main())
+    assert [event.event_type for event in stream] == expected
+    stream.close()

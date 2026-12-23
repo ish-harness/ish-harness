@@ -464,6 +464,7 @@ pub(super) fn dispatch(
                 .unwrap_or("");
             check_subscription_bus(args, reg, subscription)?;
             let removed = reg.event_subscriptions.remove(subscription);
+            super::uses::forget(subscription);
             let unsubscribed = if let Some((_, (bus_handle, subscriber_id, _))) = removed {
                 reg.event_buses
                     .get(&bus_handle)

@@ -385,7 +385,7 @@ class Emitter(ClassesMixin, AgentMixin):
         return tpl((HERE / "csharp" / "Ish.Harness.csproj").read_text(encoding="utf-8"), version=self.d["package_version"])
 
     def core_cs(self) -> str:
-        return BANNER + (HERE / "csharp" / "Core.cs").read_text(encoding="utf-8")
+        return BANNER + tpl((HERE / "csharp" / "Core.cs").read_text(encoding="utf-8"), placeholder=lit(self.d["runtime"]["debug_text"]["placeholder"]))
 
     def operations_cs(self) -> str:
         """The internal typed operation layer: one method per operation, request in, response out. Not API: the generated classes and the
@@ -414,7 +414,7 @@ class Emitter(ClassesMixin, AgentMixin):
 def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = tpl((HERE / "csharp" / "Runtime.cs").read_text(encoding="utf-8"), blocking_mask=str(description["runtime"]["session"]["blocking_call_mask"]),
-                  handle_release=description["runtime"]["finalizers"]["operation"])
+                  handle_release=description["runtime"]["finalizers"]["operation"], max_depth=str(description["runtime"]["json_codec"]["max_depth"]))
     classes, agent = e.classes_cs(), e.agent_cs()
     e.check_holds([classes, agent])
     files = {

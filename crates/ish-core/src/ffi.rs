@@ -1472,6 +1472,36 @@ pub(crate) fn classify_host_tool_failure(
     raise: bool,
 ) -> ToolCallError {
     use ish_data_plane::host_error::{classify_tool_failure, HostError, ToolFailure};
+    // The arguments the model wrote are the model's to correct: the host was not asked, and `tool_errors` decides as for any failed tool.
+    if failure.is_none() && output == out_of_range_request() {
+        return match classify_tool_failure(tool, &HostError::parse(OUT_OF_RANGE_NUMBER), raise) {
+            ToolFailure::Recoverable(_) => ToolCallError::Recoverable(OUT_OF_RANGE_NUMBER.into()),
+            ToolFailure::Fatal {
+                code,
+                error,
+                details,
+            } => ToolCallError::Fatal(host_failure::fatal(
+                None,
+                "tool",
+                Some(tool),
+                code,
+                error,
+                details,
+            )),
+        };
+    }
+    // An answer of the host Rust refused to take ends the run with that code.
+    if failure.is_none() && output == out_of_range_answer() {
+        let refusal = host_failure::host_code_envelope("decode_failed", json!({}));
+        return ToolCallError::Fatal(host_failure::fatal(
+            None,
+            "tool",
+            Some(tool),
+            refusal["code"].as_str().unwrap_or_default().to_owned(),
+            refusal["error"].as_str().unwrap_or_default().to_owned(),
+            Default::default(),
+        ));
+    }
     let mut parsed = HostError::parse(output);
     if failure.is_none() && parsed.code.is_none() && parsed.message == completion::CANCELLED {
         parsed.code = Some(ish_data_plane::host_error::STREAM_CANCELLED.into());
@@ -3569,14 +3599,34 @@ const OUT_OF_RANGE_NUMBER: &str = "a number is too large for any 64-bit float";
 /// Rust refuses it, coming in and going out.
 fn has_out_of_range_number(value: &Value) -> bool {
     match value {
-        Value::Number(number) => number
-            .to_string()
-            .parse::<f64>()
-            .is_ok_and(f64::is_infinite),
+        // No text of the number is built: `as_f64` answers from the literal itself.
+        Value::Number(number) => number.as_f64().is_none_or(f64::is_infinite),
         Value::Array(items) => items.iter().any(has_out_of_range_number),
         Value::Object(members) => members.values().any(has_out_of_range_number),
         _ => false,
     }
+}
+
+/// Whether `text` can hold a number no 64-bit float can: one with an exponent or a run of 309 digits, outside its strings.
+fn may_have_out_of_range_number(text: &str) -> bool {
+    let (mut digits, mut in_string, mut escaped) = (0, false, false);
+    text.bytes().any(|byte| {
+        if in_string {
+            in_string = escaped || byte != b'"';
+            escaped = !escaped && byte == b'\\';
+            return false;
+        }
+        in_string = byte == b'"';
+        let exponent = digits > 0 && matches!(byte, b'e' | b'E');
+        digits = if byte.is_ascii_digit() { digits + 1 } else { 0 };
+        exponent || digits > 308
+    })
+}
+
+/// [`has_out_of_range_number`] for the text of a host's answer; a text that cannot hold such a number is not parsed here.
+fn answer_has_out_of_range_number(text: &str) -> bool {
+    may_have_out_of_range_number(text)
+        && parse_host_json(text).is_ok_and(|value| has_out_of_range_number(&value))
 }
 
 /// Decode a request payload: invalid JSON is code `invalid_argument` (a bare non-finite number
@@ -3595,12 +3645,55 @@ pub(crate) fn parse_request_json(text: &str) -> Result<Value, String> {
     Ok(value)
 }
 
-/// The envelope of an operation's data; data with a number no 64-bit float can hold is `decode_failed` in every host.
+/// Writes a number no 64-bit float can hold as its text where a model wrote it, in the `arguments` of a tool call: the run told the model,
+/// and its events and its answer still show what the model sent.
+pub(crate) fn readable_arguments(mut data: Value) -> Value {
+    fn walk(value: &mut Value, written_by_model: bool) {
+        match value {
+            Value::Number(_) if written_by_model && has_out_of_range_number(value) => {
+                *value = Value::String(value.to_string());
+            }
+            Value::Array(items) => items
+                .iter_mut()
+                .for_each(|item| walk(item, written_by_model)),
+            Value::Object(members) => members
+                .iter_mut()
+                .for_each(|(key, member)| walk(member, written_by_model || key == "arguments")),
+            _ => {}
+        }
+    }
+    if has_out_of_range_number(&data) {
+        walk(&mut data, false);
+    }
+    data
+}
+
+/// The envelope of an operation's data; data with a number no 64-bit float can hold is `decode_failed` in every host, except in the
+/// arguments a model wrote ([`readable_arguments`]).
 fn success_envelope(data: Value) -> Value {
+    let data = readable_arguments(data);
     if has_out_of_range_number(&data) {
         return host_failure::host_code_envelope("decode_failed", json!({}));
     }
     json!({"ok": true, "data": data})
+}
+
+/// The same refusal as the failure report of a host request: whatever the request was for (a tool, a model, a lifecycle or
+/// storage handler), its caller reads the code and the message as it reads a host's own report. `side` says whose number it was
+/// (`classify_host_tool_failure`).
+fn out_of_range_refusal(side: &str) -> String {
+    let refusal = host_failure::host_code_envelope("decode_failed", json!({}));
+    json!({"type": side, "message": refusal["error"], "code": refusal["code"]}).to_string()
+}
+
+/// The refusal of a request Rust did not send to the host.
+fn out_of_range_request() -> String {
+    out_of_range_refusal("RequestError")
+}
+
+/// The refusal of an answer the host gave.
+fn out_of_range_answer() -> String {
+    out_of_range_refusal("AnswerError")
 }
 
 fn coded_error_envelope(error: String) -> Value {
@@ -5434,6 +5527,13 @@ pub fn trace_abi_response(op: &str, response_json: &str) {
     append_trace_line(path, op, response_json);
 }
 
+/// [`trace_abi_response`] for the data of a call that answers outside `ish_invoke_json` (one with host handlers, a run).
+fn trace_abi_data(op: &str, data: &Value) {
+    if std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").is_some() {
+        trace_abi_response(op, &success_envelope(data.clone()).to_string());
+    }
+}
+
 /// JSON-in / JSON-out entry point for language bindings.
 /// Operations are added here when they can be expressed across language boundaries;
 /// host callbacks and language-specific transports belong in the binding layer.
@@ -5447,7 +5547,7 @@ fn ish_invoke_json_as_tool(op: &str, payload_json: &str) -> String {
     invoke_json(op, payload_json, false)
 }
 
-/// Keep `uses` current: what the handles of a successful operation use, and what a closed handle no longer does.
+/// Keep `uses` current: what the handles of a successful operation use.
 fn relate_handles(op: &str, payload_json: &str, response: &str) {
     if !payload_json.contains("handle") && !payload_json.contains("\"stream\"") {
         return;
@@ -5456,13 +5556,7 @@ fn relate_handles(op: &str, payload_json: &str, response: &str) {
         return;
     };
     if matches!(op, "handle.close" | "handle.release") {
-        if let (true, Some(id)) = (
-            response.contains("\"closed\":true"),
-            payload["handle"].as_str(),
-        ) {
-            uses::forget(id);
-        }
-        return;
+        return; // The close itself forgets the handle (`uses::forget`).
     }
     uses::record(&handles::handles_named(&payload), response);
 }
@@ -8179,11 +8273,74 @@ mod error_details_tests {
             let refused = parse_request_json(&format!(r#"{{"k": [{text}]}}"#)).unwrap_err();
             assert!(refused.contains(OUT_OF_RANGE_NUMBER), "{refused}");
             let data: Value = serde_json::from_str(&format!("[{text}]")).unwrap();
-            assert_eq!(success_envelope(data)["code"], "decode_failed", "{text}");
+            let answered = success_envelope(data);
+            assert_eq!(answered["code"], "decode_failed", "{text}");
+            assert_eq!(
+                answered["error"], "a JSON value does not have the expected type",
+                "the catalogue's message (error-codes.json)"
+            );
         }
         for text in ["1e308", "18446744073709551616", "-0.0"] {
             assert!(parse_request_json(text).is_ok(), "{text}");
         }
+    }
+
+    /// The text scan that spares most answers a parse lets every number no float can hold through to it.
+    #[test]
+    fn an_answer_with_a_number_no_float_can_hold_is_found() {
+        let huge = format!("1{}", "0".repeat(400));
+        for number in ["1e400", "-1E+400", "1.5e999", huge.as_str()] {
+            for text in [
+                number.to_string(),
+                format!(r#"{{"a": [{number}]}}"#),
+                format!(r#"{{"a": NaN, "b": {number}}}"#),
+            ] {
+                assert!(answer_has_out_of_range_number(&text), "{text}");
+            }
+        }
+        let digits = "1".repeat(308);
+        for text in [
+            "1e308",
+            r#""1e400""#,
+            r#"{"id": "3e400"}"#,
+            "",
+            "1e400 words",
+            "null",
+            digits.as_str(),
+        ] {
+            assert!(!answer_has_out_of_range_number(text), "{text}");
+        }
+    }
+
+    /// An identifier or a hash in a string is no number: such an answer is not parsed a second time.
+    #[test]
+    fn the_scan_for_a_huge_number_skips_the_strings() {
+        let digits = "7".repeat(400);
+        for text in [
+            r#"{"id": "3e8a"}"#.to_string(),
+            r#""a \" 1e400""#.to_string(),
+            r#"["\\", "2E9", 1.5]"#.to_string(),
+            format!(r#"{{"hash": "{digits}"}}"#),
+        ] {
+            assert!(!may_have_out_of_range_number(&text), "{text}");
+        }
+        for text in [r#"{"a": "\\", "b": 1e400}"#, r#"["\"", 3e8]"#] {
+            assert!(may_have_out_of_range_number(text), "{text}");
+        }
+    }
+
+    /// `json_depth.read` of the catalogue is the depth the reader takes, and no deeper one.
+    #[test]
+    fn a_request_is_read_as_deep_as_the_catalogue_says() {
+        let read = abi_operation_schemas()["json_depth"]["read"]
+            .as_u64()
+            .unwrap() as usize;
+        let nested = |levels: usize| format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        assert!(parse_request_json(&nested(read)).is_ok());
+        let refused = parse_request_json(&nested(read + 1)).unwrap_err();
+        assert!(refused.contains("INVALID_ARGUMENT"), "{refused}");
+        let written = abi_operation_schemas()["json_depth"]["written"].as_u64();
+        assert!(written.unwrap() as usize > read);
     }
 
     /// Every failed envelope has `details`, always a JSON object.
@@ -9515,7 +9672,10 @@ mod host_subagent_run_tests {
         {
             let stream = stream.clone();
             std::thread::spawn(move || {
-                let _ = pulled_tx.send(invoke("agent.stream.advance", json!({"stream": stream})));
+                let _ = pulled_tx.send(invoke(
+                    "agent.stream.advance",
+                    crate::ffi::stream::behind(stream.clone()),
+                ));
             });
         }
         let pulled = pulled_rx
@@ -9583,14 +9743,20 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("handle.close", json!({"handle": stream}));
         let outcome = runner.join().unwrap();
         // The stream's run ends with a result of stop reason `cancelled`; it does not raise (D.6).
         assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         assert_eq!(
-            invoke("agent.stream.advance", json!({"stream": stream}))["ok"],
+            invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone())
+            )["ok"],
             false,
             "the released handle is gone"
         );
@@ -9808,7 +9974,10 @@ mod host_subagent_run_tests {
                     std::thread::spawn(move || run_v3(&request, &harness, None))
                 };
                 loop {
-                    let page = invoke("agent.stream.advance", json!({"stream": stream}));
+                    let page = invoke(
+                        "agent.stream.advance",
+                        crate::ffi::stream::behind(stream.clone()),
+                    );
                     if page["ok"] != true || page["data"]["event"].is_null() {
                         break;
                     }
@@ -9867,8 +10036,11 @@ mod host_subagent_run_tests {
         // The consumer that comes back later reads what was buffered, then the end and the result.
         let mut last = Value::Null;
         loop {
-            let event =
-                invoke("agent.stream.advance", json!({"stream": stream}))["data"]["event"].clone();
+            let event = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            )["data"]["event"]
+                .clone();
             if event.is_null() {
                 break;
             }
@@ -9900,7 +10072,10 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         // The Context object is collected mid-run: its release waits for the run.
         assert_eq!(
@@ -9909,7 +10084,10 @@ mod host_subagent_run_tests {
         );
         assert!(global_registry().contexts.contains_key(&context));
         loop {
-            let page = invoke("agent.stream.advance", json!({"stream": stream}));
+            let page = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            );
             if page["data"]["event"].is_null() {
                 break;
             }
@@ -9944,7 +10122,10 @@ mod host_subagent_run_tests {
         );
         let mut types = Vec::new();
         loop {
-            let page = invoke("agent.stream.advance", json!({"stream": stream}));
+            let page = invoke(
+                "agent.stream.advance",
+                crate::ffi::stream::behind(stream.clone()),
+            );
             assert_eq!(page["ok"], true, "{page}");
             let event = &page["data"]["event"];
             if event.is_null() {
@@ -9978,11 +10159,17 @@ mod host_subagent_run_tests {
             let harness = harness.clone();
             std::thread::spawn(move || run_v3(&request, &harness, None))
         };
-        let first = invoke("agent.stream.advance", json!({"stream": stream}));
+        let first = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
         assert!(first["data"]["event"].is_object(), "{first}");
         invoke("agent.stream.close", json!({"stream": stream}));
-        let last = invoke("agent.stream.advance", json!({"stream": stream}));
-        assert_eq!(last["data"], json!({}));
+        let last = invoke(
+            "agent.stream.advance",
+            crate::ffi::stream::behind(stream.clone()),
+        );
+        assert_eq!(last["data"], json!({"sequence": first["data"]["sequence"]}));
         let outcome = runner.join().unwrap();
         assert_eq!(outcome["data"]["stop_reason"], "cancelled", "{outcome}");
         invoke("handle.close", json!({"handle": stream}));

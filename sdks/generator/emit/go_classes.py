@@ -640,7 +640,7 @@ class ClassesMixin:
             if target["kind"] == "stream":
                 return (f"\tanswer, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
                         f"\tid, err := core.HandleField(answer, {json.dumps(hf)})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
-                        f"\treturn &{r['class']}{{stream: core.NewSubjectCell(id, true, nil, \"stream\")}}, nil\n")
+                        f"\treturn new{r['class']}(core.NewSubjectCell(id, true, nil, \"stream\")), nil\n")
             return (f"\tanswer, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
                     f"\tobject := &{r['class']}{{}}\n"
                     f"\tid, err := core.Opened{'[struct{}]' if into == 'nil' else ''}(answer, {json.dumps(hf)}, {into})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
@@ -678,7 +678,7 @@ class ClassesMixin:
         own_members = bool(call.get("members_key")) and request is not None and self.has_key(request, call["members_key"])
         zero_ret = "return result, err" if result else "return err"
         if with_options and not parent and own_members:
-            # the request also holds the class's own members (under members_key): only the options are taken from it
+            # the request also holds the class's own members (under members_key): only the options are taken from the caller's
             layer = self.options_copy_go(m, "request", "options")
         else:
             layer = self.options_copy_go(m, "layer", "options") if with_options and not parent else []
@@ -690,14 +690,13 @@ class ClassesMixin:
             # the named options are the members of the request's nested options struct: they are laid under that key, and only when one is set
             nested = self.struct_field(request, parent)["type"]["name"]
             opts_type = f"types.{nested}"
-            layer = [f"\tlayer := core.Nested({json.dumps(parent)}, options)\n"]
+            layer = [f"\trequest := core.Nested({json.dumps(parent)}, options)\n"]
         sig_ret = f"(result {result}, err error)" if result else "(err error)"
         zero = "return result, err" if result else "return err"
+        build = None
         if call["op"] == "agent.options.validate":
-            # Rust checks what Rust layered from the agent's members (`agent.request.layer`), as in every SDK
-            top.append("\tlayered, err := core.Layer(own)\n\tif err != nil {\n\t\treturn err\n\t}\n\ttop[\"options\"] = layered\n")
-            body = ("\town, err := core.OwnMembers(c, c.objects)\n\tif err != nil {\n\t\treturn err\n\t}\n\ttop := map[string]any{}\n" + "".join(top)
-                    + "\tpayload := any(top)\n")
+            # one layer, the class's own members as Rust answers them, beside the options and the call's members, as in every SDK
+            build = f"core.AlonePayload(c, c.objects, {json.dumps(call["members_key"])}, {'request' if with_options else 'nil'}, top)"
         elif own_members:
             # the composed agent and the handle of its functions under their request members (`openHost`); the parameters and options stand beside them
             if parent:
@@ -708,8 +707,9 @@ class ClassesMixin:
             body = ("".join(layer) + f"\ttop, host, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n\tdefer core.CloseAfter(host, &err)\n"
                     + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
-            body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top)
-                    + f"\tpayload, err := core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
+            build = f"core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)"
+        if build is not None:
+            body = ("".join(layer) + "\ttop := map[string]any{}\n" + "".join(top) + f"\tpayload, err := {build}\n\tif err != nil {{\n\t\t{zero}\n\t}}\n")
         rs = "core.Raw" if m["result"]["kind"] == "object" else f"types.{response}"  # the handle member is the SDK's: the type does not carry it
         call_expr = (f"core.CallCancellable[{rs}]({cancel}, {json.dumps(call['op'])}, payload, allowAsync)" if m.get("cancellable") else
                      f"core.Call[{rs}]({json.dumps(call['op'])}, payload)")

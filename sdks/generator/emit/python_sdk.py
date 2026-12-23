@@ -166,6 +166,7 @@ class IshError(Exception):
         used["CALL_WITH_HANDLERS"] = "ish_ffi_call_with_completion_handlers"
         rows = "".join(f"{k} = {json.dumps(v)}\n" for k, v in used.items())
         rows += f"BLOCKING_CALL_MASK = {self.d['runtime']['session']['blocking_call_mask']}\n"
+        rows += f"MAX_DEPTH = {self.d['runtime']['json_codec']['max_depth']}\n"
         # the operations this SDK calls: the ones of `Operations` and the ones a class calls itself (the calls that serve handlers)
         called = {m["op"] for m in self.d["operation_methods"]} | {me["call"]["op"] for c in self.d["classes"].values() for kind in ("methods", "internal_methods")
                                                                     for me in c[kind] if me.get("call", {}).get("op")}

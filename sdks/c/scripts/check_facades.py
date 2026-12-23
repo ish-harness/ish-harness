@@ -43,7 +43,7 @@ HANDLE_KIND_KEYS = {"creator", "creator_entry", "close", "owned_prefix", "reques
 CLASS_KEYS = {"kind", "internal", "prefixes", "handle_kind", "methods", "internal_methods", "excluded", "uses_handle", "carried", "properties",
               "internal_properties", "close_properties", "creator_entry", "creator_alternatives", "constructible", "close", "value", "doc"}
 METHOD_KEYS = {"name", "op", "entry", "call", "fixed", "functions", "static", "returns", "ack", "durable_op", "requires_variant",
-               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "stored_functions", "result_member"}
+               "graph_member", "graph_class", "positional_skip", "callback", "reserved", "handlers", "form", "omit", "supplied", "stored_functions", "result_member"}
 FUNCTION_KINDS = {"function", "tools", "subagents", "functions_by_name"}
 CALL_KINDS = {"operation", "handlers", "callback", "connector", "graph_run", "self_request", "agent_run", "agent_stream"}
 # Public names that read as a builtin, a keyword or a reserved word in at least one SDK language.

@@ -116,7 +116,7 @@ internal static class HandlerSteps
             {
                 fleet.Launch("worker", $"p{i}");
             }
-            fleet.Drain(30);
+            fleet.Drain(timeoutSeconds: 30);
             fleet.Close();
         }
         else

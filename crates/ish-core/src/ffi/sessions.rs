@@ -55,8 +55,16 @@ pub(super) struct SessionEntry {
     hold: parking_lot::Mutex<Option<crate::engine::session::SessionHold>>,
 }
 
+/// The log a stream reads, and the event it answered last (a pull that does not name it in `after` gets it again).
+struct EventLog {
+    cursor: EventCursor,
+    last: Option<CoreEvent>,
+    /// The sequence of the event answered before `last`, 0 for none.
+    before: u64,
+}
+
 struct EventsEntry {
-    cursor: tokio::sync::Mutex<EventCursor>,
+    log: tokio::sync::Mutex<EventLog>,
     closed: CancellationToken,
     /// The session handle whose log this stream reads, and the session.
     session_handle: String,
@@ -967,7 +975,11 @@ fn events(args: &Value) -> Result<Value, String> {
     event_streams().insert(
         handle.clone(),
         Arc::new(EventsEntry {
-            cursor: tokio::sync::Mutex::new(cursor),
+            log: tokio::sync::Mutex::new(EventLog {
+                cursor,
+                last: None,
+                before: 0,
+            }),
             closed: CancellationToken::new(),
             _pins: super::handles::Pins::of(&json!({ "handle": session_handle })),
             session_handle,
@@ -977,30 +989,66 @@ fn events(args: &Value) -> Result<Value, String> {
     Ok(json!({"stream": handle}))
 }
 
+/// The sequence of the event a session event stream answered last.
+#[cfg(test)]
+pub(super) fn answered(handle: &str) -> u64 {
+    let entry = event_streams().get(handle).map(|entry| entry.clone());
+    entry.map_or(0, |entry| {
+        let log = entry.log.try_lock();
+        log.map_or(0, |log| log.last.as_ref().map_or(0, |event| event.sequence))
+    })
+}
+
 fn events_advance(args: &Value) -> Result<Value, String> {
     let handle = string_field(args, "stream")?;
+    let after = super::stream::after_field(args)?;
     let entry = event_streams()
         .get(handle)
         .map(|entry| entry.clone())
         .ok_or_else(|| coded_error("stream_closed", "the stream is closed"))?;
-    // A pull made under a call's token ends when that token fires.
+    // A pull made under a call's token ends when that token fires. The event taken last is kept with the cursor until a pull
+    // names it in `after`, so an answer that reached nobody is given again.
     let cancellation = super::call_cancellation().unwrap_or_default();
-    let event = super::run_on_shared_ffi_runtime_no_enter(async move {
-        let mut cursor = entry.cursor.lock().await;
-        // The events already logged come first: the cursor reads them without waiting.
-        tokio::select! {
-            biased;
-            event = cursor.next() => Ok(event),
-            () = entry.closed.cancelled() => Ok(None),
-            () = orphaned(&entry) => Ok(None),
-            () = cancellation.cancelled() => Err("operation cancelled".to_owned()),
-        }
+    let handle = handle.to_owned();
+    let event = super::with_call_cancellation(None, || {
+        super::run_on_shared_ffi_runtime_no_enter(async move {
+            // Before the end the events already logged: the cursor reads them without waiting.
+            let pull = async {
+                let mut log = entry.log.lock().await;
+                let last = log.last.as_ref().map_or(0, |event| event.sequence);
+                if after > last {
+                    return Err(super::stream::after_unknown(after));
+                }
+                if after < last {
+                    if after != log.before {
+                        return Err(super::stream::after_passed(after, last));
+                    }
+                    return Ok(log.last.clone());
+                }
+                let event = log.cursor.next().await;
+                if event.is_some() {
+                    log.before = last;
+                    log.last.clone_from(&event);
+                }
+                super::test_pause::at("session.events.taken", &handle);
+                Ok(event)
+            };
+            tokio::select! {
+                biased;
+                () = cancellation.cancelled() => Err("operation cancelled".to_owned()),
+                event = pull => event,
+                () = entry.closed.cancelled() => Ok(None),
+                () = orphaned(&entry) => Ok(None),
+            }
+        })
     })??;
     match event {
         Some(event) => {
-            Ok(json!({"event": serde_json::to_value(&event).map_err(|e| e.to_string())?}))
+            let sequence = event.sequence;
+            let event = serde_json::to_value(&event).map_err(|e| e.to_string())?;
+            Ok(json!({"event": event, "sequence": sequence}))
         }
-        None => Ok(json!({"event": null})),
+        None => Ok(json!({"event": null, "sequence": super::stream::named(after)})),
     }
 }
 

@@ -13,7 +13,7 @@ SOURCES = {
     "go": sorted((ROOT / "sdks/go/ish").glob("*.go")),
 }
 HANDLER_CALL = {"python": re.compile(r"\b(?:run_handlers|call_host|call_host_async)\("), "go": re.compile(r"\bcore\.CallHandlers\[")}
-PLAIN_CALL = {"python": re.compile(r"\brun_operation\("), "go": re.compile(r"\bcore\.CallCancellable\[")}
+PLAIN_CALL = {"python": re.compile(r"\brun_operation\("), "go": re.compile(r"\bcore\.(?:CallCancellable\[|NewPulls\()")}  # Go makes a stream's pulls in its runtime (`pullOnce`, checked below)
 # 0.2.0: an operation runs with host handlers exactly when the description marks it `entry_only` (its C entry takes the handlers:
 # agent.run, data_policy.engine.*, mcp.server.*, a2a.message.send); every other cancellable operation is plain.
 
@@ -46,3 +46,10 @@ def test_an_operation_that_names_handlers_still_takes_the_handler_path():
         lines = lines_of(sdk, "data_policy.engine.check")
         assert any(HANDLER_CALL[sdk].search(line) for line in lines), sdk
         assert not any(PLAIN_CALL[sdk].search(line) for line in lines), sdk
+
+
+def test_gos_pulls_take_the_plain_path():
+    runtime = (ROOT / "sdks/go/internal/core/core.go").read_text(encoding="utf-8")
+    bodies = {name: re.search(rf"^func {receiver}{name}\(.*?^}}", runtime, re.M | re.S).group(0) for receiver, name in ((r"\(p \*Pulls\) ", "ask"), ("", "pullOnce"))}
+    assert "pullOnce(p.operation, " in bodies["ask"] and "return CallCancellable[" in bodies["pullOnce"]
+    assert not any("CallHandlers" in body for body in bodies.values())

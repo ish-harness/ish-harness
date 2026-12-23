@@ -4,7 +4,8 @@
 
 use ish_core::ffi::{
     ish_ffi_callback_complete, ish_ffi_cancellation_token_cancel_id,
-    ish_ffi_cancellation_token_create, ish_ffi_host_quiesce, ish_ffi_spawn_completion,
+    ish_ffi_cancellation_token_create, ish_ffi_free, ish_ffi_host_quiesce,
+    ish_ffi_persistence_open_connector_completion, ish_ffi_spawn_completion,
 };
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -88,6 +89,19 @@ fn a_quiesced_process_never_calls_a_host_again() {
         SPAWN_HOSTS_QUIESCED,
         "nothing that would call the host is started"
     );
+    // A retained open is refused with a catalogue code.
+    let answer = unsafe {
+        let out = ish_ffi_persistence_open_connector_completion(
+            c"{}".as_ptr(),
+            Some(notify),
+            std::ptr::null_mut(),
+            0,
+        );
+        let text = CStr::from_ptr(out).to_string_lossy().into_owned();
+        ish_ffi_free(out);
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    assert_eq!(answer["code"], "interrupted", "{answer}");
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         LATE_CALLS.load(Ordering::SeqCst),

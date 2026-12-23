@@ -1343,6 +1343,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain"
     }
@@ -1443,6 +1444,7 @@
      "required": false,
      "nullable": true,
      "doc": "Base agent.run request (the runner's configuration); absent = {}",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -1455,6 +1457,7 @@
      "required": false,
      "nullable": false,
      "doc": "The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -1480,6 +1483,7 @@
      "required": false,
      "nullable": true,
      "doc": "Options of a host model provider (used only when the host serves the model)",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -1600,6 +1604,7 @@
      "required": false,
      "nullable": true,
      "doc": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -1746,6 +1751,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent.run request (null fields dropped except system_prompt)",
+     "secret": true,
      "plain": false,
      "render": "required",
      "null_sent": true
@@ -1821,6 +1827,7 @@
      "required": true,
      "nullable": false,
      "doc": "Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).",
+     "secret": true,
      "plain": true,
      "render": "required",
      "null_sent": true
@@ -1922,6 +1929,7 @@
      "required": true,
      "nullable": false,
      "doc": "The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.",
+     "secret": true,
      "plain": true,
      "render": "required",
      "null_sent": true
@@ -1935,6 +1943,7 @@
      "required": false,
      "nullable": true,
      "doc": "Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -2403,6 +2412,7 @@
      "required": true,
      "nullable": false,
      "doc": "The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.",
+     "secret": true,
      "plain": false,
      "render": "required",
      "null_sent": true
@@ -2717,6 +2727,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "required"
     }
@@ -2746,6 +2757,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "required",
      "null_sent": true
@@ -3493,6 +3505,7 @@
      "nullable": false,
      "doc": "The full model configuration. Refused beside model.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -3568,6 +3581,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -3689,6 +3703,7 @@
      "nullable": false,
      "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -3994,9 +4009,9 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "expected_artifacts",
@@ -4698,6 +4713,7 @@
      "nullable": true,
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -5097,6 +5113,7 @@
      "required": false,
      "nullable": false,
      "doc": "The full model configuration. Refused beside model.",
+     "secret": true,
      "plain": true
     },
     {
@@ -5185,6 +5202,7 @@
      "required": false,
      "nullable": false,
      "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
+     "secret": true,
      "plain": true
     },
     {
@@ -5212,6 +5230,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true
     },
     {
@@ -5525,6 +5544,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true
     },
     {
@@ -6182,6 +6202,7 @@
      "required": false,
      "nullable": true,
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
+     "secret": true,
      "plain": true
     },
     {
@@ -7001,9 +7022,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "temperature",
@@ -7098,9 +7119,9 @@
      "required": false,
      "nullable": true,
      "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "extra_body",
@@ -7111,9 +7132,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "stream_options_include_usage",
@@ -7153,6 +7174,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "optional"
     },
@@ -7464,9 +7486,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "temperature",
@@ -7592,6 +7614,7 @@
      "required": false,
      "nullable": false,
      "doc": "Optional child provider/model configuration; omitted children inherit the parent model.",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -7672,6 +7695,7 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain"
     }
@@ -9072,7 +9096,7 @@
   "AgentStreamAdvanceRequest": {
    "kind": "struct",
    "name": "AgentStreamAdvanceRequest",
-   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed).",
+   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the run and the stream go on.",
    "fields": [
     {
      "key": "stream",
@@ -9087,6 +9111,18 @@
      "render": "required"
     },
     {
+     "key": "after",
+     "name": "after",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
      "key": "demanded",
      "name": "demanded",
      "type": {
@@ -9094,10 +9130,25 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.",
+     "doc": "Take one unit of the demand requested with agent.stream.demand with the event (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding; an event answered again and the end take none. Default false.",
      "default": false,
      "plain": true,
      "render": "plain"
+    },
+    {
+     "key": null,
+     "name": "cancellation",
+     "type": {
+      "k": "cancellation"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Cancels the call: only the wait for the event.",
+     "plain": false,
+     "host": {
+      "kind": "cancellation"
+     },
+     "render": "optional"
     }
    ],
    "open": false,
@@ -9126,6 +9177,18 @@
      "required": false,
      "nullable": true,
      "doc": "A stream event, as Rust emits it. `data` is the payload of the event type (a text chunk for a token, the call for a tool call, the run result for done).",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "sequence",
+     "name": "sequence",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The number of the event in this stream, from 1: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet.",
      "plain": false,
      "render": "optional"
     },
@@ -11155,9 +11218,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -11215,9 +11278,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "status",
@@ -11681,9 +11744,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "snapshot_id",
@@ -11946,9 +12009,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "approved",
@@ -12216,9 +12279,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "finished",
@@ -12941,9 +13004,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "finished",
@@ -13015,9 +13078,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "outcome",
@@ -13485,7 +13548,7 @@
   "AsyncFleetDrainRequest": {
    "kind": "struct",
    "name": "AsyncFleetDrainRequest",
-   "doc": "",
+   "doc": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
    "fields": [
     {
      "key": "handle",
@@ -15206,9 +15269,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -15479,9 +15542,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "result",
@@ -15782,9 +15845,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "error",
@@ -16241,9 +16304,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -16342,9 +16405,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "lease_seconds",
@@ -16717,9 +16780,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "message",
@@ -21571,10 +21634,10 @@
      "required": false,
      "nullable": false,
      "doc": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "cors_origin",
@@ -21664,9 +21727,9 @@
      "required": false,
      "nullable": false,
      "doc": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     }
    ],
    "open": false,
@@ -21779,9 +21842,9 @@
      "required": false,
      "nullable": false,
      "doc": "The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "warnings",
@@ -30515,13 +30578,10 @@
       "list": false
      },
      "plain": false,
-     "render": "filled",
+     "render": "required",
      "wire_type": {
       "k": "string"
-     },
-     "filled": true,
-     "shown": false,
-     "filled_by": "the class that holds the handle"
+     }
     },
     {
      "key": "run_id",
@@ -32005,9 +32065,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -32152,9 +32212,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "lease_until",
@@ -34851,7 +34911,7 @@
   "HostOptionsValidateRequest": {
    "kind": "struct",
    "name": "HostOptionsValidateRequest",
-   "doc": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+   "doc": "The host reports the option names it was given for a host primitive or a model configuration; Rust decides: a name it does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
    "fields": [
     {
      "key": "kind",
@@ -34862,7 +34922,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The primitive the options are for.",
+     "doc": "What the options are for: a host primitive, or a model configuration.",
      "plain": false,
      "render": "required"
     },
@@ -34912,7 +34972,7 @@
   "HostOptionKind": {
    "kind": "enum",
    "name": "HostOptionKind",
-   "doc": "The primitive the options are for.",
+   "doc": "What the options are for: a host primitive, or a model configuration.",
    "values": [
     {
      "name": "primitive",
@@ -34933,6 +34993,10 @@
     {
      "name": "subagent",
      "value": "subagent"
+    },
+    {
+     "name": "model_config",
+     "value": "model_config"
     }
    ],
    "public": true
@@ -35130,7 +35194,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule.",
+     "doc": "What the value is for: present, callable, string, object, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table or tool_result; Rust rejects any other rule.",
      "plain": true,
      "render": "required"
     },
@@ -35154,7 +35218,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.",
+     "doc": "The argument or registered primitive the message names; required by the present, callable, string, object, runner_primitive and tool_result rules.",
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -38502,6 +38566,7 @@
      "required": false,
      "nullable": false,
      "doc": "The server URL: starts a streamable HTTP transport. Exactly one of command and url.",
+     "secret": true,
      "plain": false,
      "render": "optional"
     },
@@ -38530,9 +38595,9 @@
      "required": false,
      "nullable": true,
      "doc": "Environment of a stdio server (stdio only).",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "headers",
@@ -38546,9 +38611,9 @@
      "required": false,
      "nullable": true,
      "doc": "HTTP headers (HTTP only).",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "timeout",
@@ -38713,6 +38778,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "required"
     },
@@ -38728,9 +38794,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "timeout",
@@ -38884,9 +38950,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "timeout",
@@ -40430,6 +40496,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "required"
     }
@@ -40463,6 +40530,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "required"
     }
@@ -40530,10 +40598,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "temperature",
@@ -40702,9 +40770,9 @@
      "required": false,
      "nullable": true,
      "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "extra_body",
@@ -40715,9 +40783,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "connect_timeout",
@@ -41024,10 +41092,10 @@
      "nullable": true,
      "doc": "",
      "default": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "text",
@@ -41130,9 +41198,9 @@
      "required": false,
      "nullable": true,
      "doc": "Header name to string value. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     }
    ],
    "open": false,
@@ -41461,6 +41529,7 @@
      "required": false,
      "nullable": false,
      "doc": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model.",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -41855,10 +41924,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "max_output_tokens",
@@ -42043,9 +42112,9 @@
      "required": false,
      "nullable": true,
      "doc": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.",
+     "secret": true,
      "plain": false,
-     "render": "optional",
-     "secret": true
+     "render": "optional"
     },
     {
      "key": "connect_timeout",
@@ -42946,9 +43015,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "trace_export_data",
@@ -43011,10 +43080,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "secret_key",
@@ -43025,10 +43094,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "genai",
@@ -43110,9 +43179,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "service_name",
@@ -43279,9 +43348,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "service_name",
@@ -44054,9 +44123,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "api_key",
@@ -44067,10 +44136,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "secret_key",
@@ -44081,10 +44150,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "langfuse_host",
@@ -44138,9 +44207,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -47325,9 +47394,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "expected_revision",
@@ -47426,9 +47495,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "status",
@@ -47992,9 +48061,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "payload",
@@ -51004,10 +51073,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "timeout",
@@ -51079,6 +51148,7 @@
      "required": false,
      "nullable": true,
      "doc": "Model configuration to hash; secret fields are removed first.",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -54612,9 +54682,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "stdin",
@@ -55667,9 +55737,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "session_id",
@@ -56029,9 +56099,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "provenance",
@@ -56117,9 +56187,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "required",
-     "secret": true
+     "render": "required"
     },
     {
      "key": "provenance",
@@ -56350,9 +56420,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -57296,6 +57366,7 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "required"
     },
@@ -58533,6 +58604,7 @@
      "required": false,
      "nullable": true,
      "doc": "Empty string is the same as omitted.",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -58672,6 +58744,7 @@
      "required": false,
      "nullable": true,
      "doc": "Null when absent or empty.",
+     "secret": true,
      "plain": false,
      "render": "optional"
     },
@@ -58744,10 +58817,10 @@
      "required": false,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "authorization",
@@ -58759,10 +58832,10 @@
      "nullable": false,
      "doc": "",
      "default": "",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "content_length",
@@ -60843,6 +60916,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -61419,7 +61493,7 @@
   "SessionEventsAdvanceRequest": {
    "kind": "struct",
    "name": "SessionEventsAdvanceRequest",
-   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed).",
+   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on.",
    "fields": [
     {
      "key": "stream",
@@ -61432,6 +61506,18 @@
      "doc": "The session event stream handle.",
      "plain": false,
      "render": "required"
+    },
+    {
+     "key": "after",
+     "name": "after",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The `sequence` of the last event the caller handed out; null (or absent) when it handed out none. Rust answers the event behind it. The last event answered is kept: a pull that does not name it is answered with it again, so a pull whose answer reached nobody loses nothing. An event before that one is refused with invalid_argument.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
@@ -61460,6 +61546,18 @@
      "required": false,
      "nullable": true,
      "doc": "One event of a session, as stored, replayed and streamed: the same record over ACP, SSE and the SDK streams.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "sequence",
+     "name": "sequence",
+     "type": {
+      "k": "integer"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "The sequence of the event in the session's log: the `after` of the next pull. At the end it is the `after` this pull named; null when no event was answered yet.",
      "plain": false,
      "render": "optional"
     }
@@ -65001,6 +65099,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -65255,6 +65354,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -65465,9 +65565,9 @@
      "required": false,
      "nullable": false,
      "doc": "Environment variables of the started program (stdio).",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "url",
@@ -65478,6 +65578,7 @@
      "required": false,
      "nullable": false,
      "doc": "The server's URL (http).",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -65495,9 +65596,9 @@
      "required": false,
      "nullable": false,
      "doc": "HTTP headers sent to the server (http).",
+     "secret": true,
      "plain": true,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "timeout",
@@ -65570,9 +65671,9 @@
      "required": true,
      "nullable": false,
      "doc": "",
+     "secret": true,
      "plain": true,
-     "render": "required",
-     "secret": true
+     "render": "required"
     }
    ],
    "open": false,
@@ -67134,6 +67235,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -67549,6 +67651,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -67626,6 +67729,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -67712,10 +67816,10 @@
      "required": false,
      "nullable": true,
      "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "max_body_bytes",
@@ -68353,6 +68457,7 @@
      "required": true,
      "nullable": false,
      "doc": "The agent definition: the request agent.request.compose answers for the agent's own members. Tools, workflows, subagents and handlers that run in the host need `agent_host`; what a session cannot serve is refused with invalid_argument, naming the member.",
+     "secret": true,
      "plain": true,
      "render": "filled",
      "null_sent": true,
@@ -71413,6 +71518,7 @@
      "required": true,
      "nullable": false,
      "doc": "A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.",
+     "secret": true,
      "plain": true,
      "render": "required",
      "null_sent": true
@@ -71443,6 +71549,7 @@
      "required": true,
      "nullable": false,
      "doc": "The normalized definition (an agent.run subagents item).",
+     "secret": true,
      "plain": false,
      "render": "required",
      "null_sent": true
@@ -74038,10 +74145,10 @@
      "required": true,
      "nullable": false,
      "doc": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
+     "secret": true,
      "plain": true,
      "render": "required",
-     "null_sent": true,
-     "secret": true
+     "null_sent": true
     }
    ],
    "open": false,
@@ -77064,6 +77171,7 @@
      "required": false,
      "nullable": false,
      "doc": "Step input merged into the operation payload (object)",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -77076,6 +77184,7 @@
      "required": false,
      "nullable": false,
      "doc": "Fixed payload entries overriding input",
+     "secret": true,
      "plain": true,
      "render": "plain"
     },
@@ -77890,6 +77999,7 @@
      "required": true,
      "nullable": false,
      "doc": "The operation's request, exactly as for ish_ffi_call.",
+     "secret": true,
      "plain": true,
      "render": "required",
      "null_sent": true
@@ -78154,10 +78264,10 @@
      "required": false,
      "nullable": true,
      "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
+     "secret": true,
      "plain": true,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "max_body_bytes",
@@ -78243,6 +78353,7 @@
      "required": false,
      "nullable": true,
      "doc": "URL Rust posts the approval notification to; empty is the same as null.",
+     "secret": true,
      "plain": true,
      "render": "plain",
      "empty_unset": true
@@ -78382,6 +78493,7 @@
      "required": true,
      "nullable": true,
      "doc": "",
+     "secret": true,
      "plain": false,
      "render": "optional"
     },
@@ -84546,7 +84658,7 @@
   "agent.stream.advance": {
    "request": "AgentStreamAdvanceRequest",
    "response": "AgentStreamAdvanceResponse",
-   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed).",
+   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the run and the stream go on.",
    "required_order": [
     "stream"
    ],
@@ -84556,7 +84668,7 @@
    "home": null,
    "internal": false,
    "entry_only": false,
-   "cancellable": false
+   "cancellable": true
   },
   "agent.stream.close": {
    "request": "AgentStreamCloseRequest",
@@ -85140,7 +85252,7 @@
   "async_fleet.drain": {
    "request": "AsyncFleetDrainRequest",
    "response": "AsyncFleetDrainResponse",
-   "doc": "",
+   "doc": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -85152,7 +85264,7 @@
    },
    "internal": false,
    "entry_only": false,
-   "cancellable": false
+   "cancellable": true
   },
   "async_fleet.get": {
    "request": "AsyncFleetGetRequest",
@@ -87597,11 +87709,11 @@
    ],
    "any_of": [],
    "catalog_internal": true,
-   "public": false,
+   "public": true,
    "home": {
     "class": "Evaluation",
     "method": "release_run_claim",
-    "internal": true
+    "internal": false
    },
    "internal": false,
    "entry_only": false,
@@ -88294,7 +88406,7 @@
   "host.options.validate": {
    "request": "HostOptionsValidateRequest",
    "response": "HostOptionsValidateResponse",
-   "doc": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+   "doc": "The host reports the option names it was given for a host primitive or a model configuration; Rust decides: a name it does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
    "required_order": [
     "kind",
     "options"
@@ -91923,7 +92035,7 @@
   "session.events.advance": {
    "request": "SessionEventsAdvanceRequest",
    "response": "SessionEventsAdvanceResponse",
-   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed).",
+   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on.",
    "required_order": [
     "stream"
    ],
@@ -91937,7 +92049,7 @@
    },
    "internal": false,
    "entry_only": false,
-   "cancellable": false
+   "cancellable": true
   },
   "session.fork": {
    "request": "SessionForkRequest",
@@ -93917,13 +94029,13 @@
    "op": "agent.stream.advance",
    "request": "AgentStreamAdvanceRequest",
    "response": "AgentStreamAdvanceResponse",
-   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed).",
+   "doc": "Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run; agent.stream.result and agent.stream.close before it never do. The event is null once the stream ended (every event taken, or closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the run and the stream go on.",
    "required_order": [
     "stream"
    ],
    "any_of": [],
    "internal": true,
-   "cancellable": false
+   "cancellable": true
   },
   {
    "name": "agent_stream_close",
@@ -94354,11 +94466,11 @@
    "op": "async_fleet.drain",
    "request": "AsyncFleetDrainRequest",
    "response": "AsyncFleetDrainResponse",
-   "doc": "",
+   "doc": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
    "required_order": [],
    "any_of": [],
    "internal": false,
-   "cancellable": false
+   "cancellable": true
   },
   {
    "name": "async_fleet_get",
@@ -96485,7 +96597,7 @@
    "op": "host.options.validate",
    "request": "HostOptionsValidateRequest",
    "response": "HostOptionsValidateResponse",
-   "doc": "The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
+   "doc": "The host reports the option names it was given for a host primitive or a model configuration; Rust decides: a name it does not take fails with code invalid_argument and the message \"unknown option '<name>'; options are [<sorted names>]\", the same in every SDK.",
    "required_order": [
     "kind",
     "options"
@@ -98989,13 +99101,13 @@
    "op": "session.events.advance",
    "request": "SessionEventsAdvanceRequest",
    "response": "SessionEventsAdvanceResponse",
-   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed).",
+   "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on.",
    "required_order": [
     "stream"
    ],
    "any_of": [],
    "internal": true,
-   "cancellable": false
+   "cancellable": true
   },
   {
    "name": "session_fork",
@@ -101211,6 +101323,7 @@
      "nullable": false,
      "doc": "The full model configuration. Refused beside model.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -101286,6 +101399,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -101407,6 +101521,7 @@
      "nullable": false,
      "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -101712,9 +101827,9 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "expected_artifacts",
@@ -102365,6 +102480,7 @@
      "nullable": true,
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -102645,6 +102761,7 @@
         "nullable": false,
         "doc": "The full model configuration. Refused beside model.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -102720,6 +102837,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -102841,6 +102959,7 @@
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -103146,9 +103265,9 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "secret": true,
         "positional": false,
-        "render": "plain",
-        "secret": true
+        "render": "plain"
        },
        {
         "key": "expected_artifacts",
@@ -103799,6 +103918,7 @@
         "nullable": true,
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -104280,6 +104400,7 @@
         "nullable": false,
         "doc": "The full model configuration. Refused beside model.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -104355,6 +104476,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -104476,6 +104598,7 @@
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -104781,9 +104904,9 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "secret": true,
         "positional": false,
-        "render": "plain",
-        "secret": true
+        "render": "plain"
        },
        {
         "key": "expected_artifacts",
@@ -105434,6 +105557,7 @@
         "nullable": true,
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
+        "secret": true,
         "positional": false,
         "render": "plain"
        },
@@ -106557,11 +106681,11 @@
         "nullable": true,
         "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
         "plain": true,
+        "secret": true,
         "positional": false,
         "wire_parent": "options",
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "max_body_bytes",
@@ -111019,10 +111143,10 @@
      "nullable": false,
      "doc": "Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "cors_origin",
@@ -111119,9 +111243,9 @@
      "nullable": false,
      "doc": "Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     }
    ],
    "close": true,
@@ -112515,9 +112639,9 @@
         "doc": "",
         "plain": true,
         "default": "",
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "timeout",
@@ -112593,8 +112717,8 @@
         "nullable": true,
         "doc": "Header name to string value. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        }
       ],
       "names": [
@@ -115132,6 +115256,71 @@
      "short_form": true,
      "doc": "",
      "carried": []
+    },
+    {
+     "name": "release_run_claim",
+     "static": true,
+     "internal": false,
+     "any_of": [],
+     "call": {
+      "op": "eval.run.release",
+      "kind": "operation",
+      "fixed": {},
+      "handle_field": null
+     },
+     "request": "EvalRunReleaseRequest",
+     "response": "EvalRunReleaseResponse",
+     "params": [
+      {
+       "kind": "member",
+       "key": "run_id",
+       "name": "run_id",
+       "type": {
+        "k": "string"
+       },
+       "required": true,
+       "nullable": false,
+       "doc": "",
+       "plain": false,
+       "render": "required"
+      }
+     ],
+     "options": {
+      "host": [],
+      "members": [
+       {
+        "key": "handle",
+        "name": "persistence",
+        "type": {
+         "k": "string"
+        },
+        "required": true,
+        "nullable": false,
+        "doc": "",
+        "plain": false,
+        "handle": {
+         "kind": "persistence",
+         "class": "Persistence",
+         "list": false
+        },
+        "render": "optional"
+       }
+      ],
+      "names": [
+       "persistence"
+      ]
+     },
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "EvalRunReleaseResponse"
+      }
+     },
+     "cancellable": false,
+     "short_form": true,
+     "doc": "",
+     "carried": []
     }
    ],
    "internal_methods": [
@@ -115255,71 +115444,6 @@
       "type": {
        "k": "type",
        "name": "EvalRunClaimResponse"
-      }
-     },
-     "cancellable": false,
-     "short_form": true,
-     "doc": "",
-     "carried": []
-    },
-    {
-     "name": "release_run_claim",
-     "static": true,
-     "internal": true,
-     "any_of": [],
-     "call": {
-      "op": "eval.run.release",
-      "kind": "operation",
-      "fixed": {},
-      "handle_field": null
-     },
-     "request": "EvalRunReleaseRequest",
-     "response": "EvalRunReleaseResponse",
-     "params": [
-      {
-       "kind": "member",
-       "key": "run_id",
-       "name": "run_id",
-       "type": {
-        "k": "string"
-       },
-       "required": true,
-       "nullable": false,
-       "doc": "",
-       "plain": false,
-       "render": "required"
-      }
-     ],
-     "options": {
-      "host": [],
-      "members": [
-       {
-        "key": "handle",
-        "name": "persistence",
-        "type": {
-         "k": "string"
-        },
-        "required": true,
-        "nullable": false,
-        "doc": "",
-        "plain": false,
-        "handle": {
-         "kind": "persistence",
-         "class": "Persistence",
-         "list": false
-        },
-        "render": "optional"
-       }
-      ],
-      "names": [
-       "persistence"
-      ]
-     },
-     "result": {
-      "kind": "whole",
-      "type": {
-       "k": "type",
-       "name": "EvalRunReleaseResponse"
       }
      },
      "cancellable": false,
@@ -116857,7 +116981,14 @@
      "response": "AsyncFleetDrainResponse",
      "params": [],
      "options": {
-      "host": [],
+      "host": [
+       {
+        "kind": "cancellation",
+        "name": "cancellation",
+        "required": false,
+        "render": "optional"
+       }
+      ],
       "members": [
        {
         "key": "timeout_seconds",
@@ -116884,9 +117015,9 @@
        "name": "AsyncFleetDrainResponse"
       }
      },
-     "cancellable": false,
+     "cancellable": true,
      "short_form": true,
-     "doc": "",
+     "doc": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
      "carried": []
     }
    ],
@@ -117982,11 +118113,11 @@
      "nullable": true,
      "doc": "Bearer token every request must carry; null: no authentication (loopback only).",
      "plain": true,
+     "secret": true,
      "positional": false,
      "wire_parent": "options",
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "max_body_bytes",
@@ -118085,6 +118216,7 @@
      "nullable": true,
      "doc": "URL Rust posts the approval notification to; empty is the same as null.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "wire_parent": "options",
      "render": "plain",
@@ -118689,8 +118821,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -118820,6 +118952,7 @@
      "nullable": false,
      "doc": "The server URL: starts a streamable HTTP transport. Exactly one of command and url.",
      "plain": false,
+     "secret": true,
      "positional": false,
      "render": "optional"
     },
@@ -118850,9 +118983,9 @@
      "nullable": true,
      "doc": "Environment of a stdio server (stdio only).",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "headers",
@@ -118867,9 +119000,9 @@
      "nullable": true,
      "doc": "HTTP headers (HTTP only).",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "timeout",
@@ -120583,6 +120716,7 @@
      "nullable": false,
      "doc": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model.",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain"
     },
@@ -120688,6 +120822,7 @@
         "nullable": false,
         "doc": "The full model configuration exactly as agent.run reads it (provider, name, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). Refused beside model.",
         "plain": true,
+        "secret": true,
         "render": "plain"
        },
        {
@@ -121195,9 +121330,9 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "trace_export_data",
@@ -121265,10 +121400,10 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "secret_key",
@@ -121280,10 +121415,10 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "genai",
@@ -123842,8 +123977,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -123957,8 +124092,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -124018,8 +124153,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -125222,11 +125357,11 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "secret": true,
      "carried": true,
      "positional": false,
      "render": "plain",
-     "empty_unset": true,
-     "secret": true
+     "empty_unset": true
     },
     {
      "key": "timeout",
@@ -126546,8 +126681,8 @@
         "nullable": false,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "stdin",
@@ -127588,9 +127723,9 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "secret": true,
      "positional": false,
-     "render": "plain",
-     "secret": true
+     "render": "plain"
     },
     {
      "key": "session_id",
@@ -127840,8 +127975,8 @@
        "nullable": false,
        "doc": "",
        "plain": true,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -127904,8 +128039,8 @@
        "nullable": false,
        "doc": "",
        "plain": true,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -130969,9 +131104,9 @@
        "nullable": false,
        "doc": "Header-shaped context: traceparent and optional tracestate; other keys are rejected.",
        "plain": true,
+       "secret": true,
        "render": "required",
-       "null_sent": true,
-       "secret": true
+       "null_sent": true
       }
      ],
      "options": {
@@ -132180,6 +132315,7 @@
         "nullable": false,
         "doc": "Step input merged into the operation payload (object)",
         "plain": true,
+        "secret": true,
         "render": "plain"
        },
        {
@@ -132192,6 +132328,7 @@
         "nullable": false,
         "doc": "Fixed payload entries overriding input",
         "plain": true,
+        "secret": true,
         "render": "plain"
        },
        {
@@ -133106,8 +133243,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -133193,8 +133330,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -133267,8 +133404,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -133354,8 +133491,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -133441,8 +133578,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       }
      ],
      "options": {
@@ -133515,8 +133652,8 @@
        "nullable": false,
        "doc": "",
        "plain": false,
-       "render": "required",
-       "secret": true
+       "secret": true,
+       "render": "required"
       },
       {
        "kind": "member",
@@ -134383,6 +134520,7 @@
         "nullable": true,
         "doc": "Empty string is the same as omitted.",
         "plain": true,
+        "secret": true,
         "render": "plain",
         "empty_unset": true
        },
@@ -134476,9 +134614,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "authorization",
@@ -134491,9 +134629,9 @@
         "doc": "",
         "plain": true,
         "default": "",
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "content_length",
@@ -135143,6 +135281,7 @@
        "nullable": false,
        "doc": "",
        "plain": false,
+       "secret": true,
        "render": "required"
       },
       {
@@ -135455,9 +135594,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -135627,8 +135766,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -135640,8 +135779,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -135838,9 +135977,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -136010,8 +136149,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -136023,8 +136162,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -136221,9 +136360,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -136393,8 +136532,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -136406,8 +136545,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -136604,9 +136743,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -136776,8 +136915,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -136789,8 +136928,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -136987,9 +137126,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -137159,8 +137298,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -137172,8 +137311,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -137381,9 +137520,9 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "secret": true,
         "render": "plain",
-        "empty_unset": true,
-        "secret": true
+        "empty_unset": true
        },
        {
         "key": "temperature",
@@ -137553,8 +137692,8 @@
         "nullable": true,
         "doc": "Headers added to every provider request. May not set Host, Content-Length, Transfer-Encoding, Connection, Keep-Alive, TE, Upgrade, any Proxy-* header, Authorization, x-api-key or x-goog-api-key: that is a configuration error.",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "extra_body",
@@ -137566,8 +137705,8 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain",
-        "secret": true
+        "secret": true,
+        "render": "plain"
        },
        {
         "key": "connect_timeout",
@@ -141475,7 +141614,14 @@
      "response": "SessionEventsAdvanceResponse",
      "params": [],
      "options": {
-      "host": [],
+      "host": [
+       {
+        "kind": "cancellation",
+        "name": "cancellation",
+        "required": false,
+        "render": "optional"
+       }
+      ],
       "members": [],
       "names": []
      },
@@ -141489,9 +141635,12 @@
       },
       "nullable": true
      },
-     "cancellable": false,
-     "short_form": false,
-     "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed).",
+     "cancellable": true,
+     "short_form": true,
+     "doc": "Wait for the next event of a session event stream; the event is null once the stream ended (the session closed, or the stream was closed). Cancelling the call ends only the wait: it fails with stream_cancelled and takes no event; the stream goes on.",
+     "supplied": [
+      "after"
+     ],
      "carried": []
     }
    ],
@@ -144281,7 +144430,7 @@
     "codes": [
      "interrupted"
     ],
-    "doc": "A turn ended because the process or session was interrupted before it finished.",
+    "doc": "A turn ended because the process or session was interrupted before it finished, or an object that would call the host was not opened because the host runtime is shutting down (ish_ffi_host_quiesce).",
     "details": {
      "stop_reason": {
       "type": "string"
@@ -144821,7 +144970,7 @@
      "doc": "Stops the stream early and releases it (agent.stream.close, handle.close). Idempotent."
     }
    ],
-   "iteration": "Synchronous iteration calls next until the end (AgentStream is iterable in every language, including TypeScript). Asynchronous iteration calls next_async. result() and result_async() are the typed run response. Dropping an iterated stream without close() releases it through the finalizer rule.",
+   "iteration": "Synchronous iteration calls next until the end (AgentStream is iterable in every language, including TypeScript). Asynchronous iteration calls next_async. result() and result_async() are the typed run response. Dropping an iterated stream without close() releases it through the finalizer rule. Pulls of one stream run one at a time, in the order they were made, so two at once take two events. An SDK keeps one number per stream, the sequence of the last event it handed out, and names it in `after`: Rust answers its last event again until a pull names it, so an event whose pull was cancelled, timed out or dropped goes to the next pull, and closing the stream drops it. An event the SDK cannot decode counts as handed out: its error is raised once, to the caller of that pull. next and next_async take a cancellation, which ends the wait only (stream_cancelled) and never the run; a TypeScript promise or a Go Future that is merely no longer waited for still takes its event, so cancel it instead.",
    "start": "Agent.stream(prompt, options) opens the stream (agent.stream.open) from the agent's members and the options, sets stream_handle on the composed request, spawns the stream entry point (ish_ffi_spawn_completion) and returns at once; the run starts with the first pull."
   },
   "session": {
@@ -144837,6 +144986,7 @@
     "A retained session (storage connector, fleet, HTTP server, host callback owner) keeps its table alive until its *_closed notice; a failed open releases it at once; an open whose response cannot be decoded closes the returned handle first and then releases the session."
    ],
    "threads": "Handlers of one call run concurrently, each on its own worker with its own cancellation primitive; the number of workers is not limited by the SDK. callback_timeout_ms is passed to Rust unchanged; Rust alone arms the deadline.",
+   "worker_threads": "Node.js worker threads (TypeScript): each worker that makes an asynchronous call, a blocking call that can serve host functions, or a retained object takes one of the process's 8192 callback places (koffi's limit); plain blocking calls take none. A worker that ends by itself or with process.exit() gives its place back (unless Rust is calling it at that very moment: then the place stays taken). One stopped by terminate() runs no exit handler and keeps it until the process ends, so a process can terminate at most 8192 such workers; then a call that needs a place fails with state_unexpected ('the callback table of the process is full'). Rust ends the pumps of a worker that ended and drops its notices. Only in the few milliseconds between the end of a terminated worker's JavaScript and the end of its thread can a notice still reach the environment that is being torn down: end a worker whose calls are still running with process.exit() or by letting it finish.",
    "blocking_call_mask": 2147483648,
    "concurrency": "Rust alone decides how many handlers of one call run at once and enforces it before it notifies the host: a blocking call (blocking_call_mask or-ed into the handlers argument of ish_ffi_spawn_completion and ish_ffi_pump_spawn) has one handler at a time in every SDK; an asynchronous call is not bounded by Rust, except that an async delegation fleet bounds its handlers by max_concurrency (the response reports the effective bound). The SDK never counts, queues or limits handlers itself.",
    "handler_cancellation": "The Cancellation a handler receives is backed by Rust tokens: its own (cancelled by the __ish_cancel notice of its request) and the call's. is_cancelled() reads them with ish_ffi_cancellation_token_is_cancelled_id, so a handler that polls (a single-threaded host cannot run a notice while a handler runs) sees a cancel delivered while it runs. A Cancellation a host creates owns one Rust token the same way: cancel() cancels it, is_cancelled() reads it, a call given the Cancellation runs under that token, and it is released when the Cancellation is collected.",
@@ -144863,28 +145013,378 @@
   "debug_text": {
    "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
    "rules": [
-    "A secret member (`secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
-    "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's."
+    "A secret member (`x-ish-secret` in the core's schemas, `secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+    "A URL that may carry a credential (the `url` of an MCP client or server, `mcp_servers`, `webhook_url`) is a secret member: the SDK parses no URL, so the whole text is the placeholder. `base_url`, the `url` of a remote agent, an OTLP `endpoint` and an MCP server's `command` and `args` are shown: put credentials in the key, header and env members.",
+    "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's.",
+    "`build.py` refuses a member of a public type that reaches a secret member, or that is any-JSON in a request, when the core's schema does not mark it and `reviewed_members` (a reason: the members it covers) does not name it."
    ],
    "placeholder": "<redacted>",
-   "secret_keys": [
-    "admin_api_key",
-    "api_key",
-    "auth_token",
-    "authorization",
-    "claim_token",
-    "env",
-    "extra_body",
-    "extra_headers",
-    "headers",
-    "known_secrets",
-    "lease_token",
-    "provider_api_keys",
-    "secret",
-    "secret_key"
-   ],
+   "reviewed_members": {
+    "a typed value whose own debug text hides its secret members": [
+     "AgentSessionOptions.mcp_servers",
+     "EventsDurableMailboxClaimResponse.claim",
+     "HttpServerOpenRequest.options",
+     "ModelConfigResponse.config",
+     "SessionLoadRequest.mcp_servers",
+     "SessionServeHttpRequest.options",
+     "SessionStartRequest.options"
+    ],
+    "a message of a protocol or a notice from Rust, not a configuration": [
+     "McpClientCatalogPageRequest.result",
+     "McpClientCatalogRequest.result",
+     "McpClientNotificationRequest.params",
+     "McpClientRequestRequest.params",
+     "McpClientResultRequest.response",
+     "McpClientRouteResponseRequest.response",
+     "McpClientToolTextRequest.result",
+     "McpClientToolsRequest.result",
+     "McpServerDispatchRequest.request",
+     "McpServerHandleRequest.request",
+     "McpTransportCallRequest.params",
+     "McpTransportNotifyRequest.params",
+     "McpTransportRequestRequest.params",
+     "MetricsOnLifecycleRequest.request",
+     "OtelExporterOnLifecycleRequest.request",
+     "StorageCallbackPlanRequest.request"
+    ],
+    "a JSON Schema: names, types and descriptions": [
+     "Agent.structured_output_schema",
+     "AgentRunRequest.structured_output_schema",
+     "EvalAssertRequest.expected_output_schema",
+     "EvalCase.expected_output_schema",
+     "EvalCaseRequest.expected_output_schema",
+     "McpResultAction.output_schema",
+     "McpServerCompleteToolRequest.output_schema",
+     "OperationTool.schema",
+     "SchemaMinifyRequest.schema",
+     "SchemaProviderNormalizeRequest.schema",
+     "SecurityMaskerUnmaskNestedHostRequest.tool_schema",
+     "SecurityMaskerUnmaskNestedRequest.tool_schema",
+     "SignatureParameter.annotation",
+     "Tool.output_schema",
+     "Tool.schema",
+     "ToolAcceptsSecretPathRequest.schema",
+     "ToolOpenaiToolRequest.parameters_schema",
+     "ToolSchemaFromSignatureRequest.parameters_schema"
+    ],
+    "names, descriptions and schemas of tools and other catalogue entries, or a class's own value; the arguments Rust fixed for a tool's operation are handles and limits": [
+     "Agent.context_host_entries",
+     "Agent.context_tools",
+     "Agent.host_persistence",
+     "Agent.host_subagents",
+     "Agent.tools",
+     "Agent.workflows",
+     "AgentHostRunnerPrepareRequest.tools",
+     "AgentRunRequest.context_host_entries",
+     "AgentRunRequest.context_tools",
+     "AgentRunRequest.host_persistence",
+     "AgentRunRequest.host_subagents",
+     "AgentRunRequest.tools",
+     "AgentRunRequest.workflows",
+     "Fleet.subagents",
+     "HostPrimitive.descriptor",
+     "HttpServer.handlers",
+     "McpServerDispatchRequest.prompts",
+     "McpServerDispatchRequest.resource_templates",
+     "McpServerDispatchRequest.resources",
+     "McpServerDispatchRequest.tools",
+     "McpServerRegisterRequest.descriptor",
+     "Model.tools",
+     "ModelGenerateRequest.tools",
+     "OperationResultTool.base_payload",
+     "OperationTool.base_payload",
+     "SkillsBindToolRequest.tool",
+     "Tool.base_payload",
+     "Tool.inputSchema",
+     "ToolExecutionMetadataNormalizeRequest.descriptor",
+     "ToolNamesValidateRequest.tools"
+    ],
+    "a number, flag, id or name that is any-JSON only so that Rust can refuse the wrong type": [
+     "AgentHostRunnerPrepareRequest.max_artifact_retries",
+     "AgentHostRunnerPrepareRequest.max_turns",
+     "AgentHostRunnerPrepareRequest.model_timeout_override",
+     "ApprovalResumeFinishRequest.status",
+     "ApprovalResumeInspectRequest.on_drift",
+     "DocumentIndexReadRequest.end_line",
+     "EvalArtifact.artifact_version",
+     "McpClientRequestRequest.id",
+     "McpClientResultRequest.expected_id",
+     "McpResultAction.id",
+     "McpServerCompleteResultRequest.id",
+     "McpServerCompleteToolRequest.id",
+     "McpServerErrorRequest.id",
+     "McpToolError.kind",
+     "ModelProviderNormalizeRequest.anthropic_prompt_caching",
+     "ModelProviderNormalizeRequest.store",
+     "ModelProviderNormalizeRequest.stream_options_include_usage",
+     "ModelProviderNormalizeRequest.temperature",
+     "WorkflowCallbackStepFinishRequest.status"
+    ],
+    "a rule or a profile (policy, sandbox, condition, budget): no member of it takes a credential": [
+     "Agent.data_plane_policy",
+     "Agent.delegation",
+     "AgentHostRunnerPrepareRequest.expected_artifacts",
+     "AgentRunRequest.data_plane_policy",
+     "AgentRunRequest.delegation",
+     "DataPolicySanitizeNestedRequest.opaque_paths",
+     "EnvVerifyRequest.file_hashes",
+     "EvalQualityGateRequest.policy",
+     "HostDescription.ambient_delegation",
+     "SandboxAssessRequest.capabilities",
+     "SandboxAssessRequest.profile",
+     "SandboxWasmExecuteRequest.profile",
+     "SecurityFindForgedSecretRequest.opaque_paths",
+     "SecurityMaskerUnmaskNestedHostRequest.opaque_paths",
+     "SecurityMaskerUnmaskNestedRequest.opaque_paths",
+     "WorkflowConditionBuildRequest.condition",
+     "WorkflowConditionBuildRequest.conditions"
+    ],
+    "the caller's own data (a value, an argument, a result, a record), shown as the caller wrote it: a credential in it belongs in a secret member or in SecretMasker": [
+     "A2aMessageCreateRequest.payload",
+     "A2aMessageInput.payload",
+     "AgentResumePlanRequest.snapshot",
+     "AguiEvent.data",
+     "AguiEventSseRequest.data",
+     "AguiEventValidateRequest.data",
+     "AguiStreamEmitRequest.data",
+     "ApprovalActionsIndexRequest.arguments",
+     "ApprovalResumePersistReapprovalRequest.inherited_source_data",
+     "ApprovalResumePersistReapprovalRequest.source_data",
+     "ApprovalResumeSessionSettleRequest.inherited_source_data",
+     "ApprovalResumeSessionSettleRequest.source_data",
+     "ApprovalResumeSettleRequest.inherited_source_data",
+     "ApprovalResumeSettleRequest.source_data",
+     "AsyncFleetToolActionRequest.arguments",
+     "AsyncJobFormatRequest.job",
+     "AsyncJobFormatRequest.jobs",
+     "AsyncJobsToolActionRequest.arguments",
+     "Bm25AddRequest.metadata",
+     "CaseCapture.observed",
+     "ConditionCompare.value",
+     "ContextDeleteRequest.snapshot",
+     "ContextPatchRequest.content",
+     "ContextPromptProjectionRequest.value",
+     "ContextSetRequest.value",
+     "CycleDetectorBeforeToolRequest.payload",
+     "CycleDetectorRecordRequest.payload",
+     "DataPolicyEngineUnmaskRequest.value",
+     "DataPolicyNormalizeCallbackResultRequest.result",
+     "DataPolicySanitizeNestedRequest.value",
+     "EvalAggregateRequest.results",
+     "EvalArtifactCase.expected",
+     "EvalArtifactCase.observed",
+     "EvalCaseRequest.agent_result",
+     "EvalCaseRequest.case",
+     "EvalDiffRequest.after_cases",
+     "EvalDiffRequest.before_cases",
+     "EvalFormatScoreboardRequest.suite",
+     "EvalRunFinishRequest.captures",
+     "EvalRunFinishRequest.cases",
+     "EvalRunRecordCaseRequest.agent_result",
+     "EvalRunRecordCaseRequest.case",
+     "EvalValidateCasesRequest.cases",
+     "EventDraft.payload",
+     "EventsMailboxSendRequest.payload",
+     "EventsPublishRequest.payload",
+     "EventsRecordFailureRequest.failure",
+     "EventsToolActionRequest.arguments",
+     "IdentifiedToolInvocation.arguments",
+     "McpResultAction.arguments",
+     "McpServerCompleteResultRequest.result",
+     "McpServerCompleteToolRequest.tool_result",
+     "McpServerCompleteToolRequest.tool_value",
+     "McpTransportCallToolRequest.arguments",
+     "OtelBuildSpanRequest.attributes",
+     "OtelExportPayloadRequest.spans",
+     "OtelLifecycleSpanRequest.attributes",
+     "OtelLifecycleSpanRequest.context",
+     "OtelProjectRequest.value",
+     "PermissionsCheckToolCallRequest.input_payload",
+     "PersistenceIntentUpdateRequest.result",
+     "PersistencePlanRunSpansRequest.model_usages",
+     "PersistenceSessionSaveMessageRequest.tool_calls",
+     "PersistenceSideEffectFinishRequest.result",
+     "PersistenceSideEffectPrepareRequest.intent",
+     "PersistenceSideEffectResolveStatusRequest.result",
+     "PersistenceSnapshotSaveClaimedRequest.payload",
+     "PersistenceSnapshotSaveRequest.payload",
+     "PersistenceSpanLogRequest.output",
+     "PersistenceStepSaveRequest.input",
+     "PersistenceStepSaveRequest.output",
+     "ReasoningPart.provider_data",
+     "RunnerCheckpointReconcileRequest.state",
+     "RunnerRegisters.inherited",
+     "RunnerRegisters.source",
+     "RunnerRegistersCreateRequest.inherited",
+     "RunnerRegistersCreateRequest.source",
+     "RunnerRegistersDeferRequest.value",
+     "RunnerRegistersPublishRequest.value",
+     "RunnerRegistersSetRequest.value",
+     "RunnerTranscriptAfterPersistedPrefixRequest.caller_history",
+     "RunnerTranscriptAfterPersistedPrefixRequest.persisted_session_history",
+     "RunnerTranscriptNewRunMessagesRequest.previous_history",
+     "ScratchpadMergeRequest.entries",
+     "ScratchpadNormalizeEntriesRequest.entries",
+     "ScratchpadSetRequest.value",
+     "SecurityFindForgedSecretRequest.value",
+     "SecurityMaskerUnmaskNestedHostRequest.value",
+     "SecurityMaskerUnmaskNestedRequest.value",
+     "ServerJsonBodyRequest.data",
+     "ServerNotifyWebhookRequest.action",
+     "ServerNotifyWebhookRequest.data",
+     "ServerResponsePlanRequest.action",
+     "ServerResponsePlanRequest.data",
+     "ServerSseFrameRequest.data",
+     "ServerStreamRecordRequest.data",
+     "SessionSetConfigRequest.value",
+     "SideEffectIntent.arguments",
+     "SideEffectIntent.result",
+     "SignatureParameter.default",
+     "SubagentTaskNormalizeRequest.arguments",
+     "ToolCall.arguments",
+     "ToolInvocation.arguments",
+     "ToolOperationRequestRequest.arguments",
+     "ToolOperationResultRequest.data",
+     "TransactionalSideEffectRunRequest.arguments",
+     "WorkflowCallbackStepFinishRequest.input",
+     "WorkflowCallbackStepFinishRequest.output",
+     "WorkflowCallbackStepPrepareRequest.input",
+     "WorkflowCallbackStepRunRequest.input",
+     "WorkflowConditionBuildRequest.value",
+     "WorkflowGraphRunRequest.initial_state",
+     "WorkflowGraphRunRequest.state_overrides",
+     "WorkflowReconcileClaimRequest.output",
+     "WorkflowStepCacheKeyRequest.input",
+     "WorkflowStepDecisionRequest.input",
+     "WorkflowStepDecisionRequest.stored_input",
+     "WorkflowStepDecisionRequest.stored_output",
+     "WorkflowStepInputMatchesRequest.current",
+     "WorkflowStepInputMatchesRequest.stored",
+     "WorkflowStepKeyRequest.input"
+    ]
+   },
    "secret_members": [
-    "NameValue.value"
+    "AbiValidateRequest.payload",
+    "Agent.known_secrets",
+    "Agent.mcp_servers",
+    "Agent.model_config",
+    "Agent.speculative_draft_model",
+    "Agent.subagents",
+    "AgentHostRunnerPrepareRequest.config",
+    "AgentHostRunnerPrepareRequest.config_text",
+    "AgentHostRunnerPrepareRequest.host_model_options",
+    "AgentHostRunnerPrepareRequest.model_config",
+    "AgentHostRunnerPrepareResponse.request",
+    "AgentOptionsValidateRequest.options",
+    "AgentRequestComposeRequest.planner",
+    "AgentRequestComposeRequest.request",
+    "AgentRequestComposeResponse.request",
+    "AgentRequestLayerRequest.layers",
+    "AgentRequestLayerResponse.request",
+    "AgentRunRequest.known_secrets",
+    "AgentRunRequest.mcp_servers",
+    "AgentRunRequest.model_config",
+    "AgentRunRequest.speculative_draft_model",
+    "AgentRunRequest.subagents",
+    "ApprovalResumeBeginResponse.claim_token",
+    "ApprovalResumeFinishRequest.claim_token",
+    "ApprovalResumePersistReapprovalRequest.claim_token",
+    "ApprovalResumeSaveProgressRequest.claim_token",
+    "ApprovalResumeSessionBeginResponse.claim_token",
+    "ApprovalResumeSessionStateResponse.claim_token",
+    "ApprovalResumeSettleRequest.claim_token",
+    "AsyncJobsCancelClaimedRequest.claim_token",
+    "AsyncJobsCompleteClaimedRequest.claim_token",
+    "AsyncJobsFailClaimedRequest.claim_token",
+    "AsyncJobsReleaseRequest.claim_token",
+    "AsyncJobsRenewRequest.claim_token",
+    "AsyncJobsUpdateClaimedRequest.claim_token",
+    "CallWithHandlersRequest.payload",
+    "ControlPlaneServer.admin_api_key",
+    "ControlPlaneServer.provider_api_keys",
+    "ControlPlaneStartRequest.admin_api_key",
+    "ControlPlaneStartRequest.provider_api_keys",
+    "ControlPlaneStartResult.admin_api_key",
+    "EventsDurableMailboxAckRequest.lease_token",
+    "HttpServer.auth_token",
+    "HttpServer.webhook_url",
+    "HttpServerOpenResponse.webhook_url",
+    "HttpServerOptions.auth_token",
+    "HttpServerOptions.webhook_url",
+    "MailboxClaim.lease_token",
+    "McpClient.env",
+    "McpClient.headers",
+    "McpClient.url",
+    "McpServerSpec.env",
+    "McpServerSpec.headers",
+    "McpServerSpec.url",
+    "McpTransportStartHttpRequest.headers",
+    "McpTransportStartHttpRequest.url",
+    "McpTransportStartRequest.env",
+    "McpTransportStartRequest.headers",
+    "McpTransportStartRequest.url",
+    "McpTransportStartStdioRequest.env",
+    "Model.model_config",
+    "ModelCascadeNormalizeRequest.providers",
+    "ModelCascadeNormalizeResponse.providers",
+    "ModelConfig.api_key",
+    "ModelConfig.extra_body",
+    "ModelConfig.extra_headers",
+    "ModelConfig.providers",
+    "ModelConfigRequest.api_key",
+    "ModelConfigRequest.extra_body",
+    "ModelConfigRequest.extra_headers",
+    "ModelDecideRequest.api_key",
+    "ModelDecideRequest.extra_headers",
+    "ModelGenerateRequest.model_config",
+    "ModelProvider.api_key",
+    "ModelProviderNormalizeRequest.api_key",
+    "ModelProviderNormalizeResponse.api_key",
+    "NameValue.value",
+    "OtelExporter.api_key",
+    "OtelExporter.headers",
+    "OtelExporter.secret_key",
+    "OtelExporterCreateRequest.api_key",
+    "OtelExporterCreateRequest.headers",
+    "OtelExporterCreateRequest.secret_key",
+    "OtelExporterCreateResponse.headers",
+    "OtelExporterDescribeResponse.headers",
+    "OtelResolveExporterRequest.api_key",
+    "OtelResolveExporterRequest.headers",
+    "OtelResolveExporterRequest.secret_key",
+    "OtelResolveExporterResponse.headers",
+    "PersistenceSnapshotClaimResumeRequest.claim_token",
+    "PersistenceSnapshotFinishResumeRequest.claim_token",
+    "PersistenceSnapshotSaveClaimedRequest.claim_token",
+    "RemoteAgent.api_key",
+    "RemoteAgentRunRequest.api_key",
+    "RunnerCheckpointFingerprintRequest.model_config",
+    "SandboxWasmExecuteRequest.env",
+    "SecretMasker.known_secrets",
+    "SecurityMaskerCreateRequest.known_secrets",
+    "SecurityMaskerRegisterCapabilityRequest.secret",
+    "SecurityMaskerRegisterRequest.secret",
+    "SecurityMaskerResolveResponse.secret",
+    "ServerNotifyWebhookRequest.url",
+    "ServerValidateBindRequest.webhook_url",
+    "ServerValidateBindResponse.webhook_url",
+    "ServerValidateRequestRequest.auth_token",
+    "ServerValidateRequestRequest.authorization",
+    "SessionDeleteRequest.agent",
+    "SessionHttpServerOptions.auth_token",
+    "SessionListRequest.agent",
+    "SessionLoadRequest.agent",
+    "SessionSearchRequest.agent",
+    "SessionServeAcpRequest.agent",
+    "SessionServeHttpRequest.agent",
+    "SessionStartRequest.agent",
+    "SubagentDefinition.model",
+    "SubagentDefinition.subagents",
+    "SubagentDefinitionNormalizeRequest.definition",
+    "SubagentDefinitionNormalizeResponse.definition",
+    "TraceContextParseHeadersRequest.headers",
+    "WorkflowRunStepRequest.base_payload",
+    "WorkflowRunStepRequest.input"
    ]
   },
   "json_codec": {
@@ -144894,15 +145394,19 @@
     "An unset member is not sent: a member given as the language's null (None, null, nil, undefined) is left out at any depth of a typed value, including a literal (a dict or object literal) given for a typed member (Rust treats null as omitted for every typed member). The one exception is a required member of any-JSON type (`null_sent` in api.json): it is always sent, and the language's null given for it is sent as JSON null, so scratchpad.set(key, null) stores a JSON null in every SDK. The content of an any-JSON value is sent exactly as given (a null inside it is a JSON null, an empty string an empty string).",
     "Integers are exact up to 64 bits (a number that does not fit is sent as the language's big integer text, never rounded); a number that is not an integer is a 64-bit float written in the shortest form that round-trips. Where the host's number cannot hold every integer (TypeScript, and an untyped value in Go), Rust names the kind of each number literal it decodes (`ish_ffi_union_variant`: `JsonNumber` for one literal, `JsonNumbers` for all the literals of a text in one answer); the TypeScript SDK asks once per decoded text and not at all for a text without a number.",
     "A non-finite float (NaN, Infinity, -Infinity) is written as the bare token NaN, Infinity or -Infinity so that Rust refuses it with invalid_argument and its own message; the SDK never refuses it itself.",
+    "A number larger in magnitude than any 64-bit float (1e400, or an integer of that size) is sent as it is written and Rust refuses it with invalid_argument. One that Rust would answer, or that a host function answers, is Rust's decode_failed. One a model wrote in the arguments of a tool call follows `tool_errors`, as any argument a tool cannot take: the tool is not called and the model is told, or the run fails under `raise`; the run's events and answer show that number as a text (\"1e+400\"). The SDK never checks a number's range itself.",
     "A plain text member (`empty_unset` in api.json: a text member whose empty string has no meaning of its own) is not set while it holds the empty string: the empty string given for it is not sent, at any depth of a typed value, in all six SDKs (Go and Rust hold such a member as a plain string whose zero value is left out; the others leave out the empty string like the language's null). So an empty text option of a call never replaces the value the class holds. A text member that can be sent empty is rendered optional, not plain.",
-    "Only JSON values are sent. Bytes are sent as their base64 text (standard alphabet, with padding), in a typed bytes member and inside an any-JSON value alike. A date or time value (datetime, Date, time.Time, DateTime, DateTimeOffset, DateOnly, TimeOnly, java.util.Date, Calendar, java.time values) has no JSON form: giving one fails the call with encode_failed and nothing is sent; the caller sends the text it chose. (The Rust SDK's any-JSON value is a JSON value by type, so neither case arises there.)",
+    "Only JSON values are sent. Bytes are sent as their base64 text (standard alphabet, with padding), in a typed bytes member and inside an any-JSON value alike (in Go bytes are a slice; an array of bytes, `[N]byte`, is a list of numbers, as encoding/json writes it). A date or time value (datetime, Date, time.Time, DateTime, DateTimeOffset, DateOnly, TimeOnly, java.util.Date, Calendar, java.time values) has no JSON form: giving one fails the call with encode_failed and nothing is sent; the caller sends the text it chose. (The Rust SDK's any-JSON value is a JSON value by type, so neither case arises there.)",
     "A bytes member is read from the base64 text of its bytes only: the standard alphabet, its padding, no white space or line break, unused bits zero (the text is what encoding the bytes gives). Any other text is decode_failed in all six SDKs.",
     "A float stays a float and an integer an integer: a typed float member whose value is whole is written with its fraction part (150.0), and so is a float inside an any-JSON value where the language tells a float from an integer (Python, Go, C#, Java, Rust). No SDK turns a whole float into an integer for a member Rust reads as an integer: Rust refuses it with invalid_argument. A TypeScript number does not say which it is, so inside an any-JSON value a whole number is written as an integer; for typed float members the TypeScript SDK asks Rust for the kind of each literal (`ish_ffi_union_variant(\"JsonNumbers\", ..)`), once for all the typed floats of a value.",
     "A value the codec cannot encode (an unserialisable handler result, a cyclic value, a date) fails the call with encode_failed, the host library's own error as its cause where it has one; nothing is sent.",
+    "A value nested deeper than `max_depth` containers (lists, maps and typed values) fails the call with encode_failed in all six SDKs and nothing is sent: a value that refers to itself ends there, and no stack overflows. Rust reads no request deeper than `read_depth` levels (invalid_argument), so the SDK refuses none that Rust would take. Both numbers are the core's (`json_depth` in operation-schemas.json). Nothing the SDK decodes nests deeper than Rust writes; a JSON value that a Rust program builds itself, tens of thousands of levels deep, can overflow the stack when serde_json drops it, which no SDK can prevent.",
     "Decoding is strict about syntax and lenient about members: an unknown member of a response is kept (open structs keep it in `extra`) or ignored, never an error; an unknown enum value is a valid value.",
     "Responses are decoded verbatim; the SDK computes nothing from them.",
     "Enums are open string-backed value types: any string is carried to Rust, which validates."
-   ]
+   ],
+   "max_depth": 200,
+   "read_depth": 127
   },
   "envelope": {
    "description": "ish_ffi_call(operation, payload) answers {\"ok\": true, \"data\": <response>} or {\"ok\": false, \"error\": <message>, \"code\": <code>, \"details\": <object>}. A null native answer is the error 'native call returned NULL' (no code). The SDK maps a failure to the typed error of its code (error-codes.json), with Rust's message verbatim; an unknown code maps to the base error.",
@@ -145478,13 +145982,13 @@
     },
     {
      "name": "environment_drive_relative_is_refused",
-     "environment": "C:ish_core.dll",
-     "outcome": "not_found:C:ish_core.dll"
+     "environment": "{drive_relative}",
+     "outcome": "not_found:{drive_relative}"
     },
     {
      "name": "environment_rooted_without_drive_is_refused",
-     "environment": "\\ish\\ish_core.dll",
-     "outcome": "not_found:\\ish\\ish_core.dll"
+     "environment": "{rooted}",
+     "outcome": "not_found:{rooted}"
     },
     {
      "name": "environment_missing",

@@ -274,7 +274,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
             extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
-        out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
+        reflected = '\t"reflect"\n' if public else ""
+        out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n{reflected}\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
             if self.is_public(name) != public:
                 continue
@@ -286,6 +287,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
+            out.append("func init() { core.PairType = reflect.TypeFor[NameValue]() }\n\n")
             out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"
@@ -530,10 +532,11 @@ def unnamed_results(source: str) -> str:
 def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description, header_text)
     mask = str(description["runtime"]["session"]["blocking_call_mask"])
+    depth = str(description["runtime"]["json_codec"]["max_depth"])
     files = {
         "go.mod": e.go_mod(),
-        "internal/wire/wire.go": BANNER + "\n" + (HERE / "go" / "wire.go.txt").read_text(encoding="utf-8"),
-        "internal/core/core.go": BANNER + "\n" + (HERE / "go" / "core.go.txt").read_text(encoding="utf-8").replace("%%BLOCKING_MASK%%", mask),
+        "internal/wire/wire.go": BANNER + "\n" + (HERE / "go" / "wire.go.txt").read_text(encoding="utf-8").replace("%%MAX_DEPTH%%", depth),
+        "internal/core/core.go": BANNER + "\n" + (HERE / "go" / "core.go.txt").read_text(encoding="utf-8").replace("%%BLOCKING_MASK%%", mask).replace("%%REDACTED%%", description["runtime"]["debug_text"]["placeholder"]),
         "internal/core/host_errors.go": host_errors_go(description),
         "ish/errors/errors.go": errors_go(description),
         "internal/core/ops.go": ops_go(description),
