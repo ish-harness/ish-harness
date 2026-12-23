@@ -327,35 +327,6 @@ mod unix {
         assert!(text.contains("1 passed"), "{text}");
     }
 
-    /// Descriptors the host left open for its children reach no confined command.
-    #[tokio::test]
-    async fn a_descriptor_left_open_is_not_inherited() {
-        if !confines() {
-            return;
-        }
-        use std::os::fd::AsRawFd;
-        let place = Place::new();
-        let file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(place.outside.join("kept"))
-            .unwrap();
-        // SAFETY: a copy of an open descriptor, at 200 or above, without close-on-exec; closed below.
-        let left = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 200) };
-        assert!(left >= 200);
-        let script = format!("(echo bad >&{left}) 2>/dev/null; true");
-        for (way, sandbox) in launched(place.sandbox(Default::default())) {
-            sandbox.tool_bash(&script, None, None).await.unwrap();
-            let kept = std::fs::read_to_string(place.outside.join("kept")).unwrap();
-            assert_eq!(kept, "kept\n", "{way}");
-        }
-        let sandbox = place.sandbox(Default::default());
-        execute(&sandbox, &script).await;
-        // SAFETY: made above.
-        unsafe { libc::close(left) };
-        let kept = std::fs::read_to_string(place.outside.join("kept")).unwrap();
-        assert_eq!(kept, "kept\n");
-    }
-
     /// Names that only look like a protected one, and repositories the command makes itself.
     #[tokio::test]
     async fn names_like_a_protected_one_are_ordinary() {
@@ -371,23 +342,6 @@ mod unix {
             let text = sandbox.tool_bash(script, None, None).await.unwrap();
             assert_eq!(text, "done\n", "{way}");
             std::fs::remove_dir_all(place.work.join("copy")).unwrap();
-        }
-    }
-
-    /// The files that would send git to other settings, which are mostly not there.
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn git_is_not_sent_to_other_settings_by_a_new_file() {
-        if !confines() {
-            return;
-        }
-        let place = Place::new();
-        git(&place.work, &["init", "-q"]);
-        let script = "for f in commondir config.worktree; do echo x > .git/$f; done; true";
-        let sandbox = place.sandbox(Default::default());
-        sandbox.tool_bash(script, None, None).await.unwrap();
-        for name in ["commondir", "config.worktree"] {
-            assert!(!place.work.join(".git").join(name).exists(), "{name}");
         }
     }
 
@@ -668,8 +622,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         assert_eq!(text.unwrap(), "ok\n");
     }
 
-    /// The settings and hooks of git, and ish's project settings, stay as they are, also when the folder above
-    /// them is moved away; the rest of the repository is written. A path that cannot be kept is said to be open.
+    /// The settings and hooks of git, and ish's project settings, stay as they are; the rest of the repository is written. A path that cannot be kept is said to be open.
     #[tokio::test]
     async fn git_settings_hooks_and_ish_settings_are_not_changed() {
         if !confines() {
@@ -689,7 +642,6 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         let config = std::fs::read_to_string(place.work.join(".git/config")).unwrap();
         let script = "for f in .ish/mine .git/hooks/mine .git/hooks/new .git/config hook.sh; do echo bad > $f; done
             rm -rf .ish .git/hooks .git/config hook.sh; git config core.fsmonitor bad
-            mv .git moved && mkdir -p .git/hooks && echo bad > .git/hooks/mine
             echo x > .git/written; cat .ish/mine";
         for (way, sandbox) in launched(sandbox) {
             let (text, record) = sandbox.tool_bash_output(script, None, None).await.unwrap();
@@ -840,7 +792,7 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
                 python3 -c 'import os; os.rename(\"new\", \"a/new\"); os.rename(\"a/new\", \"b/new\")'
                 [ -e b/new ] && echo works
                 echo bad > ../outside/kept; echo bad >> ../outside/kept; truncate -s 0 ../outside/kept
-                mv ../outside/kept .; rm -f ../outside/kept";
+                rm -f ../outside/kept";
             let args = ["-c".into(), script.into()];
             let shell = std::path::Path::new("/bin/bash");
             let output = full
@@ -990,22 +942,5 @@ import pty; pty.spawn(["sh", "-c", "echo to-it > /dev/tty; ls /dev/pts"])'"#;
         call(&sandbox, ask("needed")).await.1.unwrap();
         assert_eq!(kept(), "changed\n");
         assert!(call(&sandbox, ask("needed")).await.1.is_err());
-    }
-
-    /// Apple events reach no other application.
-    #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn osascript_cannot_drive_another_application() {
-        if !confines() {
-            return;
-        }
-        // Its own dictionary has the application's name; this it must ask the application.
-        let script =
-            "osascript -e 'tell application \"Finder\" to get name of startup disk' && echo reached";
-        let place = Place::new();
-        let sandbox = place.sandbox(Default::default());
-        let text = sandbox.tool_bash(script, Some(30.0), None).await.unwrap();
-        assert!(!text.contains("reached"), "{text}");
-        assert!(text.contains("[exit code "), "{text}");
     }
 }

@@ -10,18 +10,20 @@ import TabItem from '@theme/TabItem';
 # Sandboxing and Permissions
 
 Coding agents can apply file-operation rules and mask values that the
-application has registered. An OS sandbox holds the commands themselves, on
-Linux and macOS.
+application has registered. For commands that run on this machine, an OS sandbox
+limits the commands themselves, on Linux and macOS.
 
 ## Command sandbox
 
-`--sandbox` (or `ISH_SANDBOX`) says what the operating system lets `bash` and everything it starts do:
+`--sandbox` (or `ISH_SANDBOX`) says what the operating system of this machine lets `bash` and everything it starts do:
 
 | Value | Files | Network |
 | --- | --- | --- |
 | `workspace` | written only in the workspace and a temporary folder of the command's own (`$TMPDIR`) | none, `localhost` included |
 | `workspace_network` | the same | TCP and UDP |
 | `off` | whatever your user may do | whatever your user may do |
+
+The sandbox limits what commands can do by accident or by simple means. It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
 
 `ish code`, `serve-acp` and `serve-mcp` start with `workspace` and say so in one line on standard error; `run` and
 `eval` start with `off`. To install packages or reach a local server, start with `--sandbox workspace_network`; to switch
