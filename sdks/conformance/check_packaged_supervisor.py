@@ -13,7 +13,7 @@ The packages are built from a snapshot of this tree as verify_siblings.py builds
 --library names the built libish_core the first five carry (default: build it here, in <work>/target; target/ of this tree is never written).
 
 Each consumer is one small program over the public surface: a Sandbox, an Agent on it whose model is a scripted endpoint on 127.0.0.1, and a
-session whose one turn calls the `bash` tool with a background `sleep`. (Sandbox.execute is not used: it does not start a supervisor.) ISH_NATIVE_LIBRARY
+session whose one turn calls the `bash` tool with a background `sleep`. After the session is closed the consumer calls Sandbox.execute with the same background `sleep`: it must run below a supervisor until the\nsandbox is closed, and end with it. ISH_NATIVE_LIBRARY
 and every other ISH_ variable but ISH_CACHE_DIR, an empty folder of the run, are unset. Every consumer runs twice:
   A  as installed: the supervisor must run from its memory file.
   B  under a seccomp filter that refuses memfd_create with EPERM, installed by this script's --exec-without-memfd mode, which first shows the refusal
@@ -271,6 +271,9 @@ for job in session.jobs():
 print("READY", flush=True)
 sys.stdin.readline()
 session.close()
+print("SHELL", " ".join(sandbox.execute(sys.argv[3]).split()), flush=True)
+print("EXECUTED", flush=True)
+sys.stdin.readline()
 sandbox.close()
 print("CLOSED", flush=True)
 sys.stdin.readline()
@@ -291,6 +294,9 @@ for (const job of session.jobs()) console.log("JOB", String(job.pid), job.state,
 console.log("READY");
 await lines.next();
 session.close();
+console.log("SHELL", sandbox.execute(process.argv[4]).trim().replace(/\\s+/g, " "));
+console.log("EXECUTED");
+await lines.next();
 sandbox.close();
 console.log("CLOSED");
 await lines.next();
@@ -333,6 +339,9 @@ func main() {
 	if err := session.Close(); err != nil {
 		panic(err)
 	}
+	fmt.Println("SHELL", strings.Join(strings.Fields(must(sandbox.Execute(os.Args[3]))), " "))
+	fmt.Println("EXECUTED")
+	must(input.ReadString('\\n'))
 	if err := sandbox.Close(); err != nil {
 		panic(err)
 	}
@@ -354,6 +363,9 @@ foreach (var job in session.Jobs()) Console.WriteLine($"JOB {job.Pid} {job.State
 Console.WriteLine("READY");
 Console.ReadLine();
 session.Close();
+Console.WriteLine("SHELL " + string.Join(" ", sandbox.Execute(args[2]).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+Console.WriteLine("EXECUTED");
+Console.ReadLine();
 sandbox.Close();
 Console.WriteLine("CLOSED");
 Console.ReadLine();
@@ -380,6 +392,9 @@ public final class Consumer {
     System.out.println("READY");
     input.readLine();
     session.close();
+    System.out.println("SHELL " + sandbox.execute(args[2]).strip().replaceAll("\\\\s+", " "));
+    System.out.println("EXECUTED");
+    input.readLine();
     sandbox.close();
     System.out.println("CLOSED");
     input.readLine();
@@ -410,6 +425,9 @@ fn main() -> Result<(), Error> {
     println!("READY");
     wait();
     session.close()?;
+    println!("SHELL {}", sandbox.execute(args[3].as_str())?.split_whitespace().collect::<Vec<_>>().join(" "));
+    println!("EXECUTED");
+    wait();
     sandbox.close()?;
     println!("CLOSED");
     wait();
@@ -665,6 +683,32 @@ def seccomp_mode(pid: int) -> str:
     return next(line.split()[1] for line in status.splitlines() if line.startswith("Seccomp:"))
 
 
+def wait_until_ended(entries: list[Process], after: str) -> None:
+    deadline = time.monotonic() + END_TIMEOUT
+    while left := [entry for entry in entries if alive(entry)]:
+        if time.monotonic() > deadline:
+            raise CheckError(f"still running {END_TIMEOUT} s after {after}: {[(p.pid, p.exe) for p in left]}")
+        time.sleep(0.05)
+
+
+def sleeping_below(consumer: int) -> list[Process]:
+    """The processes of the job's command that the consumer is an ancestor of."""
+    wanted = "".join(f"{word}\0" for word in SLEEP).encode()
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:  # the command line first: the program of another user's process cannot be read
+            if (Path("/proc") / name / "cmdline").read_bytes() != wanted:
+                continue
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        entry = process(int(name))
+        if entry is not None and any(above.pid == consumer for above in ancestors(entry.pid)):
+            found.append(entry)
+    return found
+
+
 def prove(ctx, sdk: str, proof: str, consumer: Consumer, base_url: str, broken: str | None) -> str:
     """Run one consumer and check it; returns the evidence. Raises CheckError with the first thing that is wrong."""
     run = ctx.work / "runs" / f"{sdk}-{proof}"
@@ -672,7 +716,7 @@ def prove(ctx, sdk: str, proof: str, consumer: Consumer, base_url: str, broken: 
     workspace, cache = run / "workspace", run / "cache"
     workspace.mkdir(parents=True)
     cache.mkdir()
-    command = [*consumer.command, base_url, str(workspace)]
+    command = [*consumer.command, base_url, str(workspace), COMMAND]
     filtered = proof == "B" and broken != "filter"
     if filtered:
         command = [sys.executable, str(Path(__file__).resolve()), "--exec-without-memfd", *command]
@@ -696,12 +740,18 @@ def prove(ctx, sdk: str, proof: str, consumer: Consumer, base_url: str, broken: 
         library = check_library(mapped_libraries(Path(f"/proc/{talk.child.pid}/maps").read_text()),
                                 [Path(folder.format(cache=cache)) for folder in consumer.library], sha256(ctx.lib))
         talk.go_on()
+        output = talk.until("EXECUTED")
+        if output != ["SHELL started [exit_code: 0]"]:
+            raise CheckError(f"Sandbox.execute gave {output}, not 'started' with exit code 0")
+        wait_until_ended(started, "the session's close")
+        executed = [entry for entry in sleeping_below(talk.child.pid) if entry.pid != job.pid]
+        if len(executed) != 1:
+            raise CheckError(f"expected the one job Sandbox.execute left running, found {[p.pid for p in executed]}")
+        second = supervisor_above(ancestors(executed[0].pid), talk.child.pid)
+        check_source(second.exe, proof, cache)
+        talk.go_on()
         talk.until("CLOSED")
-        deadline = time.monotonic() + END_TIMEOUT
-        while left := [entry for entry in started if alive(entry)]:
-            if time.monotonic() > deadline:
-                raise CheckError(f"still running {END_TIMEOUT} s after the close: {[(p.pid, p.exe) for p in left]}")
-            time.sleep(0.05)
+        wait_until_ended([executed[0], second], "the sandbox's close")
         if talk.child.poll() is not None:
             raise CheckError("the consumer ended before the job was seen to end, so the close proves nothing")
         talk.go_on()

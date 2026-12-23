@@ -417,7 +417,11 @@ def core_event(meta, update, options=None, outcome=None):
     elif kind == "plan":
         payload = {"entries": update["entries"]}
     elif kind == "mode_changed":
-        payload = {"mode": update["currentModeId"]}
+        payload = {"mode": update["currentModeId"], **extra}
+    elif kind == "usage":  # the whole payload rides in `extra`; the standard members have to say the same
+        payload = extra["payload"]
+        if (update["used"], update["size"]) != (payload["context_used"], payload["context_window"]):
+            raise AssertionError(f"usage_update says {update}, the event {payload}")
     elif kind == "turn_start":  # of a replay
         payload = {"prompt": [update["content"]]}
     elif kind == "permission_requested":
