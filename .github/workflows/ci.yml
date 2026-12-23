@@ -658,6 +658,11 @@ jobs:
           python3 sdks/generator/check_template_decisions.py
           python3 sdks/generator/api_lock.py
           python3 sdks/conformance/check_sdk_feature_parity.py
+          python3 sdks/conformance/check_sdk_signature_parity.py
+          python3 sdks/conformance/check_design_surface.py
+          python3 sdks/conformance/check_conformance_coverage.py
+          python3 sdks/conformance/public_api_inventory.py --check
+          python3 sdks/conformance/rust_public_api_inventory.py --check
           python3 sdks/conformance/generated_sdks.py
       - name: Test cross-SDK API inventory and mapping gates
         if: matrix.platform == 'linux-x86_64'
