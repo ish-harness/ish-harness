@@ -433,6 +433,7 @@ impl SessionFactory for AcpFactory {
             value_type: "bool".into(),
             value: json!(false),
             allowed_values: vec![json!(true), json!(false)],
+            category: None,
         });
         options
     }

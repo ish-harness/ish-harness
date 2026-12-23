@@ -84,6 +84,8 @@ cat ./task.md | ./target/release/ish code run --task-file - --workspace . --mode
 | `eval` | Run a JSONL task set |
 | `serve-acp` | ACP over stdio (the engine's ACP server: modes, config options, cancel, `session/load`, permission requests in `ask` mode); sessions are stored in `<config dir>/sessions.db` with `--config-dir`, else in `ish/sessions.db` under the platform's per-user data folder |
 | `serve-mcp` | MCP stdio server |
+| `login` / `logout` | Stores or removes the provider's API key ([Sign in](#sign-in)) |
+| `status` | Provider, model and where the API key comes from (never the key) |
 | `settings` | Prints the harness settings record of an invocation (`--format json`, the same options as `run`) |
 
 Interactive commands: `/help`, `/status`, `/clear`, `/compact`, `/undo`,
@@ -179,6 +181,35 @@ exit statuses.
 - `OPENAI_BASE_URL` (or `AZURE_AI_ENDPOINT`) selects an OpenAI-compatible endpoint, including
   Azure-compatible services.
 - `OPENAI_API_KEY` or `AZURE_AI_KEY` holds the key (`--api-key-env NAME` names another variable).
+- `--models ID[,ID]` (repeatable) or `ISH_MODELS` names more models of the same provider that an ACP
+  session can be switched to.
+
+- For HTTPS the `ish` binary trusts its built-in root certificates and the system's. `SSL_CERT_FILE` (a PEM file) or
+  `SSL_CERT_DIR` names other ones to trust in place of the system's, such as a company proxy's.
+
+### Sign in
+
+`ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and
+stores it; nothing is called. `ish code logout` removes the stored key of the configured provider, and `ish code status`
+says which key a run uses and which keys the file holds.
+
+The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
+folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every
+system. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
+that names you alone on Windows. A command that runs as your user without a sandbox can read it too. A Keychain or
+Credential Manager that is locked or refuses is an error, not a reason to use the file.
+
+A stored key belongs to its provider and the address it was entered for (`--base-url`): with another address it is not
+used, and `login` asks for that one's key. The key comes from the flag's variable (`--api-key-env`), else from the
+provider's variable, else from the store. The stored key is kept out of the environment of every command and MCP server
+ish starts.
+
+### Stored sessions
+
+ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
+The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`. An ACP client deletes a session with
+`session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
+folders `sessions.db.open/` and `sessions.db.mcp/`.
 
 ### Benchmarking
 

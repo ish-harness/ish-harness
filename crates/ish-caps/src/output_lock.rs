@@ -11,7 +11,7 @@
 //!
 //! The sweep ([`sweep_once`]) looks only at the folders a sandbox names for itself (32 hex digits). The folder of
 //! a session is kept until the session is deleted, however long no process uses it.
-//! (Stored MCP results have a folder of their own, kept for 30 days: `mcp::model_output`.)
+//! (Stored MCP results have a folder of their own, a session's kept as long: `mcp::model_output`.)
 
 use std::fs::{self, File, OpenOptions};
 use std::io;

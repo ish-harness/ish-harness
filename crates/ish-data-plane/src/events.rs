@@ -673,9 +673,49 @@ pub struct ConfigOption {
     /// Allowed values for an `enum` option.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_values: Vec<Value>,
+    /// What the option is about, for a client that places it: `model` or `thought_level`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
 }
 
+/// The values of the `effort` option every session has. They do not depend on the model: the
+/// model layer maps a level a model does not take to its nearest.
+const EFFORTS: [&str; 9] = [
+    "default", "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
+];
+
 impl ConfigOption {
+    /// The `model` option: one of `models`, or with none given any text.
+    pub fn model(description: impl Into<String>, current: &str, models: Vec<Value>) -> Self {
+        Self {
+            key: "model".into(),
+            name: "Model".into(),
+            description: description.into(),
+            value_type: if models.is_empty() { "string" } else { "enum" }.into(),
+            value: json!(current),
+            allowed_values: models,
+            category: Some("model".into()),
+        }
+    }
+
+    /// The `effort` option. `default` leaves the model's own. Some APIs take any word, so a
+    /// configured `current` that is not among the values is added to them.
+    pub fn effort(current: &str) -> Self {
+        let mut allowed_values: Vec<Value> = EFFORTS.iter().map(|value| json!(value)).collect();
+        if !EFFORTS.contains(&current) {
+            allowed_values.push(json!(current));
+        }
+        Self {
+            key: "effort".into(),
+            name: "Reasoning effort".into(),
+            description: "How much the model reasons before it answers.".into(),
+            value_type: "enum".into(),
+            value: json!(current),
+            allowed_values,
+            category: Some("thought_level".into()),
+        }
+    }
+
     /// Check `value` against this option's type and allowed values.
     pub fn validate(&self, value: &Value) -> Result<(), UiError> {
         let ok = match self.value_type.as_str() {
@@ -1033,6 +1073,7 @@ mod tests {
             value_type: "enum".into(),
             value: json!("low"),
             allowed_values: vec![json!("low"), json!("high")],
+            category: None,
         };
         assert!(option.validate(&json!("high")).is_ok());
         assert_eq!(

@@ -83,7 +83,7 @@ pub struct SessionState {
     #[serde(default)]
     pub context_archives: BTreeMap<String, String>,
     /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
-    /// prunes only its own agent's sessions.
+    /// lists only its own agent's sessions to an ACP client.
     #[serde(default)]
     pub agent_name: Option<String>,
     /// The config options the client set at run time (`set_config`): their values outlive a load
@@ -203,11 +203,16 @@ pub struct SessionStore {
 
 /// `<platform data dir>/ish/sessions.db`.
 pub fn default_store_path() -> PathBuf {
-    platform_data_dir().join("ish").join("sessions.db")
+    default_store_path_in(&|name| std::env::var_os(name))
 }
 
-fn platform_data_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+/// [`default_store_path`] of the environment `env` reads.
+pub fn default_store_path_in(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    platform_data_dir(env).join("ish").join("sessions.db")
+}
+
+fn platform_data_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    let home = env("HOME").map(PathBuf::from);
     if cfg!(target_os = "macos") {
         return home
             .unwrap_or_default()
@@ -215,16 +220,16 @@ fn platform_data_dir() -> PathBuf {
             .join("Application Support");
     }
     if cfg!(windows) {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
+        if let Some(appdata) = env("APPDATA") {
             return PathBuf::from(appdata);
         }
-        return std::env::var_os("USERPROFILE")
+        return env("USERPROFILE")
             .map(PathBuf::from)
             .unwrap_or_default()
             .join("AppData")
             .join("Roaming");
     }
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+    if let Some(xdg) = env("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(xdg);
     }
     home.unwrap_or_default().join(".local").join("share")
@@ -666,18 +671,8 @@ impl SessionStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    /// The sessions agent `owner` made, the most recently used first: `(id, updated_ms)`.
-    pub fn owned_by(&self, owner: &str) -> Result<Vec<(String, i64)>, StoreError> {
-        let conn = self.conn.lock();
-        let mut statement = conn.prepare(
-            "SELECT id, updated_ms FROM ui_sessions WHERE json_extract(state_json, '$.agent_name') = ?1 ORDER BY updated_ms DESC, id",
-        )?;
-        let rows = statement.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<Result<Vec<_>, _>>()?)
-    }
-
-    /// The sessions agent `owner` made that have a working folder, the most recently used first
-    /// (the order of [`Self::owned_by`]): `(id, updated_ms, folder, title)`.
+    /// The sessions agent `owner` made that have a working folder, the most recently used first:
+    /// `(id, updated_ms, folder, title)`.
     pub(crate) fn listed(&self, owner: &str) -> Result<Vec<ListedSession>, StoreError> {
         let conn = self.conn.lock();
         let mut statement = conn.prepare(

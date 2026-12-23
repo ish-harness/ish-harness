@@ -3,7 +3,9 @@ pub mod agent;
 pub mod atif;
 pub mod cli;
 pub mod config;
+pub mod credentials;
 pub mod headless;
+mod login;
 pub mod model;
 pub mod settings;
 #[cfg(test)]

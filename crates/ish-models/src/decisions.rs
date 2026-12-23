@@ -122,7 +122,8 @@ pub struct DecisionsClient {
     pub temperature: Option<f64>,
     pub anthropic_version: String,
     pub extra_headers: HeaderMap,
-    pub client: Client,
+    /// The error is a configuration error of every call.
+    pub client: Result<Client, String>,
     /// Connect timeout and retry backoff settings (`model.decide` fields).
     pub transport: TransportOptions,
     /// What the reply of a failed call was billed.
@@ -283,6 +284,9 @@ impl DecisionsClient {
     ) -> Result<DecisionResponse, String> {
         validate_questions(questions)?;
         if let Some(error) = crate::config::base_url_error(&self.base_url) {
+            return Err(format!("ModelConfigurationError: {error}"));
+        }
+        if let Err(error) = &self.client {
             return Err(format!("ModelConfigurationError: {error}"));
         }
         let start = std::time::Instant::now();
@@ -1070,6 +1074,8 @@ impl DecisionsClient {
         let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
         let request = self
             .client
+            .as_ref()
+            .map_err(String::clone)?
             .post(url)
             .headers(headers)
             .body(body)

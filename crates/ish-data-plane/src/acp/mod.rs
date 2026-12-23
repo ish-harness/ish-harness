@@ -19,6 +19,9 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub mod method {
     pub const INITIALIZE: &str = "initialize";
     pub const AUTHENTICATE: &str = "authenticate";
+    pub const AUTH_STATUS: &str = "auth/status";
+    pub const AUTH_STATUS_UPDATE: &str = "auth/status_update";
+    pub const LOGOUT: &str = "logout";
     pub const SESSION_NEW: &str = "session/new";
     pub const SESSION_LOAD: &str = "session/load";
     pub const SESSION_PROMPT: &str = "session/prompt";

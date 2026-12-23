@@ -9,7 +9,8 @@
 
 use crate::agent::CodingAgent;
 use crate::cli::{Options, VERSION};
-use crate::config::RunSettings;
+use crate::config::{KeySource, RunSettings};
+use crate::credentials::Place as Stored;
 use ish_data_plane::crypto::hash_sha256;
 use ish_engine::presets::{
     resolved_configuration, Preset, ToolToggles, CODING_TOOLS, READ_ONLY_TOOLS,
@@ -65,6 +66,18 @@ struct Entry {
     name: &'static str,
     value: Value,
     places: Vec<Place>,
+}
+
+/// Where the provider key comes from, never the key.
+fn key_source(source: Option<&KeySource>) -> Value {
+    match source {
+        None => Value::Null,
+        Some(KeySource::Variable(name)) => json!({"kind": "variable", "name": name}),
+        Some(KeySource::Stored(Stored::System(name))) => json!({"kind": "system", "name": name}),
+        Some(KeySource::Stored(Stored::File(path))) => {
+            json!({"kind": "file", "path": path.display().to_string()})
+        }
+    }
 }
 
 fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry> {
@@ -129,6 +142,16 @@ fn entries(options: &Options, s: &RunSettings, agent: &CodingAgent) -> Vec<Entry
             name: "effort",
             value: json!(s.effort),
             places: own(CODE_CONFIG, "ish-setting: effort"),
+        },
+        Entry {
+            name: "models",
+            value: json!(s.models),
+            places: own(CODE_CONFIG, "ish-setting: models"),
+        },
+        Entry {
+            name: "key_source",
+            value: key_source(s.key_source.as_ref()),
+            places: own(CODE_CONFIG, "ish-setting: key_source"),
         },
         Entry {
             name: "temperature",

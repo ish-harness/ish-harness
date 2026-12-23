@@ -1062,6 +1062,7 @@ index.types: ConditionalBranch.when: Condition
 index.types: ConditionalEdges.branches: ConditionalBranch[]
 index.types: ConditionalEdges.default: string
 index.types: ConfigOption.allowed_values?: unknown[]
+index.types: ConfigOption.category?: string
 index.types: ConfigOption.description?: string
 index.types: ConfigOption.key: string
 index.types: ConfigOption.name: string
@@ -5394,6 +5395,7 @@ index: A2aRouter.unregisterEndpoint(name: string): boolean
 index: A2aRouter.unregisterEndpointAsync(name: string): Promise<boolean>
 index: A2aRouterOptions.max_bytes?: number | bigint
 index: A2aRouterOptions.max_messages?: number | bigint
+index: Agent.[INSPECT](): object
 index: Agent.artifact_barrier?: boolean
 index: Agent.async_model_handler?: (request: HostModelRequest, chunks: ModelChunks) => Promise<ModelResponse>
 index: Agent.blob_table?: BlobTable
@@ -5736,6 +5738,7 @@ index: ContextOptions.persistence?: Persistence
 index: ContextOptions.storage_dir?: string
 index: ControlPlaneServer.[HANDLE](): string
 index: ControlPlaneServer.[HANDLE_ASYNC](): Promise<string>
+index: ControlPlaneServer.[INSPECT](): object
 index: ControlPlaneServer.[Symbol.asyncDispose](): Promise<void>
 index: ControlPlaneServer.[Symbol.dispose](): void
 index: ControlPlaneServer.close(): void
@@ -5924,6 +5927,7 @@ index: Fleet.launchAsync(subagentName: string, prompt: string): Promise<AsyncFle
 index: Fleet.list(): AsyncJob[]
 index: Fleet.listAsync(): Promise<AsyncJob[]>
 index: Fleet.readonly [CELL]: HandleCell
+index: Fleet.warnings(): Warning[] | undefined
 index: FleetOptions.db_path?: string
 index: FleetOptions.max_concurrency?: number | bigint
 index: FleetOptions.sqlite_synchronous?: string
@@ -5969,6 +5973,7 @@ index: GuardrailOptions.blocked_keywords?: string[]
 index: GuardrailOptions.denied_commands?: string[]
 index: HttpServer.[HANDLE](): string
 index: HttpServer.[HANDLE_ASYNC](): Promise<string>
+index: HttpServer.[INSPECT](): object
 index: HttpServer.[Symbol.asyncDispose](): Promise<void>
 index: HttpServer.[Symbol.dispose](): void
 index: HttpServer.address(): HttpServerAddressResponse
@@ -6026,6 +6031,7 @@ index: MailboxOptions.sqlite_synchronous?: string
 index: MailboxOptions.tenant_id?: string
 index: McpClient.[HANDLE](): string
 index: McpClient.[HANDLE_ASYNC](): Promise<string>
+index: McpClient.[INSPECT](): object
 index: McpClient.[Symbol.asyncDispose](): Promise<void>
 index: McpClient.[Symbol.dispose](): void
 index: McpClient.callTool(name: string, options?: McpClientCallToolOptions): McpTransportCallToolResponse
@@ -6180,6 +6186,7 @@ index: ObjectTable.textAsync(reference: string): Promise<string | undefined>
 index: ObjectTableOptions.capacity_bytes?: number | bigint
 index: OtelExporter.[HANDLE](): string
 index: OtelExporter.[HANDLE_ASYNC](): Promise<string>
+index: OtelExporter.[INSPECT](): object
 index: OtelExporter.[Symbol.asyncDispose](): Promise<void>
 index: OtelExporter.[Symbol.dispose](): void
 index: OtelExporter.close(): void
@@ -6314,6 +6321,7 @@ index: ProviderKind.readonly ANTHROPIC: "anthropic"
 index: ProviderKind.readonly GEMINI: "gemini"
 index: ProviderKind.readonly OPENAI_CHAT: "openai_chat"
 index: ProviderKind.readonly OPENAI_RESPONSES: "openai_responses"
+index: RemoteAgent.[INSPECT](): object
 index: RemoteAgent.[Symbol.asyncDispose](): Promise<void>
 index: RemoteAgent.[Symbol.dispose](): void
 index: RemoteAgent.api_key?: string
@@ -6332,6 +6340,7 @@ index: Sandbox.assessProfile(profile: unknown, capabilities: unknown): SandboxAs
 index: Sandbox.assessProfileAsync(profile: unknown, capabilities: unknown): Promise<SandboxAssessResponse>
 index: Sandbox.close(): void
 index: Sandbox.closeAsync(): Promise<void>
+index: Sandbox.close_warnings(): Warning[] | undefined
 index: Sandbox.constructor(options?: SandboxOptions)
 index: Sandbox.delete(path: string, options?: SandboxDeleteOptions): string
 index: Sandbox.deleteAsync(path: string, options?: SandboxDeleteOptions): Promise<string>
@@ -6392,6 +6401,7 @@ index: Scratchpad.setAsync(key: string, value: unknown, options?: ScratchpadSetO
 index: ScratchpadOptions.node_id?: string
 index: SecretMasker.[HANDLE](): string
 index: SecretMasker.[HANDLE_ASYNC](): Promise<string>
+index: SecretMasker.[INSPECT](): object
 index: SecretMasker.[Symbol.asyncDispose](): Promise<void>
 index: SecretMasker.[Symbol.dispose](): void
 index: SecretMasker.close(): void
@@ -6557,6 +6567,7 @@ index: Workflow.stepKey(stepName: string, options?: WorkflowStepKeyOptions): str
 index: Workflow.stepKeyAsync(stepName: string, options?: WorkflowStepKeyOptions): Promise<string>
 index: Workflow.steps(): PersistenceWorkflowStepsResponse
 index: Workflow.stepsAsync(): Promise<PersistenceWorkflowStepsResponse>
+index: Workflow.warnings(): Warning[] | undefined
 index: WorkflowOptions.capacity?: number | bigint
 index: WorkflowOptions.mode?: WalMode
 index: WorkflowOptions.overflow_policy?: WalOverflowPolicy

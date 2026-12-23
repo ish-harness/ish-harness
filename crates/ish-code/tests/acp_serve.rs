@@ -2,7 +2,7 @@
 //! stdout, with the session store of `--config-dir`) over a byte stream: a scripted client speaks
 //! newline-delimited JSON-RPC to it while a scripted model answers each turn. Covers the mode every
 //! session starts in (`--mode`), `session/close` and `session/delete`, what a disconnect ends, and
-//! which stored sessions a starting server prunes.
+//! that a starting server keeps every stored session.
 
 use async_trait::async_trait;
 use ish_code::cli::parse_options_from;
@@ -510,18 +510,14 @@ async fn session_delete_removes_the_log_and_the_tool_output_folder_and_close_kee
     client.disconnect().await;
 }
 
+/// ish deletes no session on its own: a year old or one of hundreds, each is listed and loads,
+/// with its stored tool outputs, until the client deletes it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_starting_server_prunes_its_oldest_sessions_with_their_tool_output_folders() {
+async fn a_starting_server_keeps_every_stored_session_until_it_is_deleted() {
     use ish_engine::session::{SessionState, SessionStore};
-    let dir = Scratch::new("prune");
+    let dir = Scratch::new("keep");
     let ws = dir.ws();
     let db = dir.0.join("config").join("sessions.db");
-    // another program's session in the same store, older than everything below
-    std::fs::create_dir_all(dir.0.join("config")).unwrap();
-    let store = SessionStore::open(&db).unwrap();
-    store
-        .create_session("of-another-program", &SessionState::default())
-        .unwrap();
     // a session of an earlier server, with a stored tool output
     let long = "for i in $(seq 1 3000); do echo line-$i-of-a-long-output; done";
     let model = Script::new(vec![
@@ -540,54 +536,74 @@ async fn a_starting_server_prunes_its_oldest_sessions_with_their_tool_output_fol
         .expect("a capped bash result")
         .to_string();
     let folder = stored_output_folder(&result);
-    assert!(folder.is_dir(), "{}", folder.display());
     client.disconnect().await;
-    let last_used = store
-        .list()
-        .unwrap()
-        .into_iter()
-        .find(|summary| summary.session_id == old)
-        .unwrap()
-        .updated_ms;
-    // then as many more recent sessions as a server keeps
-    let deadline = std::time::Instant::now() + WAIT;
-    while SessionStore::now_ms() <= last_used {
-        assert!(std::time::Instant::now() < deadline, "the clock stands");
-        std::thread::yield_now();
-    }
+    // more than two pages of others, and all of them last used over a year ago
+    let store = SessionStore::open(&db).unwrap();
     let ours = SessionState {
         agent_name: Some("ish-code".into()),
+        cwd: Some(ws.to_string_lossy().into_owned()),
         ..SessionState::default()
     };
-    for n in 0..ish_code::acp::SESSION_PRUNING.keep {
-        store.create_session(&format!("recent-{n}"), &ours).unwrap();
+    let mut all: Vec<String> = (0..230).map(|n| format!("stored-{n}")).collect();
+    for id in &all {
+        store.create_session(id, &ours).unwrap();
     }
+    all.push(old.clone());
+    let long_ago = SessionStore::now_ms() - 400 * 24 * 60 * 60 * 1000;
+    let aged = rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute("UPDATE ui_sessions SET updated_ms = ?1", [long_ago])
+        .unwrap();
+    assert_eq!(aged, all.len());
 
-    // the next server deletes the one session too many, and nothing else
     let mut client = connect(&dir, &[], Script::new(vec![]), refuse_everything()).await;
-    let deadline = tokio::time::Instant::now() + WAIT;
-    while store.exists(&old).unwrap() || folder.exists() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the old session stays: stored {}, folder {}",
-            store.exists(&old).unwrap(),
-            folder.exists()
+    let mut listed = Vec::new();
+    let mut page = json!({});
+    loop {
+        let answer = client.request("session/list", page).await;
+        let sessions = answer["result"]["sessions"].as_array().unwrap();
+        listed.extend(
+            sessions
+                .iter()
+                .map(|s| s["sessionId"].as_str().unwrap().to_string()),
         );
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        match answer["result"].get("nextCursor") {
+            Some(cursor) => page = json!({"cursor": cursor}),
+            None => break,
+        }
     }
-    let (fresh, _) = client.new_session(&ws).await;
+    let mut expected = all.clone();
+    expected.sort();
+    listed.sort();
+    assert_eq!(listed, expected);
+    for id in &all {
+        let answer = client
+            .request(
+                "session/load",
+                json!({"sessionId": id, "cwd": ws.to_string_lossy(), "mcpServers": []}),
+            )
+            .await;
+        assert!(answer.get("result").is_some(), "{id}: {answer}");
+        let answer = client
+            .request("session/close", json!({"sessionId": id}))
+            .await;
+        assert_eq!(answer["result"], json!({}), "{id}: {answer}");
+    }
+    assert!(folder.is_dir(), "{} was removed", folder.display());
+
+    let answer = client
+        .request("session/delete", json!({"sessionId": old}))
+        .await;
+    assert_eq!(answer["result"], json!({}), "{answer}");
     client.disconnect().await;
-    let left: Vec<String> = store
+    assert!(!folder.exists(), "{} is left", folder.display());
+    let mut left: Vec<String> = store
         .list()
         .unwrap()
         .into_iter()
         .map(|summary| summary.session_id)
         .collect();
-    assert_eq!(
-        left.len(),
-        ish_code::acp::SESSION_PRUNING.keep + 2,
-        "{left:?}"
-    );
-    assert!(left.contains(&"of-another-program".to_string()));
-    assert!(left.contains(&fresh));
+    left.sort();
+    expected.retain(|id| *id != old);
+    assert_eq!(left, expected);
 }

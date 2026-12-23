@@ -1085,55 +1085,95 @@ pub fn modes_state(current: Mode) -> Value {
 }
 
 /// The ACP `configOptions` for ish options. ACP has selects and booleans: `enum` options become
-/// selects, `bool` options booleans; a free-text `string` option has no ACP form and is left out
-/// (it stays readable and settable through `_meta`-free ish controls).
+/// selects and `bool` options booleans. A free-text `string` option (an SDK agent's `model`) is a
+/// select of its suggested values and always its current one, marked `_meta.ish.freeText`:
+/// `session/set_config_option` takes any other text for it too.
 pub fn config_options_acp(options: &[ConfigOption]) -> Value {
     let mut out = Vec::new();
     for option in options {
+        let mut entry = json!({
+            "id": option.key,
+            "name": option.name,
+            "description": option.description,
+            "currentValue": option.value,
+        });
         match option.value_type.as_str() {
-            "enum" => out.push(json!({
-                "id": option.key,
-                "name": option.name,
-                "description": option.description,
-                "type": "select",
-                "currentValue": option.value,
-                "options": option.allowed_values.iter().map(|v| {
-                    let text = v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string());
-                    json!({"value": text, "name": text})
-                }).collect::<Vec<_>>(),
-            })),
-            "bool" => out.push(json!({
-                "id": option.key,
-                "name": option.name,
-                "description": option.description,
-                "type": "boolean",
-                "currentValue": option.value,
-            })),
-            _ => {}
+            "bool" => entry["type"] = json!("boolean"),
+            kind @ ("enum" | "string") => {
+                let mut values: Vec<&Value> = option.allowed_values.iter().collect();
+                if kind == "string" {
+                    // unset (no text): there is no value to show as chosen
+                    if option.value.as_str().is_none_or(str::is_empty) {
+                        continue;
+                    }
+                    if !values.contains(&&option.value) {
+                        values.insert(0, &option.value);
+                    }
+                    entry["_meta"] = json!({"ish": {"freeText": true}});
+                }
+                entry["type"] = json!("select");
+                entry["options"] = values
+                    .into_iter()
+                    .map(|v| {
+                        let text = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+                        json!({"value": text, "name": text})
+                    })
+                    .collect();
+            }
+            _ => continue,
         }
+        if let Some(category) = &option.category {
+            entry["category"] = json!(category);
+        }
+        out.push(entry);
     }
     Value::Array(out)
 }
 
-/// `initialize` result. `auth_env_names` lists one `env_var` method per credential variable.
+/// A `terminal` auth method: the client runs the agent's own command line with `args` appended,
+/// in a terminal the person types into.
+#[derive(Clone, Debug)]
+pub struct TerminalAuth {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub args: Vec<String>,
+}
+
+/// `initialize` result. `auth_env_names` lists one method per credential variable (id
+/// `env_var:NAME`, the protocol's `agent` kind: `authenticate` checks that the variable is set),
+/// after `terminal` (given only for a client that runs terminal sign-ins). `account` advertises
+/// `auth/status` and `logout`.
 pub fn initialize_result(
     agent_name: &str,
     agent_version: &str,
     auth_env_names: &[String],
+    terminal: Option<&TerminalAuth>,
+    account: bool,
 ) -> Value {
-    let auth_methods: Vec<Value> = auth_env_names
-        .iter()
-        .map(|name| {
+    let mut auth_methods: Vec<Value> = terminal
+        .map(|auth| {
             json!({
-                "id": format!("env_var:{name}"),
-                "name": format!("Set {name}"),
-                "description": format!("Set the {name} environment variable for the agent process."),
-                "type": "env_var",
-                "vars": [{"name": name, "label": name, "secret": true}],
+                "id": auth.id,
+                "name": auth.name,
+                "description": auth.description,
+                "type": "terminal",
+                "args": auth.args,
+                "env": {},
             })
         })
+        .into_iter()
         .collect();
-    json!({
+    let env_methods = auth_env_names.iter().map(|name| {
+        json!({
+            "id": format!("env_var:{name}"),
+            "name": format!("Set {name}"),
+            "description": format!("Set the {name} environment variable for the agent process."),
+            "_meta": {"ish": {"env": [name]}},
+        })
+    });
+    auth_methods.extend(env_methods);
+    let mut result = json!({
         "protocolVersion": super::PROTOCOL_VERSION,
         "agentCapabilities": {
             "loadSession": true,
@@ -1143,7 +1183,11 @@ pub fn initialize_result(
         },
         "authMethods": auth_methods,
         "agentInfo": {"name": agent_name, "title": agent_name, "version": agent_version},
-    })
+    });
+    if account {
+        result["agentCapabilities"]["auth"] = json!({"status": {}, "logout": {}});
+    }
+    result
 }
 
 #[cfg(test)]
@@ -1161,6 +1205,38 @@ mod tests {
             time_ms: 1,
             parent_tool_call_id: None,
             child_sequence: None,
+        }
+    }
+
+    #[test]
+    fn a_free_text_option_is_a_select_with_its_current_value() {
+        let option = |key: &str, value: Value, allowed: Vec<Value>| ConfigOption {
+            key: key.into(),
+            name: key.into(),
+            description: String::new(),
+            value_type: "string".into(),
+            value,
+            allowed_values: allowed,
+            category: Some("thought_level".into()),
+        };
+        let shown = config_options_acp(&[
+            option("model", json!("b"), vec![json!("a"), json!("b")]),
+            option("effort", json!("mine"), vec![json!("a")]),
+            option("unset", json!(""), vec![json!("a")]),
+            option("null", Value::Null, vec![]),
+        ]);
+        let shown = shown.as_array().unwrap();
+        assert_eq!(shown.len(), 2, "{shown:?}");
+        let values = |entry: &Value| -> Vec<Value> {
+            let options = entry["options"].as_array().unwrap();
+            options.iter().map(|o| o["value"].clone()).collect()
+        };
+        assert_eq!(values(&shown[0]), ["a", "b"]);
+        assert_eq!(values(&shown[1]), ["mine", "a"]);
+        for entry in shown {
+            assert_eq!(entry["type"], "select");
+            assert_eq!(entry["category"], "thought_level");
+            assert_eq!(entry["_meta"]["ish"]["freeText"], true);
         }
     }
 

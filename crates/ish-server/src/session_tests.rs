@@ -958,6 +958,15 @@ async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_t
         )
         .await;
     assert_eq!(status, 200);
+    let (status, body) = env
+        .json(
+            "PATCH",
+            &format!("/api/sessions/{id}/config"),
+            Some(json!({"key": "effort", "value": "high"})),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["option"]["category"], "thought_level");
     let events = env.prompt(&id, "hi").await.drain().await;
     assert_eq!(
         events.last().unwrap().data["payload"]["stop_reason"],
@@ -974,6 +983,7 @@ async fn a_provider_turn_uses_the_server_key_and_the_model_option_and_sends_no_t
         body["model"], "option-model",
         "the config option applies to the next turn"
     );
+    assert_eq!(body["reasoning_effort"], "high", "{body}");
     assert!(
         body.get("temperature").is_none(),
         "no default temperature: {body}"

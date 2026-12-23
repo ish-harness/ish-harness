@@ -16,7 +16,7 @@ pub mod transports;
 
 pub use model_output::{
     mcp_output_reader_schema, McpOutputStore, ModelToolOutput, MCP_OUTPUT_READER,
-    MCP_OUTPUT_READER_DESCRIPTION, MCP_STORED_OUTPUT_KEEP, MCP_STORED_OUTPUT_LIMIT_BYTES,
+    MCP_OUTPUT_READER_DESCRIPTION, MCP_STORED_OUTPUT_LIMIT_BYTES,
 };
 
 pub const MCP_MODERN_VERSION: &str = "2026-07-28";
