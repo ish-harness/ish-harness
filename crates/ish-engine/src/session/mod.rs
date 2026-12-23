@@ -1272,26 +1272,31 @@ impl SessionHost {
                 // held before the load lock is given back: a close that spares a held session
                 // takes that lock first
                 let hold = session.hold_for_load(held);
-                // a close that has since found the session held may have given up a start
-                let given_up = held && session.start_given_up.swap(false, Ordering::SeqCst);
-                let moved = cwd.is_some_and(|cwd| {
+                let (moved, changed) = {
                     let mut state = session.state.lock();
-                    let moved = state.cwd.as_deref() != Some(cwd.as_str());
-                    state.cwd = Some(cwd);
+                    // on a copy: a refused load changes nothing
+                    let mut next = state.clone();
+                    let moved = cwd.is_some_and(|cwd| {
+                        let moved = next.cwd.as_deref() != Some(cwd.as_str());
+                        next.cwd = Some(cwd);
+                        moved
+                    });
                     if moved {
-                        self.factory.session_opened(id, state.cwd.as_deref());
-                        state.client_set.cwd = origin.is_some();
+                        next.client_set.cwd = origin.is_some();
                     }
-                    moved
-                });
-                let changed = {
-                    let mut state = session.state.lock();
                     let may =
                         |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
-                    let before = may(&state);
-                    self.apply_load(&mut state, &settings, origin.as_ref())?;
-                    settings != SettingsChange::default() || may(&state) != before
+                    let before = may(&next);
+                    self.apply_load(&mut next, &settings, origin.as_ref())?;
+                    let changed = settings != SettingsChange::default() || may(&next) != before;
+                    if moved {
+                        self.factory.session_opened(id, next.cwd.as_deref());
+                    }
+                    *state = next;
+                    (moved, changed)
                 };
+                // a close that has since found the session held may have given up a start
+                let given_up = held && session.start_given_up.swap(false, Ordering::SeqCst);
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
