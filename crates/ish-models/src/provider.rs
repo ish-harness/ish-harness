@@ -652,8 +652,10 @@ impl ProviderModel {
     /// Before an Anthropic request goes: leave out the thinking blocks that are no longer valid
     /// in it. A thinking block is tied to the `system`, `tools` and messages it was produced
     /// after; once that history is rewritten (compaction keeps the last turns under a new
-    /// summary) the API refuses the block or, on some models, takes the request and bills the
-    /// dead block on every later one. So a block whose prefix changed goes, with every thinking
+    /// summary) the models that check it refuse the block or take the request and bill the dead
+    /// block on every later one. The other models read it as before, and one that thinks to a
+    /// budget thinks no more in a turn whose first block is gone: there it stays.
+    /// So a block whose prefix changed goes, with every thinking
     /// block after it, and stays out. A summary request may be another conversation than the one
     /// its messages come from (its own instructions, no tools): it keeps only the blocks known to
     /// be bound to the prefix they have in it, as those of a request that repeats the run's own
@@ -666,7 +668,8 @@ impl ProviderModel {
         messages: &[WireMessage],
         summary: bool,
     ) -> usize {
-        if !crate::proto_anthropic::has_thinking(body) {
+        let checked = crate::limits::anthropic_surface(&self.model).checks_thinking_prefix;
+        if !(summary || checked) || !crate::proto_anthropic::has_thinking(body) {
             return 0;
         }
         // hashed before the lock is taken: a long history is megabytes

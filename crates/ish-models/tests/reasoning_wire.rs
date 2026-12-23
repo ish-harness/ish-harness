@@ -872,7 +872,8 @@ fn signatures(request: &Value) -> Vec<String> {
 
 /// A thinking block is valid only after the history it was produced after. When that history is
 /// rewritten under a kept turn (compaction puts a summary in place of the earlier turns), the
-/// kept turn's thinking blocks are left out before the request goes: no request is refused, and
+/// kept turn's thinking blocks are left out before the request goes, on the models that check it
+/// (and a name the table does not have): no request is refused, and
 /// on the models that take a stale block without an error none is sent and billed. Blocks the
 /// model produces after the rewrite stay, and a block left out stays out.
 #[tokio::test]
@@ -882,8 +883,6 @@ async fn anthropic_thinking_is_left_out_once_the_history_before_it_is_rewritten(
         "claude-opus-5-5",
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
-        "claude-opus-4-8",
-        "claude-haiku-4-5",
         "claude-unknown-9",
     ] {
         let server = StubServer::start(vec![
@@ -933,6 +932,40 @@ async fn anthropic_thinking_is_left_out_once_the_history_before_it_is_rewritten(
         assert_eq!(signatures(&server.requests()[4].json()), ["SIG1"], "{name}");
         // no request was refused on the way
         assert_eq!(server.request_count(), 5, "{name}");
+    }
+}
+
+/// The models that do not check the history before a thinking block read it after a rewrite too. It
+/// stays there: without it the model loses its reasoning in the middle of a tool loop, and one that
+/// thinks to a budget is served with thinking off.
+#[tokio::test]
+async fn anthropic_thinking_stays_after_a_rewrite_on_a_model_that_does_not_check_it() {
+    for name in [
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-opus-4-8",
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5",
+    ] {
+        let server = StubServer::start(vec![
+            thinking_tool_reply("SIG1", "tu_1"),
+            anthropic_stop("a"),
+        ])
+        .await;
+        let tools = [tool_def("read")];
+        let m = model("anthropic", name, &server).with_reasoning_effort(Some("high".into()));
+        let first = run(&m, &[user("go")], &tools, &opts()).await.0.unwrap();
+        // compacted while the tool loop runs: the call and its result come last
+        let compacted = vec![
+            user("summary of the earlier turns"),
+            assistant_of(&first),
+            ChatMessage::tool("result", "tu_1".to_string(), None),
+        ];
+        run(&m, &compacted, &tools, &opts()).await.0.unwrap();
+        let request = server.requests()[1].json();
+        assert_eq!(signatures(&request), ["SIG1"], "{name}");
+        let last = request["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(last[0]["type"], "thinking", "{name}: {request}");
     }
 }
 
