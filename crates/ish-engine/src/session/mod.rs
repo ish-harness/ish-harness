@@ -63,6 +63,7 @@ pub use turn::{current_scope, forward_child_event, SessionScope};
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
+use ish_caps::session_outputs::SessionOutputs;
 use ish_data_plane::events::{
     kind, payload, CompactStatus, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind,
     JobInfo, McpServerSpec, Mode, PermissionAsk, PermissionOption, PermissionResolved, RefusedBy,
@@ -109,6 +110,8 @@ pub trait TurnHooks: Send + Sync {
 /// The session's current settings, handed to the factory for each turn.
 pub struct TurnBuild<'a> {
     pub session_id: &'a str,
+    /// Where the turn's sandbox stores full outputs.
+    pub outputs: SessionOutputs,
     pub mode: Mode,
     pub config: &'a BTreeMap<String, Value>,
     pub cwd: Option<&'a str>,
@@ -136,6 +139,7 @@ impl<'a> TurnBuild<'a> {
     pub fn new(session_id: &'a str, mode: Mode, config: &'a BTreeMap<String, Value>) -> Self {
         Self {
             session_id,
+            outputs: SessionOutputs::new(None, session_id),
             mode,
             config,
             cwd: None,
@@ -637,9 +641,10 @@ impl HostInner {
             }
             logs
         };
-        let results = open_mark::mcp_outputs_dir(&self.store);
+        let kept = open_mark::output_roots(&self.store);
+        let kept = kept.into_iter().flatten().collect();
         let folders = ["code-jobs", "session-jobs"].map(ish_caps::user_temp_dir);
-        ish_caps::output_mask::mask_left_behind(folders.into(), results, logs);
+        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs);
     }
 
     /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
@@ -1464,7 +1469,7 @@ impl SessionHost {
                 }
                 session.open_mark.lock().take();
                 // it can be loaded again, and stores its outputs as before
-                ish_caps::LocalSandbox::restore_session_output_dir(id);
+                session.outputs.restore();
                 session.mcp_outputs.restore();
                 host.give_back(id, &session.runtime);
                 return Err(ui_store_error(error));
@@ -1644,6 +1649,8 @@ pub struct Session {
     client_forms: Mutex<Option<bool>>,
     /// The cut results of the session's MCP servers, whichever list started them.
     mcp_outputs: Arc<ish_caps::mcp::McpOutputStore>,
+    /// Where the full outputs of its commands and tools are.
+    outputs: SessionOutputs,
     closed: AtomicBool,
     /// Cancelled to give up starting MCP servers ([`Session::close_unless_held`]); a child of
     /// `closing`.
@@ -1745,6 +1752,7 @@ impl Session {
         mark: Option<open_mark::OpenMark>,
     ) -> Arc<Self> {
         let mcp_outputs = Arc::new(open_mark::mcp_outputs(&host.store, &id));
+        let outputs = open_mark::outputs(&host.store, &id);
         let meter = meter::SessionMeter::new(state.meter());
         let redactor = Redactor::new(factory.secrets());
         redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
@@ -1774,6 +1782,7 @@ impl Session {
             compaction: Mutex::new(None),
             mcp: tokio::sync::Mutex::new(Vec::new()),
             mcp_outputs,
+            outputs,
             closed: AtomicBool::new(false),
             starts: Mutex::new(closing.child_token()),
             start_given_up: AtomicBool::new(false),

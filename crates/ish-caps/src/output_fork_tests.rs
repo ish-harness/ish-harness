@@ -6,7 +6,7 @@ const NO_LINKS: Linker = |_, _| Err(io::Error::from(io::ErrorKind::Unsupported))
 
 /// The folders for `b`, a copy of `id`, with nothing in them.
 fn begun(base: &Path, results: Option<&Path>, id: &str, link: Linker) -> io::Result<ForkedOutputs> {
-    ForkedOutputs::in_base(base, results, id, "b", None, Box::new(link))
+    ForkedOutputs::in_base(base, [None, results], id, "b", None, Box::new(link))
 }
 
 /// What `text` names.
@@ -301,7 +301,7 @@ fn a_log_kept_elsewhere_gets_a_place_in_the_copy() {
 /// What a process that died during a copy left: the folders with their notes, held by nobody.
 fn crashed(base: &Path, results: Option<&Path>, id: &str, new_id: &str, store: Option<&Path>) {
     let mut forked =
-        ForkedOutputs::in_base(base, results, id, new_id, store, Box::new(LINK)).unwrap();
+        ForkedOutputs::in_base(base, [None, results], id, new_id, store, Box::new(LINK)).unwrap();
     let named = named(&forked, &all_of(base, id));
     forked.take(&named).unwrap();
     for folder in &mut forked.folders {
@@ -323,7 +323,15 @@ fn what_a_crash_left_of_a_copy_goes_and_nothing_else() {
     crashed(base.path(), None, "a", "memory", None);
     crashed(base.path(), None, "a", "unknown", Some(&mine));
     let new = |link: Linker| {
-        ForkedOutputs::in_base(base.path(), None, "a", "b", Some(&mine), Box::new(link)).unwrap()
+        ForkedOutputs::in_base(
+            base.path(),
+            [None, None],
+            "a",
+            "b",
+            Some(&mine),
+            Box::new(link),
+        )
+        .unwrap()
     };
     let mut running = new(LINK);
     let all = named(&running, &all_of(base.path(), "a"));
@@ -362,7 +370,7 @@ fn the_results_beside_the_store_are_looked_at_too() {
     fs::write(results.join("a/mcp-x.out"), "result").unwrap();
     let mut forked = ForkedOutputs::in_base(
         base.path(),
-        Some(&results),
+        [None, Some(&results)],
         "a",
         "b",
         Some(&store),

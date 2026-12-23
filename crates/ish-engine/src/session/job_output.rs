@@ -324,7 +324,7 @@ impl Session {
     /// The session's agent is known for the first time in this process, and with it its secrets:
     /// mask the output files left by an earlier one, on a thread of their own.
     pub(super) fn mask_earlier_outputs(&self, masker: Arc<SecretMasker>) {
-        let (id, results) = (self.id.clone(), self.mcp_outputs.clone());
+        let (outputs, results) = (self.outputs.clone(), self.mcp_outputs.clone());
         let logs: Vec<_> = {
             let state = self.state.lock();
             state
@@ -334,7 +334,7 @@ impl Session {
                 .collect()
         };
         let work = move || {
-            ish_caps::LocalSandbox::mask_session_output_dir(&id, &masker);
+            outputs.mask(&masker);
             results.mask(&masker);
             for log in logs {
                 if let Some(call) = CallOutput::of_log(log.as_ref()) {

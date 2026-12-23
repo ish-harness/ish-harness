@@ -10,7 +10,7 @@
 //!   that was cut short is found by the name of the folder ([`remove_aside`]).
 
 use parking_lot::RwLock;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,8 +19,39 @@ use std::time::{Duration, Instant};
 /// How long a removal is tried again.
 const REMOVAL_WAITS: Duration = Duration::from_secs(3);
 
-/// The folders that were removed for good, by each name they are known by. An id is never used again.
-static GONE: RwLock<BTreeSet<PathBuf>> = RwLock::new(BTreeSet::new());
+/// How many names of removed folders are kept. Who could still make one was at work when it was removed.
+const MAX_GONE: usize = 4096;
+
+/// The folders that were removed for good, by each name they are known by, but for the oldest of many. An
+/// id is never used again.
+static GONE: RwLock<Gone> = RwLock::new(Gone {
+    names: BTreeSet::new(),
+    oldest: VecDeque::new(),
+});
+
+struct Gone {
+    names: BTreeSet<PathBuf>,
+    /// The same names, in the order they came.
+    oldest: VecDeque<PathBuf>,
+}
+
+impl Gone {
+    fn insert(&mut self, name: PathBuf) {
+        if self.names.insert(name.clone()) {
+            self.oldest.push_back(name);
+        }
+        while self.oldest.len() > MAX_GONE {
+            let oldest = self.oldest.pop_front();
+            oldest.map(|name| self.names.remove(&name));
+        }
+    }
+
+    fn remove(&mut self, name: &Path) {
+        if self.names.remove(name) {
+            self.oldest.retain(|other| other != name);
+        }
+    }
+}
 
 /// Nothing makes `folder` again from now on, nor a folder in it.
 pub(crate) fn retire(folder: &Path) {
@@ -47,7 +78,7 @@ pub(crate) fn restore(folder: &Path) {
 /// that begins meanwhile waits until it is made, and removes it.
 pub(crate) fn create(dir: &Path, make: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let gone = GONE.read();
-    if !gone.is_empty() && dir.ancestors().any(|folder| gone.contains(folder)) {
+    if !gone.names.is_empty() && dir.ancestors().any(|folder| gone.names.contains(folder)) {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "the session was deleted",
@@ -69,7 +100,7 @@ pub(crate) fn remove_aside(folder: &Path) -> io::Result<bool> {
     if !fs::symlink_metadata(&aside).is_ok_and(|found| found.is_dir()) {
         return Ok(false);
     }
-    remove_within(&aside, REMOVAL_WAITS, || {}).map(|()| true)
+    remove_within(&aside, REMOVAL_WAITS, remove_all).map(|()| true)
 }
 
 /// Remove `folder`, a real folder, and all that is in it. Links in it are not followed.
@@ -77,23 +108,29 @@ pub(crate) fn remove(folder: &Path) -> io::Result<()> {
     remove_aside(folder)?;
     let aside = aside(folder);
     match fs::rename(folder, &aside) {
-        Ok(()) => remove_within(&aside, REMOVAL_WAITS, || {}),
+        Ok(()) => remove_within(&aside, REMOVAL_WAITS, remove_all),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         // Windows moves no folder in which a file is open
-        Err(_) => remove_within(folder, REMOVAL_WAITS, || {}),
+        Err(_) => remove_within(folder, REMOVAL_WAITS, remove_all),
     }
 }
 
-/// Remove `folder` where it is; `emptied` runs each time between its emptying and its removal.
-fn remove_within(folder: &Path, waits: Duration, mut emptied: impl FnMut()) -> io::Result<()> {
+/// Remove `folder` with all that is in it, once. A link in its place, whoever put it there and when, is
+/// removed itself: nothing is looked up through it.
+fn remove_all(folder: &Path) -> io::Result<()> {
+    fs::remove_dir_all(folder)
+}
+
+/// Remove `folder` where it is with `remove`, again when something was made in it meanwhile.
+fn remove_within(
+    folder: &Path,
+    waits: Duration,
+    mut remove: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let deadline = Instant::now() + waits;
     let mut wait = Duration::from_millis(1);
     loop {
-        let removed = empty(folder).and_then(|()| {
-            emptied();
-            fs::remove_dir(folder)
-        });
-        match removed {
+        match remove(folder) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) if passes(&error) && Instant::now() < deadline => {}
             done => return done,
@@ -101,22 +138,6 @@ fn remove_within(folder: &Path, waits: Duration, mut emptied: impl FnMut()) -> i
         std::thread::sleep(wait);
         wait = (wait * 2).min(Duration::from_millis(50));
     }
-}
-
-fn empty(folder: &Path) -> io::Result<()> {
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let removed = match entry.file_type() {
-            Ok(kind) if kind.is_dir() => fs::remove_dir_all(entry.path()),
-            Ok(_) => fs::remove_file(entry.path()),
-            Err(error) => Err(error),
-        };
-        match removed {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 /// Whether the removal may work a moment later: something was made in the folder, or (Windows) a file in it
@@ -140,12 +161,16 @@ mod tests {
         fs::create_dir_all(folder.join("jobs")).unwrap();
         fs::write(folder.join("jobs/bash-1.log"), "text").unwrap();
         let mut times = 0;
-        remove_within(&folder, REMOVAL_WAITS, || {
+        remove_within(&folder, REMOVAL_WAITS, |folder| {
             times += 1;
-            if times <= 2 {
-                fs::create_dir(folder.join("jobs")).unwrap();
-                fs::write(folder.join(".ish-masked"), "s 4 bash-1.out\n").unwrap();
+            if times > 2 {
+                return remove_all(folder);
             }
+            // it was emptied, and is filled before it is removed itself
+            remove_all(folder).unwrap();
+            fs::create_dir_all(folder.join("jobs")).unwrap();
+            fs::write(folder.join(".ish-masked"), "s 4 bash-1.out\n").unwrap();
+            fs::remove_dir(folder)
         })
         .unwrap();
         assert_eq!((times, folder.exists()), (3, false));
@@ -179,7 +204,8 @@ mod tests {
         let base = tempfile::tempdir().unwrap();
         let folder = base.path().join("session");
         fs::create_dir(&folder).unwrap();
-        let fill = || fs::write(folder.join("more"), "text").unwrap();
+        fs::write(folder.join("more"), "text").unwrap();
+        let fill = |folder: &Path| fs::remove_dir(folder);
         let error = remove_within(&folder, Duration::from_millis(20), fill).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::DirectoryNotEmpty);
         assert!(folder.exists());
@@ -204,5 +230,65 @@ mod tests {
         // unless its session stays after all
         restore(&folder);
         make(&real).unwrap();
+    }
+
+    /// Another program puts a link in the folder's place, before the removal or between two tries: what it
+    /// leads to stays.
+    #[test]
+    fn a_link_in_the_place_of_the_folder_is_not_followed() {
+        #[cfg(unix)]
+        fn link(to: &Path, at: &Path) {
+            std::os::unix::fs::symlink(to, at).unwrap();
+        }
+        #[cfg(windows)]
+        fn link(to: &Path, at: &Path) {
+            let made = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .args([at, to])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        let base = tempfile::tempdir().unwrap();
+        let precious = base.path().join("precious");
+        fs::create_dir_all(precious.join("in")).unwrap();
+        fs::write(precious.join("in/file"), "text").unwrap();
+        let folder = base.path().join("session");
+        link(&precious, &folder);
+        remove(&folder).unwrap();
+        fs::create_dir(&folder).unwrap();
+        let mut swapped = false;
+        remove_within(&folder, REMOVAL_WAITS, |folder| {
+            if !std::mem::replace(&mut swapped, true) {
+                fs::remove_dir(folder).unwrap();
+                link(&precious, folder);
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+            remove_all(folder)
+        })
+        .unwrap();
+        // nor one in it
+        fs::create_dir(&folder).unwrap();
+        link(&precious, &folder.join("inside"));
+        remove(&folder).unwrap();
+        assert_eq!(fs::read_dir(base.path()).unwrap().count(), 1);
+        assert!(precious.join("in/file").exists());
+    }
+
+    #[test]
+    fn the_oldest_names_of_many_removed_folders_are_let_go() {
+        let mut gone = Gone {
+            names: BTreeSet::new(),
+            oldest: VecDeque::new(),
+        };
+        let name = |n: usize| PathBuf::from(n.to_string());
+        (0..MAX_GONE + 2).for_each(|n| gone.insert(name(n)));
+        gone.insert(name(MAX_GONE));
+        gone.remove(&name(7));
+        assert_eq!(
+            (gone.names.len(), gone.oldest.len()),
+            (MAX_GONE - 1, MAX_GONE - 1)
+        );
+        assert!(!gone.names.contains(&name(1)) && gone.names.contains(&name(2)));
     }
 }

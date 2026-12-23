@@ -44,11 +44,11 @@ pub struct CodingAgentOptions {
     /// `secret_env_vars`, but, like the standard provider key variables, a placeholder value
     /// shorter than a real key (`ollama`, `1`) removes no other variable.
     pub provider_key_vars: Vec<String>,
-    /// The session this agent serves, when one session builds a new agent for each turn: all of
-    /// its turns store tool output in one folder, so a path stored in one turn is readable in the
-    /// next, and again after a restart that loads the same session id. The folder is not removed
-    /// when the session ends. `None`: a folder of its own for this agent.
-    pub session_id: Option<String>,
+    /// The folder of the session this agent serves, when one session builds a new agent for each turn: all
+    /// of its turns store tool output in it, so a path stored in one turn is readable in the next, and
+    /// again after a restart that loads the same session. It is not removed when the session ends. `None`:
+    /// a folder of its own for this agent.
+    pub session_outputs: Option<ish_caps::session_outputs::SessionOutputs>,
     /// A folder the caller chose for the stored full tool outputs (and the background-job logs),
     /// which is kept after the run. `None`: the session's folder, else a per-user temp folder of
     /// this agent's own, removed when the agent is dropped.
@@ -148,7 +148,7 @@ impl Default for CodingAgentOptions {
             database: None,
             secret_env_vars: Vec::new(),
             provider_key_vars: Vec::new(),
-            session_id: None,
+            session_outputs: None,
             output_dir: None,
             full_tool_results: false,
             job_controller: None,
@@ -194,8 +194,8 @@ pub fn create_coding_agent(
         .with_isolated(options.isolated)
         .with_secret_env_vars(options.secret_env_vars.clone())
         .with_provider_key_vars(options.provider_key_vars.clone());
-    if let Some(id) = options.session_id.as_deref() {
-        base_sandbox = base_sandbox.with_session_output_dir(id);
+    if let Some(folder) = &options.session_outputs {
+        base_sandbox = folder.sandbox(base_sandbox);
     }
     if let Some(dir) = &options.output_dir {
         base_sandbox = base_sandbox.with_output_dir(dir.clone());

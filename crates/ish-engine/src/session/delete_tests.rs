@@ -73,6 +73,14 @@ fn stored_output(id: &str) -> PathBuf {
     folder
 }
 
+/// [`stored_output`] of a session in the store at `db`.
+fn stored_beside(db: &std::path::Path, id: &str) -> PathBuf {
+    let folder = db.with_file_name("sessions.db.outputs").join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("grep-1.out"), "found").unwrap();
+    folder
+}
+
 /// Wait until `done`.
 pub(super) async fn settle(mut done: impl FnMut() -> bool) {
     for _ in 0..1_000 {
@@ -301,7 +309,7 @@ async fn a_delete_removes_the_files_before_the_rows() {
     session.state.lock().jobs = vec![row(&log)];
     let folder = stored_output(&id);
     let results = stored_output(&format!("mcp/{id}"));
-    assert!(McpOutputStore::for_session(&id).remove().unwrap() && !results.exists());
+    assert!(McpOutputStore::for_session(None, &id).remove().unwrap() && !results.exists());
     let results = stored_output(&format!("mcp/{id}"));
     let files = [folder, results, log];
     let there = Arc::new(Mutex::new(None));
@@ -349,7 +357,7 @@ async fn a_delete_cut_short_is_finished_when_the_store_is_opened() {
     let [cut, logged, kept] = &ids[..] else {
         unreachable!()
     };
-    let folders = [cut, kept].map(|id| stored_output(id));
+    let folders = [cut, kept].map(|id| stored_beside(&db, id));
     let store = SessionStore::open(&db).unwrap();
     store.execute_batch(&format!(
         "UPDATE ui_sessions SET closed_reason='deleted', \

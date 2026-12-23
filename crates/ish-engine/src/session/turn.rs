@@ -1121,6 +1121,7 @@ impl Session {
         };
         let build = TurnBuild {
             session_id: &self.id,
+            outputs: self.outputs.clone(),
             mode,
             config: &config,
             cwd: cwd.as_deref(),

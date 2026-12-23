@@ -468,6 +468,9 @@ async fn session_delete_removes_the_log_and_the_tool_output_folder_and_close_kee
         .to_string();
     let folder = stored_output_folder(&result);
     assert!(folder.is_dir(), "{}", folder.display());
+    // beside the store, where nothing else cleans
+    let root = folder.parent().unwrap().to_string_lossy();
+    assert!(root.ends_with(".db.outputs"), "{root}");
 
     let (closed, _) = client.new_session(&ws).await;
     let answer = client.prompt(&closed, "hello").await;

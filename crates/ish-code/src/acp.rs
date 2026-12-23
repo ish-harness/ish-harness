@@ -205,7 +205,7 @@ impl SessionFactory for CodingSessionFactory {
             "auto"
         }
         .into();
-        options.session_id = Some(build.session_id.to_string());
+        options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;

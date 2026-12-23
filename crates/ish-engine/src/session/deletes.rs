@@ -91,7 +91,7 @@ impl HostInner {
             warnings.push(what);
         };
         let outputs = [
-            ish_caps::LocalSandbox::remove_session_output_dir(id),
+            open_mark::outputs(&self.store, id).remove(),
             results.remove(),
         ];
         let mut all = true;
@@ -205,7 +205,7 @@ impl HostInner {
         } else if !self.store.exists(id)? {
             // its log alone is left, and maybe files of a delete that took the rows first
             let results = open_mark::mcp_outputs(&self.store, id);
-            let removed = ish_caps::LocalSandbox::remove_session_output_dir(id);
+            let removed = open_mark::outputs(&self.store, id).remove();
             for error in [removed, results.remove()]
                 .into_iter()
                 .filter_map(Result::err)

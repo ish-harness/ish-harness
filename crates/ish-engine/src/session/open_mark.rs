@@ -9,6 +9,7 @@
 
 use super::store::SessionStore;
 use ish_caps::mcp::McpOutputStore;
+use ish_caps::session_outputs::{plain, SessionOutputs};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 
@@ -25,28 +26,22 @@ fn beside(store: &SessionStore, ending: &str) -> Option<PathBuf> {
     Some(PathBuf::from(path))
 }
 
-/// The folder with the cut MCP results of each session of `store`; `None` for a store in memory.
-pub(crate) fn mcp_outputs_dir(store: &SessionStore) -> Option<PathBuf> {
-    beside(store, ".mcp")
+/// The folders beside `store` in which each session has one, for the outputs of its commands and tools and
+/// for its cut MCP results; `None` for a store in memory.
+pub(crate) fn output_roots(store: &SessionStore) -> [Option<PathBuf>; 2] {
+    [".outputs", ".mcp"].map(|ending| beside(store, ending))
 }
 
-/// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`, which nothing
-/// cleans but the delete of the session. A session of a store in memory ends with its process:
-/// it has a folder in the temporary folder.
+/// Where session `id` keeps the full outputs of its commands and tools: `<store file>.outputs/<session id>`.
+pub(crate) fn outputs(store: &SessionStore, id: &str) -> SessionOutputs {
+    let [root, _] = output_roots(store);
+    SessionOutputs::new(root, id)
+}
+
+/// Where session `id` keeps its cut MCP results: `<store file>.mcp/<session id>`.
 pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
-    match mcp_outputs_dir(store).filter(|_| plain(id)) {
-        Some(folder) => McpOutputStore::for_session_in(folder, id),
-        None => McpOutputStore::for_session(id),
-    }
-}
-
-/// A session id that can be a file name as it is (the ids the host makes are).
-fn plain(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    let [_, root] = output_roots(store);
+    McpOutputStore::for_session(root, id)
 }
 
 fn mark_file(store: &SessionStore, id: &str) -> Option<File> {

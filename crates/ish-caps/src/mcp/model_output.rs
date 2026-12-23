@@ -8,6 +8,7 @@ use super::transports::NativeMcpClient;
 use super::{tool_parts_text, ClientToolOutput};
 use crate::file_tools::ToolOutputRecord;
 use crate::os_sandbox::LocalSandbox;
+use crate::session_outputs::SessionOutputs;
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::types::MessagePart;
 use serde_json::{json, Value};
@@ -128,15 +129,7 @@ pub struct McpOutputStore {
     /// The most bytes kept; `None` in a session's, where nothing is removed to make room.
     limit: Option<u64>,
     min_free: u64,
-    session: Option<SessionFolder>,
-}
-
-/// Where a session's results are.
-enum SessionFolder {
-    /// In the temporary folder, by the name [`LocalSandbox`] knows it under.
-    Temporary(String),
-    /// A folder of a private folder that stays.
-    Kept { root: PathBuf, folder: PathBuf },
+    session: Option<SessionOutputs>,
 }
 
 impl Default for McpOutputStore {
@@ -159,82 +152,44 @@ impl McpOutputStore {
         }
     }
 
-    /// The store of session `id` in the temporary folder, for one that is kept in memory only:
-    /// the same folder for every store of that session, so that a stored path stays readable
-    /// after the session is closed and loaded again.
-    pub fn for_session(id: &str) -> Self {
-        let name = session_output_id(id);
+    /// The store of session `id`: in the folder `<root>/<id>` for a session that is stored, which nothing
+    /// but [`McpOutputStore::remove`] takes away; without a `root`, for one that is kept in memory only, in
+    /// the temporary folder. It is the same folder for every store of that session, so that a stored path
+    /// stays readable after the session is closed and loaded again.
+    pub fn for_session(root: Option<PathBuf>, id: &str) -> Self {
+        let folder = SessionOutputs::of_results(root, id);
         let mut store = Self::default();
-        store.sandbox = store.sandbox.with_session_output_dir(&name);
+        store.sandbox = folder.sandbox(store.sandbox);
         store.limit = None;
-        store.session = Some(SessionFolder::Temporary(name));
-        store
-    }
-
-    /// The store of session `id` in the folder `<root>/<id>`, for a session that is stored:
-    /// nothing but [`McpOutputStore::remove`] takes it away. `id` must be a plain file name.
-    pub fn for_session_in(root: PathBuf, id: &str) -> Self {
-        let folder = root.join(id);
-        let mut store = Self::default();
-        store.sandbox = store.sandbox.with_output_dir(&folder);
-        store.limit = None;
-        store.session = Some(SessionFolder::Kept { root, folder });
+        store.session = Some(folder);
         store
     }
 
     /// Masks the results an earlier run of the session stored, now that the secrets of its agent are
     /// known ([`crate::output_mask`]).
     pub fn mask(&self, masker: &ish_data_plane::masking::SecretMasker) {
-        match &self.session {
-            None => {}
-            Some(SessionFolder::Temporary(name)) => {
-                LocalSandbox::mask_session_output_dir(name, masker);
-            }
-            Some(SessionFolder::Kept { folder, .. }) => {
-                crate::output_mask::mask_folder(folder, masker, crate::output_mask::Reach::Session);
-            }
+        if let Some(folder) = &self.session {
+            folder.mask(masker);
         }
     }
 
     /// Removes a session's folder of results, for a deleted session.
     pub fn remove(&self) -> std::io::Result<bool> {
-        match &self.session {
-            None => Ok(false),
-            Some(SessionFolder::Temporary(name)) => LocalSandbox::remove_session_output_dir(name),
-            Some(SessionFolder::Kept { folder, .. }) => {
-                crate::output_gone::retire(folder);
-                let left = crate::output_gone::remove_aside(folder)?;
-                // a link is not followed: neither the folder itself nor one inside it
-                match std::fs::symlink_metadata(folder) {
-                    Ok(found) if found.is_dir() => {
-                        crate::output_gone::remove(folder).map(|()| true)
-                    }
-                    Ok(_) => Err(std::io::Error::other(format!(
-                        "{} is not a folder; it is left alone",
-                        folder.display()
-                    ))),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(left),
-                    Err(error) => Err(error),
-                }
-            }
-        }
+        self.session
+            .as_ref()
+            .map_or(Ok(false), SessionOutputs::remove)
     }
 
     /// The folder of results was removed, but its session stays: it may be made again.
     pub fn restore(&self) {
-        match &self.session {
-            None => {}
-            Some(SessionFolder::Temporary(name)) => LocalSandbox::restore_session_output_dir(name),
-            Some(SessionFolder::Kept { folder, .. }) => crate::output_gone::restore(folder),
+        if let Some(folder) = &self.session {
+            folder.restore();
         }
     }
 
     /// The session whose results these are.
     fn session_id(&self) -> Option<&str> {
-        match self.session.as_ref()? {
-            SessionFolder::Temporary(name) => name.rsplit('/').next(),
-            SessionFolder::Kept { folder, .. } => folder.file_name()?.to_str(),
-        }
+        self.session.as_ref()?.session_id()
     }
 
     /// The folder, once something made it.
@@ -265,10 +220,10 @@ impl McpOutputStore {
     /// the folders of MCP results beside it whose owner is gone. Neither is needed to store a
     /// result, so a failure of either is left.
     fn claim(&self, folder: &Path) {
-        match self.session {
+        match &self.session {
             None if !self.mark(folder) => return,
             // nobody else's folder is beside it
-            Some(SessionFolder::Kept { .. }) => return,
+            Some(folder) if folder.root().is_some() => return,
             _ => {}
         }
         if !self.swept.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -313,7 +268,7 @@ impl McpOutputStore {
         bytes: &[u8],
         run: Option<Arc<SecretMasker>>,
     ) -> Result<Option<PathBuf>, String> {
-        if let Some(SessionFolder::Kept { root, .. }) = &self.session {
+        if let Some(root) = self.session.as_ref().and_then(SessionOutputs::root) {
             // on its own, so that it is as private as the folders in it
             crate::private::create_dir_all(root).map_err(|error| {
                 format!("could not create the folder {}: {error}", root.display())
@@ -579,8 +534,8 @@ mod tests {
             let masker = Arc::new(SecretMasker::new(vec!["correct-horse".into()]));
             crate::jobs::set_output_masker(&id, &masker);
             let store = match stored {
-                false => McpOutputStore::for_session(&id),
-                true => McpOutputStore::for_session_in(kept.path().join("sessions.db.mcp"), &id),
+                false => McpOutputStore::for_session(None, &id),
+                true => McpOutputStore::for_session(Some(kept.path().join("sessions.db.mcp")), &id),
             }
             .with_min_free(0);
             let path = store
@@ -618,7 +573,7 @@ mod tests {
     fn only_a_store_without_a_session_removes_results_to_make_room() {
         let id = format!("no-limit-{}", uuid::Uuid::new_v4());
         for (store, kept) in [
-            (McpOutputStore::for_session(&id), true),
+            (McpOutputStore::for_session(None, &id), true),
             (McpOutputStore::default(), false),
         ] {
             let folder = store.sandbox.output_folder().unwrap();

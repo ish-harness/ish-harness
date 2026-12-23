@@ -566,12 +566,14 @@ fn stored_result(db: &std::path::Path, id: &str) -> std::path::PathBuf {
     folder
 }
 
-/// The folder of the full tool outputs of session `id`, with one in it.
-fn stored_output(id: &str) -> std::path::PathBuf {
-    let sandbox = ish_caps::LocalSandbox::new(".").with_session_output_dir(id);
-    std::fs::create_dir_all(&sandbox.output_dir).unwrap();
-    std::fs::write(sandbox.output_dir.join("grep-1.out"), "found").unwrap();
-    sandbox.output_dir
+/// The folder of the full tool outputs of session `id` of the store at `db`, with one in it.
+fn stored_output(db: &std::path::Path, id: &str) -> std::path::PathBuf {
+    let mut folder = db.as_os_str().to_owned();
+    folder.push(".outputs");
+    let folder = std::path::Path::new(&folder).join(id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("grep-1.out"), "found").unwrap();
+    folder
 }
 
 /// Copy the store at `from` to `to`, its owners being of a process that is gone.
@@ -627,11 +629,11 @@ async fn a_delete_cut_short_is_finished_when_a_host_opens_the_store() {
             store.unfinished_deletes().unwrap(),
             std::slice::from_ref(&id)
         );
-        let gone = [stored_result(&copy, &id), stored_output(&id)];
+        let gone = [stored_result(&copy, &id), stored_output(&copy, &id)];
         // a folder nobody asked to delete stays, also when this store has no such session
         let left = [
             stored_result(&copy, &kept),
-            stored_output(&kept),
+            stored_output(&copy, &kept),
             stored_result(&copy, "of-another-store"),
         ];
 

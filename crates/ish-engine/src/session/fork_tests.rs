@@ -543,39 +543,49 @@ async fn a_copy_does_not_hold_up_the_runtime() {
 /// The two output folders of a session, removed when the test ends.
 struct Folders {
     id: String,
+    /// Where a store on disk keeps the outputs.
+    root: Option<std::path::PathBuf>,
 }
 
 impl Folders {
     fn new() -> Self {
         let id = uuid::Uuid::new_v4().to_string();
-        Self { id }
+        Self { id, root: None }
+    }
+
+    /// Those of a session in the store at `db`.
+    fn beside(db: &std::path::Path) -> Self {
+        let root = db.with_file_name("sessions.db.outputs");
+        assert!(db.ends_with("sessions.db"));
+        Self {
+            root: Some(root),
+            id: uuid::Uuid::new_v4().to_string(),
+        }
     }
 
     fn path(&self, id: &str) -> std::path::PathBuf {
-        ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy())
-            .with_session_output_dir(id)
-            .output_dir
+        let sandbox = ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy());
+        let outputs = ish_caps::session_outputs::SessionOutputs::new(self.root.clone(), id);
+        outputs.sandbox(sandbox).output_dir
     }
 
     /// Store `text` in the folder of the outputs, or of the MCP results; its path.
     fn put(&self, mcp: bool, name: &str, text: &str) -> String {
-        let id = if mcp {
-            format!("mcp/{}", self.id)
-        } else {
-            self.id.clone()
+        let folder = match mcp {
+            true => self.path(&format!("mcp/{}", self.id)),
+            false => self.path(&self.id),
         };
-        let folder = ish_caps::LocalSandbox::new(&std::env::temp_dir().to_string_lossy())
-            .with_session_output_dir(&id)
-            .output_folder()
-            .unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join(name);
         std::fs::write(&path, text).unwrap();
         path.to_string_lossy().into_owned()
     }
 
     fn remove(&self) {
-        ish_caps::LocalSandbox::remove_session_output_dir(&self.id).unwrap();
-        ish_caps::mcp::McpOutputStore::for_session(&self.id)
+        ish_caps::session_outputs::SessionOutputs::new(self.root.clone(), &self.id)
+            .remove()
+            .unwrap();
+        ish_caps::mcp::McpOutputStore::for_session(None, &self.id)
             .remove()
             .unwrap();
     }
@@ -836,7 +846,7 @@ fn a_session_whose_delete_is_under_way_is_not_copied() {
 async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_deleted() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("sessions.db");
-    let (source, copy, early) = (Folders::new(), Folders::new(), Folders::new());
+    let [source, copy, early] = [(); 3].map(|()| Folders::beside(&db));
     let shared = dir.path().join("session-jobs");
     std::fs::create_dir(&shared).unwrap();
     let outside = shared.join("bash-9.log").to_string_lossy().into_owned();
@@ -923,14 +933,14 @@ async fn the_output_of_an_ended_job_is_read_in_the_copy_when_the_source_is_delet
 #[tokio::test]
 async fn deleting_a_copy_leaves_the_log_of_its_source() {
     let dir = tempfile::tempdir().unwrap();
-    let (source, copy) = (Folders::new(), Folders::new());
+    let db = dir.path().join("sessions.db");
+    let [source, copy] = [(); 2].map(|()| Folders::beside(&db));
     let outside = dir.path().join("bash-9.log");
     std::fs::write(&outside, "text").unwrap();
     let state = SessionState {
         jobs: vec![exited("j", &outside.to_string_lossy())],
         ..Default::default()
     };
-    let db = dir.path().join("sessions.db");
     let mut log = Log::of(&source, SessionStore::open(&db).unwrap(), &state);
     log.put_in(&source.id, "background_job_ended", json!({"job_id": "j"}));
     log.store
@@ -948,7 +958,7 @@ async fn deleting_a_copy_leaves_the_log_of_its_source() {
 async fn opening_the_store_removes_what_a_dead_process_left_of_a_copy() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("sessions.db");
-    let (lost, stored) = (Folders::new(), Folders::new());
+    let [lost, stored] = [(); 2].map(|()| Folders::beside(&db));
     let store = SessionStore::open(&db).unwrap();
     store
         .create_session(&stored.id, &SessionState::default())

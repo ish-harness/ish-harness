@@ -18,6 +18,7 @@ pub mod output_mask;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod session_outputs;
 pub mod shell;
 #[cfg(feature = "wasm")]
 pub mod wasm;

@@ -922,7 +922,7 @@ struct Waiting {
 /// at a time in a process; hosts that open meanwhile share the next.
 pub fn mask_left_behind(
     job_folders: Vec<PathBuf>,
-    results: Option<PathBuf>,
+    results: Vec<PathBuf>,
     logs: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
 ) {
     static WAITING: parking_lot::Mutex<Waiting> = parking_lot::const_mutex(Waiting {

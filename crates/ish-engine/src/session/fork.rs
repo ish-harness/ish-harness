@@ -295,11 +295,12 @@ pub(super) fn sweep_unfinished(store: &Arc<SessionStore>) {
     let Some(path) = store.path().map(Path::to_path_buf) else {
         return;
     };
-    let results = super::open_mark::mcp_outputs_dir(store);
+    let kept = super::open_mark::output_roots(store);
+    let kept: Vec<_> = kept.into_iter().flatten().collect();
     let store = Arc::downgrade(store);
     let work = move || {
         // The store is let go between two folders: it may be closed meanwhile.
-        ish_caps::output_fork::sweep_unfinished(&path, results.as_deref(), |id| {
+        ish_caps::output_fork::sweep_unfinished(&path, &kept, |id| {
             store.upgrade()?.exists(id).ok()
         });
     };
@@ -318,12 +319,9 @@ impl SessionStore {
         point: ForkPoint<'_>,
     ) -> Result<Copied, StoreError> {
         // A failure from here on removes the folders again.
-        let mut outputs = ForkedOutputs::of_session(
-            id,
-            new_id,
-            self.path(),
-            super::open_mark::mcp_outputs_dir(self).as_deref(),
-        )?;
+        let roots = super::open_mark::output_roots(self);
+        let kept = roots.each_ref().map(|root| root.as_deref());
+        let mut outputs = ForkedOutputs::of_session(id, new_id, self.path(), kept)?;
         let mut looked = Looked::default();
         // Bringing files can take long, so it is done before the store is held for the copy.
         let plan = Self::plan(&self.conn.lock(), id, point)?;
