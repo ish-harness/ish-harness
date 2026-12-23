@@ -66,10 +66,11 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
         .find(|(operation, _)| *operation == "sandbox.bash")
         .and_then(|(_, handle)| reg.sandboxes.get(*handle))
         .map(|sandbox| Shell {
-            default_timeout_seconds: sandbox
-                .command_defaults
-                .default_timeout
-                .unwrap_or(crate::caps::shell::DEFAULT_BASH_TIMEOUT_SECONDS),
+            default_timeout_seconds: match sandbox.value() {
+                crate::caps::Sandbox::Local(sandbox) => sandbox.command_defaults.default_timeout,
+                crate::caps::Sandbox::Separate(sandbox) => sandbox.default_timeout(),
+            }
+            .unwrap_or(crate::caps::shell::DEFAULT_BASH_TIMEOUT_SECONDS),
         });
     let config = crate::runner::RunnerConfig::from_json(&request.to_string());
     let model_config = request.get("model").cloned().unwrap_or_else(|| json!({}));
@@ -98,9 +99,10 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
         max_depth: super::resolved_max_depth(&request),
         shell,
         read_only: planned.read_only,
-        isolated: sandboxes
-            .iter()
-            .any(|(_, handle)| reg.sandboxes.get(*handle).is_some_and(|s| s.isolated)),
+        isolated: sandboxes.iter().any(|(_, handle)| {
+            let sandbox = reg.sandboxes.get(*handle);
+            sandbox.is_some_and(|s| s.local().is_some_and(|s| s.isolated))
+        }),
     };
     Ok(run_configuration(&definition, &config, &models))
 }

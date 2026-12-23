@@ -640,13 +640,15 @@ impl RunResources {
         if toggles.skills && !present(request, "skill_catalog_handle") {
             let root = super::agent_request::workspace_root(request, registry);
             let catalog = create("skills.create", json!({}))?;
-            for folder in WORKSPACE_SKILL_FOLDERS {
-                let path = root.join(folder);
-                if path.is_dir() {
-                    operation_data(
-                        "skills.add_search_path",
-                        json!({"handle": catalog, "path": path.to_string_lossy()}),
-                    )?;
+            if let super::agent_request::WorkspaceRoot::Folder(root) = root {
+                for folder in WORKSPACE_SKILL_FOLDERS {
+                    let path = root.join(folder);
+                    if path.is_dir() {
+                        operation_data(
+                            "skills.add_search_path",
+                            json!({"handle": catalog, "path": path.to_string_lossy()}),
+                        )?;
+                    }
                 }
             }
             request["skill_catalog_handle"] = catalog;

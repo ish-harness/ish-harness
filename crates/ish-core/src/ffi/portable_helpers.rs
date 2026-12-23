@@ -478,8 +478,14 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 .sandboxes
                 .get(handle(args))
                 .ok_or("Invalid sandbox handle")?;
-            let resolved = sandbox.resolve(required_str(args, op, "path")?)?;
-            Ok(json!({"path": resolved.to_string_lossy()}))
+            let path = required_str(args, op, "path")?;
+            let resolved = match sandbox.value() {
+                crate::caps::Sandbox::Local(sandbox) => {
+                    sandbox.resolve(path)?.to_string_lossy().into_owned()
+                }
+                crate::caps::Sandbox::Separate(sandbox) => sandbox.resolve(path)?,
+            };
+            Ok(json!({"path": resolved}))
         }
         _ => unreachable!("portable_helpers::OPERATIONS lists every operation run() handles"),
     }

@@ -3186,6 +3186,108 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
     serving(options_json, notify, user_data, out)
 }
 
+/// Opens a sandbox backend: the application's own functions run an agent's commands and carry its
+/// files, for a `sandbox.create` that names the handle as `backend_handle`. options_json is
+/// {"functions": [names], "working_dir"?: string, "scope"?: "session"|"shared"}; "execute",
+/// "upload_files" and "download_files" are required, "close_session" is not. The response data is
+/// {"handle", "working_dir"}. The tool callback receives (function name, request JSON) on a Rust
+/// thread and returns the answer as JSON (nonzero status: the failure report); requests and answers
+/// are published in crates/ish-core/schemas/host-callbacks.json (callbacks.sandbox). It is called
+/// several at a time, a second "execute" while one runs included, and must be thread-safe. The close
+/// callback runs once, when the handle is closed and the last sandbox made with it is gone; the host
+/// keeps the callback state alive until then. When an error is returned nothing is retained and the
+/// close callback does not run.
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. The callbacks and
+/// `user_data` must stay valid and thread-safe until `on_close` has run.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_sandbox_open_backend(
+    options_json: *const c_char,
+    on_function: Option<IshToolCallCallback>,
+    release_result: Option<IshToolResultFreeCallback>,
+    on_close: Option<IshStorageCloseCallback>,
+    user_data: *mut c_void,
+) -> *mut c_char {
+    open_backend_envelope(options_json, || {
+        let callback = on_function.ok_or("sandbox callback is required")?;
+        let release = release_result.ok_or("sandbox result-free callback is required")?;
+        let on_close = on_close.ok_or("sandbox close callback is required")?;
+        let user_data = user_data as usize;
+        let host: Arc<dyn super::host_ops::HostCall + Send> = Arc::new(CFleetHost {
+            callback,
+            release,
+            user_data,
+        });
+        let close: Box<dyn FnOnce() + Send> =
+            Box::new(move || unsafe { on_close(user_data as *mut c_void) });
+        Ok((host, close))
+    })
+}
+
+/// Completion form of ish_ffi_sandbox_open_backend: each call of a function is one request
+/// notify(id, function name, request JSON), completed with ish_ffi_callback_complete (the answer) or
+/// ish_ffi_callback_fail (the failure report). A call ish gives up (its tool call was cancelled, or
+/// the function took too long) sends the notice "__ish_cancel" (id 0, {"id","reason"}). After the
+/// handle is closed and the last sandbox made with it is gone Rust sends "__ish_sandbox_closed"
+/// (id 0) once and never calls notify again; a failed open retains nothing and sends no notice.
+/// callback_timeout_ms > 0 fails a request not completed in time (0: only ish's own limits).
+///
+/// # Safety
+/// A non-null `options_json` must reference valid NUL-terminated UTF-8. `notify` and `user_data`
+/// must stay valid and thread-safe until the "__ish_sandbox_closed" notice.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_sandbox_open_backend_completion(
+    options_json: *const c_char,
+    notify: Option<IshCompletionCallback>,
+    user_data: *mut c_void,
+    callback_timeout_ms: u32,
+) -> *mut c_char {
+    let out = open_backend_envelope(options_json, || {
+        let notify = notify.ok_or("completion callback is required")?;
+        running_host()?;
+        let mut host = completion_host(notify, user_data, None, u64::from(callback_timeout_ms));
+        host.answers_failures = true;
+        let user_data = user_data as usize;
+        let host: Arc<dyn super::host_ops::HostCall + Send> =
+            Arc::new(super::completion::FleetCompletionHost(host));
+        let close: Box<dyn FnOnce() + Send> = Box::new(move || {
+            super::completion::send_notice(
+                notify,
+                user_data,
+                super::completion::SANDBOX_CLOSED_NOTICE,
+            )
+        });
+        Ok((host, close))
+    });
+    serving(options_json, notify, user_data, out)
+}
+
+/// Parse the options of a sandbox backend and open it with the functions `host` answers.
+unsafe fn open_backend_envelope(
+    options_json: *const c_char,
+    host: impl FnOnce() -> Result<FleetHostParts, String>,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| -> Result<serde_json::Value, String> {
+        let (host, on_close) = host()?;
+        let text = if options_json.is_null() {
+            "{}"
+        } else {
+            CStr::from_ptr(options_json)
+                .to_str()
+                .map_err(|error| format!("options_json is invalid UTF-8: {error}"))?
+        };
+        let options =
+            super::extra_members::parse_entry_request("ish_ffi_sandbox_open_backend", text)?;
+        super::host_sandbox::open(super::global_registry(), &options, host, on_close)
+    }));
+    entry_answer(
+        "ish_ffi_sandbox_open_backend",
+        "opening a sandbox backend",
+        result,
+    )
+}
+
 type FleetHostParts = (
     Arc<dyn super::host_ops::HostCall + Send>,
     Box<dyn FnOnce() + Send>,
@@ -7346,6 +7448,19 @@ mod c_fleet_and_server_tests {
                 "ish_ffi_async_jobs_open_fleet",
                 Box::new(|| unsafe {
                     ish_ffi_async_jobs_open_fleet(
+                        empty.as_ptr(),
+                        Some(no_tool),
+                        Some(no_tool_free),
+                        Some(no_close),
+                        none,
+                    )
+                }),
+            ),
+            (
+                "ish_ffi_sandbox_open_backend",
+                "ish_ffi_sandbox_open_backend",
+                Box::new(|| unsafe {
+                    ish_ffi_sandbox_open_backend(
                         empty.as_ptr(),
                         Some(no_tool),
                         Some(no_tool_free),

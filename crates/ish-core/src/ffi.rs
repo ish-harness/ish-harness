@@ -546,6 +546,7 @@ mod host_failure;
 mod host_ops;
 mod host_persistence;
 mod host_runner;
+mod host_sandbox;
 mod http_listener;
 mod lifecycle;
 mod loops;
@@ -580,6 +581,9 @@ mod remote_agent_tests;
 #[cfg(test)]
 mod rust_ops_tests;
 mod sandbox_fs;
+mod separate_sandbox;
+#[cfg(all(test, unix))]
+mod separate_sandbox_tests;
 mod server_host;
 #[cfg(test)]
 mod session_host_tests;
@@ -3259,7 +3263,9 @@ impl ToolBackend for JsonOperationTool {
 /// A failed operation tool call as the run sees it: a fatal tool code or `permission_denied`
 /// ends the run, any other failure is shown to the model.
 fn classify_operation_failure((message, code): (String, Option<String>)) -> ToolCallError {
-    if code.as_deref().is_some_and(operation_failure_is_fatal) {
+    if code.as_deref() == Some(crate::caps::backend::SANDBOX_UNAVAILABLE) {
+        ToolCallError::sandbox_unavailable(message)
+    } else if code.as_deref().is_some_and(operation_failure_is_fatal) {
         ToolCallError::Fatal(message)
     } else {
         ToolCallError::Recoverable(ish_data_plane::callback_failure::strip_owned(message))
@@ -5438,14 +5444,25 @@ impl<'a> RunJobs<'a> {
         Vec<Value>,
         Option<ish_data_plane::tool_backend::ToolWarning>,
     ) {
-        let controllers: Vec<_> = self
-            .reg
-            .sandboxes
-            .iter()
-            .filter_map(|sandbox| sandbox.job_controller())
-            .filter(|jobs| jobs.has_run(&self.run_id))
-            .collect();
+        let (mut controllers, mut separate) = (Vec::new(), Vec::new());
+        for sandbox in self.reg.sandboxes.iter() {
+            match sandbox.value() {
+                crate::caps::Sandbox::Local(sandbox) => controllers.extend(
+                    sandbox
+                        .job_controller()
+                        .filter(|jobs| jobs.has_run(&self.run_id)),
+                ),
+                crate::caps::Sandbox::Separate(sandbox) => separate
+                    .extend(Some(sandbox.jobs().clone()).filter(|jobs| jobs.has_run(&self.run_id))),
+            }
+        }
         let (mut jobs, mut left) = (Vec::new(), Vec::new());
+        for of_sandbox in separate {
+            let end = run_on_shared_ffi_runtime(of_sandbox.finish_run(&self.run_id, has_session))
+                .unwrap_or_default();
+            jobs.extend(end.jobs.iter().map(job_json));
+            left.extend(end.left);
+        }
         for controller in controllers {
             let end = run_on_shared_ffi_runtime(controller.finish_run(&self.run_id, has_session))
                 .unwrap_or_default();
@@ -10375,6 +10392,146 @@ mod host_subagent_run_tests {
             .collect()
     }
 
+    /// The data `operation` answers.
+    fn answered(operation: &str, payload: Value) -> Value {
+        let answer: Value =
+            serde_json::from_str(&ish_invoke_json(operation, &payload.to_string())).unwrap();
+        assert_eq!(answer["ok"], true, "{operation}: {answer}");
+        answer["data"].clone()
+    }
+
+    /// A container sandbox whose engine is a program that is not there, in the registry.
+    fn sandbox_without_engine(root: &std::path::Path) -> String {
+        use crate::caps::backend::{
+            ContainerOptions, ContainerPlaces, EngineKind, SeparateSandbox, SeparateSettings,
+        };
+        let places = ContainerPlaces::new(ContainerOptions::new("img"))
+            .unwrap()
+            .with_engine(EngineKind::Docker, root.join("no-engine"), root.join("r"));
+        let settings = SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        let sandbox = SeparateSandbox::new(Arc::new(places), settings).unwrap();
+        let handle = next_handle("sb");
+        global_registry()
+            .sandboxes
+            .insert(handle.clone(), sandbox.into());
+        handle
+    }
+
+    #[test]
+    fn a_run_ends_when_its_sandbox_has_no_engine_and_nothing_ran_here() {
+        let root = tempfile::tempdir().unwrap();
+        let handle = sandbox_without_engine(root.path());
+        let tools = answered("sandbox.tools", json!({"handle": handle}))["tools"].clone();
+        let file = root.path().join("ran-here");
+        let path = file.to_string_lossy().into_owned();
+        for (name, arguments) in [
+            ("bash", json!({"command": format!("echo x > '{path}'")})),
+            ("write", json!({"path": path, "content": "x"})),
+        ] {
+            let harness = Harness::new(
+                vec![
+                    json!({"tool_calls": [{"id": "c", "name": name, "arguments": arguments}]}),
+                    json!({"content": "went on"}),
+                ],
+                Box::new(|_, _| (1, "the host must not be called".into())),
+            );
+            let ended = harness.run(&json!({"user_prompt": "go", "tools": tools}));
+            let told = format!("{ended:?}");
+            assert!(told.contains("sandbox_unavailable"), "{told}");
+            assert!(told.contains("Nothing was run"), "{told}");
+            assert_eq!(harness.model_requests.lock().len(), 1);
+            assert!(!file.exists());
+        }
+        for (op, more) in [
+            (
+                "sandbox.execute",
+                json!({"command": format!("echo x > '{path}'")}),
+            ),
+            ("sandbox.write_file", json!({"path": path, "content": "x"})),
+            (
+                "sandbox.bash",
+                json!({"command": format!("echo x > '{path}'")}),
+            ),
+        ] {
+            let mut request = more;
+            request["handle"] = json!(handle);
+            let answer: Value =
+                serde_json::from_str(&ish_invoke_json(op, &request.to_string())).unwrap();
+            assert_eq!(answer["code"], "sandbox_unavailable", "{op}: {answer}");
+            assert!(!file.exists(), "{op}");
+        }
+        let request = json!({"handle": handle, "command": "true"});
+        let answer: Value = serde_json::from_str(&ish_invoke_json(
+            "sandbox.process.execute",
+            &request.to_string(),
+        ))
+        .unwrap();
+        assert_eq!(answer["code"], "not_implemented", "{answer}");
+        answered("handle.close", json!({"handle": handle}));
+    }
+
+    #[test]
+    fn a_container_takes_no_option_of_a_folder_of_this_machine() {
+        let create = |options: Value| -> Value {
+            serde_json::from_str(&ish_invoke_json("sandbox.create", &options.to_string())).unwrap()
+        };
+        let container = json!({"image": "img"});
+        for (name, value) in [
+            ("root_dir", json!("/x")),
+            ("process_sandbox", json!(true)),
+            ("kernel_isolation", json!(true)),
+            ("network", json!(true)),
+            ("isolated", json!(true)),
+            ("max_cpu_seconds", json!(1)),
+            ("max_memory_bytes", json!(1)),
+            ("strict_cpu", json!(true)),
+            ("strict_memory", json!(true)),
+            ("secret_env_vars", json!(["A"])),
+        ] {
+            let mut options = json!({"container": container});
+            options[name] = value;
+            let answer = create(options);
+            assert_eq!(answer["code"], "invalid_argument", "{name}: {answer}");
+            assert!(answer["error"].as_str().unwrap().contains(name), "{answer}");
+        }
+        for (container, told) in [
+            (json!({}), "container.image is required"),
+            (
+                json!({"image": "i", "privileged": true}),
+                "no option 'privileged'",
+            ),
+            (json!({"image": "i", "engine": "lxc"}), "engine must be"),
+            (json!({"image": "i", "scope": "run"}), "container.scope"),
+            (
+                json!({"image": "i", "network": "host"}),
+                "container.network must be a boolean",
+            ),
+            (
+                json!({"image": "i", "mounts": [{"source": "/"}]}),
+                "target is required",
+            ),
+            (
+                json!({"image": "i", "idle_timeout": -1}),
+                "container.idle_timeout",
+            ),
+        ] {
+            let answer = create(json!({"container": container}));
+            assert_eq!(answer["code"], "invalid_argument", "{answer}");
+            assert!(answer["error"].as_str().unwrap().contains(told), "{answer}");
+        }
+        let made = create(json!({"container": container, "root_dir": ".", "network": false}));
+        assert_eq!(made["data"]["root_dir"], Value::Null, "{made}");
+        assert_eq!(made["data"]["working_dir"], "/workspace");
+        let handle = &made["data"]["handle"];
+        let place = answered("sandbox.resolve", json!({"handle": handle, "path": "a"}));
+        assert_eq!(place["path"], "/workspace/a");
+        answered("handle.close", json!({"handle": handle}));
+    }
+
     #[test]
     fn a_run_with_only_search_tools_gets_the_output_folder_read_and_pages_to_the_last_byte() {
         let root = std::env::temp_dir().join(format!("ish-core-outread-{}", uuid::Uuid::new_v4()));
@@ -10388,6 +10545,8 @@ mod host_subagent_run_tests {
         let stored = global_registry()
             .sandboxes
             .get(&handle)
+            .unwrap()
+            .local()
             .unwrap()
             .store_and_cap("grep", (rows.join("\n") + "\n").as_bytes())
             .unwrap()
@@ -10536,6 +10695,8 @@ mod host_subagent_run_tests {
             let folder = super::handles::global_registry()
                 .sandboxes
                 .get(&handle)
+                .unwrap()
+                .local()
                 .unwrap()
                 .output_folder()
                 .unwrap();

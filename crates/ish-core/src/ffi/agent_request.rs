@@ -187,21 +187,58 @@ fn base_prompt(args: &Value, registry: &UniversalHandleRegistry) -> Result<Strin
         }
     }
     let files = if preset == presets::Preset::Coding {
-        presets::read_workspace_instructions(&workspace_root(args, registry))
+        match workspace_root(args, registry) {
+            WorkspaceRoot::Folder(root) => presets::read_workspace_instructions(&root),
+            WorkspaceRoot::Separate(sandbox) => separate_instructions(sandbox)?,
+        }
     } else {
         Vec::new()
     };
     Ok(presets::assemble_prompt(preset, instructions, &files))
 }
 
-/// The folder the agent works in: its sandbox's, else the current one.
-pub(super) fn workspace_root(
-    args: &Value,
-    registry: &UniversalHandleRegistry,
-) -> std::path::PathBuf {
-    workspace_sandbox(args)
-        .and_then(|handle| registry.sandboxes.get(handle))
-        .map_or_else(|| ".".into(), |sandbox| sandbox.root_dir.clone())
+/// Where the agent works.
+pub(super) enum WorkspaceRoot {
+    /// A folder of this machine: its sandbox's, else the current one.
+    Folder(std::path::PathBuf),
+    /// Another place, whose files are read through it alone.
+    Separate(crate::caps::backend::SeparateSandbox),
+}
+
+pub(super) fn workspace_root(args: &Value, registry: &UniversalHandleRegistry) -> WorkspaceRoot {
+    let sandbox = workspace_sandbox(args).and_then(|handle| registry.sandboxes.get(handle));
+    match sandbox.as_deref() {
+        None => WorkspaceRoot::Folder(".".into()),
+        Some(crate::caps::Sandbox::Local(sandbox)) => {
+            WorkspaceRoot::Folder(sandbox.root_dir.clone())
+        }
+        Some(crate::caps::Sandbox::Separate(sandbox)) => WorkspaceRoot::Separate(sandbox.clone()),
+    }
+}
+
+/// The instruction files of a separate sandbox's working folder.
+fn separate_instructions(
+    sandbox: crate::caps::backend::SeparateSandbox,
+) -> Result<Vec<String>, String> {
+    let owner = crate::caps::jobs::current_job_owner();
+    let work = async move {
+        let paths = crate::engine::presets::WORKSPACE_INSTRUCTION_FILES
+            .iter()
+            .map(|name| sandbox.resolve(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        let files = sandbox.download_files(paths).await;
+        files.map_err(|error| match error.code() {
+            Some(code) => super::coded_error(code, error),
+            None => error.to_string(),
+        })
+    };
+    let files =
+        super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(owner, work))??;
+    Ok(files
+        .into_iter()
+        .flatten()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .collect())
 }
 
 /// Computes the canonical request metadata shared by all language SDKs.

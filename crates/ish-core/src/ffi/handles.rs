@@ -1,3 +1,4 @@
+use crate::caps::Sandbox;
 use crate::context::{ContextStore, DocumentIndex};
 use crate::data_plane::{BlobTable, ObjectTable};
 use crate::events::{BoundedMailbox, EventBus, SqliteMailbox};
@@ -8,7 +9,6 @@ use crate::permissions::{NativeDataPlanePolicy, PermissionsManager, SecretMasker
 use crate::persistence::SqliteWalLogger;
 use crate::protocols::{A2AMessageLog, AsyncJobStore};
 use crate::runner::PlanState;
-use crate::sandbox::LocalSandbox;
 use crate::search::{Bm25Index, LwwScratchpad};
 use crate::skills::SkillCatalog;
 use dashmap::DashMap;
@@ -125,7 +125,7 @@ impl Stores {
 
 /// Process-wide storage for opaque handles exposed by the C ABI.
 pub struct UniversalHandleRegistry {
-    pub sandboxes: DashMap<String, LocalSandbox>,
+    pub sandboxes: DashMap<String, Sandbox>,
     /// How `sandbox.execute` runs commands of a sandbox (the `sandbox.create` options).
     pub(crate) sandbox_execution: DashMap<String, super::sandbox_fs::SandboxExecution>,
     pub object_tables: DashMap<String, ObjectTable>,
@@ -175,6 +175,7 @@ pub struct UniversalHandleRegistry {
     pub guardrails: DashMap<String, GuardrailChecker>,
     pub async_jobs: DashMap<String, AsyncJobStore>,
     /// Delegation fleets opened by `ish_ffi_async_jobs_open_fleet`; each owns its job threads.
+    pub(crate) sandbox_backends: DashMap<String, super::host_sandbox::HostPlaces>,
     pub(crate) async_fleets: DashMap<String, Arc<super::async_fleet::AsyncFleet>>,
     pub a2a_logs: DashMap<String, A2AMessageLog>,
     pub(super) agui_streams: DashMap<String, Arc<super::agui::AguiStream>>,
@@ -226,6 +227,7 @@ impl Default for UniversalHandleRegistry {
             otel_exporters: DashMap::new(),
             guardrails: DashMap::new(),
             async_jobs: DashMap::new(),
+            sandbox_backends: DashMap::new(),
             async_fleets: DashMap::new(),
             a2a_logs: DashMap::new(),
             agui_streams: DashMap::new(),
@@ -284,6 +286,7 @@ enum HandleKind {
     Guardrail,
     AsyncJobs,
     AsyncFleet,
+    SandboxBackend,
     A2A,
     AguiStream,
     McpClient,
@@ -326,6 +329,7 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("guardrail_", HandleKind::Guardrail),
         ("async_jobs_", HandleKind::AsyncJobs),
         ("async_fleet_", HandleKind::AsyncFleet),
+        ("sandbox_backend_", HandleKind::SandboxBackend),
         ("a2a_", HandleKind::A2A),
         ("agui_stream_", HandleKind::AguiStream),
         ("mcp_client_", HandleKind::McpClient),
@@ -350,31 +354,57 @@ pub(super) fn close_registered_handle(
     reg: &UniversalHandleRegistry,
     handle: &str,
 ) -> Result<bool, String> {
-    close_registered_reporting(reg, handle, &mut Vec::new())
+    close_registered_reporting(reg, handle, &mut Left::default())
 }
 
 /// Takes the sandbox `handle` out of the registry.
-fn take_sandbox(reg: &UniversalHandleRegistry, handle: &str) -> Option<LocalSandbox> {
+fn take_sandbox(reg: &UniversalHandleRegistry, handle: &str) -> Option<Sandbox> {
     reg.sandbox_execution.remove(handle);
     reg.sandboxes.remove(handle).map(|(_, sandbox)| sandbox)
 }
 
 /// The close-time work of a sandbox: a non-isolated one ends what its runs left running (every process of each
 /// call that no session owns, with the supervisor's end-all; a session's jobs end at its close). The processes
-/// that could not be ended.
-fn end_sandbox_processes(sandbox: &LocalSandbox) -> Vec<u32> {
-    let Some(jobs) = sandbox.job_controller().filter(|jobs| !jobs.isolated()) else {
-        return Vec::new();
+/// that could not be ended. A separate sandbox is removed with everything in it.
+fn end_sandbox_processes(sandbox: &Sandbox) -> Left {
+    let sandbox = match sandbox {
+        Sandbox::Local(sandbox) => sandbox,
+        Sandbox::Separate(sandbox) => {
+            let sandbox = sandbox.clone();
+            let left =
+                super::run_on_shared_ffi_runtime_no_enter(async move { sandbox.close().await });
+            return Left {
+                messages: left.unwrap_or_default(),
+                ..Left::default()
+            };
+        }
     };
-    super::run_on_shared_ffi_runtime_no_enter(async move { jobs.end_unowned().await })
-        .unwrap_or_default()
+    let Some(jobs) = sandbox.job_controller().filter(|jobs| !jobs.isolated()) else {
+        return Left::default();
+    };
+    Left {
+        processes: super::run_on_shared_ffi_runtime_no_enter(
+            async move { jobs.end_unowned().await },
+        )
+        .unwrap_or_default(),
+        ..Left::default()
+    }
+}
+
+/// What a close could not end.
+#[derive(Default)]
+struct Left {
+    /// Processes of this machine.
+    processes: Vec<u32>,
+    /// What a separate sandbox said about its removal.
+    messages: Vec<String>,
 }
 
 /// Closes a registered handle, adding to `left` the processes the close could not end.
 fn close_registered_reporting(
     reg: &UniversalHandleRegistry,
     handle: &str,
-    left: &mut Vec<u32>,
+    left: &mut Left,
 ) -> Result<bool, String> {
     let Some(kind) = handle_kind(handle) else {
         return Ok(false);
@@ -382,7 +412,9 @@ fn close_registered_reporting(
     let closed = match kind {
         HandleKind::Sandbox => match take_sandbox(reg, handle) {
             Some(sandbox) => {
-                left.extend(end_sandbox_processes(&sandbox));
+                let more = end_sandbox_processes(&sandbox);
+                left.processes.extend(more.processes);
+                left.messages.extend(more.messages);
                 true
             }
             None => false,
@@ -499,6 +531,8 @@ fn close_registered_reporting(
         HandleKind::Guardrail => reg.guardrails.remove(handle).is_some(),
         HandleKind::AsyncJobs => reg.async_jobs.remove(handle).is_some(),
         HandleKind::AsyncFleet => super::async_fleet::close_fleet(reg, handle).is_some(),
+        // A sandbox made with it keeps the functions until it is closed itself.
+        HandleKind::SandboxBackend => reg.sandbox_backends.remove(handle).is_some(),
         HandleKind::A2A => reg.a2a_logs.remove(handle).is_some(),
         HandleKind::AguiStream => {
             if let Some((_, stream)) = reg.agui_streams.remove(handle) {
@@ -534,12 +568,22 @@ pub(super) fn close_handle_now(
     if release_pending(handle) {
         return Ok(serde_json::json!({ "closed": false }));
     }
-    let mut left = Vec::new();
+    let mut left = Left::default();
     let closed = close_unpinned(reg, handle, &mut left)?;
     let mut response = serde_json::json!({ "closed": closed });
-    if let Some(warning) = crate::caps::jobs::survivors_warning(&left) {
-        response["warnings"] =
-            serde_json::json!([{"code": warning.code, "message": warning.message}]);
+    let survivors = crate::caps::jobs::survivors_warning(&left.processes);
+    let survivors = survivors.map(|warning| (warning.code.to_string(), warning.message));
+    let unfinished = left
+        .messages
+        .into_iter()
+        .map(|message| ("cleanup_incomplete".to_string(), message));
+    let warnings: Vec<_> = survivors
+        .into_iter()
+        .chain(unfinished)
+        .map(|(code, message)| serde_json::json!({"code": code, "message": message}))
+        .collect();
+    if !warnings.is_empty() {
+        response["warnings"] = warnings.into();
     }
     Ok(response)
 }
@@ -547,7 +591,7 @@ pub(super) fn close_handle_now(
 fn close_unpinned(
     reg: &UniversalHandleRegistry,
     handle: &str,
-    left: &mut Vec<u32>,
+    left: &mut Left,
 ) -> Result<bool, String> {
     if let Some(stopped) = super::http_listener::close(handle) {
         super::uses::forget(handle);
@@ -733,7 +777,7 @@ fn close_released(
         });
         return Ok(true);
     }
-    close_unpinned(reg, handle, &mut Vec::new())
+    close_unpinned(reg, handle, &mut Left::default())
 }
 
 /// Run `work` on a Rust thread of its own, not waited for; `false` when no thread can be started
@@ -1045,8 +1089,8 @@ mod tests {
                     .push(("ISH_SUPERVISOR_TEST_END_REFUSED".into(), "1".into()));
             }
             let jobs = crate::caps::jobs::JobController::new(cfg);
-            let sandbox =
-                LocalSandbox::new(&dir.path().to_string_lossy()).with_job_controller(jobs.clone());
+            let sandbox = crate::sandbox::LocalSandbox::new(&dir.path().to_string_lossy())
+                .with_job_controller(jobs.clone());
             let out = dir.path().join("c1.out");
             let request = crate::caps::jobs::CallRequest::bash(
                 "c1",
@@ -1061,7 +1105,7 @@ mod tests {
                 .unwrap();
             let procs = started.jobs[0].procs.clone();
             let registry = UniversalHandleRegistry::default();
-            registry.sandboxes.insert("sb_left".into(), sandbox);
+            registry.sandboxes.insert("sb_left".into(), sandbox.into());
             let response = close_handle_now(&registry, "sb_left");
             let alive: Vec<u32> = procs
                 .iter()
@@ -1110,8 +1154,8 @@ mod tests {
             slow.as_millis().to_string(),
         ));
         let jobs = crate::caps::jobs::JobController::new(cfg);
-        let sandbox =
-            LocalSandbox::new(&dir.path().to_string_lossy()).with_job_controller(jobs.clone());
+        let sandbox = crate::sandbox::LocalSandbox::new(&dir.path().to_string_lossy())
+            .with_job_controller(jobs.clone());
         let request = crate::caps::jobs::CallRequest::bash(
             "c1",
             "sleep 7793 > /dev/null 2>&1 & sleep 1",
@@ -1124,7 +1168,9 @@ mod tests {
             .unwrap();
         let procs = started.jobs[0].procs.clone();
         let handle = "sb_released_slow";
-        global_registry().sandboxes.insert(handle.into(), sandbox);
+        global_registry()
+            .sandboxes
+            .insert(handle.into(), sandbox.into());
         let began = std::time::Instant::now();
         let response = invoke("handle.release", serde_json::json!({ "handle": handle }));
         let took = began.elapsed();
@@ -1209,6 +1255,7 @@ mod tests {
             HandleKind::Guardrail => reg.guardrails.contains_key(handle),
             HandleKind::AsyncJobs => reg.async_jobs.contains_key(handle),
             HandleKind::AsyncFleet => reg.async_fleets.contains_key(handle),
+            HandleKind::SandboxBackend => reg.sandbox_backends.contains_key(handle),
             HandleKind::A2A => reg.a2a_logs.contains_key(handle),
             HandleKind::AguiStream => reg.agui_streams.contains_key(handle),
             HandleKind::McpClient => reg.mcp_clients.contains_key(handle),
@@ -1321,6 +1368,16 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
+        let sandbox_backend = super::super::host_sandbox::open(
+            global_registry(),
+            &serde_json::json!({"functions": ["execute", "upload_files", "download_files"]}),
+            Arc::new(NoHandlers),
+            Box::new(|| {}),
+        )
+        .unwrap()["handle"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let bus = empty("events.create");
         unsafe extern "C" fn ignores(
             _: u64,
@@ -1374,6 +1431,7 @@ mod tests {
             empty("guardrail.create"),
             empty("async_jobs.create"),
             fleet,
+            sandbox_backend,
             empty("a2a.create"),
             empty("agui.stream.create"),
             made(
@@ -1741,6 +1799,7 @@ mod tests {
             ("guardrail_1", HandleKind::Guardrail),
             ("async_jobs_1", HandleKind::AsyncJobs),
             ("async_fleet_1", HandleKind::AsyncFleet),
+            ("sandbox_backend_1", HandleKind::SandboxBackend),
             ("a2a_1", HandleKind::A2A),
             ("mcp_client_1", HandleKind::McpClient),
             ("evalrun_1", HandleKind::EvalRun),

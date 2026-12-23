@@ -58,9 +58,10 @@ fn place(error: &CoreRunnerError) -> usize {
         CoreRunnerError::LifecycleHook(_) => 20,
         CoreRunnerError::DataPlane(_) => 21,
         CoreRunnerError::Other(_) => 22,
+        CoreRunnerError::SandboxUnavailable(_) => 23,
     }
 }
-const PLACES: usize = 23;
+const PLACES: usize = 24;
 
 fn run_errors() -> Vec<CoreRunnerError> {
     use CoreRunnerError as E;
@@ -119,6 +120,7 @@ fn run_errors() -> Vec<CoreRunnerError> {
         },
         E::Trace(text()),
         E::ToolExecution(text()),
+        E::SandboxUnavailable(text()),
         E::ContextOverflow(text()),
         E::StructuredOutput(text()),
         E::LifecycleHook(text()),

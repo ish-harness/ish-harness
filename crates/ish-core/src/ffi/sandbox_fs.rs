@@ -1,5 +1,6 @@
 use super::{handles::UniversalHandleRegistry, next_handle};
 use crate::caps::coding_tools::{coding_tool_catalog, ToolSelection};
+use crate::caps::Sandbox;
 use crate::sandbox::{LocalSandbox, ProcessLimits};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -34,7 +35,11 @@ impl Default for FetchPageOptions {
     }
 }
 
-fn optional_nonnegative_usize(args: &Value, name: &str, default: usize) -> Result<usize, String> {
+pub(super) fn optional_nonnegative_usize(
+    args: &Value,
+    name: &str,
+    default: usize,
+) -> Result<usize, String> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(default),
         Some(value) => value
@@ -103,7 +108,7 @@ pub(super) fn works_in_folder(operation: &str) -> bool {
 }
 
 /// `sandbox` in the working folder its tool's fixed payload names.
-fn in_folder(sandbox: LocalSandbox, folder: Option<&Value>) -> Result<LocalSandbox, String> {
+fn in_folder(sandbox: Sandbox, folder: Option<&Value>) -> Result<Sandbox, String> {
     match folder.and_then(Value::as_str) {
         Some(folder) => sandbox.with_working_dir(folder),
         None => Ok(sandbox),
@@ -114,7 +119,7 @@ fn in_folder(sandbox: LocalSandbox, folder: Option<&Value>) -> Result<LocalSandb
 /// ish-caps owns: the same code path as a model's call to that tool. The answer is `{output}`; a
 /// `read` of an image also carries `parts` (its text, then the image), which the `read` tool's
 /// descriptor hands to the model (`result_parts_field`).
-fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Value, String> {
+fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, String> {
     let mut arguments = args.clone();
     let mut sandbox = sandbox;
     if let Some(object) = arguments.as_object_mut() {
@@ -146,8 +151,9 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
     // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts.
     let owner = crate::caps::jobs::current_job_owner();
     let run = crate::caps::jobs::current_job_run();
-    if tool == "read" {
-        let output = super::run_on_shared_ffi_runtime_no_enter(async move {
+    let separate = sandbox.separate().is_some();
+    if tool == "read" || separate {
+        let work = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
                 source_data: None,
                 cancellation: None,
@@ -155,8 +161,23 @@ fn run_coding_tool(sandbox: LocalSandbox, tool: &str, args: &Value) -> Result<Va
                 parent_span_id: None,
             };
             backend.call_parts(arguments, context).await
-        })?
+        };
+        let output = super::run_on_shared_ffi_runtime_no_enter(crate::caps::jobs::with_job_owner(
+            owner,
+            crate::caps::jobs::with_job_run(run, work),
+        ))?
         .map_err(|error| match error {
+            // What ends the run: there is no sandbox to be had.
+            ish_data_plane::tool_backend::ToolCallError::Fatal(message) if separate => {
+                let reason =
+                    ish_data_plane::tool_backend::ToolCallError::sandbox_unavailable_reason(
+                        &message,
+                    );
+                super::coded_error(
+                    crate::caps::backend::SANDBOX_UNAVAILABLE,
+                    reason.unwrap_or(&message),
+                )
+            }
             ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
             | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
             | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
@@ -419,6 +440,23 @@ async fn get_with_validated_redirects(
     Err("maximum redirect count exceeded".into())
 }
 
+/// The sandbox of `handle` when it is not a folder of this machine.
+fn separate_of(
+    reg: &UniversalHandleRegistry,
+    handle: &str,
+) -> Option<crate::caps::backend::SeparateSandbox> {
+    reg.sandboxes.get(handle)?.separate().cloned()
+}
+
+/// The sandbox of `handle` as a folder of this machine, for `op`, which works on nothing else.
+fn local_of(reg: &UniversalHandleRegistry, handle: &str, op: &str) -> Result<LocalSandbox, String> {
+    let sandbox = reg.sandboxes.get(handle).ok_or("Invalid sandbox handle")?;
+    let local = sandbox.local_for(op);
+    local
+        .cloned()
+        .map_err(|error| super::coded_error("not_implemented", error))
+}
+
 /// A sandbox refusal (a path outside the sandbox root) is `permission_denied`, for every SDK.
 fn sandbox_error_code(error: String) -> String {
     if error.starts_with("Access denied") {
@@ -446,6 +484,8 @@ pub(super) fn dispatch(
             | "sandbox.bash"
             | "sandbox.write_file"
             | "sandbox.edit_file"
+            | "sandbox.upload_files"
+            | "sandbox.download_files"
             | "sandbox.delete"
             | "sandbox.ls"
             | "sandbox.glob"
@@ -462,8 +502,54 @@ pub(super) fn dispatch(
         return None;
     }
 
+    if matches!(
+        op,
+        "sandbox.read_file"
+            | "sandbox.write_file"
+            | "sandbox.edit_file"
+            | "sandbox.delete"
+            | "sandbox.execute"
+            | "sandbox.process.execute"
+    ) {
+        let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+        if let Some(sandbox) = separate_of(reg, handle) {
+            let allowed = if op == "sandbox.read_file" {
+                Ok(())
+            } else {
+                refuse_when_read_only(reg, handle, op)
+            };
+            let default_timeout = reg
+                .sandbox_execution
+                .get(handle)
+                .map_or(DEFAULT_EXECUTE_TIMEOUT_SECONDS, |e| e.default_timeout);
+            return Some(allowed.and_then(|()| {
+                super::separate_sandbox::dispatch(op, args, sandbox, default_timeout)
+            }));
+        }
+    }
+
     Some((|| match op {
+        "sandbox.upload_files" | "sandbox.download_files" => {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            if op == "sandbox.upload_files" {
+                refuse_when_read_only(reg, handle, op)?;
+            }
+            let sandbox = reg.sandboxes.get(handle).map(|sandbox| sandbox.clone());
+            let sandbox = sandbox.ok_or("Invalid sandbox handle")?;
+            super::separate_sandbox::files(op, args, sandbox)
+        }
         "sandbox.create" => {
+            let read_only = optional_bool(args, "read_only")?.unwrap_or(false);
+            if let Some(sandbox) = super::separate_sandbox::create(args, read_only, reg)? {
+                let execution = SandboxExecution::from_args(args)?;
+                let id = next_handle("sb");
+                let mut answer =
+                    super::separate_sandbox::created(&sandbox, execution.default_timeout);
+                answer["handle"] = json!(id);
+                reg.sandboxes.insert(id.clone(), sandbox.into());
+                reg.sandbox_execution.insert(id, execution);
+                return Ok(answer);
+            }
             let root = match args.get("root_dir") {
                 None | Some(Value::Null) => ".",
                 Some(Value::String(root)) => root.as_str(),
@@ -497,11 +583,12 @@ pub(super) fn dispatch(
                 "handle": id,
                 "kernel_isolation_backend": kernel_backend,
                 "root_dir": root_dir,
+                "working_dir": root_dir,
                 "default_timeout": execution.default_timeout,
                 "max_cpu_seconds": limits.cpu_time_seconds,
                 "max_memory_bytes": limits.memory_bytes,
             });
-            reg.sandboxes.insert(id.clone(), sandbox);
+            reg.sandboxes.insert(id.clone(), sandbox.into());
             reg.sandbox_execution.insert(id, execution);
             Ok(resolved)
         }
@@ -774,7 +861,7 @@ pub(super) fn dispatch(
         }
         "sandbox.read_file" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let offset = optional_nonnegative_usize(args, "offset", 1)?;
             let limit = optional_nonnegative_usize(args, "limit", 2000)?;
@@ -783,7 +870,7 @@ pub(super) fn dispatch(
         }
         "sandbox.write_file" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
@@ -792,7 +879,7 @@ pub(super) fn dispatch(
         }
         "sandbox.edit_file" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let target = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
@@ -805,19 +892,22 @@ pub(super) fn dispatch(
         }
         "sandbox.delete" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             refuse_when_read_only(reg, h, op)?;
             let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
             let recursive = args
                 .get("recursive")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let sb = in_folder(sb.clone(), args.get(WORKING_DIR))?;
+            let sb = match args.get(WORKING_DIR).and_then(Value::as_str) {
+                Some(folder) => sb.with_working_dir(folder)?,
+                None => sb,
+            };
             Ok(json!({"output": sb.delete(path, recursive)?}))
         }
         "sandbox.process.execute" => {
             let h = args.get("handle").and_then(|v| v.as_str()).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             refuse_when_read_only(reg, h, op)?;
             let command = args.get("command").and_then(Value::as_str).unwrap_or("");
             let sandbox_defaults = sb.command_defaults;
@@ -879,8 +969,9 @@ pub(super) fn dispatch(
             serde_json::to_value(result).map_err(|error| error.to_string())
         }
         "sandbox.execute" => {
+            super::separate_sandbox::owner_of(args)?;
             let h = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            let sb = reg.sandboxes.get(h).ok_or("Invalid sandbox handle")?;
+            let sb = local_of(reg, h, op)?;
             refuse_when_read_only(reg, h, op)?;
             let execution = reg
                 .sandbox_execution

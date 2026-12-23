@@ -337,6 +337,7 @@ fn host_of(agent: &Value, functions: Option<&AgentHost>) -> Result<Arc<HostEntry
         .collect();
     let registry: &'static UniversalHandleRegistry = super::global_registry();
     let job_controllers = sandbox_job_controllers(&prepared, registry);
+    let separate = separate_sandboxes(&prepared, registry);
     let options = vec![
         ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
         ConfigOption::effort("default"),
@@ -353,7 +354,11 @@ fn host_of(agent: &Value, functions: Option<&AgentHost>) -> Result<Arc<HostEntry
         for controller in &job_controllers {
             supervised.attach(controller);
         }
-        supervised
+        if separate.is_empty() {
+            supervised
+        } else {
+            crate::engine::session::SandboxJobs::new(supervised, separate)
+        }
     } else {
         Arc::new(NoJobs)
     };
@@ -407,7 +412,21 @@ fn sandbox_job_controllers(
 ) -> Vec<ish_caps::jobs::JobController> {
     sandbox_handles(prepared)
         .iter()
-        .filter_map(|handle| reg.sandboxes.get(handle).and_then(|s| s.job_controller()))
+        .filter_map(|handle| {
+            let sandbox = reg.sandboxes.get(handle)?;
+            sandbox.local()?.job_controller()
+        })
+        .collect()
+}
+
+/// The agent's sandboxes that are not folders of this machine.
+fn separate_sandboxes(
+    prepared: &Value,
+    reg: &UniversalHandleRegistry,
+) -> Vec<crate::caps::backend::SeparateSandbox> {
+    sandbox_handles(prepared)
+        .iter()
+        .filter_map(|handle| reg.sandboxes.get(handle)?.separate().cloned())
         .collect()
 }
 
@@ -419,9 +438,20 @@ fn session_folder(
     reg: &UniversalHandleRegistry,
     cwd: &str,
 ) -> Result<String, String> {
+    let separate = separate_sandboxes(prepared, reg);
+    if let Some(first) = separate.first() {
+        let folder = first.session_folder(cwd)?;
+        for sandbox in &separate[1..] {
+            sandbox.session_folder(&folder)?;
+        }
+        if !sandbox_job_controllers(prepared, reg).is_empty() {
+            return Err("an agent whose sandboxes are partly folders of this machine and partly not takes no cwd".into());
+        }
+        return Ok(folder);
+    }
     let mut sandboxes = sandbox_handles(prepared)
         .into_iter()
-        .filter_map(|handle| reg.sandboxes.get(&handle).map(|sandbox| sandbox.clone()));
+        .filter_map(|handle| reg.sandboxes.get(&handle)?.local().cloned());
     let folder = match sandboxes.next() {
         Some(sandbox) => sandbox.with_working_dir(cwd)?.working_dir().to_path_buf(),
         None => ish_data_plane::paths::canonicalize(cwd)
@@ -642,6 +672,17 @@ fn with_session(
 ) -> Result<Value, String> {
     let (_, entry) = session_handle(args)?;
     action(&entry.session)
+}
+
+/// Whether `session` is open and its agent works in the sandbox `sandbox`.
+pub(super) fn works_in(session: &str, sandbox: &str) -> bool {
+    let open: Vec<_> = hosts().lock().values().filter_map(Weak::upgrade).collect();
+    open.iter().any(|entry| {
+        entry.host.session(session).is_ok()
+            && sandbox_handles(&entry.definition.prepared)
+                .iter()
+                .any(|handle| handle == sandbox)
+    })
 }
 
 /// Test probe: the session behind a handle.

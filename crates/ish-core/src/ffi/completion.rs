@@ -951,6 +951,9 @@ impl HostCall for FleetCompletionHost {
     }
 }
 
+/// Reserved name (id 0) sent once when the last sandbox made with an application's functions is gone.
+pub(crate) const SANDBOX_CLOSED_NOTICE: &str = "__ish_sandbox_closed";
+
 /// Send the reserved notice `name` (id 0, `{}`) through `notify`; a panicking host is ignored.
 pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name: &str) {
     let host = CompletionHost {
@@ -2077,6 +2080,7 @@ mod tests {
             AGENT_HOST_CLOSED_NOTICE,
             FLEET_CLOSED_NOTICE,
             HOST_CALLBACK_CLOSED_NOTICE,
+            SANDBOX_CLOSED_NOTICE,
             STORAGE_CLOSED_NOTICE,
             super::super::http_listener::CLOSED_NOTICE,
         ];

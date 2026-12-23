@@ -2,7 +2,7 @@
   "abi_version": "6.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 502,
+  "covered_operation_count": 504,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -31512,6 +31512,162 @@
               "type": "string"
             },
             "description": "Names of environment variables ish reads secrets from; they are kept out of the shell's environment. Omitted/null keeps none."
+          },
+          "container": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "title": "ContainerOptions",
+            "description": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
+            "properties": {
+              "image": {
+                "type": "string",
+                "description": "The image, for example `python:3.12-slim`. It needs a POSIX shell and the usual small programs (`cat`, `find`, `mkdir`, ...). It is downloaded when the engine does not have it."
+              },
+              "engine": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "docker",
+                  "podman",
+                  null
+                ],
+                "title": "ContainerEngine",
+                "description": "The program that runs containers. Default: `docker`, else `podman`, whichever is installed and answers."
+              },
+              "network": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "true connects the container to the engine's ordinary network: it then reaches the internet and the local network. Default: false, no network."
+              },
+              "memory_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Memory limit. Default: 2 GiB; 0: no limit.",
+                "minimum": 0
+              },
+              "cpus": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "CPU limit. Default: 2, or what the engine has if that is less; 0: no limit.",
+                "minimum": 0
+              },
+              "max_processes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "description": "Most processes at a time. Default: 512; 0: no limit.",
+                "minimum": 0
+              },
+              "user": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The user commands and file tools run as. Default: the image's user when it is not root, else `1000:1000`; with a writable mount the user that owns it."
+              },
+              "environment": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "The only variables handed in. Names ish reads provider keys from are refused."
+              },
+              "mounts": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "title": "SandboxMount",
+                  "description": "A folder or file of this machine inside a container.",
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "description": "An existing folder or file of this machine. The home folder, places where logins and keys lie, sockets and folders that contain one of these are refused."
+                    },
+                    "target": {
+                      "type": "string",
+                      "description": "The absolute path inside the container."
+                    },
+                    "writable": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "true lets the container write to it. Default: false."
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "Folders and files of this machine inside the container. Default: none."
+              },
+              "working_dir": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Absolute path inside, where relative paths and commands start. Default: `/workspace`."
+              },
+              "scope": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "session",
+                  "shared",
+                  null
+                ],
+                "title": "SandboxScope",
+                "description": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all."
+              },
+              "idle_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "The container stops, with its files kept, after this many seconds without a call or a running job, and starts again at the next call. Default: 1800; 0: never.",
+                "minimum": 0
+              },
+              "start_timeout": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "description": "Seconds the start may take, a download of the image included. Default: 600.",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "backend_handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Run the tools in a sandbox the application supplies (ish_ffi_sandbox_open_backend). Not together with root_dir, container or the limits and isolation options of a folder."
           }
         },
         "additionalProperties": false
@@ -31550,13 +31706,20 @@
             "description": "Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable"
           },
           "root_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Canonical sandbox root directory; null when the sandbox is not a folder of this machine."
+          },
+          "working_dir": {
             "type": "string",
-            "description": "Canonical sandbox root directory."
+            "description": "Where relative paths and commands start: the root directory, or an absolute path inside the container or the application's sandbox."
           }
         },
         "required": [
           "handle",
-          "root_dir",
+          "working_dir",
           "default_timeout"
         ],
         "additionalProperties": false
@@ -31603,6 +31766,246 @@
       },
       "required_order": [
         "path"
+      ]
+    },
+    "sandbox.upload_files": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.upload_files request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "SandboxFile",
+              "description": "One file on its way into or out of a sandbox.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file."
+                },
+                "content": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "contentEncoding": "base64",
+                  "description": "The bytes; null when the file was not read, or in an answer about writing it.",
+                  "x-ish-type": "bytes"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "file_not_found",
+                    "is_directory",
+                    "permission_denied",
+                    "invalid_path",
+                    "failed",
+                    null
+                  ],
+                  "title": "SandboxFileError",
+                  "description": "Why the file was not read or written; null when it was."
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "More about the error."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The files: `path` and `content`. In a container or an application's sandbox the path is absolute."
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session."
+          }
+        },
+        "required": [
+          "handle",
+          "files"
+        ],
+        "additionalProperties": false,
+        "description": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.upload_files response data",
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "SandboxFile",
+              "description": "One file on its way into or out of a sandbox.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file."
+                },
+                "content": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "contentEncoding": "base64",
+                  "description": "The bytes; null when the file was not read, or in an answer about writing it.",
+                  "x-ish-type": "bytes"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "file_not_found",
+                    "is_directory",
+                    "permission_denied",
+                    "invalid_path",
+                    "failed",
+                    null
+                  ],
+                  "title": "SandboxFileError",
+                  "description": "Why the file was not read or written; null when it was."
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "More about the error."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "One entry per file, in order, without content; `error` says why a file was not written."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": [
+        "files"
+      ]
+    },
+    "sandbox.download_files": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.download_files request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Sandbox handle from sandbox.create"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files. In a container or an application's sandbox the paths are absolute."
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session."
+          }
+        },
+        "required": [
+          "handle",
+          "paths"
+        ],
+        "additionalProperties": false,
+        "description": "Read whole files out of the sandbox. One file that fails fails no other."
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH sandbox.download_files response data",
+        "type": "object",
+        "required": [
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "title": "SandboxFile",
+              "description": "One file on its way into or out of a sandbox.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The file."
+                },
+                "content": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "contentEncoding": "base64",
+                  "description": "The bytes; null when the file was not read, or in an answer about writing it.",
+                  "x-ish-type": "bytes"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "file_not_found",
+                    "is_directory",
+                    "permission_denied",
+                    "invalid_path",
+                    "failed",
+                    null
+                  ],
+                  "title": "SandboxFileError",
+                  "description": "Why the file was not read or written; null when it was."
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "More about the error."
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "additionalProperties": false
+            },
+            "description": "One entry per path, in order: its content, or `error`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "required_order": [
+        "paths"
       ]
     },
     "sandbox.edit_file": {
@@ -31753,6 +32156,13 @@
             "type": "boolean",
             "description": "Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available. Per call: replaces the value set by sandbox.create.",
             "default": false
+          },
+          "session_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The open session whose sandbox is meant, when each session has one of its own; `session_not_found` when no such session works in this sandbox. Default: the sandbox of work outside a session."
           }
         },
         "additionalProperties": false,

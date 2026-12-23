@@ -847,6 +847,23 @@
         "job_id"
       ]
     },
+    "sandbox_unavailable": {
+      "type": "SandboxUnavailable",
+      "description": "The sandbox of a tool or call cannot be used: there is no container engine, the engine does not answer, the image or the container cannot start, or an application's own sandbox function raised it. A run that needs the sandbox ends with it. Nothing ran on this machine instead.",
+      "details": {
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "sandbox_gone": {
+      "type": "SandboxGone",
+      "description": "The sandbox was removed, with the files and processes in it. The next call starts a new, empty one.",
+      "details": {}
+    },
     "session_not_found": {
       "type": "SessionNotFound",
       "description": "A session operation named a session id the session host does not know (never started, or deleted).",

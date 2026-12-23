@@ -587,6 +587,8 @@ fn a_session_with_only_search_tools_pages_a_stored_output_in_its_second_turn() {
         .sandboxes
         .get(&sandbox)
         .unwrap()
+        .local()
+        .unwrap()
         .store_and_cap("grep", (rows.join("\n") + "\n").as_bytes())
         .unwrap()
         .1
@@ -816,7 +818,7 @@ fn a_closed_session_ends_its_jobs_unless_its_sandbox_is_isolated() {
         let controller = super::global_registry()
             .sandboxes
             .get(&sandbox)
-            .and_then(|sandbox| sandbox.job_controller())
+            .and_then(|sandbox| sandbox.local()?.job_controller())
             .expect("the sandbox has a job controller");
         let started = super::shared_ffi_runtime().block_on(controller.jobs());
         assert_eq!(started.len(), 1, "{started:?}");

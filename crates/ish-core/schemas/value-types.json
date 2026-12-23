@@ -7,7 +7,12 @@
     "LifecycleRequest": "agent.run",
     "ModelResponse": "agent.run",
     "PersistentStateOptions": "context.create",
-    "Skill": "skills.get"
+    "Skill": "skills.get",
+    "SandboxCommand": "sandbox.create",
+    "SandboxCommandResult": "sandbox.create",
+    "SandboxUpload": "sandbox.create",
+    "SandboxDownload": "sandbox.create",
+    "SandboxSession": "sandbox.create"
   },
   "structs": {
     "DurableStepOptions": {
@@ -319,6 +324,135 @@
       ],
       "additionalProperties": false,
       "description": "One skill: its name, description, instruction content and the directory it was loaded from."
+    },
+    "SandboxCommand": {
+      "type": "object",
+      "description": "One command for an application's sandbox.",
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "Text for a POSIX shell (`sh -c`)."
+        },
+        "cwd": {
+          "type": "string",
+          "description": "The folder it starts in, an absolute path."
+        },
+        "timeout": {
+          "type": "number",
+          "description": "Seconds after which the command may be ended."
+        },
+        "environment": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variables to set beside the sandbox's own."
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`."
+        }
+      },
+      "required": [
+        "command",
+        "cwd",
+        "timeout",
+        "environment"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxCommandResult": {
+      "type": "object",
+      "description": "How a command ended.",
+      "properties": {
+        "output": {
+          "type": "string",
+          "description": "What the command wrote, stdout and stderr together."
+        },
+        "exit_code": {
+          "type": "integer",
+          "description": "The status it ended with."
+        },
+        "truncated": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "true when `output` is not all of it. Default: false."
+        }
+      },
+      "required": [
+        "output",
+        "exit_code"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxUpload": {
+      "type": "object",
+      "description": "Files for an application's sandbox.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "x-ish-type": "SandboxFile"
+          },
+          "description": "The files to write, with the folders they lie in."
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`."
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxDownload": {
+      "type": "object",
+      "description": "Files asked of an application's sandbox.",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The files to read, absolute paths."
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`."
+        }
+      },
+      "required": [
+        "paths"
+      ],
+      "additionalProperties": false
+    },
+    "SandboxSession": {
+      "type": "object",
+      "description": "A session that is over, whose sandbox is not needed any more.",
+      "properties": {
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`."
+        }
+      },
+      "required": [],
+      "additionalProperties": false
     }
   }
 }

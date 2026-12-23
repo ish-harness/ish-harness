@@ -1344,6 +1344,90 @@
         },
         "additionalProperties": false
       }
+    },
+    "ish_ffi_sandbox_open_backend": {
+      "callback": "tool",
+      "callbacks_outlive_call": {
+        "until": "storage_close",
+        "description": "Rust calls the tool callback from its own threads, several at a time, for as long as the handle or a sandbox made with it is open, and calls storage_close once after that; the host must keep the callback state alive until then. When the call fails nothing is retained and storage_close is not called."
+      },
+      "dispatch": {
+        "by": "function",
+        "description": "The tool callback is called with the name of one of the declared `functions` and its request: `execute` with a SandboxCommand returns a SandboxCommandResult, `upload_files` with a SandboxUpload returns the SandboxFile entries of the files that failed (or null), `download_files` with a SandboxDownload returns one SandboxFile per path in the same order, `close_session` with a SandboxSession returns anything (value-types.json holds the shapes; bytes are base64). A second `execute` may arrive while one runs. A nonzero status fails the tool call with the result text; a failure with the code sandbox_unavailable ends the run.",
+        "registered_field": "functions"
+      },
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_sandbox_open_backend request",
+        "type": "object",
+        "required": [
+          "functions"
+        ],
+        "properties": {
+          "functions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "execute",
+                "upload_files",
+                "download_files",
+                "close_session"
+              ],
+              "title": "SandboxFunction"
+            },
+            "description": "The functions the host serves; execute, upload_files and download_files are required."
+          },
+          "working_dir": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absolute path inside the sandbox, where relative paths and commands start; it is created. Default: `/workspace`."
+          },
+          "scope": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "session",
+              "shared",
+              null
+            ],
+            "title": "SandboxScope",
+            "description": "`session` (the default): each session has a sandbox of its own, and work outside a session has one too. `shared`: one for all."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ish_ffi_sandbox_open_backend response data",
+        "type": "object",
+        "required": [
+          "handle",
+          "working_dir"
+        ],
+        "properties": {
+          "handle": {
+            "type": "string",
+            "description": "Handle for sandbox.create's backend_handle; closed with handle.close.",
+            "minLength": 1
+          },
+          "working_dir": {
+            "type": "string",
+            "description": "Where relative paths and commands start."
+          }
+        },
+        "additionalProperties": false
+      },
+      "completion_form": {
+        "entry_point": "ish_ffi_sandbox_open_backend_completion",
+        "callback": "completion",
+        "closed_notice": "__ish_sandbox_closed",
+        "description": "Same options and response. Each call of a function is one completion request (function name, its request). A call ish gives up sends the generic `__ish_cancel` notice. After the handle is closed and the last sandbox made with it is gone Rust sends `__ish_sandbox_closed` (id 0) once and never calls notify again; a failed open retains nothing and sends no notice."
+      }
     }
   },
   "callbacks": {
@@ -2080,7 +2164,8 @@
         "__ish_fleet_closed",
         "__ish_host_callback_closed",
         "__ish_http_server_closed",
-        "__ish_agent_host_closed"
+        "__ish_agent_host_closed",
+        "__ish_sandbox_closed"
       ],
       "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
     },
