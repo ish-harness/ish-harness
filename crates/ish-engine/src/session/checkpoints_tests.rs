@@ -2261,3 +2261,25 @@ async fn a_restore_goes_back_across_a_cancelled_and_a_failed_turn() {
     assert_eq!(bench.read("b.txt").unwrap(), "failed\n");
     assert_eq!(bench.shown(&id), ["first", "second"]);
 }
+
+/// The size of the copies that a process left wrong, ending in the middle of a clear, is put
+/// right when the session is loaded.
+#[tokio::test]
+async fn a_load_puts_the_size_of_the_copies_right() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    let kept = session.checkpoints().await.unwrap().files_bytes;
+    session
+        .commit::<_, UiError>(|state, _| {
+            state.checkpoint_files.bytes = kept + 4_096;
+            Ok(())
+        })
+        .unwrap();
+    drop(session);
+    let bench = bench.restart().await;
+    bench.host.load_session(&id, None).await.unwrap();
+    assert_eq!(bench.host.info(&id).unwrap().files_bytes, kept);
+}

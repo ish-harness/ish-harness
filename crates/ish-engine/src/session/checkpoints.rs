@@ -504,6 +504,14 @@ impl Session {
             Ok(tracker) => {
                 let recovered = tracker.recover();
                 self.tell(tracker.take_notices());
+                // a process that ended between the two commits of a clear left the size there was
+                let bytes = tracker.files_bytes();
+                if self.state.lock().checkpoint_files.bytes != bytes {
+                    let _ = self.commit::<_, UiError>(|state, _| {
+                        state.checkpoint_files.bytes = bytes;
+                        Ok(())
+                    });
+                }
                 if let Err(why) = recovered {
                     self.not_recorded(&why);
                 }
