@@ -4,9 +4,8 @@
 use super::ops::words;
 use super::{
     Attribution, ChangeStatus, CheckpointSource, CompactStatus, ContentPart, FilesConfinement,
-    FolderTrust, FoldersView, HoldReason, Mode, NetworkConfinement, PathReason, PermissionOption,
-    PlanOutcome, QuestionOption, QuestionOutcome, QueuedMessage, RecordReason, RecordedFiles, Rule,
-    TitleSource,
+    FoldersView, HoldReason, Mode, NetworkConfinement, PathReason, PermissionOption, PlanOutcome,
+    QuestionOption, QuestionOutcome, QueuedMessage, RecordReason, RecordedFiles, Rule, TitleSource,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -316,9 +315,6 @@ pub struct RulesChanged {
     pub change: RuleChange,
     pub rule: Rule,
 }
-
-/// `trust_changed`: the folder's trust after the change.
-pub type TrustChanged = FolderTrust;
 
 /// `folders_changed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
