@@ -33144,7 +33144,7 @@
             "handle": "$ref:session.handle",
             "rule_id": "rule_missing"
           },
-          "expect_error": true
+          "expect_error": "rule_missing"
         },
         {
           "key": "trust",
@@ -33165,7 +33165,7 @@
             "decision": "declined",
             "content_hash": "none"
           },
-          "expect_error": true
+          "expect_error": "settings_files"
         },
         {
           "key": "add_folder",
@@ -33174,7 +33174,7 @@
             "handle": "$ref:session.handle",
             "path": "not/absolute"
           },
-          "expect_error": true
+          "expect_error": "absolute path"
         },
         {
           "key": "remove_folder",
@@ -33183,7 +33183,7 @@
             "handle": "$ref:session.handle",
             "path": "$case:storage_path"
           },
-          "expect_error": true
+          "expect_error": "no folder '"
         },
         {
           "key": "checkpoints",
@@ -33660,7 +33660,7 @@
             "error_type": "InvalidArgument"
           },
           "remove_folder": {
-            "error_contains": "folder",
+            "error_contains": "no folder '",
             "code": "item_not_found",
             "error_type": "ItemNotFound"
           },
@@ -33904,7 +33904,7 @@
             "decision": "trusted",
             "content_hash": "another"
           },
-          "expect_error": true
+          "expect_error": "not the ones that were shown"
         },
         {
           "key": "set_trust",
@@ -33937,7 +33937,7 @@
             "handle": "$ref:session.handle",
             "rule_id": "$ref:rules.rules.0.rule_id"
           },
-          "expect_error": true
+          "expect_error": "take it out there"
         },
         {
           "key": "add_folder",
@@ -33990,16 +33990,16 @@
             "rules.0.text": "Allow commands that start with `ls`",
             "rules.1.text": "Reject commands that start with `rm`"
           },
-          "remove_rule": {
-            "error_contains": "settings file",
-            "code": "invalid_request",
-            "error_type": "InvalidRequest"
-          },
           "add_folder": {
             "folders.0.state": "present"
           },
           "remove_folder": {
             "folders": []
+          },
+          "remove_rule": {
+            "error_contains": "take it out there",
+            "code": "invalid_request",
+            "error_type": "InvalidRequest"
           }
         }
       }
