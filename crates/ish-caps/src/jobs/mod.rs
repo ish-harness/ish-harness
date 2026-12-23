@@ -35,7 +35,7 @@ pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
 
 use crate::output_mask::{OutputMasker, Reach};
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolWarning;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -455,24 +455,29 @@ pub fn current_job_owner() -> Option<JobOwner> {
 
 /// The maskers of the sessions that are open in this process, by session id. Each belongs to its session.
 static OUTPUT_MASKERS: parking_lot::Mutex<
-    std::collections::BTreeMap<String, std::sync::Weak<SecretMasker>>,
+    std::collections::BTreeMap<String, (std::sync::Weak<Redactor>, Reach)>,
 > = parking_lot::const_mutex(std::collections::BTreeMap::new());
 
 /// What the calls of session `owner` leave in files is masked with `masker` from now on, for as long as the
-/// caller keeps it ([`crate::output_mask`]).
-pub fn set_output_masker(owner: &str, masker: &Arc<SecretMasker>) {
+/// caller keeps it ([`crate::output_mask`]). `reach`: whether it knows the secrets of the session's agent yet; if
+/// not, the files are looked at again when it does.
+pub fn set_output_masker(owner: &str, masker: &Arc<Redactor>, reach: Reach) {
     let mut maskers = OUTPUT_MASKERS.lock();
-    maskers.retain(|_, masker| masker.strong_count() > 0);
-    maskers.insert(owner.to_string(), Arc::downgrade(masker));
+    maskers.retain(|_, (masker, _)| masker.strong_count() > 0);
+    maskers.insert(owner.to_string(), (Arc::downgrade(masker), reach));
 }
 
 /// The masker registered for session `owner`.
 fn registered_masker(owner: &str) -> Option<OutputMasker> {
-    let masker = OUTPUT_MASKERS.lock().get(owner)?.upgrade()?;
-    Some(OutputMasker {
-        masker,
-        reach: Reach::Session,
-    })
+    let (masker, reach) = OUTPUT_MASKERS.lock().get(owner)?.clone();
+    let masker = masker.upgrade()?;
+    Some(OutputMasker { masker, reach })
+}
+
+/// What the session whose work this is hides its secrets with ([`set_output_masker`]): also in a background
+/// subagent, which goes on without its turn.
+pub fn session_redactor() -> Option<Arc<Redactor>> {
+    registered_masker(&current_job_owner()?.id).map(|by| by.masker)
 }
 
 /// What masks the files of a call made by session `owner` in a run masked with `run`: the masker of the
@@ -480,7 +485,7 @@ fn registered_masker(owner: &str) -> Option<OutputMasker> {
 /// results are not masked has none.
 pub(crate) fn output_masker(
     owner: Option<&str>,
-    run: Option<Arc<SecretMasker>>,
+    run: Option<Arc<Redactor>>,
 ) -> Option<OutputMasker> {
     let of_run = |masker| OutputMasker {
         masker,
@@ -492,14 +497,14 @@ pub(crate) fn output_masker(
 }
 
 tokio::task_local! {
-    static RUN_MASKER: Arc<SecretMasker>;
+    static RUN_MASKER: Arc<Redactor>;
 }
 
 /// Runs `future`, a run whose tool results `masker` masks: what its calls leave in files is masked with it
 /// too, unless a session's is ([`set_output_masker`]). `None` runs `future` as it is: a run without one that
 /// another started has the masker of that.
 pub async fn with_output_masker<F: std::future::Future>(
-    masker: Option<Arc<SecretMasker>>,
+    masker: Option<Arc<Redactor>>,
     future: F,
 ) -> F::Output {
     match masker {
@@ -511,20 +516,20 @@ pub async fn with_output_masker<F: std::future::Future>(
 /// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
 /// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
 /// it first and sets it again there.
-pub fn current_run_masker() -> Option<Arc<SecretMasker>> {
+pub fn current_run_masker() -> Option<Arc<Redactor>> {
     let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
     let in_run = || current_job_run().is_some() || current_job_owner().is_some();
     set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
 }
 
 /// The maskers of the runs whose host callbacks are at work, once for each such call.
-static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
+static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<Redactor>>> =
     parking_lot::const_mutex(Vec::new());
 
 /// A function of the host (a tool, a hook, an approval, a model) is at work for a run, until this is dropped.
 /// What it asks of a sandbox comes back from a thread of the host, which does not say what run it is part of:
 /// what it leaves in files is masked with the secrets of every run that has such a function at work.
-pub struct HostCallbackAtWork(Option<Arc<SecretMasker>>);
+pub struct HostCallbackAtWork(Option<Arc<Redactor>>);
 
 impl HostCallbackAtWork {
     /// To be called where the run is, not on the thread that calls the host.
@@ -536,15 +541,15 @@ impl HostCallbackAtWork {
 
     /// The masker of a call that says no run: with the secrets of all runs that have a function of the host at
     /// work, since any of them may have made it.
-    fn masker() -> Option<Arc<SecretMasker>> {
+    fn masker() -> Option<Arc<Redactor>> {
         let mut maskers = HOST_CALLBACKS.lock().clone();
         maskers.dedup_by(|next, last| Arc::ptr_eq(next, last));
         if maskers.len() < 2 {
             return maskers.pop();
         }
-        let all = SecretMasker::default();
-        for secret in maskers.iter().flat_map(|masker| masker.known_secrets()) {
-            all.register(&secret);
+        let all = Redactor::default();
+        for masker in &maskers {
+            all.join(masker);
         }
         Some(Arc::new(all))
     }

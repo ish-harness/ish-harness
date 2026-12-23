@@ -830,7 +830,7 @@ impl CoreRunner {
                     Some(crate::subagents::starting_delegation(&self.config)),
                     // What its calls leave in files is masked as their results are.
                     ish_caps::jobs::with_output_masker(
-                        self.config.secret_masker.clone().map(Arc::new),
+                        self.config.secret_masker.as_ref().map(|m| Arc::new(m.into())),
                         // Boxed: a run's state is large, and every nesting would copy it.
                         Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
                             trace_id: trace_id.clone(),

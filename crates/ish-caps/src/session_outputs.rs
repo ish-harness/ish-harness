@@ -6,7 +6,7 @@
 
 use crate::os_sandbox::LocalSandbox;
 use crate::output_mask::{mask_folder, Reach};
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -67,7 +67,7 @@ impl SessionOutputs {
     }
 
     /// Mask what is in the folder and nobody writes, now that the secrets of the session's agent are known.
-    pub fn mask(&self, masker: &SecretMasker) {
+    pub fn mask(&self, masker: &Redactor) {
         match &self.0 {
             Place::Temporary(name) => LocalSandbox::mask_session_output_dir(name, masker),
             Place::Kept { root, id } => mask_folder(&root.join(id), masker, Reach::Session),

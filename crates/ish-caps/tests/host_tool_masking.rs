@@ -3,13 +3,14 @@
 
 use ish_caps::jobs::{current_run_masker, with_job_run, with_output_masker, HostCallbackAtWork};
 use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use std::sync::Arc;
 
 #[tokio::test]
 async fn a_call_without_a_run_is_masked_with_the_secrets_of_the_host_tools_at_work() {
     let shown = || current_run_masker().map(|masker| masker.mask_in_place("alpha-one beta-two"));
     let begin = |secret: &str| {
-        let masker = Arc::new(SecretMasker::new(vec![secret.to_string()]));
+        let masker = Arc::new(Redactor::from(&SecretMasker::new(vec![secret.to_string()])));
         with_output_masker(Some(masker), async { HostCallbackAtWork::begin() })
     };
     assert_eq!(shown(), None);

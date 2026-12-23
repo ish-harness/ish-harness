@@ -886,7 +886,7 @@ impl LocalSandbox {
 
     /// Masks what is in the output folder of session `id` and nobody writes, now that the secrets of
     /// its agent are known ([`crate::output_mask`]).
-    pub fn mask_session_output_dir(id: &str, masker: &ish_data_plane::masking::SecretMasker) {
+    pub fn mask_session_output_dir(id: &str, masker: &ish_data_plane::redact::Redactor) {
         if let Ok(Some(base)) = output_base() {
             let folder = base.join(session_folder_name(id));
             crate::output_mask::mask_folder(&folder, masker, crate::output_mask::Reach::Session);

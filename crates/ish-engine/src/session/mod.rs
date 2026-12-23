@@ -2081,9 +2081,11 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
-    /// The same for what the session's calls leave in files, and what is shown of a job's output;
-    /// one that knows secrets by their form when the agent has none.
-    output_masker: Mutex<Option<Arc<ish_data_plane::masking::SecretMasker>>>,
+    /// The [`Self::redactor`] for what the session's calls leave in files, and what is shown of a job's output:
+    /// there once an agent was built, whose secrets it then knows.
+    output_masker: Mutex<Option<Arc<Redactor>>>,
+    /// The same until then: a job of an earlier process may end before any agent is built.
+    _early_masker: Arc<Redactor>,
     /// What the agents built for each sender mask with, the last one first.
     maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
     turn_owner: Mutex<queue_ops::TurnOwner>,
@@ -2259,6 +2261,9 @@ impl Session {
         let redactor = Redactor::new(factory.secrets());
         let sandbox = sandbox::Sandbox::open(&host.store, &*factory, &id, &state);
         redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
+        let early_masker = Arc::new(redactor.clone());
+        let reach = ish_caps::output_mask::Reach::Forms;
+        ish_caps::jobs::set_output_masker(&id, &early_masker, reach);
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
         Arc::new_cyclic(|weak: &Weak<Self>| Self {
@@ -2283,6 +2288,7 @@ impl Session {
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
             output_masker: Mutex::new(None),
+            _early_masker: early_masker,
             streams: Mutex::default(),
             live_calls: Default::default(),
             maskers: Mutex::default(),

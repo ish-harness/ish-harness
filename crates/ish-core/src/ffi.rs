@@ -433,7 +433,7 @@ mod host_callback_thread_tests {
     async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
         use crate::caps::jobs::{current_run_masker, with_output_masker};
         let secret = "correct-horse-battery";
-        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let masker = ish_data_plane::redact::Redactor::new([secret.into()]);
         let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
         let run = async {
             let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);

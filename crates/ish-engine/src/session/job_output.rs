@@ -18,7 +18,7 @@ use super::{jobs::job_not_found, shutting_down, ui_store_error, Session};
 use ish_caps::jobs::output::LogRead;
 use ish_caps::output_mask::{CallOutput, Masked, Reach};
 use ish_data_plane::events::{limits, JobOutput, JobOutputRequest, JobState, UiError};
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -119,7 +119,7 @@ fn around(bytes: &[u8], part: &std::ops::Range<usize>, longest: usize) -> std::o
 /// that has `ended` writes no more.
 fn part_of(
     read: &LogRead,
-    masker: &SecretMasker,
+    masker: &Redactor,
     (position, max, within): (u64, usize, usize),
     ended: bool,
 ) -> (String, std::ops::Range<usize>) {
@@ -192,7 +192,7 @@ fn part_of(
 
 /// Whether nothing of an orphaned job runs any more. Nobody tells ish of its end: its files are masked
 /// when that is seen first.
-fn orphan_ended(job: &JobRecord, log: &Path, masker: &SecretMasker) -> bool {
+fn orphan_ended(job: &JobRecord, log: &Path, masker: &Redactor) -> bool {
     use ish_caps::jobs::procid::may_be_alive;
     let token = job.start_token.as_ref().and_then(|t| t.parse().ok());
     let first = token.zip(u32::try_from(job.pid).ok());
@@ -329,7 +329,7 @@ impl Session {
 
     /// The session's agent is known for the first time in this process, and with it its secrets:
     /// mask the output files left by an earlier one, on a thread of their own.
-    pub(super) fn mask_earlier_outputs(&self, masker: Arc<SecretMasker>) {
+    pub(super) fn mask_earlier_outputs(&self, masker: Arc<Redactor>) {
         let (outputs, results) = (self.outputs.clone(), self.mcp_outputs.clone());
         let logs: Vec<_> = {
             let state = self.state.lock();
@@ -353,9 +353,8 @@ impl Session {
             .spawn(work);
     }
 
-    /// What masks the tool results of the session's turns: the agent's masker, which knows the
-    /// secrets the agent was given, or at least one that knows secrets by their form.
-    fn known_masker(&self) -> Result<Arc<SecretMasker>, UiError> {
+    /// What hides secrets in the session's events, once it also knows those the session's agent was given.
+    fn known_masker(&self) -> Result<Arc<Redactor>, UiError> {
         if let Some(masker) = self.output_masker.lock().clone() {
             return Ok(masker);
         }

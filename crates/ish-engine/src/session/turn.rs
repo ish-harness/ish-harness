@@ -12,6 +12,7 @@ use crate::steering::{Continue, SafePoint, SafePoints, Steer};
 use crate::types::{AgentResult, ChatMessage, MessagePart, StreamEvent};
 use crate::CoreRunner;
 use futures::FutureExt;
+use ish_caps::output_mask::Reach;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
     kind, payload, tool_locations, CompactStatus, CompactionTrigger, ContentPart,
@@ -1721,15 +1722,7 @@ impl Session {
                 })
             });
         if let Ok(Ok(agent)) = &agent {
-            let masker = agent.config.secret_masker.clone();
-            // What is read later of a job's output, and what stays of any output in files, is masked as
-            // this run masks its results.
-            let outputs = Arc::new(masker.clone().unwrap_or_default());
-            ish_caps::jobs::set_output_masker(&self.id, &outputs);
-            *self.masker.lock() = masker;
-            if (self.output_masker.lock().replace(outputs.clone())).is_none() {
-                self.mask_earlier_outputs(outputs);
-            }
+            *self.masker.lock() = agent.config.secret_masker.clone();
         }
         agent
     }
@@ -1773,12 +1766,13 @@ impl Session {
         let agent = self.factory().build_turn(&build)?;
         let masker = agent.config.secret_masker.clone();
         self.redactor.learn(self.factory().secrets());
-        self.redactor
-            .learn(masker.iter().flat_map(SecretMasker::known_secrets));
-        // What is read later of a job's output, and what stays of any output in files, is masked as
-        // this run masks its results.
-        let outputs = Arc::new(masker.clone().unwrap_or_default());
-        ish_caps::jobs::set_output_masker(&self.id, &outputs);
+        if let Some(masker) = &masker {
+            self.redactor.follow(masker);
+        }
+        // What is read later of a job's output, and what stays of any output in files, hides what the
+        // events hide.
+        let outputs = Arc::new(self.redactor.clone());
+        ish_caps::jobs::set_output_masker(&self.id, &outputs, Reach::Session);
         {
             let mut maskers = self.maskers.lock();
             maskers.retain(|(who, _)| who.as_ref() != origin);

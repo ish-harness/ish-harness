@@ -225,9 +225,25 @@ impl Default for SecretMasker {
     }
 }
 
+/// What `text` shows to be secret by its form, but for what is masked already.
+pub(crate) fn hits(text: &str) -> Vec<&str> {
+    let mut hits = Vec::new();
+    for (pattern, group) in secret_patterns() {
+        for captures in pattern.captures_iter(text) {
+            let Some(hit) = captures.get(*group).map(|hit| hit.as_str()) else {
+                continue;
+            };
+            if !hit.bytes().all(|b| b == b'*') && !hit.starts_with("[SECRET:") {
+                hits.push(hit);
+            }
+        }
+    }
+    hits
+}
+
 /// The places in `text` where one of `values` stands, in order. Those that overlap are one place, so
 /// that nothing of a value is left beside a longer one.
-fn spans<'a>(text: &str, values: impl Iterator<Item = &'a str>) -> Vec<(usize, usize)> {
+pub(crate) fn spans<'a>(text: &str, values: impl Iterator<Item = &'a str>) -> Vec<(usize, usize)> {
     let places: Vec<(usize, usize)> = values
         .filter(|value| !value.is_empty())
         .flat_map(|value| {
@@ -239,7 +255,7 @@ fn spans<'a>(text: &str, values: impl Iterator<Item = &'a str>) -> Vec<(usize, u
 }
 
 /// `places` in order, those that overlap as one.
-fn joined(mut places: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+pub(crate) fn joined(mut places: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     places.sort_unstable();
     places.dedup_by(|next, last| {
         let one = next.0 < last.1;
@@ -259,7 +275,10 @@ const BESIDE: usize = 4;
 /// The places in `text` where one of `values` stands, a part of it already masked in place by a
 /// masker that knew only its form. It is known by the [`BESIDE`] bytes next to the masked part: a value of
 /// which fewer are left on either side of it is not found.
-fn half_masked<'a>(text: &str, values: impl Iterator<Item = &'a String>) -> Vec<(usize, usize)> {
+pub(crate) fn half_masked<'a>(
+    text: &str,
+    values: impl Iterator<Item = &'a String>,
+) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut runs = Vec::new();
     let mut at = 0;
@@ -458,6 +477,21 @@ impl SecretMasker {
         known
     }
 
+    /// The secrets that were ever registered, also those whose token was revoked: they stay secret.
+    pub(crate) fn every_secret(&self) -> Vec<String> {
+        self.inner.read().vault.values().cloned().collect()
+    }
+
+    /// Whether both are clones of one masker.
+    pub(crate) fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    /// Whether no clone is left with which a secret could be registered.
+    pub(crate) fn is_last(&self) -> bool {
+        Arc::strong_count(&self.inner) == 1
+    }
+
     /// `value` with every secret this masker knows written as its token again: what a call whose
     /// tokens were resolved may show of its arguments.
     pub fn with_tokens(&self, value: &serde_json::Value) -> serde_json::Value {
@@ -521,99 +555,6 @@ impl SecretMasker {
         self.mask_with_provenance(text, "unknown")
     }
 
-    /// `text` with a `*` for each byte of what [`Self::mask`] would replace, so that positions in
-    /// it stay those of `text`. No token is made for what is found.
-    pub fn mask_in_place(&self, text: &str) -> String {
-        self.mask_part(text, &mut Vec::new())
-    }
-
-    /// [`Self::mask_in_place`] for one part of a longer text. `found` holds what the parts looked
-    /// at so far showed to be secret by its form; it is masked in this part too, and what this
-    /// part shows is added.
-    pub fn mask_part(&self, text: &str, found: &mut Vec<String>) -> String {
-        for hit in self.hits(text) {
-            if !found.iter().any(|one| one == hit) {
-                found.push(hit.to_string());
-            }
-        }
-        let inner = self.inner.read();
-        let values = inner.reverse_vault.keys().chain(found.iter());
-        let mut places = spans(text, values.map(String::as_str));
-        places.extend(half_masked(text, inner.reverse_vault.keys()));
-        let mut masked = String::with_capacity(text.len());
-        let mut done = 0;
-        for (from, to) in joined(places) {
-            masked.push_str(&text[done..from]);
-            masked.extend(std::iter::repeat_n('*', to - from));
-            done = to;
-        }
-        masked.push_str(&text[done..]);
-        masked
-    }
-
-    /// What `text` shows to be secret by its form, but for what is masked already.
-    fn hits<'a>(&self, text: &'a str) -> Vec<&'a str> {
-        let mut hits = Vec::new();
-        for (pattern, group) in secret_patterns() {
-            for captures in pattern.captures_iter(text) {
-                let Some(hit) = captures.get(*group).map(|hit| hit.as_str()) else {
-                    continue;
-                };
-                if !hit.bytes().all(|b| b == b'*') && !hit.starts_with("[SECRET:") {
-                    hits.push(hit);
-                }
-            }
-        }
-        hits
-    }
-
-    /// How many bytes at the beginning of `text`, whose own beginning is lost, are the end of a
-    /// registered secret. Fewer than four are not taken for one.
-    pub fn cut_secret_at_start(&self, text: &[u8]) -> usize {
-        let inner = self.inner.read();
-        let ends = |secret: &String| {
-            let secret = secret.as_bytes();
-            (4..secret.len())
-                .rev()
-                .find(|length| text.starts_with(&secret[secret.len() - length..]))
-        };
-        inner
-            .reverse_vault
-            .keys()
-            .filter_map(ends)
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// How many bytes at the end of `text`, which goes on later, are the beginning of a registered
-    /// secret. Fewer than four are not taken for one.
-    pub fn cut_secret_at_end(&self, text: &[u8]) -> usize {
-        let inner = self.inner.read();
-        let begins = |secret: &String| {
-            let secret = secret.as_bytes();
-            (4..secret.len())
-                .rev()
-                .find(|length| text.ends_with(&secret[..*length]))
-        };
-        inner
-            .reverse_vault
-            .keys()
-            .filter_map(begins)
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// The length of the longest registered secret.
-    pub fn longest_secret(&self) -> usize {
-        let inner = self.inner.read();
-        inner
-            .reverse_vault
-            .keys()
-            .map(String::len)
-            .max()
-            .unwrap_or(0)
-    }
-
     pub fn mask_with_provenance(&self, text: &str, provenance: &str) -> String {
         if text.is_empty() {
             return String::new();
@@ -624,7 +565,7 @@ impl SecretMasker {
             provenance
         };
         // Found in the text as it came: a value may begin with a known one.
-        for hit in self.hits(text) {
+        for hit in hits(text) {
             if !self.inner.read().reverse_vault.contains_key(hit) {
                 self.register_found(hit, prov);
             }
@@ -1027,6 +968,7 @@ mod tests {
 #[cfg(test)]
 mod in_place_tests {
     use super::SecretMasker;
+    use crate::redact::Redactor;
 
     #[test]
     fn a_text_masked_in_place_keeps_its_length_and_makes_no_token() {
@@ -1034,7 +976,7 @@ mod in_place_tests {
         let form = format!("sk-{}", "a1".repeat(12));
         let masker = SecretMasker::new(vec![known.to_string()]);
         let text = format!("é {known} and {form}, password = 'p4ssw0rd' {known}.");
-        let masked = masker.mask_in_place(&text);
+        let masked = Redactor::from(&masker).mask_in_place(&text);
         assert_eq!(masked.len(), text.len());
         assert_eq!(
             masked,
@@ -1045,7 +987,10 @@ mod in_place_tests {
             )
         );
         assert!(!masker.has_token(&form));
-        assert_eq!(masker.mask_in_place("plain words"), "plain words");
+        assert_eq!(
+            Redactor::from(&masker).mask_in_place("plain words"),
+            "plain words"
+        );
     }
 
     /// A key that begins with a known one leaves nothing of itself, whichever is seen first.
@@ -1063,14 +1008,14 @@ mod in_place_tests {
             "{masked}"
         );
         assert_eq!(masker.unmask_str(&masked), both);
-        let in_place = SecretMasker::default().mask_in_place(&both);
+        let in_place = Redactor::default().mask_in_place(&both);
         let n = short.len();
         let expected = format!("one {} two {} three {}", stars(n), stars(n + 3), stars(n));
         assert_eq!(in_place, expected);
 
         let masker = SecretMasker::default();
         masker.mask(&short);
-        assert_eq!(masker.mask_in_place(&long), stars(n + 3));
+        assert_eq!(Redactor::from(&masker).mask_in_place(&long), stars(n + 3));
         let masked = masker.mask(&long);
         assert!(!masked.contains("Zq9"), "{masked}");
         assert_eq!(masker.unmask_str(&masked), long);
@@ -1090,7 +1035,7 @@ mod in_place_tests {
         );
         assert_eq!(masker.unmask_str(&masked), text);
         assert_eq!(
-            masker.mask_in_place(text),
+            Redactor::from(&masker).mask_in_place(text),
             format!("x {} y", "*".repeat(14))
         );
     }
