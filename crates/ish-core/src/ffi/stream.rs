@@ -1118,10 +1118,15 @@ mod tests {
         );
         // A caller waits for the result; another thread releases the stream first.
         let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let held = Arc::strong_count(&stream);
         let asked = handle.clone();
         let waiter = std::thread::spawn(move || {
             let _ = done_tx.send(call("agent.stream.result", json!({"stream": asked})));
         });
+        // It waits once it has the stream: a caller that comes after the release is told something else.
+        while Arc::strong_count(&stream) == held {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         std::thread::sleep(Duration::from_millis(50));
         assert!(close_handle(&handle));
         let answer = done_rx

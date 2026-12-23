@@ -130,6 +130,8 @@ fn files_git_holds_as_they_are_need_no_copy() {
     space.write(".gitattributes", "* text=auto\n");
     run(&space.root, &["add", "."]);
     run(&space.root, &["commit", "-q", "-m", "attributes"]);
+    // Of files written a moment ago the last few would be read again after the command.
+    later(5_000);
     let tracker = space.tracker("s");
     let checkpoint = tracker.turn();
     tracker.command(|| space.write("many/0007.txt", "agent\n"));

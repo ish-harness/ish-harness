@@ -322,7 +322,8 @@ fn nested_repositories_and_submodules_are_watched() {
         log(&space, &tracker),
         ["lib/a.txt command a => lib2", "own/o.txt command o => o2"]
     );
-    assert_eq!(tracker.back(first, true).len(), 2);
+    let back = [("lib/a.txt", "restored"), ("own/o.txt", "restored")];
+    assert_eq!(tracker.back(first, true), pairs(&back));
     assert_eq!(space.read("lib/a.txt").unwrap(), "a\n");
 }
 

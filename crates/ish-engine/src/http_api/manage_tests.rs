@@ -226,6 +226,7 @@ async fn a_compaction_is_asked_for_through_the_route() {
 /// names the file it is in.
 #[tokio::test]
 async fn the_output_of_a_job_is_read_through_the_route() {
+    use std::io::Write;
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().to_string_lossy().into_owned();
     let (api, _, jobs) = api_with(vec![], vec![], serve_policy());
@@ -233,7 +234,15 @@ async fn the_output_of_a_job_is_read_through_the_route() {
     let other = create(&api, json!({})).await;
     let base = format!("/api/sessions/{id}");
     let log = dir.path().join("job.log");
-    std::fs::write(&log, "one\ntwo\nkey sk-abcdefghijklmnopqrstuvwx\n").unwrap();
+    // Held open as a job's writer holds it: ish masks a log that nobody writes, and Windows then lets nobody else open it.
+    let mut writer = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(&log)
+        .unwrap();
+    writer
+        .write_all(b"one\ntwo\nkey sk-abcdefghijklmnopqrstuvwx\n")
+        .unwrap();
     let job = JobInfo {
         job_id: "j1".into(),
         pid: i64::from(std::process::id()),
@@ -272,7 +281,7 @@ async fn the_output_of_a_job_is_read_through_the_route() {
     );
     let next = format!("{output}?position={}", all["next_position"]);
     assert_eq!(ok(&api, "GET", &next, None).await["text"], "");
-    std::fs::write(&log, std::fs::read_to_string(&log).unwrap() + "last\n").unwrap();
+    writer.write_all(b"last\n").unwrap();
     assert_eq!(ok(&api, "GET", &next, None).await["text"], "last\n");
     let tail = ok(&api, "GET", &format!("{output}?position=-5"), None).await;
     assert_eq!(tail["text"], "last\n");
