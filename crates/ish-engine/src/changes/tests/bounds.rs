@@ -499,3 +499,28 @@ fn a_list_of_changes_stops_when_its_time_is_over() {
         (vec![true; 2], vec![false; 2])
     );
 }
+
+/// What a tracker that was closed lets go of is not what the session, loaded again, has written
+/// down since.
+#[test]
+fn a_closed_tracker_removes_nothing_when_it_is_dropped() {
+    let space = plain();
+    space.write("a.txt", "a\n");
+    let closed = space.tracker("s");
+    closed.turn();
+    closed.close().unwrap();
+    let tracker = space.tracker("s");
+    tracker.turn();
+    let rows = || -> i64 {
+        let count = |conn: &rusqlite::Connection| {
+            conn.query_row("SELECT COUNT(*) FROM ui_file_states", [], |row| row.get(0))
+        };
+        space.sessions("s").read(count).unwrap()
+    };
+    let watch = tracker.begin_command(None).unwrap();
+    let before = rows();
+    assert!(before > 0);
+    drop(closed);
+    assert_eq!(rows(), before);
+    watch.finish(false).unwrap();
+}

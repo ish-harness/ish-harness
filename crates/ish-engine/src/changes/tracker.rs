@@ -765,7 +765,10 @@ impl Drop for CommandWatch {
 impl Drop for Inner {
     fn drop(&mut self) {
         let live = self.live.get_mut();
-        if live.open.is_empty()
+        // a closed one removed them as it closed: the rows there now are of the session loaded
+        // again since
+        if !live.closed
+            && live.open.is_empty()
             && self.ending.get_mut().is_empty()
             && self.cancelled.get_mut().is_empty()
         {
