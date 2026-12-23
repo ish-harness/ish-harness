@@ -284,7 +284,7 @@
         },
         "retry_after_seconds": {
           "type": "number",
-          "description": "The wait in seconds the provider's Retry-After header asked for, when the call ended because that wait is longer than retry_backoff_max or does not fit in the call's deadline; absent otherwise."
+          "description": "The seconds a provider asked to wait (Retry-After). Set only when that wait ended the call: it is above retry_backoff_max, or the deadline comes first."
         }
       },
       "required": [
