@@ -181,12 +181,13 @@ async fn backward_pages_together_are_the_log_while_it_grows() {
         let mut backward: Vec<CoreEvent> = Vec::new();
         let mut before = Some(forward.last().unwrap().sequence + 1);
         while before.is_some() {
-            let page = host
-                .store()
-                .events_before(session.id(), before, limit, &[])
-                .unwrap();
+            let ask = HistoryRequest {
+                before,
+                limit: Some(limit as u64),
+            };
+            let page = host.history(session.id(), ask).unwrap();
             session.emit("plan", json!({"entries": []}));
-            before = page.next_before;
+            before = page.first_sequence.filter(|_| page.has_more);
             backward.splice(0..0, page.events);
         }
         assert_eq!(backward, forward, "pages of {limit}");
