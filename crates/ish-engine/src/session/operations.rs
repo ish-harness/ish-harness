@@ -75,7 +75,8 @@ impl Session {
         Err(UiError::not_built("session.set_trust"))
     }
 
-    pub async fn add_folder(self: &Arc<Self>, _path: &str) -> Result<FoldersView, UiError> {
+    pub async fn add_folder(self: &Arc<Self>, path: &str) -> Result<FoldersView, UiError> {
+        self.factory().admit_folder(path)?;
         Err(UiError::not_built("session.add_folder"))
     }
 
@@ -121,11 +122,6 @@ impl Session {
 
     // ----- the session itself -----
 
-    /// The title as it was stored.
-    pub fn set_title(&self, _title: &str) -> Result<String, UiError> {
-        Err(UiError::not_built("session.set_title"))
-    }
-
     pub async fn compact(
         self: &Arc<Self>,
         _instructions: Option<&str>,
@@ -143,6 +139,13 @@ impl Session {
 }
 
 impl SessionHost {
+    /// Name the session `id`, which need not be open; `conflict` when another host has it open.
+    /// The answer is the title as it was stored.
+    pub fn set_title(&self, id: &str, _title: &str) -> Result<String, UiError> {
+        self.summary(id)?;
+        Err(UiError::not_built("session.set_title"))
+    }
+
     /// The newest events of session `id` before a sequence.
     pub fn history(&self, _id: &str, _request: HistoryRequest) -> Result<HistoryPage, UiError> {
         Err(UiError::not_built("session.history"))

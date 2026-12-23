@@ -4,6 +4,7 @@
 
 use super::GateRule;
 use crate::session::{plan, Session};
+use ish_data_plane::events::RefusedBy;
 use parking_lot::Mutex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -27,12 +28,33 @@ pub(crate) struct CallRecord {
     pub(crate) tool: String,
 }
 
+/// Why a call does not run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub(crate) by: RefusedBy,
+    /// What the model reads as the call's result.
+    pub(crate) message: String,
+    pub(crate) rule_id: Option<String>,
+    pub(crate) hook_id: Option<String>,
+}
+
+impl Refusal {
+    pub(crate) fn new(by: RefusedBy, message: impl Into<String>) -> Self {
+        Self {
+            by,
+            message: message.into(),
+            rule_id: None,
+            hook_id: None,
+        }
+    }
+}
+
 /// What a session remembers between the steps of its calls.
 #[derive(Default)]
 pub(crate) struct CallHooks {
     /// What the `before_tool` hook said of the calls that were put to the policy handler, so that
     /// it runs once for each.
-    asked: Mutex<HashMap<String, Result<(), String>>>,
+    asked: Mutex<HashMap<String, Result<(), Refusal>>>,
 }
 
 impl CallHooks {
@@ -44,7 +66,7 @@ impl CallHooks {
 
 impl Session {
     /// The steps before the application's policy handler. `Err`: the refusal the model reads.
-    pub(crate) async fn before_policy(&self, call: &GatedCall<'_>) -> Result<(), String> {
+    pub(crate) async fn before_policy(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
         let said = self.before_tool_hook(call).await;
         let asked = (call.id.to_string(), said.clone());
@@ -54,12 +76,11 @@ impl Session {
     }
 
     /// Everything before a call runs. `Err`: the refusal the model reads.
-    pub(crate) async fn before_call(&self, call: &GatedCall<'_>) -> Result<CallRecord, String> {
-        let outcome = self.decide(call).await;
-        if outcome.is_err() {
-            self.mark_rejected(call);
+    pub(crate) async fn before_call(&self, call: &GatedCall<'_>) -> Result<CallRecord, Refusal> {
+        if let Err(refusal) = self.decide(call).await {
+            self.record_refusal(call, &refusal);
+            return Err(refusal);
         }
-        outcome?;
         // (Here the change record of the call is opened.)
         Ok(CallRecord {
             id: call.id.to_string(),
@@ -67,7 +88,7 @@ impl Session {
         })
     }
 
-    async fn decide(&self, call: &GatedCall<'_>) -> Result<(), String> {
+    async fn decide(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         self.mode_allows(call)?;
         let said = self.call_hooks.asked.lock().remove(call.id);
         match said {
@@ -84,21 +105,24 @@ impl Session {
         // (Here run the `after_tool` hooks; then the change record of the call is closed.)
     }
 
-    fn mode_allows(&self, call: &GatedCall<'_>) -> Result<(), String> {
+    fn mode_allows(&self, call: &GatedCall<'_>) -> Result<(), Refusal> {
         let mode = self.mode();
         if mode.is_read_only() && !call.rule.read_only {
-            return Err(plan::Limits::of(mode).message(call.tool));
+            return Err(Refusal::new(
+                RefusedBy::Mode,
+                plan::Limits::of(mode).message(call.tool),
+            ));
         }
         Ok(())
     }
 
     /// No hook is run yet.
-    async fn before_tool_hook(&self, _call: &GatedCall<'_>) -> Result<(), String> {
+    async fn before_tool_hook(&self, _call: &GatedCall<'_>) -> Result<(), Refusal> {
         Ok(())
     }
 
     /// There are no rules yet.
-    fn refused_by_rule(&self, _call: &GatedCall<'_>) -> Result<(), String> {
+    fn refused_by_rule(&self, _call: &GatedCall<'_>) -> Result<(), Refusal> {
         Ok(())
     }
 }

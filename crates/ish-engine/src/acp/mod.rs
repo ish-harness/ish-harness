@@ -34,8 +34,8 @@ use ish_data_plane::acp::client::ClientCaps;
 use ish_data_plane::acp::jsonrpc::{self, Incoming, RpcError};
 use ish_data_plane::acp::{mapping, method};
 use ish_data_plane::events::{
-    kind, ContentPart, ListRequest, McpServerSpec, SessionOptions, SettingsChange, UiError,
-    UiErrorCode,
+    kind, ContentPart, ListRequest, McpServerSpec, SessionDeleted, SessionOptions, SettingsChange,
+    UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
 use pump::{LoadAnswer, PromptWaiter, Replay, SessionCtx};
@@ -925,8 +925,10 @@ impl Server {
         let id = string_param(params, "sessionId")?;
         self.cancel_starting(id).await;
         match self.host.delete_session(id).await {
-            Err(error) if error.code != UiErrorCode::SessionNotFound => Err(rpc(error)),
-            _ => Ok(json!({})),
+            Ok(deleted) if deleted == SessionDeleted::default() => Ok(json!({})),
+            Ok(deleted) => Ok(json!({"_meta": {"ish": deleted}})),
+            Err(error) if error.code == UiErrorCode::SessionNotFound => Ok(json!({})),
+            Err(error) => Err(rpc(error)),
         }
     }
 
@@ -957,6 +959,11 @@ impl Server {
             if !session.folders.is_empty() {
                 info["additionalDirectories"] = json!(session.folders);
             }
+            info["_meta"] = json!({"ish": {
+                "created_at": session.created_at,
+                "last_sequence": session.last_sequence,
+                "closed_reason": session.closed_reason,
+            }});
             Some(info)
         });
         let mut answer = json!({"sessions": listed.collect::<Vec<_>>()});

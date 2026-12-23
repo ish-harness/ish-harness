@@ -3,7 +3,7 @@
 
 use super::{bad, object_body, ok, query_pairs, ApiReply, ApiRequest, ClientLimits, SessionApi};
 use crate::session::{call, call_host};
-use ish_data_plane::events::{PermissionOption, UiError};
+use ish_data_plane::events::UiError;
 use serde_json::{json, Map, Value};
 
 /// How a query member is read.
@@ -11,6 +11,8 @@ use serde_json::{json, Map, Value};
 enum Kind {
     Text,
     Number,
+    /// A whole number, also below 0.
+    Signed,
     Flag,
     /// It may be given more than once, under the first name; the operation gets a list.
     Texts(&'static str),
@@ -50,7 +52,7 @@ const fn route(
 const HISTORY: Input = Input::Query(&[("before", Kind::Number), ("limit", Kind::Number)]);
 const CHANGES: Input = Input::Query(&[("checkpoint_id", Kind::Text), ("diff", Kind::Flag)]);
 const PREVIEW: Input = Input::Query(&[("restore", Kind::Text), ("path", Kind::Texts("paths"))]);
-const OUTPUT: Input = Input::Query(&[("position", Kind::Number), ("max_bytes", Kind::Number)]);
+const OUTPUT: Input = Input::Query(&[("position", Kind::Signed), ("max_bytes", Kind::Number)]);
 const LIST: Input = Input::Query(&[
     ("cwd", Kind::Text),
     ("cursor", Kind::Text),
@@ -212,7 +214,7 @@ fn input(
         Input::Query(wanted) => {
             for (name, value) in query_pairs(request.query.as_deref())? {
                 let Some((_, kind)) = wanted.iter().find(|(wanted, _)| *wanted == name) else {
-                    continue;
+                    return Err(bad(format!("unknown query member '{name}'")));
                 };
                 query_member(&mut members, name, value, *kind)?;
             }
@@ -239,12 +241,16 @@ fn query_member(
         Kind::Text => json!(value),
         Kind::Number => match value.parse::<u64>() {
             Ok(number) => json!(number),
-            Err(_) => return Err(bad(format!("'{name}' must be a whole number"))),
+            Err(_) => return Err(wrong(format!("'{name}' must be a whole number"))),
+        },
+        Kind::Signed => match value.parse::<i64>() {
+            Ok(number) => json!(number),
+            Err(_) => return Err(wrong(format!("'{name}' must be a whole number"))),
         },
         Kind::Flag => match value.as_str() {
             "true" => json!(true),
             "false" => json!(false),
-            _ => return Err(bad(format!("'{name}' must be true or false"))),
+            _ => return Err(wrong(format!("'{name}' must be true or false"))),
         },
         Kind::Texts(list) => {
             let list = members.entry(list).or_insert_with(|| json!([]));
@@ -258,12 +264,16 @@ fn query_member(
     Ok(())
 }
 
+fn wrong(message: String) -> UiError {
+    UiError::invalid_argument(message)
+}
+
 /// What this server does not let its clients do.
 fn refuse(limits: ClientLimits, operation: &str) -> Result<(), UiError> {
     let (allowed, option, what) = match operation {
         // a trusted folder's settings can name programs that then run
         "session.set_trust" => (
-            limits.allow_stdio_mcp_servers,
+            limits.allow_trust,
             "allow_stdio_mcp_servers",
             "change which folders are trusted",
         ),
@@ -298,7 +308,11 @@ impl SessionApi {
         members: Map<String, Value>,
     ) -> Result<ApiReply, UiError> {
         refuse(self.limits, operation)?;
-        Ok(ok(call(&self.host, operation, id, members).await?))
+        let mut answer = call(&self.host, operation, id, members).await?;
+        if operation == "session.jobs" {
+            super::hide_log_paths(&mut answer["jobs"]);
+        }
+        Ok(ok(answer))
     }
 
     pub(super) async fn list(&self, request: &ApiRequest) -> Result<ApiReply, UiError> {
@@ -311,8 +325,7 @@ impl SessionApi {
         Ok(ok(call_host(&self.host, "session.search", members).await?))
     }
 
-    /// `POST …/permissions/{request_id}`. Letting a command run outside the sandbox is the host's
-    /// to allow.
+    /// `POST …/permissions/{request_id}`.
     pub(super) fn permission(
         &self,
         id: &str,
@@ -322,16 +335,7 @@ impl SessionApi {
         let session = self.host.session(id)?;
         let body = object_body(request, Some(&["option_id"]), false)?;
         let option_id = super::string_member(&body, "option_id")?;
-        if !self.limits.allow_unconfined
-            && option_id != PermissionOption::REJECT_ONCE
-            && session.asks_unconfined(request_id)
-        {
-            return Err(refused(
-                "allow_unconfined",
-                "let a command run outside the sandbox",
-            ));
-        }
-        session.answer_permission(request_id, &option_id)?;
+        session.answer_permission_from(request_id, &option_id, self.limits.allow_unconfined)?;
         Ok(ok(json!({})))
     }
 }

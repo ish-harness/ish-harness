@@ -906,10 +906,19 @@ async fn mode_switch_to_readonly_mid_turn_lets_the_call_in_flight_finish_and_hid
             );
         }
     }
-    // the unavailable tool never starts: the runner answers the model's call with an error result
-    assert!(!events
+    // the call of the hidden tool is refused, and the log says so
+    let c2: Vec<_> = events
         .iter()
-        .any(|e| e.payload["id"] == "c2" && e.kind.starts_with("tool_")));
+        .filter(|e| e.payload["id"] == "c2" || e.payload["tool_call_id"] == "c2")
+        .collect();
+    let kinds: Vec<_> = c2.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["tool_start", "permission_resolved", "tool_end"]);
+    assert_eq!(
+        c2[1].payload,
+        json!({"tool_call_id": "c2", "outcome": "mode"})
+    );
+    assert_eq!(c2[2].payload["status"], "failed");
+    assert_eq!(c2[2].payload["refused"], "mode");
     assert_eq!(events.last().unwrap().payload["stop_reason"], "end_turn");
 }
 

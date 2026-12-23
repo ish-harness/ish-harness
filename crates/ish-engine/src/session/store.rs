@@ -182,6 +182,14 @@ pub struct SessionState {
     /// whose tools' annotations (`readOnlyHint`) are believed.
     #[serde(default = "ClientSet::unrecorded")]
     pub client_set: ClientSet,
+    /// Whether the server whose client opened the session lets it run commands outside the sandbox.
+    /// Each create and load sets it.
+    #[serde(default = "yes")]
+    pub unconfined_allowed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The members of a session's state that a server's client chose (in its create or load request),
@@ -279,6 +287,7 @@ impl Default for SessionState {
             mode: "auto".into(),
             options: SessionSettings::default(),
             sandbox: None,
+            unconfined_allowed: true,
             config: BTreeMap::new(),
             rules: Vec::new(),
             mcp_servers: Vec::new(),

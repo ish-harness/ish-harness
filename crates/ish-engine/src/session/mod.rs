@@ -53,14 +53,15 @@ use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
 use ish_data_plane::events::{
-    kind, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo, McpServerSpec,
-    Mode, PermissionOption, SessionDeleted, SessionOptions, SessionSettings, SettingsChange,
-    UiError, UiErrorCode,
+    kind, payload, ConfigOption, ContentPart, CoreEvent, HistoryView, ItemKind, JobInfo,
+    McpServerSpec, Mode, PermissionAsk, PermissionOption, PermissionResolved, RefusedBy,
+    SandboxMode, SessionDeleted, SessionOptions, SessionSettings, SettingsChange, UiError,
+    UiErrorCode,
 };
 use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
-use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, PermissionAsk, Settled, Withdrawal};
+use pause::{Answer, Ask, PauseError, PauseRequest, Pauses, Settled, Withdrawal};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -100,6 +101,13 @@ pub struct TurnBuild<'a> {
     pub mode: Mode,
     pub config: &'a BTreeMap<String, Value>,
     pub cwd: Option<&'a str>,
+    /// The folders added to `cwd`.
+    pub folders: &'a [String],
+    pub settings: SessionSettings,
+    /// What the session asked for as its sandbox; `None`: what the settings say.
+    pub sandbox: Option<SandboxMode>,
+    /// Whether the sandbox may be turned off, and a command may ask to run outside it.
+    pub unconfined_allowed: bool,
     /// `SessionOptions.agent` (ish-server sessions).
     pub agent: Option<&'a Value>,
     /// The ACP client's `fs` / `terminal` delegation, when the client advertised it.
@@ -120,6 +128,10 @@ impl<'a> TurnBuild<'a> {
             mode,
             config,
             cwd: None,
+            folders: &[],
+            settings: SessionSettings::default(),
+            sandbox: None,
+            unconfined_allowed: true,
             agent: None,
             client: None,
             closing: CancellationToken::new(),
@@ -156,6 +168,11 @@ pub struct SessionContext {
     /// The folders added to `cwd`.
     pub folders: Vec<String>,
     pub config: BTreeMap<String, Value>,
+    pub settings: SessionSettings,
+    /// What the session asked for as its sandbox; `None`: what the settings say.
+    pub sandbox: Option<SandboxMode>,
+    /// Whether the sandbox may be turned off, and a command may ask to run outside it.
+    pub unconfined_allowed: bool,
     /// The ACP client's files and terminals, when it advertised them.
     pub client: Option<Arc<dyn ClientBackend>>,
 }
@@ -451,6 +468,8 @@ pub struct ClientOrigin {
     /// Kept until the create or load has ended, however long its caller waited for it: a server
     /// counts the session it is making against its cap for that long.
     pub keep: Option<Arc<dyn std::any::Any + Send + Sync>>,
+    /// The client may turn the sandbox off, and let a command run outside it.
+    pub allow_unconfined: bool,
 }
 
 impl ClientOrigin {
@@ -460,8 +479,22 @@ impl ClientOrigin {
             admit: Arc::new(|_| Box::pin(async { Ok(()) })),
             mcp_guard: None,
             keep: None,
+            allow_unconfined: true,
         }
     }
+}
+
+/// Whether the caller's sessions may run commands outside the sandbox. `asked`: the sandbox it
+/// wants.
+fn may_run_unconfined(
+    origin: Option<&ClientOrigin>,
+    asked: Option<SandboxMode>,
+) -> Result<bool, UiError> {
+    let allowed = origin.is_none_or(|origin| origin.allow_unconfined);
+    if !allowed && asked == Some(SandboxMode::Off) {
+        return Err(unconfined_refusal());
+    }
+    Ok(allowed)
 }
 
 /// One caller's claim on the load lock of a session id, taken before it waits for the lock and
@@ -820,7 +853,9 @@ impl SessionHost {
             .admit(options.agent.as_ref(), &options.mcp_servers)?;
         let mut settings = self.factory.default_settings();
         self.apply_settings(&options.settings, &mut settings)?;
+        let unconfined_allowed = may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
         let mut state = SessionState {
+            unconfined_allowed,
             mode: mode.as_str().into(),
             cwd: options.cwd.clone(),
             options: settings,
@@ -975,8 +1010,18 @@ impl SessionHost {
         &self,
         state: &mut SessionState,
         change: &SettingsChange,
-        from_client: bool,
+        origin: Option<&ClientOrigin>,
     ) -> Result<(), UiError> {
+        let from_client = origin.is_some();
+        // what a client chose under another server is held to this one's limits
+        let off = SandboxMode::Off;
+        let chosen = change
+            .sandbox
+            .or(state.sandbox.filter(|_| state.client_set.sandbox));
+        let switched = state.config_set.contains("sandbox")
+            && state.config.get("sandbox").and_then(Value::as_str) == Some(off.as_str());
+        let asked = if switched { Some(off) } else { chosen };
+        state.unconfined_allowed = may_run_unconfined(origin, asked)?;
         self.apply_settings(change, &mut state.options)?;
         if let Some(folders) = &change.additional_folders {
             state.folders.clone_from(folders);
@@ -1061,10 +1106,12 @@ impl SessionHost {
                     }
                     moved
                 });
-                let changed = settings != SettingsChange::default();
-                if changed {
-                    self.apply_load(&mut session.state.lock(), &settings, origin.is_some())?;
-                }
+                let changed = {
+                    let mut state = session.state.lock();
+                    let before = state.unconfined_allowed;
+                    self.apply_load(&mut state, &settings, origin.as_ref())?;
+                    settings != SettingsChange::default() || state.unconfined_allowed != before
+                };
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
@@ -1116,7 +1163,7 @@ impl SessionHost {
                 asked.mcp_servers = servers.clone();
                 asked.client_set.mcp_servers = !servers.is_empty();
             }
-            self.apply_load(&mut asked, &settings, true)?;
+            self.apply_load(&mut asked, &settings, Some(origin))?;
             (origin.admit)(asked).await?;
         }
         // a stored session is checked again: its saved servers and agent options may predate the
@@ -1139,7 +1186,7 @@ impl SessionHost {
             state.client_set.cwd = false;
             state.cwd = cwd;
         }
-        self.apply_load(&mut state, &settings, origin.is_some())?;
+        self.apply_load(&mut state, &settings, origin.as_ref())?;
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on.
         state.queue.hold(queue::HoldReason::Reloaded);
@@ -1505,13 +1552,22 @@ pub(crate) struct InFlightCall {
     pub kind: ish_data_plane::events::ToolKind,
     pub locations: Vec<Value>,
     pub gated: bool,
-    pub rejected: bool,
+    /// Why it did not run.
+    pub refused: Option<RefusedBy>,
     /// The ACP client's terminal running the call's command (a delegated `bash`).
     pub terminal_id: Option<String>,
     /// The signal that ended the command in that terminal.
     pub signal: Option<String>,
     /// That command did not finish: a signal ended it, or the terminal gave no exit code.
     pub unfinished: bool,
+}
+
+fn unconfined_refusal() -> UiError {
+    UiError::forbidden(
+        "allow_unconfined",
+        "the clients of this server do not run commands outside the sandbox; the host of this \
+         server allows it with the server option allow_unconfined",
+    )
 }
 
 /// The refusal of a request that would change a closed session.
@@ -1825,10 +1881,6 @@ impl Session {
 
     pub fn mode(&self) -> Mode {
         Mode::parse(&self.state.lock().mode).unwrap_or(Mode::Auto)
-    }
-
-    pub(crate) fn mode_is_readonly(&self) -> bool {
-        self.mode() == Mode::Readonly
     }
 
     pub fn cwd(&self) -> Option<String> {
@@ -2218,6 +2270,17 @@ impl Session {
     /// Answer a permission request with one of its options. An unknown option keeps the request
     /// pending (`unknown_permission_option`).
     pub fn answer_permission(&self, request_id: &str, option_id: &str) -> Result<(), UiError> {
+        self.answer_permission_from(request_id, option_id, true)
+    }
+
+    /// [`Self::answer_permission`] of a caller that may let a command run outside the sandbox
+    /// only when `unconfined`.
+    pub(crate) fn answer_permission_from(
+        &self,
+        request_id: &str,
+        option_id: &str,
+        unconfined: bool,
+    ) -> Result<(), UiError> {
         let open = self.pauses.pending().into_iter();
         let ask = open
             .filter(|request| request.id == request_id)
@@ -2228,6 +2291,9 @@ impl Session {
         let Some(ask) = ask else {
             return Err(UiError::item_not_found(ItemKind::Permission, request_id));
         };
+        if ask.unconfined.is_some() && option_id.starts_with("allow") {
+            self.allow_unconfined(unconfined)?;
+        }
         match self
             .pauses
             .answer(request_id, &json!({ "option_id": option_id }))
@@ -2243,10 +2309,18 @@ impl Session {
         }
     }
 
-    /// Whether the open permission request `id` is about a command outside the sandbox.
-    pub(crate) fn asks_unconfined(&self, id: &str) -> bool {
-        let mut open = self.pauses.pending().into_iter();
-        open.any(|request| request.id == id && !request.payload()["unconfined"].is_null())
+    /// The server this session belongs to lets its clients run commands outside the sandbox.
+    /// `client`: whether the caller itself may.
+    fn allow_unconfined(&self, client: bool) -> Result<(), UiError> {
+        if client && self.state.lock().unconfined_allowed {
+            return Ok(());
+        }
+        Err(unconfined_refusal())
+    }
+
+    /// The sequences a restore hides, as `(first, last)`.
+    pub(crate) fn undone(&self) -> Vec<(u64, u64)> {
+        self.state.lock().undone.clone()
     }
 
     /// The ids of the requests (permissions, questions, plans) that wait for an answer.
@@ -2312,6 +2386,16 @@ impl Session {
     }
 
     pub fn set_config(&self, key: &str, value: Value) -> Result<ConfigOption, UiError> {
+        self.set_config_from(key, value, true)
+    }
+
+    /// [`Self::set_config`] of a caller that may turn the sandbox off only when `unconfined`.
+    pub(crate) fn set_config_from(
+        &self,
+        key: &str,
+        value: Value,
+        unconfined: bool,
+    ) -> Result<ConfigOption, UiError> {
         self.refuse_closed()?;
         let mut options = self.config();
         let Some(index) = options.iter().position(|o| o.key == key) else {
@@ -2324,6 +2408,9 @@ impl Session {
             ));
         };
         options[index].validate(&value)?;
+        if key == "sandbox" && value.as_str() == Some(SandboxMode::Off.as_str()) {
+            self.allow_unconfined(unconfined)?;
+        }
         options[index].value = value.clone();
         // held until the change is logged, as in `set_mode`
         let save = self.save.lock();
@@ -2586,18 +2673,38 @@ impl Session {
 
     // ----- permission gate -----
 
-    /// The model reads a refusal as the result of `call`: its `tool_end` says that it was rejected.
-    pub(crate) fn mark_rejected(&self, call: &gate::GatedCall<'_>) {
-        let mut calls = self.in_flight.lock();
-        // A tool called outside the loop has no id: the first open call of this tool.
-        let call = match calls.iter().position(|c| c.id == call.id) {
-            Some(at) => calls.get_mut(at),
-            None => calls
-                .iter_mut()
-                .find(|c| c.name == call.tool && !c.rejected),
+    /// The model reads a refusal as the result of `call`: its `tool_end` says why, and an event
+    /// before it does when nobody was asked.
+    pub(crate) fn record_refusal(&self, call: &gate::GatedCall<'_>, refusal: &gate::Refusal) {
+        let id = {
+            let mut calls = self.in_flight.lock();
+            // A tool called outside the loop has no id: the first open call of this tool.
+            let open = match calls.iter().position(|c| c.id == call.id) {
+                Some(at) => calls.get_mut(at),
+                None => calls
+                    .iter_mut()
+                    .find(|c| c.name == call.tool && c.refused.is_none()),
+            };
+            match open {
+                Some(open) => {
+                    open.refused = Some(refusal.by);
+                    open.id.clone()
+                }
+                // a subagent's call: its events carry the call's own id
+                None => call.id.to_string(),
+            }
         };
-        if let Some(call) = call {
-            call.rejected = true;
+        if let Some(outcome) = refusal.by.outcome() {
+            self.emit(
+                kind::PERMISSION_RESOLVED,
+                payload(&PermissionResolved {
+                    request_id: None,
+                    tool_call_id: Some(id).filter(|id| !id.is_empty()),
+                    outcome,
+                    rule_id: refusal.rule_id.clone(),
+                    hook_id: refusal.hook_id.clone(),
+                }),
+            );
         }
     }
 
@@ -2611,7 +2718,7 @@ impl Session {
     }
 
     /// Ask the user for `call` when its tool or the session's mode requires it.
-    pub(crate) async fn ask_for(&self, call: &gate::GatedCall<'_>) -> Result<(), String> {
+    pub(crate) async fn ask_for(&self, call: &gate::GatedCall<'_>) -> Result<(), gate::Refusal> {
         let gate::GatedCall {
             id,
             tool,
@@ -2652,11 +2759,10 @@ impl Session {
                 })
         };
         if !self.state.lock().options.interactive {
-            self.emit(
-                kind::PERMISSION_RESOLVED,
-                json!({"tool_call_id": tool_call_id, "outcome": "not_interactive"}),
-            );
-            return Err(NOT_INTERACTIVE.to_string());
+            return Err(gate::Refusal::new(
+                RefusedBy::NotInteractive,
+                NOT_INTERACTIVE,
+            ));
         }
         let limit = self.answer_limit();
         let ask = Ask::Permission(PermissionAsk {
@@ -2666,7 +2772,12 @@ impl Session {
             arguments: arguments.clone(),
             locations,
             options: PermissionOption::once_options(),
+            diff: None,
+            diff_omitted: None,
+            masked: false,
+            unconfined: None,
         });
+        let refused = |message: String| gate::Refusal::new(RefusedBy::User, message);
         let waiter = self.pauses.open(
             PauseRequest {
                 tool_call_id: Some(tool_call_id),
@@ -2677,18 +2788,18 @@ impl Session {
         let how = match waiter {
             Ok(waiter) => waiter.wait(limit).await,
             Err(PauseError::Closed) => Settled::Closed,
-            Err(error) => return Err(format!("Permission denied: {error}.")),
+            Err(error) => return Err(refused(format!("Permission denied: {error}."))),
         };
         let option = match how {
             Settled::Answered(Answer::Permission { option_id }) => option_id,
-            Settled::TimedOut => return Err(pause::no_answer(limit)),
-            _ => return Err("The permission request was cancelled.".to_string()),
+            Settled::TimedOut => return Err(refused(pause::no_answer(limit))),
+            _ => return Err(refused("The permission request was cancelled.".into())),
         };
         match option.as_str() {
             PermissionOption::ALLOW_ONCE => Ok(()),
-            _ => Err(format!(
+            _ => Err(refused(format!(
                 "Permission denied: the user rejected this '{tool}' call."
-            )),
+            ))),
         }
     }
 
@@ -2824,8 +2935,8 @@ impl Session {
 
     // ----- interrupted load -----
 
-    /// A session whose process ended mid-turn: end the turn, its in-flight calls and its pending
-    /// permission requests as `interrupted`, appended as ordinary events (in that order).
+    /// A session whose process ended mid-turn: end the turn, its in-flight calls and its open
+    /// requests as `interrupted`, appended as ordinary events (in that order).
     fn apply_interrupted_rules(&self) {
         // Only the last turn is read, and only when it has no end; of it only the requests and
         // calls still open are kept, a page of the store at a time.
@@ -2855,8 +2966,10 @@ impl Session {
                     kind::TURN_START => {
                         turn_id = event.payload.get("turn_id").cloned().unwrap_or(Value::Null)
                     }
-                    kind::PERMISSION_REQUESTED => pending.push(event),
-                    kind::PERMISSION_RESOLVED => {
+                    kind::PERMISSION_REQUESTED
+                    | kind::QUESTION_REQUESTED
+                    | kind::PLAN_PRESENTED => pending.push(event),
+                    kind::PERMISSION_RESOLVED | kind::QUESTION_RESOLVED | kind::PLAN_RESOLVED => {
                         let id = event.payload_str("request_id");
                         pending.retain(|p| p.payload_str("request_id") != id);
                     }
@@ -2869,13 +2982,10 @@ impl Session {
                 }
             }
         }
-        for request in pending {
-            self.emit(
-                kind::PERMISSION_RESOLVED,
-                json!({"request_id": request.payload_str("request_id"),
-                       "tool_call_id": request.payload_str("tool_call_id"),
-                       "outcome": "interrupted"}),
-            );
+        for request in &pending {
+            if let Some((kind, resolved)) = PauseRequest::interrupted(request) {
+                self.emit(kind, resolved);
+            }
         }
         for call in calls {
             self.emit_with(

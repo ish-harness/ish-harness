@@ -3288,14 +3288,12 @@ fn a_session_turn_gets_the_server_key_only_when_its_prompts_caller_may_use_it() 
         use ish_engine::session::SessionFactory;
         factory
             .build_turn(&ish_engine::session::TurnBuild {
-                session_id: id,
-                mode: ish_data_plane::events::Mode::Auto,
-                config: &config,
-                cwd: None,
                 agent: Some(&agent),
-                client: None,
-                closing: Default::default(),
-                cancel: Default::default(),
+                ..ish_engine::session::TurnBuild::new(
+                    id,
+                    ish_data_plane::events::Mode::Auto,
+                    &config,
+                )
             })
             .map(|_| ())
             .map_err(|error| error.message)

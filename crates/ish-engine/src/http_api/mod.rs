@@ -12,9 +12,7 @@
 
 use crate::session::{AddressGuard, ClientOrigin, LoadOptions, Session, SessionHost, SessionState};
 use crate::sse::SseStream;
-use ish_data_plane::events::{
-    ContentPart, McpServerSpec, SandboxMode, SessionOptions, SettingsChange, UiError,
-};
+use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -231,7 +229,6 @@ struct ClientAsk<'a> {
     cwd: Option<&'a str>,
     cwd_field: &'a str,
     folders: Option<&'a [String]>,
-    sandbox: Option<SandboxMode>,
     /// What stands before the names of the other members: `options.` in a create.
     under: &'a str,
     /// The members are a stored session's, not this request's.
@@ -240,7 +237,7 @@ struct ClientAsk<'a> {
 
 /// A server's rule on what its clients may ask for: at most [`MAX_SESSION_MCP_SERVERS`] MCP
 /// servers (400), no stdio MCP server (a command on the host), no HTTP MCP server at an address
-/// `guard` refuses, no working directory or additional folder, no sandbox turned off (403).
+/// `guard` refuses, no working directory or additional folder (403).
 /// `Some(reply)`: the refusal, naming the member (`field`) and, for a 403 (`forbidden`), the server
 /// option that would allow it.
 async fn refuse_client_options(
@@ -346,14 +343,17 @@ async fn refuse_client_options(
             "allow_session_cwd",
         );
     }
-    if !limits.allow_unconfined && asked.sandbox == Some(SandboxMode::Off) {
-        return forbidden(
-            &format!("{}sandbox", asked.under),
-            "the clients of this server do not turn the sandbox off".into(),
-            "allow_unconfined",
-        );
-    }
     None
+}
+
+/// A client on another machine has no use for the files of this one: the jobs it is told of do not
+/// name them.
+fn hide_log_paths(jobs: &mut Value) {
+    for job in jobs.as_array_mut().into_iter().flatten() {
+        if let Some(job) = job.as_object_mut() {
+            job.remove("log_path");
+        }
+    }
 }
 
 fn json_reply(status: u16, body: Value) -> ApiReply {
@@ -557,6 +557,7 @@ impl SessionApi {
         let refused = refused.clone();
         ClientOrigin {
             keep: None,
+            allow_unconfined: limits.allow_unconfined,
             mcp_guard: guard.clone(),
             admit: Arc::new(move |state: SessionState| {
                 let (guard, refused) = (guard.clone(), refused.clone());
@@ -574,7 +575,6 @@ impl SessionApi {
                         cwd,
                         cwd_field: "cwd",
                         folders,
-                        sandbox: state.sandbox.filter(|_| state.client_set.sandbox),
                         under: "",
                         stored: true,
                     };
@@ -836,7 +836,6 @@ impl SessionApi {
             cwd: options.cwd.as_deref(),
             cwd_field: "options.cwd",
             folders: options.settings.additional_folders.as_deref(),
-            sandbox: options.settings.sandbox,
             under: "options.",
             stored: false,
         };
@@ -891,7 +890,6 @@ impl SessionApi {
             cwd: None,
             cwd_field: "cwd",
             folders: settings.additional_folders.as_deref(),
-            sandbox: settings.sandbox,
             under: "",
             stored: false,
         };
@@ -1000,7 +998,7 @@ impl SessionApi {
             .get("value")
             .cloned()
             .ok_or_else(|| bad("'value' is required"))?;
-        let option = session.set_config(&key, value)?;
+        let option = session.set_config_from(&key, value, self.limits.allow_unconfined)?;
         Ok(ok(json!({ "option": option })))
     }
 
@@ -1009,7 +1007,9 @@ impl SessionApi {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
             _ if deletes_stored(query) => {
-                return Ok(ok(json!(self.host.delete_session(id).await?)));
+                let mut deleted = json!(self.host.delete_session(id).await?);
+                hide_log_paths(&mut deleted["jobs_not_ended"]);
+                return Ok(ok(deleted));
             }
             None | Some("false") => self.host.close_session(id).await?,
             Some(_) => return Err(bad("'stored' must be true or false")),

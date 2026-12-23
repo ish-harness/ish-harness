@@ -2323,7 +2323,11 @@ impl CoreRunner {
                 // answered in the call's tool result (A.2); argument-name
                 // variants are rewritten to the schema's own names.
                 let tc = match self.precheck_call(&tc) {
-                    crate::runner::batch::Precheck::Reject(message) => {
+                    crate::runner::batch::Precheck::Reject { by, message } => {
+                        if let Some(callback) = on_event.as_deref_mut() {
+                            crate::runner::batch::emit_start(callback, &tc, &tc.arguments);
+                            crate::runner::batch::emit_refused_end(callback, &tc, by, &message);
+                        }
                         history.push(ChatMessage::tool(message, tc.id, Some(tc.name)));
                         continue;
                     }

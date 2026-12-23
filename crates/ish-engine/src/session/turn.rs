@@ -11,7 +11,8 @@ use crate::CoreRunner;
 use futures::FutureExt;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
-    kind, tool_locations, ContentPart, Mode, StopReason, ToolKind, UiError,
+    kind, payload, tool_locations, ContentPart, Mode, PermissionResolved, RefusedBy, SessionMeter,
+    StopReason, ToolKind, TurnSource, TurnStart, UiError,
 };
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::Redactor;
@@ -116,6 +117,27 @@ struct Opening {
     parts: Vec<ContentPart>,
     message: Result<ChatMessage, crate::CoreRunnerError>,
     system_prompt: Option<String>,
+    origin: TurnOrigin,
+}
+
+/// What starts a turn: a prompt, unless it says otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TurnOrigin {
+    pub(super) source: TurnSource,
+    /// The waiting message that starts it.
+    pub(super) message_id: Option<String>,
+    /// The command it runs, without the slash.
+    pub(super) command: Option<String>,
+}
+
+impl Default for TurnOrigin {
+    fn default() -> Self {
+        Self {
+            source: TurnSource::Prompt,
+            message_id: None,
+            command: None,
+        }
+    }
 }
 
 impl Opening {
@@ -158,6 +180,7 @@ impl Opening {
             parts: given,
             message,
             system_prompt,
+            origin: TurnOrigin::default(),
         }
     }
 
@@ -181,7 +204,13 @@ impl Opening {
         }
         events.push((
             kind::TURN_START.to_string(),
-            json!({"turn_id": self.turn_id, "prompt": self.parts}),
+            payload(&TurnStart {
+                turn_id: self.turn_id.clone(),
+                prompt: self.parts.clone(),
+                source: self.origin.source,
+                message_id: self.origin.message_id.clone(),
+                command: self.origin.command.clone(),
+            }),
         ));
     }
 
@@ -678,7 +707,7 @@ impl Session {
                         kind: tool_kind,
                         locations: locations.clone(),
                         gated: false,
-                        rejected: false,
+                        refused: None,
                         terminal_id: None,
                         signal: None,
                         unfinished: false,
@@ -718,7 +747,9 @@ impl Session {
                     Some(status) => status.to_string(),
                     // The loop marks a call whose tool returned an error; a result's text
                     // (a grep hit, a compiler line) never makes a call failed.
-                    None if call.as_ref().is_some_and(|c| c.rejected || c.unfinished)
+                    None if call
+                        .as_ref()
+                        .is_some_and(|c| c.refused.is_some() || c.unfinished)
                         || data.get("failed").and_then(Value::as_bool) == Some(true) =>
                     {
                         "failed".to_string()
@@ -748,6 +779,13 @@ impl Session {
                 if let Some(terminal) = call.as_ref().and_then(|c| c.terminal_id.as_ref()) {
                     payload.insert("terminal_id".into(), json!(terminal));
                 }
+                // refused by the loop, or by the session, which has said so itself
+                let by_loop = data.get("refused").and_then(Value::as_str);
+                let by_loop = by_loop.and_then(RefusedBy::parse);
+                let refused = by_loop.or(call.as_ref().and_then(|c| c.refused));
+                if let Some(refused) = refused {
+                    payload.insert("refused".into(), json!(refused));
+                }
                 if let Some(signal) = call.as_ref().and_then(|c| c.signal.as_ref()) {
                     payload.insert("signal".into(), json!(signal));
                 }
@@ -768,6 +806,19 @@ impl Session {
                         }
                     }
                 }
+                if let Some(outcome) = by_loop.and_then(RefusedBy::outcome) {
+                    let resolved = PermissionResolved {
+                        request_id: None,
+                        tool_call_id: Some(id.clone()),
+                        outcome,
+                        rule_id: None,
+                        hook_id: None,
+                    };
+                    out.push((
+                        kind::PERMISSION_RESOLVED.to_string(),
+                        ish_data_plane::events::payload(&resolved),
+                    ));
+                }
                 out.push((kind::TOOL_END.to_string(), Value::Object(payload)));
                 if name == "update_plan" && status == "completed" {
                     if let Some(entries) =
@@ -784,13 +835,29 @@ impl Session {
                 if other == kind::USAGE {
                     self.usage_streamed.store(true, Ordering::SeqCst);
                 }
-                let payload = match data {
+                let mut payload = match data {
                     Value::Object(_) => data,
                     Value::Null => json!({}),
                     value => json!({"value": value}),
                 };
+                if other == kind::USAGE {
+                    self.add_meter(&mut payload);
+                }
                 vec![(other.to_string(), payload)]
             }
+        }
+    }
+
+    /// Where the session stands, beside what one model call used.
+    fn add_meter(&self, usage: &mut Value) {
+        let now = self.meter.read();
+        let stands = json!(SessionMeter {
+            context_used: now.used,
+            context_window: now.window,
+            session_cost_usd: now.cost_usd(),
+        });
+        if let (Some(usage), Value::Object(stands)) = (usage.as_object_mut(), stands) {
+            usage.extend(stands);
         }
     }
 
@@ -997,13 +1064,17 @@ impl Session {
     /// The agent for a turn that starts, or goes on, now.
     fn build_agent(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
         self.rebuild.store(false, Ordering::SeqCst);
-        let (mode, config, cwd, options) = {
+        let (mode, config, cwd, options, folders, settings, sandbox, unconfined_allowed) = {
             let state = self.state.lock();
             (
                 Mode::parse(&state.mode).unwrap_or(Mode::Auto),
                 state.config.clone(),
                 state.cwd.clone(),
                 state.agent.clone(),
+                state.folders.clone(),
+                state.options.clone(),
+                state.sandbox,
+                state.unconfined_allowed,
             )
         };
         let build = TurnBuild {
@@ -1011,6 +1082,10 @@ impl Session {
             mode,
             config: &config,
             cwd: cwd.as_deref(),
+            folders: &folders,
+            settings,
+            sandbox,
+            unconfined_allowed,
             agent: options.as_ref(),
             client: self.client_backend(),
             closing: self.closing.clone(),
@@ -1353,6 +1428,13 @@ impl Session {
                     .cloned()
                 {
                     for usage in usages {
+                        let mut usage = json!({
+                            "prompt_tokens": usage["prompt_tokens"],
+                            "completion_tokens": usage["completion_tokens"],
+                            "cached_tokens": usage["cached_prompt_tokens"].as_u64().unwrap_or(0),
+                            "cost_usd": usage["estimated_cost_usd"],
+                        });
+                        self.add_meter(&mut usage);
                         self.emit(kind::USAGE, usage);
                     }
                 }

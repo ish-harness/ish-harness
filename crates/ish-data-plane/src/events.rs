@@ -855,6 +855,17 @@ pub fn history_view(events: &[CoreEvent]) -> Vec<CoreEvent> {
     view.finish()
 }
 
+/// [`history_view`] without the events of the ranges a restore hid: `undone` holds their
+/// sequences, as `(first, last)`.
+pub fn history_view_visible(events: &[CoreEvent], undone: &[(u64, u64)]) -> Vec<CoreEvent> {
+    let mut view = history_view(events);
+    view.retain(|event| {
+        let hides = |(first, last): &(u64, u64)| (*first..=*last).contains(&event.sequence);
+        !undone.iter().any(hides)
+    });
+    view
+}
+
 /// Builds the [`history_view`] of a log from its events in order, a part at a time, so the raw log
 /// need not be held whole: beside the view built so far it keeps only the chunks a `stream_retry`
 /// could still supersede.

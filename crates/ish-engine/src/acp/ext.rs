@@ -5,7 +5,7 @@ use super::{require_object, session_rpc, string_param};
 use crate::session::{self, call_host, SessionHost};
 use ish_data_plane::acp::jsonrpc::RpcError;
 use ish_data_plane::acp::method;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 /// The operation behind an extension request.
 pub(super) fn operation(name: &str) -> Option<&'static str> {
@@ -53,13 +53,7 @@ pub(super) async fn call(host: &SessionHost, name: &str, params: Value) -> Resul
     let id = string_param(&params, "sessionId")?;
     members.remove("sessionId");
     let answer = session::call(host, operation, id, members).await;
-    let answer = answer.map_err(|error| session_rpc(&params, error))?;
-    // the standard method answers with nothing
-    Ok(if name == method::SESSION_SET_TITLE {
-        json!({})
-    } else {
-        answer
-    })
+    answer.map_err(|error| session_rpc(&params, error))
 }
 
 #[cfg(test)]

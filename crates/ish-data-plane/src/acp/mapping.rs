@@ -507,6 +507,22 @@ impl Mapper {
         update
     }
 
+    /// What a client that has the history needs to show the session as it is: the last commands,
+    /// title, usage and task list in `events` (its history view).
+    pub fn current_state(&mut self, events: &[CoreEvent]) -> Vec<Outbound> {
+        let kinds = [
+            kind::AVAILABLE_COMMANDS,
+            kind::SESSION_INFO_CHANGED,
+            kind::USAGE,
+            kind::PLAN,
+        ];
+        let last = kinds.iter().filter_map(|kind| {
+            let mut own = events.iter().rev();
+            own.find(|event| event.kind == *kind && event.parent_tool_call_id.is_none())
+        });
+        last.flat_map(|event| self.map(event)).collect()
+    }
+
     /// Extension events still waiting (flush them as `_ish/session_event` between turns, or put
     /// them in the prompt response's `_meta.ish.ext`).
     pub fn take_pending(&mut self) -> Vec<Value> {
@@ -521,7 +537,8 @@ impl Mapper {
             "toolCallId": tool_call_id,
         });
         let mut ish = Map::new();
-        ish.insert("event".into(), event_meta(event, Value::Null));
+        let extra = pick(&event.payload, PERMISSION_EXTRA);
+        ish.insert("event".into(), event_meta(event, extra));
         ish.insert(
             "permission".into(),
             self.outcomes
@@ -589,6 +606,7 @@ fn standard_extra(event: &CoreEvent) -> Value {
             "duration_ms",
             "terminal_id",
             "signal",
+            "refused",
         ]),
         kind::TOOL_UPDATE => pick(&["status", "name", "terminal_id", "output"]),
         kind::MODE_CHANGED => pick(&["reason"]),
@@ -903,6 +921,20 @@ fn commands_update(event: &CoreEvent) -> Value {
     json!({"sessionUpdate": "available_commands_update", "availableCommands": commands})
 }
 
+/// What a permission request carries beside ACP's own members.
+const PERMISSION_EXTRA: &[&str] = &[
+    "request_id",
+    "title",
+    "kind",
+    "locations",
+    "options",
+    "diff",
+    "diff_omitted",
+    "masked",
+    "unconfined",
+    "expires_at",
+];
+
 fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value {
     let p = &event.payload;
     let tool = p.get("tool").and_then(Value::as_str).unwrap_or("tool");
@@ -919,21 +951,7 @@ fn permission_params(event: &CoreEvent, cwd: Option<&std::path::Path>) -> Value 
             })
         })
         .collect();
-    let extra = pick(
-        p,
-        &[
-            "request_id",
-            "title",
-            "kind",
-            "locations",
-            "options",
-            "diff",
-            "diff_omitted",
-            "masked",
-            "unconfined",
-            "expires_at",
-        ],
-    );
+    let extra = pick(p, PERMISSION_EXTRA);
     let mut params = json!({
         "sessionId": event.session_id,
         "toolCall": {

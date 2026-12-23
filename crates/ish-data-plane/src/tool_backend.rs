@@ -371,6 +371,11 @@ pub trait ToolBackend: Send + Sync {
     fn available_to_model(&self) -> bool {
         true
     }
+    /// Why the mode of the session hides the tool now: what the model reads when it calls it
+    /// nevertheless. `None`: the mode does not hide it.
+    fn hidden_by_mode(&self) -> Option<String> {
+        None
+    }
     /// Declares who owns opaque handle resolution for this tool.
     ///
     /// `Core` means ISH resolves portable `$SOURCE_DATA`/`$DATA` references

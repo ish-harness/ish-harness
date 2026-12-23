@@ -225,7 +225,7 @@ pub struct PermissionAsk {
 
 words! {
     /// How a permission request ended (an option id, or one of the next three), or why a call was
-    /// refused without a request (the last four).
+    /// refused without a request (the last six).
     PermissionOutcome {
         AllowOnce = "allow_once",
         AllowSession = "allow_session",
@@ -240,6 +240,42 @@ words! {
         Policy = "policy",
         /// Nobody can answer in this session.
         NotInteractive = "not_interactive",
+        /// The session's mode does not let the tool run.
+        Mode = "mode",
+        /// It names one of ish's own files, which are in no workspace.
+        Excluded = "excluded",
+    }
+}
+
+words! {
+    /// The `refused` of a `tool_end`: why the call did not run. A call that ran has none.
+    RefusedBy {
+        /// The user rejected it.
+        User = "user",
+        Rule = "rule",
+        Hook = "hook",
+        Policy = "policy",
+        Mode = "mode",
+        Excluded = "excluded",
+        NotInteractive = "not_interactive",
+        UnknownTool = "unknown_tool",
+        InvalidArguments = "invalid_arguments",
+    }
+}
+
+impl RefusedBy {
+    /// The outcome of the `permission_resolved` that says so without a request. None: the user was
+    /// asked, or it was no question of permission.
+    pub fn outcome(self) -> Option<PermissionOutcome> {
+        match self {
+            Self::Rule => Some(PermissionOutcome::Rule),
+            Self::Hook => Some(PermissionOutcome::Hook),
+            Self::Policy => Some(PermissionOutcome::Policy),
+            Self::Mode => Some(PermissionOutcome::Mode),
+            Self::Excluded => Some(PermissionOutcome::Excluded),
+            Self::NotInteractive => Some(PermissionOutcome::NotInteractive),
+            Self::User | Self::UnknownTool | Self::InvalidArguments => None,
+        }
     }
 }
 

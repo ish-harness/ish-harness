@@ -690,8 +690,10 @@ async fn list_info_history_fork_and_delete_answer_on_every_server() {
 
     for wrong in ["limit=many", "before=-1"] {
         let path = format!("/api/sessions/{id}/history?{wrong}");
-        assert_error(&api, request("GET", &path, None), 400, "invalid_request").await;
+        assert_error(&api, request("GET", &path, None), 400, "invalid_argument").await;
     }
+    let path = format!("/api/sessions/{id}/history?size=3");
+    assert_error(&api, request("GET", &path, None), 400, "invalid_request").await;
 
     let (status, body) = json(
         &api,

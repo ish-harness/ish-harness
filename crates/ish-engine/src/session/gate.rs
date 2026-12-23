@@ -7,7 +7,7 @@
 
 mod hooks;
 
-pub(crate) use hooks::{CallHooks, CallRecord, GatedCall};
+pub(crate) use hooks::{CallHooks, CallRecord, GatedCall, Refusal};
 
 use super::Session;
 use async_trait::async_trait;
@@ -154,7 +154,7 @@ impl GatedTool {
                 rule: self.rule,
             })
             .await
-            .map_err(ToolCallError::RecoverableObservation)
+            .map_err(|refusal| ToolCallError::RecoverableObservation(refusal.message))
     }
 
     /// The call has its result.
@@ -354,17 +354,23 @@ impl ToolBackend for GatedTool {
     /// The mode is read at every model request and again before a returned call runs, so a switch
     /// to `readonly` applies to the next request and a call already in flight finishes.
     fn available_to_model(&self) -> bool {
-        self.inner.available_to_model()
-            && match &self.gate {
-                Gate::Session(session) => self.rule.read_only || !session.mode_is_readonly(),
-                // Mounted by definition, and hidden from a subagent that runs in a read-only session.
-                Gate::Running => {
-                    self.rule.read_only
-                        || crate::subagents::CURRENT_CALL.try_with(|_| ()).is_err()
-                        || super::current_scope()
-                            .is_none_or(|scope| !scope.session().mode_is_readonly())
-                }
+        self.inner.available_to_model() && self.hidden_by_mode().is_none()
+    }
+    fn hidden_by_mode(&self) -> Option<String> {
+        if self.rule.read_only {
+            return None;
+        }
+        let session = match &self.gate {
+            Gate::Session(session) => session.clone(),
+            // Mounted by definition, and hidden from a subagent that runs in a read-only session.
+            Gate::Running => {
+                crate::subagents::CURRENT_CALL.try_with(|_| ()).ok()?;
+                super::current_scope()?.session().clone()
             }
+        };
+        let mode = session.mode();
+        mode.is_read_only()
+            .then(|| super::plan::Limits::of(mode).message(self.inner.name()))
     }
     fn handle_resolution_mode(&self) -> ToolHandleResolutionMode {
         self.inner.handle_resolution_mode()

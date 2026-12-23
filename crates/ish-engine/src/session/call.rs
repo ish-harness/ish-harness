@@ -24,7 +24,7 @@ impl Members {
         };
         let read = serde_json::from_value(value);
         read.map(Some)
-            .map_err(|error| UiError::invalid_request(format!("'{name}': {error}")))
+            .map_err(|error| UiError::invalid_argument(format!("'{name}': {error}")))
     }
 
     fn required<T: DeserializeOwned>(&mut self, name: &str) -> Result<T, UiError> {
@@ -34,8 +34,7 @@ impl Members {
 
     /// Everything that was not taken, as one request.
     fn rest<T: DeserializeOwned>(self) -> Result<T, UiError> {
-        serde_json::from_value(Value::Object(self.0))
-            .map_err(|error| UiError::invalid_request(error.to_string()))
+        serde_json::from_value(Value::Object(self.0)).map_err(|error| bad_member(&error))
     }
 
     fn end(self) -> Result<(), UiError> {
@@ -43,6 +42,17 @@ impl Members {
             None => Ok(()),
             Some(name) => Err(UiError::invalid_request(format!("unknown member '{name}'"))),
         }
+    }
+}
+
+/// A member that is missing or that nobody knows makes the request invalid; a value that is not one
+/// of its member's makes the argument invalid.
+fn bad_member(error: &serde_json::Error) -> UiError {
+    let text = error.to_string();
+    if text.starts_with("missing field") || text.starts_with("unknown field") {
+        UiError::invalid_request(text)
+    } else {
+        UiError::invalid_argument(text)
     }
 }
 
@@ -77,6 +87,11 @@ pub async fn call(
         "session.info" => {
             members.end()?;
             answer(host.info(id)?)
+        }
+        "session.set_title" => {
+            let title: String = members.required("title")?;
+            members.end()?;
+            Ok(json!({ "title": host.set_title(id, &title)? }))
         }
         "session.history" => answer(host.history(id, members.rest()?)?),
         "session.fork" => {
@@ -170,11 +185,6 @@ async fn call_open(
             answer(session.clear_checkpoint_files(through.as_deref()).await?)
         }
         "session.changes" => answer(session.changes(members.rest()?).await?),
-        "session.set_title" => {
-            let title: String = members.required("title")?;
-            members.end()?;
-            Ok(json!({ "title": session.set_title(&title)? }))
-        }
         "session.compact" => {
             let instructions: Option<String> = members.optional("instructions")?;
             members.end()?;

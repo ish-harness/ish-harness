@@ -54,6 +54,9 @@ pub(super) fn context(
         cwd: state.cwd.clone(),
         folders: state.folders.clone(),
         config: state.config.clone(),
+        settings: state.options.clone(),
+        sandbox: state.sandbox,
+        unconfined_allowed: state.unconfined_allowed,
         client,
     }
 }

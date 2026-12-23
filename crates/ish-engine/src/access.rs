@@ -39,6 +39,11 @@ pub(crate) fn refusal(tool: &dyn ToolBackend) -> Option<String> {
     ACCESS.try_with(|access| access.refusal(tool)).ok()?
 }
 
+/// Why the session's mode or the policy hides `tool`, though it is there.
+pub(crate) fn hidden(tool: &dyn ToolBackend) -> Option<String> {
+    refusal(tool).or_else(|| tool.hidden_by_mode())
+}
+
 /// Whether `tool` can be called now: it says so itself, and the policy does not refuse it.
 pub(crate) fn offered(tool: &dyn ToolBackend) -> bool {
     tool.available_to_model() && refusal(tool).is_none()

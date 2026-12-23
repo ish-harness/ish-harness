@@ -5,7 +5,7 @@ use super::questions::{AskUserTool, CanAsk, ASK_USER};
 use super::tests::{call, response, ScriptModel};
 use crate::types::{AgentResult, ToolCall};
 use crate::{CoreRunner, RunnerConfig};
-use ish_data_plane::events::PermissionOption;
+use ish_data_plane::events::{PermissionAsk, PermissionOption};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -243,6 +243,10 @@ async fn a_permission_request_takes_one_of_its_options_and_counts_in_no_limit() 
             arguments: json!({"path": "a.txt"}),
             locations: vec![],
             options,
+            diff: None,
+            diff_omitted: None,
+            masked: false,
+            unconfined: None,
         })
     };
     let ask = permission(options);

@@ -2925,7 +2925,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
             kind: ToolKind::Execute,
             locations: vec![],
             gated: false,
-            rejected: false,
+            refused: None,
             terminal_id: None,
             signal: None,
             unfinished: false,
@@ -2968,7 +2968,7 @@ async fn a_permission_request_names_the_call_that_asks_whatever_the_order() {
         .in_flight
         .lock()
         .iter()
-        .filter(|call| call.rejected)
+        .filter(|call| call.refused.is_some())
         .map(|call| call.id.clone())
         .collect();
     assert_eq!(rejected, ["c2"]);

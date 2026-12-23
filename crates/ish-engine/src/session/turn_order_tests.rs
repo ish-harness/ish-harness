@@ -1,6 +1,7 @@
 //! What a session stores at each step of a turn, in which order its steps happen, and what a
 //! process that ends at any of them leaves behind.
 
+use super::pause::{Ask, PauseRequest};
 use super::queue::{Delivery, HoldReason, QueueError};
 use super::tests::{call, response, text, FixedTool, SeenRequest};
 use super::{
@@ -1003,4 +1004,141 @@ async fn a_run_goes_on_with_the_masked_answer_it_stored() {
     let stored = world.host.inner.store.load_state(session.id()).unwrap();
     let stored = json!(stored.unwrap().history).to_string();
     assert!(stored.contains("the word is ") && !stored.contains("swordfish"));
+}
+
+// ----- refused calls, open requests, limits of a server's clients -----
+
+#[tokio::test]
+async fn a_call_that_never_runs_has_its_start_its_end_and_the_reason() {
+    let unknown = call("u", "nothing", json!({}));
+    let broken = call("b", "look", json!("{not json"));
+    let hidden = call("h", "write", json!({}));
+    // alone, and in one reply, which takes the path of a batch
+    let scripts = [
+        vec![
+            Ok(response(None, vec![unknown.clone()])),
+            Ok(response(None, vec![broken.clone()])),
+        ],
+        vec![Ok(response(None, vec![unknown, broken, hidden]))],
+    ];
+    for (nr, script) in scripts.into_iter().enumerate() {
+        let world = World::new(&Script::play(script), RunnerConfig::default());
+        let session = world.session().await;
+        prompt(&session, "go").await;
+        world.quiet(&session, 1).await;
+        let events = world.events(&session);
+        for (id, why) in [("u", "unknown_tool"), ("b", "invalid_arguments")] {
+            let of: Vec<_> = events.iter().filter(|e| e.payload["id"] == id).collect();
+            let kinds: Vec<_> = of.iter().map(|e| e.kind.as_str()).collect();
+            assert_eq!(kinds, ["tool_start", "tool_end"], "script {nr}, call {id}");
+            assert_eq!(of[1].payload["status"], "failed");
+            assert_eq!(of[1].payload["refused"], why);
+        }
+        let starts = events.iter().filter(|e| e.kind == "tool_start").count();
+        let end = events.last().unwrap();
+        assert_eq!(end.payload["result"]["tool_calls_count"], json!(starts));
+    }
+}
+
+#[tokio::test]
+async fn a_usage_event_says_where_the_session_stands() {
+    let world = World::new(&Script::play(vec![says("one")]), RunnerConfig::default());
+    let session = world.session().await;
+    prompt(&session, "go").await;
+    world.quiet(&session, 1).await;
+    let events = world.events(&session);
+    let usage = &events.iter().find(|e| e.kind == "usage").unwrap().payload;
+    assert_eq!(usage["context_used"], json!(15));
+    for member in ["context_window", "session_cost_usd"] {
+        assert!(usage.get(member).is_some(), "{member}: {usage}");
+    }
+    assert_eq!(events[0].payload["source"], "prompt");
+}
+
+#[tokio::test]
+async fn a_process_that_ends_while_something_is_asked_leaves_nothing_open() {
+    let world = World::new(&Script::play(vec![]), RunnerConfig::default());
+    let session = world.session().await;
+    session.emit(
+        "turn_start",
+        json!({"turn_id": "t", "prompt": [], "source": "prompt"}),
+    );
+    session.emit("question_requested", json!({"request_id": "q"}));
+    session.emit("plan_presented", json!({"request_id": "p"}));
+    session.emit(
+        "permission_requested",
+        json!({"request_id": "r", "tool_call_id": "c"}),
+    );
+    session.save_state();
+    let (host, _dir) = world.crashed();
+    let loaded = host.load_session(session.id(), None).await.unwrap().session;
+    let events = host.stored_events(loaded.id(), 0).unwrap();
+    let ends: Vec<_> = events[events.len() - 4..]
+        .iter()
+        .map(|e| (e.kind.as_str(), e.payload.clone()))
+        .collect();
+    assert_eq!(
+        ends[..3],
+        [
+            (
+                "question_resolved",
+                json!({"request_id": "q", "outcome": "interrupted"})
+            ),
+            (
+                "plan_resolved",
+                json!({"request_id": "p", "outcome": "interrupted"})
+            ),
+            (
+                "permission_resolved",
+                json!({"request_id": "r", "tool_call_id": "c", "outcome": "interrupted"})
+            ),
+        ]
+    );
+    assert_eq!(ends[3].0, "turn_end");
+}
+
+#[tokio::test]
+async fn a_client_that_may_not_run_unconfined_neither_turns_the_sandbox_off_nor_allows_it() {
+    use ish_data_plane::events::{PermissionAsk, PermissionOption, SandboxMode, UnconfinedAsk};
+    let world = World::new(&Script::play(vec![]), RunnerConfig::default());
+    let origin = || crate::session::ClientOrigin {
+        allow_unconfined: false,
+        ..crate::session::ClientOrigin::unrestricted()
+    };
+    let mut options = SessionOptions::default();
+    options.settings.sandbox = Some(SandboxMode::Off);
+    let refused = world.host.start_session_for_client(options, origin()).await;
+    let refused = refused.err().expect("refused");
+    assert_eq!(refused.code.as_str(), "forbidden");
+    assert_eq!(refused.details["option"], "allow_unconfined");
+
+    let session = world
+        .host
+        .start_session_for_client(SessionOptions::default(), origin())
+        .await
+        .unwrap();
+    let ask = Ask::Permission(PermissionAsk {
+        tool: "bash".into(),
+        kind: "execute".into(),
+        title: "bash".into(),
+        arguments: json!({}),
+        locations: vec![],
+        options: PermissionOption::once_options(),
+        diff: None,
+        diff_omitted: None,
+        masked: false,
+        unconfined: Some(UnconfinedAsk {
+            reason: "why".into(),
+        }),
+    });
+    let request = PauseRequest::here(ask);
+    let id = request.id.clone();
+    let _waiter = session.pauses.open(request).unwrap();
+    let refused = session.answer_permission(&id, "allow_once").unwrap_err();
+    assert_eq!(refused.code.as_str(), "forbidden");
+    // the host that loads the session itself may, a client of the server that asks for less not
+    world.host.load_session(session.id(), None).await.unwrap();
+    let refused = session.answer_permission_from(&id, "allow_once", false);
+    assert_eq!(refused.unwrap_err().code.as_str(), "forbidden");
+    session.answer_permission(&id, "allow_once").unwrap();
 }

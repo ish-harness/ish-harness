@@ -191,9 +191,7 @@ pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> 
         "session.set_mode" => set_mode(args),
         "session.config" => with_session(args, |session| Ok(json!({"options": session.config()}))),
         "session.set_config" => set_config(args),
-        "session.jobs" => with_session(args, |session| {
-            Ok(json!({"jobs": session.jobs().iter().map(job_of).collect::<Vec<_>>()}))
-        }),
+        "session.jobs" => with_session(args, |session| Ok(json!({"jobs": session.jobs()}))),
         "session.end_job" => end_job(args),
         "session.serve_acp" => serve_acp(args),
         "session.serve_http" => serve_http(args),

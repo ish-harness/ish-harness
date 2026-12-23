@@ -1684,7 +1684,7 @@ async fn a_panicked_turn_ends_its_open_calls_with_their_terminal_and_signal() {
         kind: ish_data_plane::events::ToolKind::Execute,
         locations: Vec::new(),
         gated: false,
-        rejected: false,
+        refused: None,
         terminal_id: Some("term-1".into()),
         signal: Some("SIGKILL".into()),
         unfinished: true,

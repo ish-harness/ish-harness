@@ -24,7 +24,7 @@ use ish_data_plane::acp::client::{plan_answer, question_answer, ClientCaps};
 use ish_data_plane::acp::mapping::{prompt_response, Mapper, Outbound};
 use ish_data_plane::acp::method;
 use ish_data_plane::events::{
-    history_view, kind, CoreEvent, PermissionOption, QuestionAnswer, UiError,
+    history_view_visible, kind, CoreEvent, PermissionOption, QuestionAnswer, UiError,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -267,14 +267,13 @@ async fn serve_replay(
         .into_iter()
         .filter(|event| event.sequence <= delivered)
         .collect();
-    let events = history_view(&seen);
+    let events = history_view_visible(&seen, &ctx.session.undone());
     // relative paths of earlier turns are resolved against the folder the session works in now,
     // which a load may have changed
     // extension events the live mapper still held are part of the replay
     let mut replayed = Mapper::replay(&events)
         .with_cwd(ctx.session.cwd().as_deref())
         .for_client(ctx.caps);
-    let mut requests = Vec::new();
     *in_turn = false;
     for event in &events {
         match event.kind.as_str() {
@@ -290,21 +289,32 @@ async fn serve_replay(
                 Outbound::Update(_) | Outbound::Extension(_) if !replay.shown => {}
                 Outbound::Update(params) => link.notify(method::SESSION_UPDATE, params),
                 Outbound::Extension(params) => link.notify(method::ISH_SESSION_EVENT, params),
-                request => requests.push(request),
+                // a request is shown as its call's update; an open one is asked below
+                Outbound::Permission { .. } | Outbound::Question { .. } | Outbound::Plan { .. } => {
+                }
             }
         }
     }
     (replay.answer)(Ok(delivered));
+    let mut now = Mapper::live()
+        .with_cwd(ctx.session.cwd().as_deref())
+        .for_client(ctx.caps);
+    if !replay.shown {
+        for outbound in now.current_state(&events) {
+            deliver(ctx, link, outbound);
+        }
+    }
     let open = ctx.session.open_requests();
-    for request in requests {
-        let (Outbound::Permission { request_id, .. }
-        | Outbound::Question { request_id, .. }
-        | Outbound::Plan { request_id, .. }) = &request
-        else {
-            continue;
-        };
-        if open.contains(request_id) && !ctx.asked.lock().contains_key(request_id) {
-            deliver(ctx, link, request);
+    for event in &events {
+        let request = event.payload_str("request_id").unwrap_or("").to_string();
+        let asks = matches!(
+            event.kind.as_str(),
+            kind::PERMISSION_REQUESTED | kind::QUESTION_REQUESTED | kind::PLAN_PRESENTED
+        );
+        if asks && open.contains(&request) && !ctx.asked.lock().contains_key(&request) {
+            for outbound in now.map(event) {
+                deliver(ctx, link, outbound);
+            }
         }
     }
     *mapper = replayed.follow();

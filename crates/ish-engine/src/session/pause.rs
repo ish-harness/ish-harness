@@ -15,7 +15,10 @@
 //! so a load settles them as interrupted.
 
 use ish_data_plane::acp::client::plan_options;
-use ish_data_plane::events::{kind, rfc3339, PermissionOption};
+use ish_data_plane::events::{
+    kind, payload, rfc3339, CoreEvent, Mode, PermissionAsk, PermissionOutcome, PermissionResolved,
+    PlanOutcome, PlanResolved, QuestionOutcome, QuestionResolved,
+};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -169,17 +172,6 @@ pub(crate) struct PlanAsk {
     pub text: String,
 }
 
-/// A call that needs the user's permission.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct PermissionAsk {
-    pub tool: String,
-    pub kind: String,
-    pub title: String,
-    pub arguments: Value,
-    pub locations: Vec<Value>,
-    pub options: Vec<PermissionOption>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub(crate) enum Ask {
@@ -313,6 +305,15 @@ pub(crate) enum StartMode {
     Ask,
 }
 
+impl From<StartMode> for Mode {
+    fn from(mode: StartMode) -> Self {
+        match mode {
+            StartMode::Auto => Self::Auto,
+            StartMode::Ask => Self::Ask,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "decision", rename_all = "snake_case")]
 pub(crate) enum PlanDecision {
@@ -420,7 +421,9 @@ impl PauseRequest {
             Ask::Permission(ask) => json!(ask),
         };
         payload["request_id"] = json!(self.id);
-        payload["tool_call_id"] = json!(self.tool_call_id.as_deref().unwrap_or_default());
+        if let Some(call) = self.call() {
+            payload["tool_call_id"] = json!(call);
+        }
         if let Some(at) = &self.expires_at {
             payload["expires_at"] = json!(at);
         }
@@ -438,44 +441,108 @@ impl PauseRequest {
 
     /// The payload of the event that says how the request ended.
     pub(crate) fn resolution(&self, how: &Settled) -> Value {
-        let mut payload = json!({"request_id": self.id});
-        let outcome = match how {
-            Settled::Answered(Answer::Permission { option_id }) => {
-                payload["option_id"] = json!(option_id);
-                option_id.clone()
-            }
-            Settled::Answered(Answer::Question { selected, text }) => {
-                payload["selected"] = json!(selected);
-                if let Some(text) = text {
-                    payload["text"] = json!(text);
-                }
-                "answered".to_string()
-            }
-            Settled::Answered(Answer::Plan(decision)) => {
-                let (outcome, mode, text) = match decision {
-                    PlanDecision::Approved { mode } => ("approved", Some(mode), None),
-                    PlanDecision::Rejected { text } => ("rejected", None, text.as_ref()),
-                    PlanDecision::Changes { text } => ("changes_requested", None, Some(text)),
+        let request_id = self.id.clone();
+        match &self.ask {
+            Ask::Question(_) => {
+                let (outcome, selected, text) = match how {
+                    Settled::Answered(Answer::Question { selected, text }) => {
+                        let selected = Some(selected.clone());
+                        (QuestionOutcome::Answered, selected, text.clone())
+                    }
+                    Settled::Declined | Settled::Unanswerable => {
+                        (QuestionOutcome::Declined, None, None)
+                    }
+                    Settled::Closed => (QuestionOutcome::Interrupted, None, None),
+                    Settled::TimedOut => (QuestionOutcome::TimedOut, None, None),
+                    _ => (QuestionOutcome::Cancelled, None, None),
                 };
-                if let Some(mode) = mode {
-                    payload["mode"] = json!(mode);
-                }
-                if let Some(text) = text {
-                    payload["text"] = json!(text);
-                }
-                outcome.to_string()
+                payload(&QuestionResolved {
+                    request_id,
+                    outcome,
+                    selected,
+                    text,
+                })
             }
-            Settled::TimedOut => "timed_out".to_string(),
-            Settled::Declined | Settled::Unanswerable if matches!(self.ask, Ask::Question(_)) => {
-                "declined".to_string()
+            Ask::Plan(_) => {
+                let (outcome, mode, text) = match how {
+                    Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => {
+                        (PlanOutcome::Approved, Some((*mode).into()), None)
+                    }
+                    Settled::Answered(Answer::Plan(PlanDecision::Rejected { text })) => {
+                        (PlanOutcome::Rejected, None, text.clone())
+                    }
+                    Settled::Answered(Answer::Plan(PlanDecision::Changes { text })) => {
+                        (PlanOutcome::ChangesRequested, None, Some(text.clone()))
+                    }
+                    Settled::Closed => (PlanOutcome::Interrupted, None, None),
+                    Settled::TimedOut => (PlanOutcome::TimedOut, None, None),
+                    _ => (PlanOutcome::Cancelled, None, None),
+                };
+                payload(&PlanResolved {
+                    request_id,
+                    outcome,
+                    mode,
+                    text,
+                })
             }
-            _ => "cancelled".to_string(),
-        };
-        payload["outcome"] = json!(outcome);
-        if matches!(self.ask, Ask::Permission(_)) {
-            payload["tool_call_id"] = json!(self.tool_call_id.as_deref().unwrap_or_default());
+            Ask::Permission(_) => payload(&PermissionResolved {
+                request_id: Some(request_id),
+                tool_call_id: self.call(),
+                outcome: match how {
+                    Settled::Answered(Answer::Permission { option_id }) => {
+                        PermissionOutcome::parse(option_id).unwrap_or(PermissionOutcome::Cancelled)
+                    }
+                    Settled::Closed => PermissionOutcome::Interrupted,
+                    Settled::TimedOut => PermissionOutcome::TimedOut,
+                    _ => PermissionOutcome::Cancelled,
+                },
+                rule_id: None,
+                hook_id: None,
+            }),
         }
-        payload
+    }
+
+    /// The event that settles a request left open by a process that ended, from the event that
+    /// opened it. `None`: it opened no request.
+    pub(crate) fn interrupted(opened: &CoreEvent) -> Option<(&'static str, Value)> {
+        let request_id = opened.payload_str("request_id")?.to_string();
+        Some(match opened.kind.as_str() {
+            kind::QUESTION_REQUESTED => {
+                let resolved = QuestionResolved {
+                    request_id,
+                    outcome: QuestionOutcome::Interrupted,
+                    selected: None,
+                    text: None,
+                };
+                (kind::QUESTION_RESOLVED, payload(&resolved))
+            }
+            kind::PLAN_PRESENTED => {
+                let resolved = PlanResolved {
+                    request_id,
+                    outcome: PlanOutcome::Interrupted,
+                    mode: None,
+                    text: None,
+                };
+                (kind::PLAN_RESOLVED, payload(&resolved))
+            }
+            kind::PERMISSION_REQUESTED => {
+                let call = opened.payload_str("tool_call_id");
+                let resolved = PermissionResolved {
+                    request_id: Some(request_id),
+                    tool_call_id: call.filter(|id| !id.is_empty()).map(str::to_string),
+                    outcome: PermissionOutcome::Interrupted,
+                    rule_id: None,
+                    hook_id: None,
+                };
+                (kind::PERMISSION_RESOLVED, payload(&resolved))
+            }
+            _ => return None,
+        })
+    }
+
+    /// The call that waits, when it is known.
+    fn call(&self) -> Option<String> {
+        self.tool_call_id.clone().filter(|id| !id.is_empty())
     }
 }
 

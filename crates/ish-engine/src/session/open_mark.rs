@@ -327,6 +327,7 @@ mod tests {
             admit: Arc::new(admit),
             mcp_guard: None,
             keep: None,
+            allow_unconfined: true,
         }
     }
 
