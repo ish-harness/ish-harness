@@ -5019,3 +5019,55 @@ async fn two_clients_answer_the_same_request_and_one_of_them_leaves() {
     assert_eq!(turn.wait().await.unwrap()["stopReason"], "end_turn");
     plain.finish().await;
 }
+
+/// Two connections that close what they opened: the one that did not open the session keeps it and
+/// its turn when the opener leaves, and whoever leaves last closes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_session_two_clients_follow_is_closed_when_the_last_one_leaves() {
+    for opener_first in [true, false] {
+        let ask = call("q1", "ask_user", json!({"question": "Which?"}));
+        let script = vec![response(None, vec![ask]), response(Some("on"), vec![])];
+        let s = setup(script, vec![], defaults());
+        let connect = || {
+            let mut config = AcpServerConfig::new(s.host.clone());
+            config.close_sessions = Some(WAIT);
+            MockClient::start(config)
+        };
+        let (opener, other) = (connect(), connect());
+        for client in [&opener, &other] {
+            client.set_handler(|_, _| Reply::Never);
+            let forms = json!({"elicitation": {"form": {}}});
+            client.initialize(forms).await;
+        }
+        let id = opener.new_session(json!([])).await;
+        let load = json!({"sessionId": id, "cwd": tmp(), "mcpServers": []});
+        other.request("session/load", load).await.unwrap();
+        let (first, last) = match opener_first {
+            true => (opener, other),
+            false => (other, opener),
+        };
+        let turn = last.start_prompt(&id, "go");
+        let session = s.host.session(&id).unwrap();
+        tokio::time::timeout(WAIT, async {
+            while session.open_requests().is_empty() {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the question is asked");
+
+        first.finish().await;
+        assert!(s.host.session(&id).is_ok() && session.turn_running());
+        let answer = ish_data_plane::events::QuestionAnswer {
+            text: Some("this".into()),
+            ..Default::default()
+        };
+        let request = session.open_requests().remove(0);
+        session.answer_question(&request, answer).unwrap();
+        let reply = turn.wait().await.unwrap();
+        assert_eq!(reply["stopReason"], "end_turn");
+
+        last.finish().await;
+        assert!(s.host.session(&id).is_err(), "opener first: {opener_first}");
+    }
+}

@@ -31,12 +31,21 @@ the HTTP body and path. In the examples `$URL` is the server's address, and a se
   another sender is queued.
 
 A `message_id` of your own makes a repeat safe: the same id with the same content adds nothing, with other content it
-is a conflict. At most 32 messages and 16 MiB wait. A message can carry images, and the input guardrails check it when
+is a conflict. It has 1 to 128 characters of `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, and the session knows it for as long
+as it exists, also after the message ran or was removed. At most 32 messages and 16 MiB wait. A message can carry images, and the input guardrails check it when
 it is taken. Every change is a `queue_changed` event, and the queue is stored: it is there after a restart, and no
 message runs twice.
 
-`cancel` ends the turn and holds the queue. So do a turn that ends with an error, and a restart: the messages stay, and
-none of them starts a turn until `resume_queue`. An empty queue is not held.
+A turn that ends by itself lets the next message run, also one that reached its turn limit (`max_turns`) or its longest
+answer (`length_error`), or whose final answer is empty (`empty_final`). Otherwise the queue is held: the messages stay,
+and none of them starts a turn until `resume_queue`. `queue()` names the reason:
+
+- `cancelled`: the turn was cancelled.
+- `turn_failed`: it ended with an error, a refusal of the model or a context that is too long.
+- `reloaded`: the session was loaded again, or the turn was interrupted.
+- `restored`: the session went back to a checkpoint.
+
+An empty queue is not held.
 
 ```python
 session.enqueue([types.TextPart(text="and add a test")], delivery="steer", message_id="m1")
@@ -60,8 +69,9 @@ settles it with `question_resolved`. `declined` lets the model go on without an 
 (`answer_timeout_seconds`), if one is set.
 
 Over ACP the tool is offered while at least one connected client shows forms (`elicitation.form`). When the last such
-client leaves, its open question ends as cancelled and the turn goes on. A session nobody answers for is not offered
-the tool, and a subagent never is.
+client leaves, its open question ends as cancelled and the turn goes on. A session whose ACP clients have all left
+offers no question any more, to an SDK app neither, until a client that shows forms loads it. A session nobody answers
+for is not offered the tool, and a subagent never is.
 
 ```python
 session.answer_question(request_id, selected=["o2"], text="and soon")
@@ -82,8 +92,9 @@ subagents too. In an `interactive` session the model presents its plan with the 
 - `changes_requested`, with a `text`: the model presents the next revision.
 - `rejected`: the turn ends, still in plan mode.
 
-A cancel, a close or a restart leaves the plan `undecided`: it stays in `info().plan`, and its request can no longer be
-answered. Prompt again to go on with it.
+A plan nobody decided on is `undecided`: it stays in `info().plan`, and its request can no longer be answered. Its
+`reason` is `cancelled` (the turn was cancelled), `interrupted` (the session was closed, or the process ended) or
+`timed_out` (`answer_timeout_seconds` passed). Prompt again to go on with it.
 
 ```python
 session.answer_plan(request_id, "approved", mode="auto")
@@ -105,6 +116,15 @@ A command ish runs itself sends what it prints as `tool_update` events: `output.
 `output.truncated` when output before it was left out. Pieces are at most 8 KiB and come at most five times a second,
 less often in a long command, and 256 KiB of a command are shown. Secrets are masked, also one that is printed in two
 parts. No piece comes after the call's `tool_end`, whose result is the same as without the updates.
+
+This holds for the tools of a sandbox given to the agent. A sandbox that an app's own tool calls from another thread
+shows no live output: nothing ties that command to a call of the session.
+
+## When an ACP client leaves
+
+While another ACP client follows the session, the turn goes on and the session stays open. When the last one leaves, a
+running turn is cancelled, and a server that closes its clients' sessions (as `Agent.serve_acp` does) closes it, unless
+an SDK handle holds it. A reader over HTTP or an SDK is no such follower: the turn is cancelled although it still reads.
 
 ## Context and cost
 

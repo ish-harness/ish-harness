@@ -1623,6 +1623,9 @@ struct Clients {
     last: u64,
     /// Whether each of them shows forms.
     here: HashMap<u64, bool>,
+    /// The connection that opened the session is gone and wanted it closed, waiting at most this
+    /// long: whoever leaves last does it.
+    close: Option<Duration>,
 }
 
 /// The turn slot's holder: the running turn, or one about to start.
@@ -2812,6 +2815,22 @@ impl Session {
             self.pauses.withdraw_questions();
         }
         left
+    }
+
+    /// The connection that opened the session leaves and would close it. True when no client is
+    /// left; otherwise the last one to leave closes it ([`Self::left_to_close`]).
+    pub(crate) fn close_after_clients(&self, limit: Duration) -> bool {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close = Some(limit).filter(|_| !last);
+        last
+    }
+
+    /// How long to wait for the close that was left to the last client, when none is left.
+    pub(crate) fn left_to_close(&self) -> Option<Duration> {
+        let mut clients = self.clients.lock();
+        let last = clients.here.is_empty();
+        clients.close.take_if(|_| last)
     }
 
     /// Whether someone can answer a question now: one of the ACP clients shows forms. A session no
