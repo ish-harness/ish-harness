@@ -26,8 +26,8 @@ async fn test_workflow_pipeline_execution() {
     assert_eq!(result.get("num").unwrap().as_i64().unwrap(), 42);
 }
 
-#[test]
-fn test_artifact_barrier_verification_and_healing() {
+#[tokio::test]
+async fn test_artifact_barrier_verification_and_healing() {
     let tmp = tempfile::tempdir().unwrap();
     let expected = vec![
         tmp.path().join("README.md").to_str().unwrap().to_string(),
@@ -35,7 +35,7 @@ fn test_artifact_barrier_verification_and_healing() {
     ];
 
     let barrier = ArtifactBarrierConfig::new(expected.clone(), 2);
-    let missing = barrier.find_missing();
+    let missing = barrier.find_missing().await;
     assert_eq!(missing.len(), 2);
 
     let healing_prompt = ArtifactBarrierConfig::format_barrier_prompt(&missing);
@@ -46,7 +46,7 @@ fn test_artifact_barrier_verification_and_healing() {
     std::fs::write(tmp.path().join("README.md"), "# Title").unwrap();
     std::fs::write(tmp.path().join("Cargo.toml"), "[package]").unwrap();
 
-    let after_create = barrier.find_missing();
+    let after_create = barrier.find_missing().await;
     assert!(after_create.is_empty());
 }
 

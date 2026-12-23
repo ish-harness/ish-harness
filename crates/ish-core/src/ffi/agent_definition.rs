@@ -638,7 +638,7 @@ impl RunResources {
             request["context_handle"] = create("context.create", json!({}))?;
         }
         if toggles.skills && !present(request, "skill_catalog_handle") {
-            let root = super::agent_request::workspace_root(request, registry);
+            let root = super::agent_request::workspace_root(request, registry)?;
             let catalog = create("skills.create", json!({}))?;
             match root {
                 super::agent_request::WorkspaceRoot::Folder(root) => {
@@ -652,15 +652,11 @@ impl RunResources {
                         }
                     }
                 }
-                super::agent_request::WorkspaceRoot::Separate(sandbox) => {
-                    let skills = catalog
-                        .as_str()
-                        .and_then(|handle| registry.skills.get(handle))
-                        .map(|known| known.clone())
-                        .ok_or("Invalid skill catalog handle")?;
-                    for (folder, manifest) in super::agent_request::separate_skills(sandbox)? {
-                        skills.add_from_sandbox(&folder, &manifest);
-                    }
+                super::agent_request::WorkspaceRoot::Separate(_) => {
+                    return Err(super::invalid_argument(
+                        "tool_toggles.skills looks for skill folders in a folder of this machine, and this agent works in a \
+                         sandbox apart from it; give the agent its skills with skills or skill_paths",
+                    ));
                 }
             }
             request["skill_catalog_handle"] = catalog;

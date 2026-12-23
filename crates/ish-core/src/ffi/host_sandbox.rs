@@ -15,6 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -22,9 +23,15 @@ use tokio_util::sync::CancellationToken;
 /// The functions a backend must have.
 const REQUIRED: [&str; 3] = ["execute", "upload_files", "download_files"];
 /// The function told that a sandbox is not needed any more.
-const CLOSE_SESSION: &str = "close_session";
+const CLOSE: &str = "close";
 /// How long a function may take beyond the time its work was given.
-const ANSWER_GRACE: Duration = Duration::from_secs(10);
+const ANSWER_GRACE: Duration = if cfg!(test) {
+    Duration::from_millis(300)
+} else {
+    Duration::from_secs(10)
+};
+/// So many calls that were given up and have not returned end the use of the functions: each holds a thread.
+const MOST_LOST: usize = 8;
 /// How long the files of one call may take.
 const FILE_WORK: Duration = Duration::from_secs(120);
 /// How much output of one command is kept.
@@ -37,6 +44,8 @@ struct HostFunctions {
     host: Arc<dyn HostCall + Send>,
     served: HashSet<String>,
     on_close: parking_lot::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Calls nobody waits for any more that have not returned.
+    lost: Arc<AtomicUsize>,
 }
 
 impl Drop for HostFunctions {
@@ -87,7 +96,7 @@ pub(crate) fn open(
     }
     if let Some(name) = served
         .iter()
-        .find(|name| *name != CLOSE_SESSION && !REQUIRED.contains(&name.as_str()))
+        .find(|name| *name != CLOSE && !REQUIRED.contains(&name.as_str()))
     {
         return Err(invalid_argument(format!(
             "a sandbox backend has no function '{name}'"
@@ -108,6 +117,7 @@ pub(crate) fn open(
             host,
             served,
             on_close: parking_lot::Mutex::new(Some(on_close)),
+            lost: Arc::default(),
         }),
         working_dir: working_dir.clone(),
         per_session,
@@ -160,11 +170,11 @@ impl SandboxPlaces for HostPlaces {
 impl HostPlaces {
     /// Tells the application that the sandbox of `session` is not needed any more; what went wrong.
     async fn tell_closed(&self, session: Option<&str>) -> Vec<String> {
-        if !self.functions.served.contains(CLOSE_SESSION) {
+        if !self.functions.served.contains(CLOSE) {
             return Vec::new();
         }
         let request = json!({"session_id": session});
-        match self.functions.ask(CLOSE_SESSION, request, FILE_WORK).await {
+        match self.functions.ask(CLOSE, request, FILE_WORK).await {
             Ok(_) => Vec::new(),
             Err(error) => vec![format!("the sandbox was not closed: {error}")],
         }
@@ -172,11 +182,41 @@ impl HostPlaces {
 }
 
 /// Cancels the request when the call that waits for it is given up.
-struct Asked(CancellationToken);
+struct Asked {
+    cancel: CancellationToken,
+    call: Arc<Call>,
+}
 
 impl Drop for Asked {
     fn drop(&mut self) {
-        self.0.cancel();
+        self.cancel.cancel();
+        self.call.given_up();
+    }
+}
+
+const WAITED_FOR: u8 = 0;
+const RETURNED: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+/// One call of a function, counted while it runs with nobody waiting.
+struct Call {
+    lost: Arc<AtomicUsize>,
+    stands: AtomicU8,
+}
+
+impl Call {
+    fn given_up(&self) {
+        // Counted before it is said, so a call that returns now never takes away what was not added.
+        self.lost.fetch_add(1, Ordering::SeqCst);
+        if self.stands.swap(GIVEN_UP, Ordering::SeqCst) == RETURNED {
+            self.lost.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+
+    fn returned(&self) {
+        if self.stands.swap(RETURNED, Ordering::SeqCst) == GIVEN_UP {
+            self.lost.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 
@@ -188,13 +228,23 @@ impl HostFunctions {
         request: Value,
         limit: Duration,
     ) -> Result<Value, BackendError> {
-        let asked = Asked(CancellationToken::new());
-        let (functions, cancel) = (self.clone(), asked.0.clone());
+        if self.lost.load(Ordering::SeqCst) >= MOST_LOST {
+            return Err(BackendError::Unavailable(
+                "the sandbox's functions do not return. Nothing was run.".into(),
+            ));
+        }
+        let asked = Asked {
+            cancel: CancellationToken::new(),
+            call: Arc::new(Call {
+                lost: self.lost.clone(),
+                stands: AtomicU8::new(WAITED_FOR),
+            }),
+        };
+        let (functions, cancel, call) = (self.clone(), asked.cancel.clone(), asked.call.clone());
         let answer = tokio::task::spawn_blocking(move || {
-            functions
-                .host
-                .call_cancelable(name, &request, &cancel)
-                .map_err(failure)
+            let answer = functions.host.call_cancelable(name, &request, &cancel);
+            call.returned();
+            answer.map_err(failure)
         });
         match tokio::time::timeout(limit.saturating_add(ANSWER_GRACE), answer).await {
             Ok(Ok(answer)) => answer,
@@ -265,9 +315,7 @@ impl SandboxBackend for HostPlace {
     async fn execute(&self, command: BackendCommand) -> Result<BackendOutput, BackendError> {
         let request = json!({
             "command": command.command,
-            "cwd": command.cwd,
             "timeout": command.timeout.as_secs_f64(),
-            "environment": command.env,
             "session_id": self.session,
         });
         let answer = self
@@ -320,9 +368,7 @@ impl SandboxBackend for HostPlace {
             let at = path_of(file)
                 .and_then(|path| files.iter().position(|sent| sent.path == path))
                 .ok_or_else(|| wrong(NAME, "it names a file that was not sent"))?;
-            if let Some(error) = file_error(file) {
-                outcomes[at] = Err(error);
-            }
+            outcomes[at] = Err(file_error(file).unwrap_or(FileError::Other("failed".into())));
         }
         Ok(outcomes)
     }

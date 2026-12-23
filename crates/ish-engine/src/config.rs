@@ -399,7 +399,7 @@ fn structured_json_candidate(content: &str) -> Result<(&str, serde_json::Value),
     }
 }
 
-pub(crate) fn verification_report(
+pub(crate) async fn verification_report(
     config: &RunnerConfig,
     content: &str,
     budget_exit: bool,
@@ -420,12 +420,10 @@ pub(crate) fn verification_report(
         .filter(|barrier| barrier.enabled)
         .map(|barrier| barrier.expected_artifacts.clone())
         .unwrap_or_default();
-    let missing_artifacts = config
-        .artifact_barrier
-        .as_ref()
-        .filter(|barrier| barrier.enabled)
-        .map(|barrier| barrier.find_missing())
-        .unwrap_or_default();
+    let missing_artifacts = match &config.artifact_barrier {
+        Some(barrier) => barrier.find_missing().await,
+        None => Vec::new(),
+    };
     let configured = structured_output_configured || !expected_artifacts.is_empty();
     VerificationReport {
         status: if !configured {

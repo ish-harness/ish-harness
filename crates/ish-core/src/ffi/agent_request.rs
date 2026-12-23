@@ -187,7 +187,7 @@ fn base_prompt(args: &Value, registry: &UniversalHandleRegistry) -> Result<Strin
         }
     }
     let files = if preset == presets::Preset::Coding {
-        match workspace_root(args, registry) {
+        match workspace_root(args, registry)? {
             WorkspaceRoot::Folder(root) => presets::read_workspace_instructions(&root),
             WorkspaceRoot::Separate(sandbox) => separate_instructions(sandbox)?,
         }
@@ -205,14 +205,25 @@ pub(super) enum WorkspaceRoot {
     Separate(crate::caps::backend::SeparateSandbox),
 }
 
-pub(super) fn workspace_root(args: &Value, registry: &UniversalHandleRegistry) -> WorkspaceRoot {
-    let sandbox = workspace_sandbox(args).and_then(|handle| registry.sandboxes.get(handle));
+/// Where the agent works. A sandbox that is named and not open is an error, never the current folder.
+pub(super) fn workspace_root(
+    args: &Value,
+    registry: &UniversalHandleRegistry,
+) -> Result<WorkspaceRoot, String> {
+    let Some(handle) = workspace_sandbox(args) else {
+        return Ok(WorkspaceRoot::Folder(".".into()));
+    };
+    let sandbox = registry.sandboxes.get(handle);
     match sandbox.as_deref() {
-        None => WorkspaceRoot::Folder(".".into()),
+        None => Err(super::invalid_argument(format!(
+            "sandbox handle '{handle}' is not open"
+        ))),
         Some(crate::caps::Sandbox::Local(sandbox)) => {
-            WorkspaceRoot::Folder(sandbox.root_dir.clone())
+            Ok(WorkspaceRoot::Folder(sandbox.root_dir.clone()))
         }
-        Some(crate::caps::Sandbox::Separate(sandbox)) => WorkspaceRoot::Separate(sandbox.clone()),
+        Some(crate::caps::Sandbox::Separate(sandbox)) => {
+            Ok(WorkspaceRoot::Separate(sandbox.clone()))
+        }
     }
 }
 
@@ -232,14 +243,6 @@ fn separate_instructions(
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .collect())
     })
-}
-
-/// The skills of a separate sandbox's working folder: the folder of each and its `SKILL.md`.
-pub(super) fn separate_skills(
-    sandbox: crate::caps::backend::SeparateSandbox,
-) -> Result<Vec<(String, String)>, String> {
-    let folders = crate::engine::presets::WORKSPACE_SKILL_FOLDERS;
-    through(async move { sandbox.skills(&folders).await })
 }
 
 /// Waits for work in a separate sandbox, done for the session this belongs to.
@@ -272,6 +275,8 @@ pub(super) fn plan_agent_request_in_mode(
     registry: &UniversalHandleRegistry,
     read_only: bool,
 ) -> Result<Value, String> {
+    // First of all: a sandbox that is named and not open ends the request before anything is planned around it.
+    let workspace = workspace_root(args, registry)?;
     let agent_name = args
         .get("name")
         .and_then(Value::as_str)
@@ -600,7 +605,7 @@ pub(super) fn plan_agent_request_in_mode(
     }
 
     let mut prompt = base_prompt(args, registry)?;
-    if let WorkspaceRoot::Separate(sandbox) = workspace_root(args, registry) {
+    if let WorkspaceRoot::Separate(sandbox) = workspace {
         let note = sandbox.prompt_note();
         if !prompt.contains(&note) {
             prompt.push_str(crate::engine::presets::SYSTEM_PROMPT_SEPARATOR);
@@ -1045,7 +1050,7 @@ for line in sys.stdin:
                 "sandbox_handle": sandbox,
                 "mcp_client_handles": [mcp],
             }),
-            &registry(),
+            super::super::global_registry(),
         );
         let _ = operation_data("handle.close", json!({ "handle": mcp }));
         let _ = operation_data("handle.close", json!({ "handle": sandbox }));

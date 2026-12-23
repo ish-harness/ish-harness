@@ -3189,7 +3189,7 @@ pub unsafe extern "C" fn ish_ffi_async_jobs_open_fleet_completion(
 /// Opens a sandbox backend: the application's own functions run an agent's commands and carry its
 /// files, for a `sandbox.create` that names the handle as `backend_handle`. options_json is
 /// {"functions": [names], "working_dir"?: string, "scope"?: "session"|"shared"}; "execute",
-/// "upload_files" and "download_files" are required, "close_session" is not. The response data is
+/// "upload_files" and "download_files" are required, "close" is not. The response data is
 /// {"handle", "working_dir"}. The tool callback receives (function name, request JSON) on a Rust
 /// thread and returns the answer as JSON (nonzero status: the failure report); requests and answers
 /// are published in crates/ish-core/schemas/host-callbacks.json (callbacks.sandbox). It is called

@@ -2260,7 +2260,7 @@
             "kind": "function",
             "signature": "sandbox_execute",
             "required": true,
-            "doc": "Runs one command to its end and answers with its output and status. It is called again while one runs."
+            "doc": "Runs one command to its end and answers with its output and status. The function has to take a second command while one runs, because ish ends a command with another one; where it cannot, a command past its time fails the tool call with \"ran past its timeout and could not be ended\" and runs on until the function's own timeout."
           },
           {
             "name": "upload_files",
@@ -2277,11 +2277,11 @@
             "doc": "Reads files and answers with one entry per path, in the same order."
           },
           {
-            "name": "close_session",
+            "name": "close",
             "kind": "function",
             "signature": "sandbox_close",
             "required": false,
-            "doc": "Told once when the sandbox of a session, or of the work outside sessions, is not needed any more."
+            "doc": "Told when a sandbox is not needed any more: with a session's id when that session is over, and with null when the `Sandbox` was closed; nothing made for it is needed then, sessions that were never closed included. A `Sandbox` that is dropped without being closed tells nothing. Two of them made with one backend both tell null: where that matters, a backend serves one `Sandbox`."
           }
         ]
       },

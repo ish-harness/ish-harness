@@ -331,22 +331,11 @@
       "properties": {
         "command": {
           "type": "string",
-          "description": "Text for a POSIX shell (`sh -c`)."
-        },
-        "cwd": {
-          "type": "string",
-          "description": "The folder it starts in, an absolute path."
+          "description": "Text for a POSIX shell (`sh -c`), whatever folder it is started in: it holds everything the command needs."
         },
         "timeout": {
           "type": "number",
           "description": "Seconds after which the command may be ended."
-        },
-        "environment": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "Variables to set beside the sandbox's own."
         },
         "session_id": {
           "type": [
@@ -358,9 +347,7 @@
       },
       "required": [
         "command",
-        "cwd",
-        "timeout",
-        "environment"
+        "timeout"
       ],
       "additionalProperties": false
     },
@@ -441,14 +428,14 @@
     },
     "SandboxSession": {
       "type": "object",
-      "description": "A session that is over, whose sandbox is not needed any more.",
+      "description": "Says which sandbox is not needed any more.",
       "properties": {
         "session_id": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The session whose sandbox is meant; null for work outside a session, and always with scope `shared`."
+          "description": "The session that is over. Null: the `Sandbox` was closed; nothing made for it is needed any more, sessions that were never closed included."
         }
       },
       "required": [],

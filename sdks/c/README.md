@@ -368,7 +368,7 @@ Structured output is parsed and validated by Rust using the shared ABI schema su
 
 - `sandbox.wasm.execute` runs WASI Preview 1 modules in Rust with bounded memory, fuel, wall time and output, and explicit filesystem preopens. It has no inherited environment or network.
 - `sandbox.create`, `sandbox.upload_files`, `sandbox.download_files`, `sandbox.read_file`, `sandbox.write_file`, `sandbox.edit_file`, `sandbox.delete`, `sandbox.ls`, `sandbox.glob`, `sandbox.grep`, `sandbox.execute`, `sandbox.tools`.
-- `sandbox.create` with `container` runs commands and files in a container on this machine (`docker` or `podman`), with `backend_handle` through the functions of `ish_ffi_sandbox_open_backend`: `execute`, `upload_files`, `download_files` and, when named in `functions`, `close_session`. Nothing then runs on this machine; without an engine a call fails with `sandbox_unavailable`.
+- `sandbox.create` with `container` runs commands and files in a container on this machine (`docker` or `podman`), with `backend_handle` through the functions of `ish_ffi_sandbox_open_backend`: `execute`, `upload_files`, `download_files` and, when named in `functions`, `close`. Nothing then runs on this machine; without an engine a call fails with `sandbox_unavailable`.
 - `sandbox.tools` returns the shared Rust descriptors used by each SDK's sandbox agent-tool helper.
 
 #### Web

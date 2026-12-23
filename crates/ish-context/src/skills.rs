@@ -68,24 +68,6 @@ pub fn skill_activation_transition(
     (active, evicted)
 }
 
-/// Name, description and body of a `SKILL.md`; the folder's name stands in for a missing name.
-fn manifest_parts(folder: &Path, raw: &str) -> (String, String, String) {
-    let (metadata, body) = crate::search::parse_skill_markdown(raw);
-    let fallback = folder
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| folder.to_string_lossy().into_owned());
-    let given = |key: &str| {
-        metadata
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .filter(|text| !text.trim().is_empty())
-            .map(str::to_owned)
-    };
-    let description = given("description").unwrap_or_else(|| format!("Skill {fallback}"));
-    (given("name").unwrap_or(fallback), description, body)
-}
-
 impl SkillCatalog {
     pub fn new() -> Self {
         Self {
@@ -173,9 +155,24 @@ impl SkillCatalog {
             let manifest = directory.join("SKILL.md");
             match fs::read_to_string(&manifest) {
                 Ok(raw) => {
-                    let (name, description, body) = manifest_parts(&directory, &raw);
-                    self.register_directory(&name, &description, &body, directory.clone());
-                    loaded.push(name);
+                    let (metadata, body) = crate::search::parse_skill_markdown(&raw);
+                    let fallback = directory
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| directory.to_string_lossy().into_owned());
+                    let name = metadata
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or(&fallback);
+                    let description = metadata
+                        .get("description")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|description| !description.trim().is_empty())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("Skill {fallback}"));
+                    self.register_directory(name, &description, &body, directory.clone());
+                    loaded.push(name.to_string());
                 }
                 Err(error) => {
                     diagnostics.push((manifest.to_string_lossy().into_owned(), error.to_string()))
@@ -183,17 +180,6 @@ impl SkillCatalog {
             }
         }
         (loaded, diagnostics)
-    }
-
-    /// Adds a skill whose folder is in a sandbox. Its text says where the folder is: the agent reads what
-    /// belongs to it with its own tools, and nothing looks for that folder on this machine.
-    pub fn add_from_sandbox(&self, folder: &str, manifest: &str) {
-        let (name, description, body) = manifest_parts(Path::new(folder), manifest);
-        let text = format!(
-            "{}\n\nThe files of this skill are in `{folder}`.",
-            body.trim_end()
-        );
-        self.register(&name, &description, &text);
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
@@ -438,26 +424,6 @@ mod tests {
     use super::{skill_activation_transition, SkillCatalog};
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn a_skill_of_a_sandbox_names_its_folder_and_has_none_here() {
-        let catalog = SkillCatalog::new();
-        catalog.add_from_sandbox(
-            "/work/skills/trace",
-            "---\ndescription: Traces\n---\nLook.\n",
-        );
-        assert_eq!(
-            catalog.list(),
-            [("trace".to_string(), "Traces".to_string())]
-        );
-        let text = catalog.get("trace").unwrap();
-        assert!(text.starts_with("Look."), "{text}");
-        assert!(text.ends_with("`/work/skills/trace`."), "{text}");
-        assert_eq!(catalog.directory("trace"), None);
-        assert!(catalog
-            .get_reference("trace", "references/a.md")
-            .is_err());
-    }
 
     #[test]
     fn catalog_loads_skill_directories_and_reports_invalid_search_paths() {

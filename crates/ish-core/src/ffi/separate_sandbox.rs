@@ -206,7 +206,7 @@ pub(super) fn create(
             (Some(container), None) => {
                 refuse_local_options(args, "with container")?;
                 let options = container_options(container, read_only)?;
-                let places = ContainerPlaces::new(options).map_err(invalid_argument)?;
+                let places = ContainerPlaces::new(options, &[]).map_err(invalid_argument)?;
                 let working_dir = places.options().working_dir.clone();
                 let targets = places.options().mounts.iter();
                 let folders = targets.map(|mount| mount.target.clone()).collect();
@@ -248,7 +248,9 @@ pub(super) fn created(sandbox: &SeparateSandbox, default_timeout: f64) -> Value 
 pub(super) fn owner_of(args: &Value) -> Result<Option<String>, String> {
     let named = args.get("session_id").and_then(Value::as_str);
     let Some(session) = named else {
-        return Ok(crate::caps::jobs::current_job_owner());
+        let bound = args.get(super::sandbox_fs::OF_SESSION);
+        let bound = bound.and_then(Value::as_str).map(str::to_string);
+        return Ok(crate::caps::jobs::current_job_owner().or(bound));
     };
     let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
     if super::sessions::works_in(session, handle) {
@@ -370,7 +372,7 @@ pub(super) fn dispatch(
                 .and_then(Value::as_f64)
                 .unwrap_or(default_timeout);
             if !timeout.is_finite() || timeout <= 0.0 {
-                return Err("timeout must be a positive finite number".to_string());
+                return Err(invalid_argument("timeout must be a positive finite number"));
             }
             let command = text("command");
             Box::pin(async move {

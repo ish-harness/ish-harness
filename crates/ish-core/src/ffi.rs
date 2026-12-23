@@ -5080,6 +5080,13 @@ fn agent_parts(
         RunnerConfig::from_json(&args.to_string())
     };
     config.agent_name = agent_name.clone();
+    // The files a run has to write lie where its tools write them.
+    if let (Some(barrier), agent_request::WorkspaceRoot::Separate(sandbox)) = (
+        config.artifact_barrier.as_mut(),
+        agent_request::workspace_root(args, reg)?,
+    ) {
+        barrier.files = crate::barrier::ArtifactFiles::Elsewhere(Arc::new(sandbox));
+    }
     config.data_plane_access_control = access_control;
     config.lifecycle_observer = calls.lifecycle.map(|(callback, release, user_data)| {
         Arc::new(CJsonLifecycleObserver {
@@ -10410,7 +10417,7 @@ mod host_subagent_run_tests {
         use crate::caps::backend::{
             ContainerOptions, ContainerPlaces, EngineKind, SeparateSandbox, SeparateSettings,
         };
-        let places = ContainerPlaces::new(ContainerOptions::new("img"))
+        let places = ContainerPlaces::new(ContainerOptions::new("img"), &[])
             .unwrap()
             .with_engine(EngineKind::Docker, root.join("no-engine"), root.join("r"));
         let settings = SeparateSettings {
@@ -10450,6 +10457,65 @@ mod host_subagent_run_tests {
             .unwrap();
         let seen = harness.model_requests.lock()[0].to_string();
         assert!(!seen.contains("run in a sandbox"), "{seen}");
+    }
+
+    /// The files a run has to write are looked for where its tools write them: one that lies on this machine under the same
+    /// name is none of them.
+    #[test]
+    fn an_artifact_of_an_agent_apart_is_not_looked_for_on_this_machine() {
+        let root = tempfile::tempdir().unwrap();
+        let there = root.path().join("report.md");
+        std::fs::write(&there, "this machine's").unwrap();
+        let (local, _) = sandbox_tool_descriptors(root.path(), &["bash"]);
+        for (handle, status) in [
+            (sandbox_without_engine(root.path()), "incomplete"),
+            (local, "passed"),
+        ] {
+            let harness = Harness::new(
+                vec![json!({"content": "done"})],
+                Box::new(|_, _| (1, "unused".into())),
+            );
+            let run = harness
+                .run(
+                    &json!({"user_prompt": "go", "sandbox_handle": handle, "artifact_barrier": true,
+                    "expected_artifacts": [there.to_str().unwrap()], "max_artifact_retries": 0}),
+                )
+                .unwrap();
+            assert_eq!(run["verification"]["status"], status, "{run}");
+        }
+    }
+
+    /// Neither a sandbox that is closed before the run nor skill folders that are looked for here make an agent work in
+    /// the current folder of this machine: the run ends before the model is asked.
+    #[test]
+    fn an_agent_apart_from_this_machine_never_falls_back_to_the_current_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let handle = sandbox_without_engine(root.path());
+        let tools = answered("sandbox.tools", json!({"handle": handle}))["tools"].clone();
+        let refused = |request: Value| {
+            let harness = Harness::new(
+                vec![json!({"content": "went on"})],
+                Box::new(|_, _| (1, "unused".into())),
+            );
+            let error = harness.run(&request).unwrap_err();
+            assert!(harness.model_requests.lock().is_empty());
+            error
+        };
+        let skills = json!({"skills": true});
+        let error =
+            refused(json!({"user_prompt": "go", "sandbox_handle": handle, "tool_toggles": skills}));
+        assert!(error.contains("INVALID_ARGUMENT"), "{error}");
+        assert!(error.contains("tool_toggles.skills"), "{error}");
+        answered("handle.close", json!({"handle": handle}));
+        for request in [
+            json!({"user_prompt": "go", "sandbox_handle": handle, "preset": "coding"}),
+            json!({"user_prompt": "go", "sandbox_handle": handle, "tool_toggles": skills}),
+            json!({"user_prompt": "go", "tools": tools, "preset": "coding"}),
+        ] {
+            let error = refused(request);
+            assert!(error.contains("INVALID_ARGUMENT"), "{error}");
+            assert!(error.contains("is not open"), "{error}");
+        }
     }
 
     #[test]

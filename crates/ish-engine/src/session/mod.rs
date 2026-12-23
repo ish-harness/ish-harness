@@ -129,6 +129,10 @@ pub trait SessionFactory: Send + Sync {
     fn functions(&self) -> Option<String> {
         None
     }
+    /// Where the files are that the agent's tools change.
+    fn files(&self) -> SessionFiles {
+        SessionFiles::Machine
+    }
     /// The program's own sign-in, when it has one.
     fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
         None
@@ -2618,6 +2622,8 @@ impl Session {
                 state.client_set.mcp_servers,
             )
         };
+        // They are programs of this machine: a folder inside another sandbox is no place to start one.
+        let cwd = cwd.filter(|_| matches!(self.factory().files(), SessionFiles::Machine));
         // servers a client named connect only where the server's rule lets its clients connect
         let guard = from_client.then(|| self.mcp_guard.lock().clone()).flatten();
         // All at once, on a task of its own: one server that does not answer holds up no other,
@@ -2932,6 +2938,20 @@ pub struct FnSessionFactory {
     pub functions: Option<String>,
     /// The folder a session that asks for this one keeps, or why it is refused.
     pub folder: Option<FolderFn>,
+    /// See [`SessionFactory::files`].
+    pub files: SessionFiles,
+}
+
+/// Where the files are that a session's tools change, for the change a finished call shows.
+#[derive(Clone, Debug, Default)]
+pub enum SessionFiles {
+    /// On this machine, under the names the calls use.
+    #[default]
+    Machine,
+    /// In a sandbox apart from it, which knows what its tools changed.
+    Sandbox(ish_caps::backend::SeparateSandbox),
+    /// In more than one place: a name alone does not say which file is meant, and none is looked for.
+    Several,
 }
 
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
@@ -2949,6 +2969,7 @@ impl FnSessionFactory {
             end_jobs_on_close: true,
             functions: None,
             folder: None,
+            files: SessionFiles::Machine,
         }
     }
 }
@@ -2986,6 +3007,9 @@ impl SessionFactory for FnSessionFactory {
     }
     fn functions(&self) -> Option<String> {
         self.functions.clone()
+    }
+    fn files(&self) -> SessionFiles {
+        self.files.clone()
     }
 }
 

@@ -212,31 +212,9 @@ pub fn default_store_path() -> PathBuf {
 
 /// [`default_store_path`] of the environment `env` reads.
 pub fn default_store_path_in(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    platform_data_dir(env).join("ish").join("sessions.db")
-}
-
-fn platform_data_dir(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    let home = env("HOME").map(PathBuf::from);
-    if cfg!(target_os = "macos") {
-        return home
-            .unwrap_or_default()
-            .join("Library")
-            .join("Application Support");
-    }
-    if cfg!(windows) {
-        if let Some(appdata) = env("APPDATA") {
-            return PathBuf::from(appdata);
-        }
-        return env("USERPROFILE")
-            .map(PathBuf::from)
-            .unwrap_or_default()
-            .join("AppData")
-            .join("Roaming");
-    }
-    if let Some(xdg) = env("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
-        return PathBuf::from(xdg);
-    }
-    home.unwrap_or_default().join(".local").join("share")
+    ish_data_plane::paths::user_data_dir(env)
+        .join("ish")
+        .join("sessions.db")
 }
 
 /// Events copied at a time by [`SessionStore::fork`].

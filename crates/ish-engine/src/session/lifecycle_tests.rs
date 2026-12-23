@@ -544,3 +544,43 @@ async fn the_history_of_a_stored_session_is_the_same_read_a_page_at_a_time() {
         .unwrap()
         .is_empty());
 }
+
+/// An MCP server of a session is a program of this machine: it starts in the session's folder when the session works on
+/// this machine, and never in a folder that only has the name of one inside the session's sandbox.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_mcp_server_starts_in_no_folder_named_like_one_of_the_sandbox() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap();
+    let (cwd, said) = (folder.to_string_lossy().into_owned(), folder.join("said"));
+    for (files, inside) in [
+        (SessionFiles::Machine, true),
+        (SessionFiles::Several, false),
+    ] {
+        let factory = FnSessionFactory {
+            files,
+            ..FnSessionFactory::new(|_| Err(UiError::new(UiErrorCode::InvalidRequest, "no turn")))
+        };
+        let (host, _) = host_with(Arc::new(factory));
+        let spec = McpServerSpec {
+            name: "tells".into(),
+            transport: "stdio".into(),
+            command: Some("/bin/sh".into()),
+            args: vec!["-c".into(), format!("pwd -P >'{}'", said.display())],
+            env: vec![],
+            url: None,
+            headers: vec![],
+            timeout: None,
+        };
+        let _ = host
+            .start_session(SessionOptions {
+                cwd: Some(cwd.clone()),
+                mcp_servers: vec![spec],
+                ..SessionOptions::default()
+            })
+            .await;
+        let started_in = std::fs::read_to_string(&said).unwrap();
+        assert_eq!(started_in.trim() == cwd, inside, "{started_in}");
+        std::fs::remove_file(&said).unwrap();
+    }
+}

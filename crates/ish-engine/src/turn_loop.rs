@@ -1310,7 +1310,7 @@ impl CoreRunner {
                     cost_estimate_complete: usage.cost_estimate_complete,
                     data: None,
                     model_usages: ledger.model_usages().to_vec(),
-                    verification: verification_report(&self.config, &final_content, budget_exit),
+                    verification: verification_report(&self.config, &final_content, budget_exit).await,
                     stop_reason: $reason,
                     warnings: warnings.clone(),
                 };
@@ -2099,7 +2099,7 @@ impl CoreRunner {
                 if !budget_exit {
                     if let Some(ref barrier) = self.config.artifact_barrier {
                         if barrier.enabled {
-                            let missing = barrier.find_missing();
+                            let missing = barrier.find_missing().await;
                             if !missing.is_empty()
                                 && barrier_retries < barrier.max_retries
                                 && turn < self.config.max_turns - 1
@@ -2169,7 +2169,8 @@ impl CoreRunner {
                             &self.config,
                             &final_content,
                             budget_exit,
-                        ),
+                        )
+                        .await,
                         stop_reason,
                         warnings: warnings.clone(),
                     };
@@ -3283,7 +3284,8 @@ impl CoreRunner {
                             &self.config,
                             &final_content,
                             budget_exit,
-                        ),
+                        )
+                        .await,
                         stop_reason,
                         warnings: warnings.clone(),
                     });
@@ -3355,7 +3357,7 @@ impl CoreRunner {
         }
         seal_history(&mut history);
         let duration_ms = accumulated_duration_ms + start.elapsed().as_secs_f64() * 1000.0;
-        let verification = verification_report(&self.config, &final_content, budget_exit);
+        let verification = verification_report(&self.config, &final_content, budget_exit).await;
         let usage = ledger.final_totals();
         let result = AgentResult {
             trace_id,

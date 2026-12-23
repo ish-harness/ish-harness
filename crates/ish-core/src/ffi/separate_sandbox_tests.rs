@@ -23,6 +23,12 @@ struct App {
     closed: AtomicBool,
 }
 
+/// A folder of this machine that has a twin of the same name in the application's sandbox.
+fn twin() -> String {
+    let folder = std::env::temp_dir().join(format!("ish-twin-{}", std::process::id()));
+    folder.to_string_lossy().into_owned()
+}
+
 impl App {
     fn new(root: &std::path::Path) -> Arc<Self> {
         Arc::new(App {
@@ -40,7 +46,8 @@ impl App {
     }
 
     fn outside(folder: &str, text: &str) -> String {
-        text.replace("/workspace", "\u{1}")
+        text.replace(&twin(), &format!("{folder}/twin"))
+            .replace("/workspace", "\u{1}")
             .replace("/tmp/.ish", "\u{2}")
             .replace('\u{1}', &format!("{folder}/workspace"))
             .replace('\u{2}', &format!("{folder}/tmp/.ish"))
@@ -63,7 +70,7 @@ impl App {
         let app = self.clone();
         let opened = super::host_sandbox::open(
             global_registry(),
-            &json!({"functions": ["execute", "upload_files", "download_files", "close_session"], "scope": scope}),
+            &json!({"functions": ["execute", "upload_files", "download_files", "close"], "scope": scope}),
             Arc::new(Functions(self.clone())),
             Box::new(move || app.closed.store(true, Ordering::SeqCst)),
         )
@@ -102,10 +109,7 @@ impl HostCall for Functions {
                         &folder,
                         &format!("{{ {}\n}} 2>&1", text("command")),
                     ))
-                    .current_dir(match text("cwd").as_str() {
-                        "/" => "/".to_string(),
-                        cwd => App::outside(&folder, cwd),
-                    })
+                    .current_dir("/")
                     .env_clear()
                     .env("PATH", std::env::var_os("PATH").unwrap())
                     .stdin(std::process::Stdio::null())
@@ -206,7 +210,9 @@ fn the_tools_and_the_applications_calls_work_through_its_functions_alone() {
     assert_eq!(down["files"][1]["content"], json!(bytes));
     // No key, and no other variable, of this process is handed over.
     for request in app.asked("execute") {
-        assert_eq!(request["environment"], json!({}), "{request}");
+        let mut members: Vec<&String> = request.as_object().unwrap().keys().collect();
+        members.sort();
+        assert_eq!(members, ["command", "session_id", "timeout"], "{request}");
         assert_eq!(request["session_id"], Value::Null);
     }
 
@@ -215,7 +221,7 @@ fn the_tools_and_the_applications_calls_work_through_its_functions_alone() {
     assert!(!app.closed.load(Ordering::SeqCst));
     data("sandbox.execute", on(json!({"command": "true"})));
     close(&[&sandbox]);
-    assert_eq!(app.asked("close_session"), [json!({"session_id": null})]);
+    assert_eq!(app.asked("close"), [json!({"session_id": null})]);
     for _ in 0..100 {
         if app.closed.load(Ordering::SeqCst) {
             return;
@@ -279,6 +285,11 @@ fn a_wrong_answer_or_a_failed_function_fails_the_call_and_runs_nothing_here() {
     let answer = data("sandbox.upload_files", on(json!({"files": files})));
     assert_eq!(answer["files"][0]["error"], "permission_denied");
     assert_eq!(answer["files"][1]["error"], Value::Null);
+    // An entry of the answer is a file that failed, also when it does not say why.
+    app.answer("upload_files", Ok(json!([{"path": "/workspace/b"}])));
+    let answer = data("sandbox.upload_files", on(json!({"files": files})));
+    assert_eq!(answer["files"][0]["error"], Value::Null);
+    assert_eq!(answer["files"][1]["error"], "failed");
     let answer = call(
         "sandbox.execute",
         on(json!({"command": "true", "session_id": "nobody"})),
@@ -351,6 +362,295 @@ fn a_session_has_a_sandbox_of_its_own_whose_jobs_it_lists_and_ends() {
     let jobs = data("session.jobs", json!({"handle": session}))["jobs"].clone();
     assert_eq!(jobs, json!([]));
     close(&[&session]);
-    assert_eq!(app.asked("close_session"), [json!({"session_id": id})]);
+    assert_eq!(app.asked("close"), [json!({"session_id": id})]);
     close(&[&sandbox, &backend, &persistence]);
+}
+
+/// The change of a finished `write` or `edit` is the sandbox's, though this machine has a file of the same name that
+/// changes meanwhile.
+#[test]
+fn a_change_shown_to_a_client_is_the_sandboxs_and_never_a_file_of_this_machine() {
+    let here = PathBuf::from(twin());
+    std::fs::create_dir_all(&here).unwrap();
+    let name = format!("{}/notes.txt", twin());
+    std::fs::write(&name, "of this machine").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("session");
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("write", &json!({"path": name, "content": "one\n"})),
+        chat_tool_call_reply(
+            "edit",
+            &json!({"path": name, "old_text": "one", "new_text": "two"}),
+        ),
+        chat_reply("done", 3, 2),
+    ]);
+    let tools = data("sandbox.tools", json!({"handle": sandbox}))["tools"].clone();
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let persistence = data("persistence.create", json!({"path": db.to_str().unwrap()}));
+    let persistence = persistence["handle"].as_str().unwrap().to_string();
+    let agent = json!({
+        "name": "apart",
+        "persistence_handle": persistence,
+        "model_config": {"provider": "openai_chat", "name": "fixture", "base_url": model.url, "api_key": "fixture"},
+        "tools": tools,
+    });
+    let opened = data("session.start", json!({"agent": agent}));
+    let session = opened["handle"].as_str().unwrap().to_string();
+    let turn = data("session.prompt", json!({"handle": session, "text": "go"}));
+    let stream = turn["stream"].as_str().unwrap();
+    let mut diffs = Vec::new();
+    loop {
+        let next = data("agent.stream.advance", super::stream::behind(stream));
+        if next["event"].is_null() {
+            break;
+        }
+        let shown = next["event"].to_string();
+        assert!(!shown.contains("of this machine"), "{shown}");
+        if let Some(diff) = find_diff(&next["event"]) {
+            diffs.push(diff);
+        }
+        std::fs::write(&name, format!("of this machine {}", diffs.len())).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&here);
+    assert_eq!(
+        diffs,
+        [
+            json!({"path": name, "old_text": null, "new_text": "one\n"}),
+            json!({"path": name, "old_text": "one\n", "new_text": "two\n"}),
+        ]
+    );
+    close(&[&session, &sandbox, &backend, &persistence]);
+}
+
+fn find_diff(value: &Value) -> Option<Value> {
+    match value {
+        Value::Object(map) => map
+            .get("diff")
+            .filter(|diff| !diff.is_null())
+            .cloned()
+            .or_else(|| map.values().find_map(find_diff)),
+        _ => None,
+    }
+}
+
+/// A function that blocks until the test lets it go, or a cancel is heard when it listens to one.
+struct Slow {
+    go: Arc<(Mutex<bool>, std::sync::Condvar)>,
+    seen: Arc<Mutex<Vec<String>>>,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl HostCall for Slow {
+    fn call(&self, name: &str, request: &Value) -> Result<Value, String> {
+        let command = request["command"].as_str().unwrap_or(name).to_string();
+        self.seen.lock().unwrap().push(command);
+        let (go, changed) = &*self.go;
+        let mut free = go.lock().unwrap();
+        while !*free {
+            free = changed.wait(free).unwrap();
+        }
+        Ok(json!({"output": "late", "exit_code": 0}))
+    }
+
+    fn call_cancelable(
+        &self,
+        name: &str,
+        request: &Value,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<Value, String> {
+        let (cancelled, token) = (self.cancelled.clone(), cancellation.clone());
+        std::thread::spawn(move || {
+            for _ in 0..500 {
+                if token.is_cancelled() {
+                    cancelled.store(true, Ordering::SeqCst);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        self.call(name, request)
+    }
+}
+
+impl Slow {
+    fn open() -> (Self, crate::caps::backend::SeparateSandbox) {
+        let slow = Slow {
+            go: Arc::default(),
+            seen: Arc::default(),
+            cancelled: Arc::default(),
+        };
+        let functions =
+            json!({"functions": ["execute", "upload_files", "download_files"], "scope": "shared"});
+        let host = Slow {
+            go: slow.go.clone(),
+            seen: slow.seen.clone(),
+            cancelled: slow.cancelled.clone(),
+        };
+        let opened = super::host_sandbox::open(
+            global_registry(),
+            &functions,
+            Arc::new(host),
+            Box::new(|| ()),
+        )
+        .unwrap();
+        let backend = opened["handle"].as_str().unwrap();
+        let places = super::host_sandbox::backend_of(global_registry(), backend).unwrap();
+        close(&[backend]);
+        let settings = crate::caps::backend::SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
+        };
+        let sandbox =
+            crate::caps::backend::SeparateSandbox::new(Arc::new(places), settings).unwrap();
+        (slow, sandbox)
+    }
+
+    fn free(&self) {
+        *self.go.0.lock().unwrap() = true;
+        self.go.1.notify_all();
+    }
+}
+
+/// One call straight to the functions, whose limit is `limit`.
+async fn ask(
+    sandbox: &crate::caps::backend::SeparateSandbox,
+    limit: Duration,
+) -> crate::caps::backend::BackendError {
+    let command = crate::caps::backend::BackendCommand {
+        command: "one".into(),
+        timeout: limit,
+    };
+    sandbox.backend().execute(command).await.unwrap_err()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_function_that_does_not_answer_is_late_and_too_many_of_them_end_the_run() {
+    let (slow, sandbox) = Slow::open();
+    let limit = Duration::from_millis(20);
+    for _ in 0..8 {
+        let error = ask(&sandbox, limit).await;
+        assert_eq!(error.code(), Some("handler_timeout"), "{error}");
+        assert!(error.to_string().contains("did not answer within"));
+    }
+    for _ in 0..200 {
+        if slow.cancelled.load(Ordering::SeqCst) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(slow.cancelled.load(Ordering::SeqCst), "no cancel was heard");
+    let asked = slow.seen.lock().unwrap().len();
+    let error = ask(&sandbox, limit).await;
+    assert_eq!(error.code(), Some("sandbox_unavailable"), "{error}");
+    assert!(error.to_string().contains("do not return"), "{error}");
+    assert_eq!(slow.seen.lock().unwrap().len(), asked, "it was not called");
+    // Those that return after all are not held against the next call.
+    slow.free();
+    for _ in 0..200 {
+        let command = crate::caps::backend::BackendCommand {
+            command: "again".into(),
+            timeout: Duration::from_secs(5),
+        };
+        if sandbox.backend().execute(command).await.is_ok() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the functions stayed unusable");
+}
+
+/// Giving up a `bash` call has the application's function end the command: a second `execute` while the first runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_call_asks_the_application_to_end_the_command() {
+    let (slow, sandbox) = Slow::open();
+    let call = sandbox.tool_bash("sleep 4711", None, None);
+    assert!(tokio::time::timeout(Duration::from_millis(300), call)
+        .await
+        .is_err());
+    for _ in 0..200 {
+        if slow.seen.lock().unwrap().len() > 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let seen = slow.seen.lock().unwrap().clone();
+    slow.free();
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(seen[0].contains("sleep 4711"));
+    assert!(seen[1].contains("kill -TERM"), "{}", seen[1]);
+}
+
+/// An answer is cut where a character ends, and says that it was.
+#[test]
+fn an_output_over_a_mebibyte_is_cut() {
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("shared");
+    let long = "é".repeat(700_000);
+    app.answer("execute", Ok(json!({"output": long, "exit_code": 0})));
+    let places = super::host_sandbox::backend_of(global_registry(), &backend).unwrap();
+    let place = crate::caps::backend::SandboxPlaces::place(&places, None);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let command = crate::caps::backend::BackendCommand {
+        command: "x".into(),
+        timeout: Duration::from_secs(5),
+    };
+    let done = runtime.block_on(place.execute(command)).unwrap();
+    assert!(done.truncated);
+    assert_eq!(done.output.len(), 1024 * 1024);
+    app.answer("execute", Ok(json!({"output": "short", "exit_code": 0})));
+    let command = crate::caps::backend::BackendCommand {
+        command: "x".into(),
+        timeout: Duration::from_secs(5),
+    };
+    let done = runtime.block_on(place.execute(command)).unwrap();
+    assert!(!done.truncated);
+    close(&[&sandbox, &backend]);
+}
+
+/// The tools of a session's turn name their session themselves: one whose task lost its owner still works in the
+/// session's sandbox, and never in the one of the work outside sessions.
+#[test]
+fn a_sessions_tool_never_works_outside_its_session() {
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("session");
+    for (op, arguments) in [
+        ("sandbox.bash", json!({"command": "echo a >a.txt"})),
+        ("sandbox.delete", json!({"path": "/workspace/a.txt"})),
+    ] {
+        let mut arguments = arguments;
+        arguments["handle"] = json!(sandbox);
+        arguments[super::sandbox_fs::OF_SESSION] = json!("s9");
+        data(op, arguments);
+    }
+    let asked = app.asked("execute");
+    assert!(asked.len() >= 2);
+    for request in asked {
+        assert_eq!(request["session_id"], "s9", "{request}");
+    }
+    close(&[&sandbox, &backend]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn artifacts_are_looked_for_through_the_applications_functions() {
+    use ish_data_plane::barrier::ArtifactPlace as _;
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("app")).unwrap();
+    let app = App::new(&root.path().join("app"));
+    let (backend, sandbox) = app.sandbox("shared");
+    let found = global_registry().sandboxes.get(&sandbox).unwrap();
+    let separate = found.separate().unwrap().clone();
+    drop(found);
+    let wrote = separate.tool_bash("mkdir -p a; echo x >'a/it'\\''s.md'", None, None);
+    wrote.await.unwrap();
+    let paths = ["a/it's.md", "/workspace/a/it's.md", "none"];
+    let missing = separate.missing(&paths.map(String::from)).await;
+    assert_eq!(missing, ["none"]);
+    tokio::task::spawn_blocking(move || close(&[&sandbox, &backend]))
+        .await
+        .unwrap();
 }

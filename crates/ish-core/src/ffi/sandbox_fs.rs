@@ -91,6 +91,9 @@ fn refuse_when_read_only(
 
 /// The folder a session's turn works in, in the fixed payload of its sandbox tools.
 pub(super) const WORKING_DIR: &str = "working_dir";
+/// The session of that turn, beside it: a tool whose task has no owner works in this session's sandbox and never in the
+/// one of the work outside sessions.
+pub(super) const OF_SESSION: &str = "of_session";
 
 /// Whether the tool of `operation` takes paths of, or starts in, the working folder.
 pub(super) fn works_in_folder(operation: &str) -> bool {
@@ -122,8 +125,12 @@ fn in_folder(sandbox: Sandbox, folder: Option<&Value>) -> Result<Sandbox, String
 fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, String> {
     let mut arguments = args.clone();
     let mut sandbox = sandbox;
+    let mut session = None;
     if let Some(object) = arguments.as_object_mut() {
         object.remove("handle");
+        if let Some(Value::String(id)) = object.remove(OF_SESSION) {
+            session = Some(id);
+        }
         // Set by the run when its output-folder reader is not called `read`: the omission
         // marker names it.
         if let Some(Value::String(reader)) = object.remove("output_reader") {
@@ -149,7 +156,7 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
         .find(|backend| backend.name() == tool)
         .ok_or_else(|| format!("Unknown sandbox tool '{tool}'"))?;
     // The call runs on the shared runtime: it keeps the owner (a session) and the run of the jobs it starts.
-    let owner = crate::caps::jobs::current_job_owner();
+    let owner = crate::caps::jobs::current_job_owner().or(session);
     let run = crate::caps::jobs::current_job_run();
     let separate = sandbox.separate().is_some();
     if tool == "read" || separate {

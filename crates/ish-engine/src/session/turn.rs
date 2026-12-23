@@ -2,7 +2,7 @@
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
 use super::gate::GatedTool;
-use super::{InFlightCall, Session, TurnBuild};
+use super::{InFlightCall, Session, SessionFiles, TurnBuild};
 use crate::types::{ChatMessage, MessagePart, StreamEvent};
 use crate::CoreRunner;
 use ish_data_plane::events::{kind, tool_locations, ContentPart, StopReason, ToolKind, UiError};
@@ -201,9 +201,28 @@ fn read_small(path: &std::path::Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
+/// The text of `path` before an edit, where it can be looked up: on this machine alone.
+fn text_before(session: &Session, path: &str) -> Option<String> {
+    match session.factory().files() {
+        SessionFiles::Machine => read_small(&resolve(session.cwd().as_deref(), path)),
+        SessionFiles::Sandbox(_) | SessionFiles::Several => None,
+    }
+}
+
 /// The change a finished edit made to `path`: `None` when the file cannot be shown or is as it was.
-fn edit_diff(cwd: Option<&str>, path: &str, old_text: &Option<String>) -> Option<Value> {
-    let new_text = read_small(&resolve(cwd, path))?;
+fn edit_diff(session: &Session, path: &str, old_text: &Option<String>) -> Option<Value> {
+    let cwd = session.cwd();
+    let (old_text, new_text) = match session.factory().files() {
+        SessionFiles::Machine => (
+            old_text.clone(),
+            read_small(&resolve(cwd.as_deref(), path))?,
+        ),
+        SessionFiles::Sandbox(sandbox) => {
+            let change = sandbox.take_change(session.id(), cwd.as_deref(), path)?;
+            (change.old_text, change.new_text)
+        }
+        SessionFiles::Several => return None,
+    };
     (old_text.as_ref() != Some(&new_text))
         .then(|| json!({"path": path, "old_text": old_text, "new_text": new_text}))
 }
@@ -224,7 +243,7 @@ impl ChildEdits {
         let Some(id) = text("id").filter(|_| start || end) else {
             return;
         };
-        let Ok(cwd) = CURRENT_SESSION.try_with(|session| session.cwd()) else {
+        let Ok(session) = CURRENT_SESSION.try_with(|session| session.clone()) else {
             return;
         };
         if start {
@@ -233,7 +252,7 @@ impl ChildEdits {
             }
             let locations = tool_locations(event.data.get("arguments").unwrap_or(&Value::Null));
             if let Some(path) = locations.first().and_then(|l| l["path"].as_str()) {
-                let old_text = read_small(&resolve(cwd.as_deref(), path));
+                let old_text = text_before(&session, path);
                 self.0.insert(id.to_string(), (path.to_string(), old_text));
             }
             return;
@@ -243,7 +262,7 @@ impl ChildEdits {
             && matches!(text("status"), None | Some("completed"));
         if let Some(diff) = edit
             .filter(|_| completed)
-            .and_then(|(path, old_text)| edit_diff(cwd.as_deref(), &path, &old_text))
+            .and_then(|(path, old_text)| edit_diff(&session, &path, &old_text))
         {
             event.data["diff"] = diff;
         }
@@ -313,10 +332,8 @@ impl Session {
                         .first()
                         .and_then(|l| l["path"].as_str())
                         .map(str::to_string);
-                    let cwd = self.cwd();
                     let old_text = if tool_kind == ToolKind::Edit {
-                        path.as_ref()
-                            .and_then(|p| read_small(&resolve(cwd.as_deref(), p)))
+                        path.as_ref().and_then(|path| text_before(self, path))
                     } else {
                         None
                     };
@@ -406,7 +423,7 @@ impl Session {
                     Some(call) if status == "completed" && call.kind == ToolKind::Edit => call
                         .path
                         .as_ref()
-                        .and_then(|path| edit_diff(self.cwd().as_deref(), path, &call.old_text)),
+                        .and_then(|path| edit_diff(self, path, &call.old_text)),
                     Some(_) => None,
                     // a subagent's: its run found the change ([`ChildEdits`])
                     None => data.get("diff").cloned(),

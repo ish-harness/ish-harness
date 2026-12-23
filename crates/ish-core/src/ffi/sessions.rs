@@ -15,8 +15,8 @@ use super::{
     stream,
 };
 use crate::engine::session::{
-    EventCursor, FnSessionFactory, NoJobs, Session, SessionHost, SessionHostConfig, SessionStore,
-    SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
+    EventCursor, FnSessionFactory, NoJobs, Session, SessionFiles, SessionHost, SessionHostConfig,
+    SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
 };
 use dashmap::DashMap;
 use ish_data_plane::events::{
@@ -150,6 +150,7 @@ impl Definition {
         factory.options = self.options.clone();
         factory.auth_env_names = auth_env_names;
         factory.functions = handle;
+        factory.files = session_files(&self.prepared, super::global_registry());
         let prepared = self.prepared.clone();
         factory.folder = Some(Arc::new(move |cwd: &str| {
             session_folder(&prepared, super::global_registry(), cwd)
@@ -430,6 +431,21 @@ fn separate_sandboxes(
         .collect()
 }
 
+/// Where the files are that the agent's tools change.
+fn session_files(prepared: &Value, reg: &UniversalHandleRegistry) -> SessionFiles {
+    let mut separate = separate_sandboxes(prepared, reg);
+    let is_open = |handle: &String| reg.sandboxes.contains_key(handle);
+    let all = sandbox_handles(prepared)
+        .iter()
+        .filter(|handle| is_open(handle))
+        .count();
+    match separate.pop() {
+        None => SessionFiles::Machine,
+        Some(only) if all == 1 => SessionFiles::Sandbox(only),
+        Some(_) => SessionFiles::Several,
+    }
+}
+
 /// The folder a session works in when it asks for `cwd`: an absolute path. A relative one starts at
 /// the root of the agent's first sandbox. It must be a folder of every sandbox of the agent; an agent without one takes any
 /// existing folder.
@@ -471,8 +487,8 @@ fn session_folder(
     })
 }
 
-/// Has the sandbox tools of a turn, its subagents' included, work in `folder`.
-fn work_in(value: &mut Value, folder: &str) {
+/// Has the sandbox tools of a turn, its subagents' included, work for `session`, and in `folder` when it has one.
+fn work_in(value: &mut Value, session: &str, folder: Option<&str>) {
     match value {
         Value::Object(map) => {
             let file_tool = map
@@ -480,11 +496,17 @@ fn work_in(value: &mut Value, folder: &str) {
                 .and_then(Value::as_str)
                 .is_some_and(super::sandbox_fs::works_in_folder);
             if let Some(Value::Object(base)) = map.get_mut("base_payload").filter(|_| file_tool) {
-                base.insert(super::sandbox_fs::WORKING_DIR.into(), json!(folder));
+                if let Some(folder) = folder {
+                    base.insert(super::sandbox_fs::WORKING_DIR.into(), json!(folder));
+                }
+                base.insert(super::sandbox_fs::OF_SESSION.into(), json!(session));
             }
-            map.values_mut().for_each(|item| work_in(item, folder));
+            map.values_mut()
+                .for_each(|item| work_in(item, session, folder));
         }
-        Value::Array(items) => items.iter_mut().for_each(|item| work_in(item, folder)),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| work_in(item, session, folder)),
         _ => {}
     }
 }
@@ -536,10 +558,10 @@ fn build_turn_agent(
     let args = &planned.request;
     let named_reader = super::name_output_reader(args, reg);
     let mut args = named_reader.unwrap_or_else(|| args.clone());
-    if let Some(cwd) = build.cwd {
-        // Looked up again: the folder may be gone since the session was opened.
-        work_in(&mut args, &session_folder(prepared, reg, cwd)?);
-    }
+    // Looked up again: the folder may be gone since the session was opened.
+    let folder = build.cwd.map(|cwd| session_folder(prepared, reg, cwd));
+    let folder = folder.transpose()?;
+    work_in(&mut args, build.session_id, folder.as_deref());
     let args = &args;
     let turn = functions.map(|host| Arc::new(host.turn(build.cancel.clone())));
     let policy = turn
