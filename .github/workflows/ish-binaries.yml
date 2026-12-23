@@ -2,9 +2,11 @@ name: ish binaries
 
 # Builds the macOS and Windows `ish` archives of a release and starts each on a runner of its own system. ci.yml calls it, so the
 # archives are artifacts of the CI run release-all.yml releases; the Linux archives come from ci.yml's ish-release-tarball job.
-# It has no secrets and signs nothing with a certificate: that is release-all.yml's sign-binaries job.
+# No push starts it by itself; it can also be started by hand. It has no secrets and signs nothing with a certificate: that is
+# release-all.yml's sign-binaries job.
 on:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
