@@ -76,6 +76,7 @@ import functools
 import ast
 import collections
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -681,7 +682,7 @@ def member_drop_without_proof(lang: str, lines: "list[Line]", idx: int, span: "t
     """None when line `idx` drops no members found in another collection (or is a drop its `disjoint:` proof binds); else the finding prefix."""
     code = lines[idx].code
     nxt = lines[idx + 1].code.strip() if idx + 1 < len(lines) else ""
-    if not (any(re.search(p, code) for p in MEMBER_DROP[lang]) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
+    if not (matches_any(tuple(MEMBER_DROP[lang]), code) or (lang == "go" and GO_SKIP.search(code) and re.match(r"continue\b", nxt))):
         return None
     marks = DISJOINT_MARK.findall(statement_comments(lines, idx))
     if not marks:
@@ -861,7 +862,7 @@ def merge_without_proof(lang: str, lines: "list[Line]", idx: int, origin: str = 
     key = None if not loop else (loop.groupdict().get("k") or (loop.groupdict().get("kv") or "") + ".Key")
     copies = bool(loop) and any(re.search(r"[\w.\])]\s*\[\s*" + re.escape(key) + r"\s*\]\s*=(?!=)|\.(?:put|set|insert)\(\s*" + re.escape(key) + r"\b", ln.code)
                                 for ln in lines[idx + 1:idx + 3])
-    if not copies and not any(re.search(p, code) for p in MERGE[lang]):
+    if not copies and not matches_any(tuple(MERGE[lang]), code):
         return None
     explicit = EXPLICIT_KEYS.get(lang)
     if explicit and re.search(explicit, code):
@@ -1230,28 +1231,51 @@ def _method_base(name: str) -> str:
     return stripped.replace("_", "").lower()
 
 
-def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = ()) -> str:
+def innermost_spans(count: int, spans: "list[tuple[str, int, int]]") -> "list[tuple[str, int, int] | None]":
+    """The narrowest callable holding each of `count` lines."""
+    out: "list[tuple[str, int, int] | None]" = [None] * count
+    for span in sorted(spans, key=lambda s: s[2] - s[1], reverse=True):
+        for k in range(span[1], min(span[2] + 1, count)):
+            out[k] = span
+    return out
+
+
+def operation_literals(lines: "list[Line]", name: str, a: int, b: int, by_base: "dict[str, list[tuple[str, int, int]]]") -> set:
+    """The literals of the callable at lines a..b, and of the siblings of its own name that it delegates to (the sync twin of an
+    `*Async`, the `*With` / `*Impl` form of the same operation): the name is the operation's, in every language's casing."""
+    named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
+    siblings = by_base.get(_method_base(name), [])
+    reached, frontier = {name}, [(a, b)]
+    while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
+        fa, fb = frontier.pop()
+        for sname, sa, sb in siblings:
+            if sname not in reached and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
+                reached.add(sname)
+                frontier.append((sa, sb))
+                named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+    return named
+
+
+def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[tuple[str, int, int]]" = (), kept: "dict | None" = None) -> str:
     """`code` without the names of the Rust operations a method here really calls: a name form of an operation (`retryPolicy(`) is not a retry
     decision when the method's own body (or the sync twin an `*_async` / `*Async` method delegates to) has a literal naming that very operation
     (`"workflow.retry_policy"`), as the generated facade and client methods do; a hand-written helper of that name with no such call is read as
-    the policy it is."""
-    enclosing = min(((name, a, b) for name, a, b in spans if a <= idx <= b), key=lambda s: s[2] - s[1], default=None)
+    the policy it is. `kept` holds what one scan of `lines` has already worked out about its callables."""
+    if not names_an_operation(code):
+        return code  # nothing to take out: the literals of the method need not be read
+    kept = {} if kept is None else kept
+    if "innermost" not in kept:
+        kept["innermost"] = innermost_spans(len(lines), spans)
+        kept["by_base"] = collections.defaultdict(list)
+        for span in spans:
+            kept["by_base"][_method_base(span[0])].append(span)
+    enclosing = kept["innermost"][idx]
     if enclosing is None:
         named = set(lines[idx].lits)
     else:
-        name, a, b = enclosing
-        named = {lit for ln in lines[a:b + 1] for lit in ln.lits}
-        # a method that delegates to a sibling of its own name (the sync twin of an `*Async`, the `*With` / `*Impl` form of the same
-        # operation) inherits the operation literals of that sibling: the name is the operation's, in every language's casing
-        own_base = _method_base(name)
-        reached, frontier = {name}, [(a, b)]
-        while frontier:  # transitive: retry_policy -> retry_policy_with -> retry_policy_run (the one holding the operation literal)
-            fa, fb = frontier.pop()
-            for sname, sa, sb in spans:
-                if sname not in reached and _method_base(sname) == own_base and any(re.search(rf"\b{re.escape(sname)}\b", ln.code) for ln in lines[fa:fb + 1]):
-                    reached.add(sname)
-                    frontier.append((sa, sb))
-                    named |= {lit for ln in lines[sa:sb + 1] for lit in ln.lits}
+        if enclosing not in kept:
+            kept[enclosing] = operation_literals(lines, *enclosing, kept["by_base"])
+        named = kept[enclosing]
 
     def drop(match: "re.Match[str]") -> str:
         exact = re.sub(r"(?:_async|Async)$", "", match.group(0)).replace("_", "").lower()
@@ -1259,6 +1283,18 @@ def own_operation_names(code: str, lines: "list[Line]", idx: int, spans: "list[t
         return "" if ops & named else match.group(0)
 
     return OPERATION_NAMES.sub(drop, code)
+@functools.lru_cache(maxsize=None)
+def matches_any(patterns: "tuple[str, ...]", code: str) -> bool:
+    """Whether one of a rule's patterns is found in the line. Generated sources repeat many lines, so each is matched once."""
+    return any(re.search(p, code) for p in patterns)
+
+
+@functools.lru_cache(maxsize=None)
+def names_an_operation(code: str) -> bool:
+    """Whether the line calls or declares something named like an operation (OPERATION_NAMES needs a `(` or `<` after the name)."""
+    return ("(" in code or "<" in code) and OPERATION_NAMES.search(code) is not None
+
+
 # A generated documentation attribute (Rust `#[doc = "..."]`): its text is the schema's description, not an error.
 DOC_ONLY = re.compile(r'^\s*#\[doc\s*=\s*"…?"\s*\]\s*$')
 
@@ -1512,6 +1548,7 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         (a, b) for _, a, b in spans
         if any(JSON_NUMBER_CALL.search(ln.code) and "JsonNumber" in ln.lits for ln in lines[a:b + 1])
     }
+    operations: dict = {}  # own_operation_names, per callable of these lines
     for idx, line in enumerate(lines):
         code = line.code
         if not code.strip():
@@ -1534,17 +1571,18 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if not catalogue and re.search(CODE_COMPARE[lang], code):
             add("ERR-CODE", line, idx)
         # ---- DEFAULT
-        if any(re.search(p, code) for p in DEFAULT[lang]) \
+        if matches_any(tuple(DEFAULT[lang]), code) \
                 and not zero_init_of_plain_member(lang, lines, idx) \
                 and not struct_update_of_zero_safe_class(lang, lines, idx, origin) \
                 and not (lang == "rust" and origin == "emitter" and re.fullmatch(r"[^\n]*Default::default\(\)[^\n]*", code.strip())
                          and not re.search(r"\b(?:let|=)\s*[^=]*\b\d", code)):  # the open-struct bag is the SDK's own member; an emitter's zero is judged in the generated code
             add("DEFAULT", line, idx)
         # ---- VALIDATE
-        if not codec[idx] and not lookup[idx] and any(not probes_native_value(code, m) for p in VALIDATE[lang] for m in re.finditer(p, code)):
+        if not codec[idx] and not lookup[idx] and matches_any(tuple(VALIDATE[lang]), code) \
+                and any(not probes_native_value(code, m) for p in VALIDATE[lang] for m in re.finditer(p, code)):
             add("VALIDATE", line, idx)
         # ---- VARIANT
-        if any(re.search(p, code) for p in VARIANT) or any(VARIANT_TEXT.search(t) for t in line.lits):
+        if matches_any(tuple(VARIANT), code) or any(VARIANT_TEXT.search(t) for t in line.lits):
             add("VARIANT", line, idx)
         # ---- REWRITE
         wide_int_pat = WIDE_INT_CALL.get(lang)
@@ -1552,16 +1590,16 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
             (lang == "typescript" and re.search(r"\b(?:Integer64|WideInteger)\s*:", code))
             or (lang == "go" and any(lit in ("Integer64", "WideInteger") for ln in lines[max(0, idx - 1):idx + 1] for lit in ln.lits))
         )
-        kept_code = own_operation_names(code, lines, idx, spans) if not lookup[idx] else code
+        kept_code = own_operation_names(code, lines, idx, spans, operations) if not lookup[idx] else code
         if not lookup[idx] and (
-            any(re.search(p, kept_code) for p in REWRITE[lang])
+            matches_any(tuple(REWRITE[lang]), kept_code)
             or (STRING_SEARCH_CALL.search(code) and any(NUMBER_LEXEME_LIT.search(t) or ("." in t and ("e" in t or "E" in t)) for t in line.lits))
             or (wide_int_pat is not None and wide_int_pat.search(code) and span_at[idx] not in json_number_spans and not json_number_table_entry)
         ):
             add("REWRITE", line, idx)
         # writing the absent marker into a slot that holds none (`entry(k).or_insert(Json::Null)`) picks between no two sources of data
         writes_null = lang == "rust" and re.search(r"\.or_insert(?:_with)?\(\s*(?:\w+::)*Null\s*\)", code)
-        if not lookup[idx] and not writes_null and (any(re.search(p, code) for p in DEDUPE_REORDER[lang]) or guarded_insert(lang, lines, idx)):
+        if not lookup[idx] and not writes_null and (matches_any(tuple(DEDUPE_REORDER[lang]), code) or guarded_insert(lang, lines, idx)):
             add("REWRITE", line, idx)
         slot = None if lookup[idx] else slot_init_without_proof(lang, lines, idx, span_at[idx], origin)
         if slot is not None:
@@ -1573,15 +1611,15 @@ def line_findings(lang: str, lines: list[Line], origin: str, path: str, offset: 
         if merge is not None:
             out.append(Finding("REWRITE", lang, origin, path, line.no + offset, (merge + code.strip())[:160]))
         # ---- OMIT
-        if not lookup[idx] and any(re.search(p, code) for p in TRUTHY_DROP[lang]) and not complementary_filter(lang, lines, idx, span_at[idx]):
+        if not lookup[idx] and matches_any(tuple(TRUTHY_DROP[lang]), code) and not complementary_filter(lang, lines, idx, span_at[idx]):
             add("OMIT", line, idx)
         # ---- POLICY
         in_wait = bool(CANCELLATION_WAIT_SCOPE.search(scope[idx]))
         in_wait_clamp = in_wait or (span_at[idx] in wait_clamp_spans)
         if in_wait_clamp and WAIT_CLAMP.search(code):
             add("POLICY", line, idx)
-        own = own_operation_names(code, lines, idx, spans)
-        if any(re.search(p, own) for p in POLICY) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
+        own = own_operation_names(code, lines, idx, spans, operations)
+        if matches_any(tuple(POLICY), own) and not (in_wait and WAIT_PRIMITIVE[lang].search(code)):
             add("POLICY", line, idx)
         elif re.search(NAME_CALL_POLICY, own) and not (
                 any(a == idx for _, a, _ in spans)  # a callable begins on this line: this is its declaration
@@ -2044,16 +2082,45 @@ def surface_findings(root: Path = ROOT) -> list[Finding]:
 # ----------------------------------------------------------------------------------------------------------------------
 
 
+_JOBS: list = []
+
+
+def _scan_job(index: int) -> list[Finding]:
+    args, kwargs = _JOBS[index]
+    return line_findings(*args, **kwargs)
+
+
+def each_file(jobs: "list[tuple[tuple, dict]]") -> "list[list[Finding]]":
+    """`line_findings` of every job, in order, on as many processors as there are. The workers are forked, so they read the jobs from
+    this module's memory; where a process cannot fork, the files are read one after another."""
+    import multiprocessing
+
+    _JOBS[:] = jobs
+    try:
+        workers = min(os.cpu_count() or 1, len(jobs))
+        if workers < 2 or "fork" not in multiprocessing.get_all_start_methods():
+            return [_scan_job(i) for i in range(len(jobs))]
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            # the largest sources first, one at a time, so no worker is left with a long tail
+            order = sorted(range(len(jobs)), key=lambda i: -len(jobs[i][0][1]))
+            done = dict(zip(order, pool.map(_scan_job, order, chunksize=1)))
+        return [done[i] for i in range(len(jobs))]
+    finally:
+        _JOBS.clear()
+
+
 def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
     findings: list[Finding] = []
     missing: list[str] = []
+    jobs: list[tuple[tuple, dict]] = []  # the arguments of one line_findings call each: the files are independent of each other
+    emitted: list[tuple[int, int]] = []  # (job, line) of the emitter strings that spell a host member
     plumb: dict[str, list[tuple[str, str, list[Line]]]] = {s: [] for s in sdks}
     for sdk, path in template_files(root):
         if sdk in sdks:
             rel = path.relative_to(root).as_posix()
             text = path.read_text(encoding="utf-8")
             lines = lex(sdk, text)
-            findings += line_findings(sdk, lines, "template", rel, text=text if whole_source("template", rel) else None)
+            jobs.append(((sdk, lines, "template", rel), {"text": text if whole_source("template", rel) else None}))
             plumb[sdk].append(("template", rel, lines))
     for sdk, path in emitter_files(root):
         if sdk in sdks:
@@ -2061,13 +2128,9 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             handler_lines = handler_member_lines(ast.parse(path.read_text(encoding="utf-8")))
             for lineno, text in emitted_strings(path):
                 lines = lex(sdk, text)
-                found = line_findings(sdk, lines, "emitter", rel, offset=lineno - 1)
-                # the Agent emitter writes each runtime-described host member's empty initialiser (see
-                # HANDLER_CONTAINER_DEFAULT): the container of the user's own callbacks starts empty in every SDK. Only the string
-                # that spells one such member (handler_member_lines) is read this way; every other string of that emitter is checked.
                 if lineno in handler_lines:
-                    found = [f for f in found if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
-                findings += found
+                    emitted.append((len(jobs), lineno))
+                jobs.append(((sdk, lines, "emitter", rel), {"offset": lineno - 1}))
                 plumb[sdk].append(("emitter", rel, [Line(l.no + lineno - 1, l.code, l.lits, l.comment) for l in lines]))
     for sdk in sdks:
         # fail closed: a gate that found no template, no emitter or no generated source of a language checked nothing of it
@@ -2081,7 +2144,7 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             rel = path.relative_to(root).as_posix()
             text = path.read_text(encoding="utf-8", errors="replace")
             lines = lex(sdk, text)
-            findings += line_findings(sdk, lines, "generated", rel, text=text if whole_source("generated", rel) else None)
+            jobs.append(((sdk, lines, "generated", rel), {"text": text if whole_source("generated", rel) else None}))
             plumb[sdk].append(("generated", rel, lines))
     for sdk in sdks:
         for path in generated_test_files(sdk, root):
@@ -2089,7 +2152,14 @@ def scan_tree(root: Path = ROOT, sdks=SDKS) -> tuple[list[Finding], list[str]]:
             if test_program(sdk, path.relative_to(root / SDK_ROOTS[sdk])):
                 continue  # a generated TEST program asserts codes, texts and types by design: it is not SDK logic, so none of the rules apply
             text = path.read_text(encoding="utf-8", errors="replace")
-            findings += line_findings(sdk, lex(sdk, text), "generated", rel, text=text if whole_source("generated", rel) else None)
+            jobs.append(((sdk, lex(sdk, text), "generated", rel), {"text": text if whole_source("generated", rel) else None}))
+    scanned = each_file(jobs)
+    # the Agent emitter writes each runtime-described host member's empty initialiser (see HANDLER_CONTAINER_DEFAULT): the container of
+    # the user's own callbacks starts empty in every SDK. Only the string that spells one such member (handler_member_lines) is read
+    # this way; every other string of that emitter is checked.
+    for job, _ in emitted:
+        scanned[job] = [f for f in scanned[job] if not (f.rule == "DEFAULT" and re.search(r"default_factory=(?:list|dict)\)|=\s*(?:\[\]|\{\}|new\b)", f.text))]
+    findings += [f for found in scanned for f in found]
     findings += plumbing_findings(plumb)
     findings += [f for f in surface_findings(root) if f.sdk in sdks or "," in f.sdk]
     return findings, missing
