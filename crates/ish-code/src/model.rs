@@ -15,7 +15,7 @@ pub fn build_model(settings: &RunSettings) -> Arc<dyn ModelBackend> {
         // Passed as given: no `openai:`/`anthropic:`/`gemini:` prefix is stripped here.
         settings.model.clone(),
         settings.base_url.clone(),
-        settings.api_key.clone(),
+        settings.api_key.to_string(),
         SENT_TEMPERATURE,
     )
     .with_reasoning_effort(settings.effort.clone())

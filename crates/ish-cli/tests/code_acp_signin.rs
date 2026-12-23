@@ -1,0 +1,562 @@
+//! Sign-in and model choice of `ish code`, driving the built `ish` binary: `serve-acp` over its
+//! stdin and stdout with a scripted client and the stub model, and `login`, `status` and `logout`.
+//! Every message of both directions is checked against the vendored ACP schema. Keys go to the
+//! file store (`ISH_CREDENTIAL_STORE=file`), never to the system's.
+
+mod support;
+
+use ish_data_plane::acp::schema::{Direction, Validator};
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+use support::*;
+
+const KEY: &str = "stored-test-key-3f9c1a7e5b2d";
+
+/// `ish code <command>` with the flags every invocation of one test shares. No key variable.
+fn ish_code(dir: &Scratch, stub: &Stub, command: &str) -> Command {
+    std::fs::create_dir_all(dir.path("ws")).unwrap();
+    let mut cmd = ish(&dir.path("home"));
+    cmd.env_remove("STUB_KEY")
+        .env("ISH_CREDENTIAL_STORE", "file")
+        .args(["code", command, "--workspace"])
+        .arg(dir.path("ws"))
+        .arg("--config-dir")
+        .arg(dir.path("config"))
+        .arg("--db")
+        .arg(dir.path("sessions.db"))
+        .args(["--model", "stub-model", "--base-url", &stub.base_url])
+        .args(["--api-key-env", "STUB_KEY"]);
+    cmd
+}
+
+fn fed(mut cmd: Command, input: &str) -> Output {
+    let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn text(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+struct Server {
+    child: std::process::Child,
+    stdin: Option<std::process::ChildStdin>,
+    lines: std::sync::mpsc::Receiver<String>,
+    validator: Validator,
+    next_id: i64,
+    /// Every line of stdout.
+    seen: Vec<Value>,
+}
+
+impl Server {
+    fn start(mut cmd: Command) -> Server {
+        let mut child = cmd.stdin(Stdio::piped()).spawn().unwrap();
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Server {
+            child,
+            stdin,
+            lines,
+            validator: Validator::new(),
+            next_id: 1,
+            seen: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, value: Value) {
+        self.validator
+            .validate(Direction::ClientToAgent, &value)
+            .unwrap_or_else(|e| panic!("{e}: {value}"));
+        let stdin = self.stdin.as_mut().unwrap();
+        writeln!(stdin, "{value}").unwrap();
+        stdin.flush().unwrap();
+    }
+
+    fn read(&mut self) -> Value {
+        let line = self
+            .lines
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the server answers in time");
+        let value: Value = serde_json::from_str(&line).unwrap();
+        self.validator
+            .validate(Direction::AgentToClient, &value)
+            .unwrap_or_else(|e| panic!("{e}: {value}"));
+        self.seen.push(value.clone());
+        value
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let message = self.read();
+            if message["method"] == "session/request_permission" {
+                self.send(json!({"jsonrpc": "2.0", "id": message["id"],
+                    "result": {"outcome": {"outcome": "selected", "optionId": "allow_once"}}}));
+            } else if message.get("id") == Some(&json!(id)) && message.get("method").is_none() {
+                return message;
+            }
+        }
+    }
+
+    fn ok(&mut self, method: &str, params: Value) -> Value {
+        let response = self.request(method, params);
+        assert!(response.get("error").is_none(), "{method}: {response}");
+        response["result"].clone()
+    }
+
+    fn initialize(&mut self, terminal: bool) -> Value {
+        self.ok(
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {"auth": {"terminal": terminal}}}),
+        )
+    }
+
+    fn new_session(&mut self, dir: &Scratch) -> Value {
+        self.ok(
+            "session/new",
+            json!({"cwd": dir.path("ws"), "mcpServers": []}),
+        )
+    }
+
+    fn prompt(&mut self, session: &Value, words: &str) -> Value {
+        self.ok(
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": words}]}),
+        )
+    }
+
+    /// The `auth/status_update` states sent so far.
+    fn updates(&self) -> Vec<String> {
+        self.seen
+            .iter()
+            .filter(|m| m["method"] == "auth/status_update")
+            .map(|m| m["params"]["state"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Closes stdin, waits for the exit, and returns everything written to stdout and stderr.
+    fn finish(mut self) -> String {
+        drop(self.stdin.take());
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the server stays");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut self.child.stderr.take().unwrap(), &mut out).unwrap();
+        for message in &self.seen {
+            out.push_str(&message.to_string());
+        }
+        out
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn option<'a>(result: &'a Value, id: &str) -> &'a Value {
+    result["configOptions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == id)
+        .unwrap_or_else(|| panic!("no option {id}: {result}"))
+}
+
+fn values(option: &Value) -> Vec<&str> {
+    option["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["value"].as_str().unwrap())
+        .collect()
+}
+
+fn files(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        if entry.file_type().unwrap().is_dir() {
+            files(&entry.path(), found);
+        } else {
+            found.push(entry.path());
+        }
+    }
+}
+
+fn holds(bytes: &[u8], needle: &str) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn a_login_made_while_serving_signs_the_server_in_and_logout_signs_it_out() {
+    let dir = Scratch::new("signin");
+    let stub = Stub::start(vec![
+        // the shell's environment, to look for the key in it
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": "env"}),
+        },
+        Reply::Text("done".into()),
+        // the headless run below
+        Reply::Tool {
+            name: "bash".into(),
+            args: json!({"command": "env"}),
+        },
+        Reply::Text("done".into()),
+    ]);
+    let mut command = ish_code(&dir, &stub, "serve-acp");
+    // a variable that holds the stored key under another name: its value must not reach a child
+    command
+        .env("A_COPY", KEY)
+        .arg("--isolated=force")
+        .arg("--log-dir")
+        .arg(dir.path("logs"));
+    let mut server = Server::start(command);
+
+    let init = server.initialize(true);
+    assert_eq!(
+        init["agentCapabilities"]["auth"],
+        json!({"status": {}, "logout": {}})
+    );
+    let terminal = &init["authMethods"][0];
+    assert_eq!(terminal["type"], "terminal");
+    assert_eq!(terminal["args"], json!(["--login"]));
+    let variable = init["authMethods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "env_var:STUB_KEY")
+        .unwrap();
+    assert_eq!(variable.get("type"), None);
+    assert_eq!(
+        server.ok("auth/status", json!({}))["state"],
+        "unauthenticated"
+    );
+    // a session opens without a key; its turn does not
+    let session = server.new_session(&dir)["sessionId"].clone();
+    let refused = server.request(
+        "session/prompt",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}),
+    );
+    assert_eq!(refused["error"]["code"], -32000, "{refused}");
+    assert!(
+        refused["error"].to_string().contains("ish code login"),
+        "{refused}"
+    );
+
+    // what the client runs for the terminal method: the server's own command line, then `args`
+    let mut login = ish_code(&dir, &stub, "serve-acp");
+    login.arg("--isolated=force").args(
+        terminal["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap()),
+    );
+    let login = fed(login, &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    assert!(
+        text(&login).contains("only you can read"),
+        "{}",
+        text(&login)
+    );
+    assert!(!text(&login).contains(KEY), "{}", text(&login));
+    let stored = dir.path("config").join("credentials.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&stored).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // no restart: the same server now finds the key
+    server.ok("authenticate", json!({"methodId": terminal["id"]}));
+    let status = server.ok("auth/status", json!({}));
+    assert_eq!(status["state"], "authenticated", "{status}");
+    assert_eq!(status["accounts"][0]["active"], true);
+    assert_eq!(server.updates(), ["authenticated"]);
+    assert_eq!(server.prompt(&session, "go")["stopReason"], "end_turn");
+    let requests = stub.requests();
+    assert_eq!(requests.len(), 2);
+    for request in &requests {
+        assert!(
+            request
+                .headers
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("authorization")
+                    && value == &format!("Bearer {KEY}")),
+            "the stored key is sent to the provider"
+        );
+        assert!(!request.body.to_string().contains(KEY), "{}", request.body);
+    }
+    let shell = requests[1].body.to_string();
+    assert!(shell.contains("HOME="), "the shell ran: {shell}");
+    assert!(!shell.contains("A_COPY"), "{shell}");
+
+    // a headless run with the stored key, which writes a trajectory
+    let mut run = ish_code(&dir, &stub, "run");
+    run.env("A_COPY", KEY)
+        .arg("--isolated=force")
+        .arg("--trajectory")
+        .arg(dir.path("trajectory.json"))
+        .arg("--log-dir")
+        .arg(dir.path("run-logs"))
+        .args(["--output-format", "json", "go"]);
+    let run = run.output().unwrap();
+    assert!(run.status.success(), "{}", text(&run));
+    assert!(!text(&run).contains(KEY), "{}", text(&run));
+    assert_eq!(stub.requests().len(), 4);
+    assert!(!stub.requests()[3].body.to_string().contains(KEY));
+
+    server.ok("logout", json!({}));
+    assert!(!stored.exists());
+    assert_eq!(
+        server.ok("auth/status", json!({}))["state"],
+        "unauthenticated"
+    );
+    assert_eq!(server.updates(), ["authenticated", "unauthenticated"]);
+    let refused = server.request("authenticate", json!({"methodId": "env_var:STUB_KEY"}));
+    assert_eq!(refused["error"]["code"], -32000, "{refused}");
+
+    let output = server.finish();
+    assert!(!output.contains(KEY), "{output}");
+    let mut found = Vec::new();
+    files(&dir.0, &mut found);
+    assert!(
+        found.iter().any(|f| f.ends_with("sessions.db")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|f| f.ends_with("trajectory.json")),
+        "{found:?}"
+    );
+    for file in found {
+        assert!(
+            !holds(&std::fs::read(&file).unwrap(), KEY),
+            "the key is in {}",
+            file.display()
+        );
+    }
+}
+
+#[test]
+fn a_client_without_terminal_sign_in_is_not_offered_it() {
+    let dir = Scratch::new("signin-none");
+    let stub = Stub::start(vec![]);
+    let mut server = Server::start(ish_code(&dir, &stub, "serve-acp"));
+    let init = server.initialize(false);
+    let methods = init["authMethods"].as_array().unwrap();
+    assert!(methods.iter().all(|m| m.get("type").is_none()), "{init}");
+    assert!(
+        methods.iter().any(|m| m["id"] == "env_var:STUB_KEY"),
+        "{init}"
+    );
+    // status and logout do not depend on the client running a terminal
+    server.ok("logout", json!({}));
+    server.finish();
+}
+
+#[test]
+fn status_and_logout_say_where_the_key_is_and_a_variable_wins() {
+    let dir = Scratch::new("signin-cli");
+    let stub = Stub::start(vec![]);
+    let run = |command: &str| ish_code(&dir, &stub, command).output().unwrap();
+
+    let before = run("status");
+    assert!(text(&before).contains("API key: none"), "{}", text(&before));
+    let login = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    let stored = text(&run("status"));
+    assert!(stored.contains("credentials.json"), "{stored}");
+    assert!(!stored.contains(KEY), "{stored}");
+
+    let both = ish_code(&dir, &stub, "status")
+        .env("STUB_KEY", "from-the-variable-000000")
+        .output()
+        .unwrap();
+    let both = text(&both);
+    assert!(both.contains("API key: the variable STUB_KEY"), "{both}");
+    assert!(both.contains("Not used: a key stored"), "{both}");
+    assert!(!both.contains("from-the-variable"), "{both}");
+
+    let out = run("logout");
+    assert!(text(&out).contains("Removed the key"), "{}", text(&out));
+    assert!(!dir.path("config").join("credentials.json").exists());
+    assert!(text(&run("logout")).contains("No key"));
+
+    // a key pasted where the provider is asked for is not repeated
+    let pasted = fed(ish_code(&dir, &stub, "login"), &format!("{KEY}\n"));
+    assert!(!pasted.status.success());
+    assert!(!text(&pasted).contains(KEY), "{}", text(&pasted));
+}
+
+#[test]
+fn login_with_check_stores_a_key_only_when_the_provider_takes_it() {
+    let dir = Scratch::new("signin-check");
+    // a provider that repeats the key in its error
+    let stub = Stub::start(vec![
+        Reply::Status(401, format!("bad key {KEY}")),
+        Reply::Text("OK".into()),
+    ]);
+    let login = |input: &str| {
+        let mut command = ish_code(&dir, &stub, "login");
+        command.arg("--check");
+        fed(command, input)
+    };
+    let stored = dir.path("config").join("credentials.json");
+
+    let refused = login(&format!("\n{KEY}\n"));
+    assert!(!refused.status.success());
+    assert!(text(&refused).contains("not stored"), "{}", text(&refused));
+    assert!(!text(&refused).contains(KEY), "{}", text(&refused));
+    assert!(!stored.exists());
+
+    // another provider's key is not sent to the configured endpoint
+    let other = login(&format!("anthropic\n{KEY}\n"));
+    assert!(!other.status.success(), "{}", text(&other));
+    assert_eq!(stub.requests().len(), 1);
+
+    let taken = login(&format!("\n{KEY}\n"));
+    assert!(taken.status.success(), "{}", text(&taken));
+    assert!(stored.exists());
+    assert_eq!(stub.requests().len(), 2);
+
+    // without --check nothing is called
+    let plain = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(plain.status.success(), "{}", text(&plain));
+    assert_eq!(stub.requests().len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_file_others_can_read_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Scratch::new("signin-mode");
+    let stub = Stub::start(vec![]);
+    let login = fed(ish_code(&dir, &stub, "login"), &format!("\n{KEY}\n"));
+    assert!(login.status.success(), "{}", text(&login));
+    let stored = dir.path("config").join("credentials.json");
+    std::fs::set_permissions(&stored, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    let status = text(&ish_code(&dir, &stub, "status").output().unwrap());
+    assert!(status.contains("chmod 600"), "{status}");
+    assert!(!status.contains(KEY), "{status}");
+    let mut server = Server::start(ish_code(&dir, &stub, "serve-acp"));
+    server.initialize(false);
+    assert_eq!(
+        server.ok("auth/status", json!({}))["state"],
+        "unauthenticated"
+    );
+    let session = server.new_session(&dir)["sessionId"].clone();
+    let refused = server.request(
+        "session/prompt",
+        json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}),
+    );
+    assert!(
+        refused["error"].to_string().contains("chmod 600"),
+        "{refused}"
+    );
+    assert!(!server.finish().contains(KEY));
+    assert!(stub.requests().is_empty());
+}
+
+#[test]
+fn a_session_takes_another_model_from_the_next_turn_and_keeps_it_on_load() {
+    let dir = Scratch::new("model-choice");
+    let stub = Stub::start(vec![
+        Reply::Text("one".into()),
+        Reply::Text("two".into()),
+        Reply::Text("three".into()),
+        Reply::Text("four".into()),
+    ]);
+    let serve = |models: &[&str]| {
+        let mut command = ish_code(&dir, &stub, "serve-acp");
+        command.env("STUB_KEY", "stub-secret").args(models);
+        command
+    };
+    let mut server = Server::start(serve(&["--models", "second", "--models", "third,second"]));
+    server.initialize(false);
+    let first = server.new_session(&dir);
+    let other = server.new_session(&dir)["sessionId"].clone();
+    let model = option(&first, "model");
+    assert_eq!(model["category"], "model");
+    assert_eq!(model["currentValue"], "stub-model");
+    assert_eq!(values(model), ["stub-model", "second", "third"]);
+    assert_eq!(option(&first, "effort")["category"], "thought_level");
+    let session = first["sessionId"].clone();
+    server.prompt(&session, "a");
+
+    let set = server.ok(
+        "session/set_config_option",
+        json!({"sessionId": session, "configId": "model", "value": "second"}),
+    );
+    assert_eq!(option(&set, "model")["currentValue"], "second");
+    let unknown = server.request(
+        "session/set_config_option",
+        json!({"sessionId": session, "configId": "model", "value": "not-listed"}),
+    );
+    assert!(unknown.get("error").is_some(), "{unknown}");
+    server.prompt(&session, "b");
+    // the other session keeps its own model
+    server.prompt(&other, "c");
+    server.finish();
+
+    // after a restart the session has its model again
+    let mut server = Server::start(serve(&["--models", "second,third"]));
+    server.initialize(false);
+    let loaded = server.ok(
+        "session/load",
+        json!({"sessionId": session, "cwd": dir.path("ws"), "mcpServers": []}),
+    );
+    let model = option(&loaded, "model");
+    assert_eq!(model["currentValue"], "second");
+    server.prompt(&session, "d");
+    server.finish();
+
+    // a model the settings no longer name is not used
+    let mut server = Server::start(serve(&[]));
+    server.initialize(false);
+    let loaded = server.ok(
+        "session/load",
+        json!({"sessionId": session, "cwd": dir.path("ws"), "mcpServers": []}),
+    );
+    assert_eq!(option(&loaded, "model")["currentValue"], "stub-model");
+    assert_eq!(values(option(&loaded, "model")), ["stub-model"]);
+    server.finish();
+
+    let asked: Vec<Value> = stub
+        .requests()
+        .iter()
+        .map(|r| r.body["model"].clone())
+        .collect();
+    assert_eq!(asked, ["stub-model", "second", "stub-model", "second"]);
+    // the history went along
+    assert!(stub.requests()[1].body.to_string().contains("one"));
+}

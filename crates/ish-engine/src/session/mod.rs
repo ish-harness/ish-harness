@@ -22,8 +22,8 @@ pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 pub(crate) use process_jobs::ProcessJobs;
 pub use prune::PrunePolicy;
 pub use store::{
-    default_store_path, ClientSet, JobRecord, SessionOwner, SessionState, SessionStore,
-    SessionSummary,
+    default_store_path, default_store_path_in, ClientSet, JobRecord, SessionOwner, SessionState,
+    SessionStore, SessionSummary,
 };
 pub use supervised_jobs::SupervisedJobs;
 pub use turn::{current_scope, forward_child_event, SessionScope};

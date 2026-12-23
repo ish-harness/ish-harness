@@ -14,6 +14,7 @@
 //!   prompt waiting for it;
 //! * the client's `fs` / `terminal` capabilities are used only when `initialize` advertised them.
 
+mod auth;
 mod client;
 mod link;
 mod pump;
@@ -22,6 +23,7 @@ pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
+pub use auth::{SignIn, TerminalAuth};
 pub use client::{AcpClientBackend, ANSWER_WAIT};
 pub use link::{Link, MAX_QUEUED_BYTES};
 
@@ -49,7 +51,7 @@ pub type EnvLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 #[derive(Clone)]
 pub struct AcpServerConfig {
     pub host: SessionHost,
-    /// The credential variables the provider reads, plus `ish code --api-key-env`: one `env_var`
+    /// The credential variables the provider reads, plus `ish code --api-key-env`: one `env_var:`
     /// auth method each.
     pub auth_env_names: Vec<String>,
     pub env_lookup: EnvLookup,
@@ -63,6 +65,8 @@ pub struct AcpServerConfig {
     pub stall_limit: Duration,
     /// How long the client has to answer `terminal/kill` and `terminal/output`.
     pub answer_wait: Duration,
+    /// The program's own sign-in, when it has one.
+    pub sign_in: Option<Arc<dyn SignIn>>,
 }
 
 /// The default of [`AcpServerConfig::max_message_bytes`]: room for the largest file the `edit`
@@ -84,6 +88,7 @@ impl AcpServerConfig {
             answer_wait: ANSWER_WAIT,
             max_queued_bytes: MAX_QUEUED_BYTES,
             stall_limit: STALL_LIMIT,
+            sign_in: None,
         };
         config.add_auth_env_names(names);
         config
@@ -403,6 +408,9 @@ const LIST_PAGE: usize = 100;
 type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionCtx>>>>;
 
 pub(crate) struct Server {
+    sign_in: Option<Arc<dyn SignIn>>,
+    /// The sign-in status the client was last told.
+    auth_reported: Mutex<Option<Value>>,
     host: SessionHost,
     auth_env_names: Vec<String>,
     env_lookup: EnvLookup,
@@ -514,6 +522,8 @@ impl Server {
             auth_env_names: config.auth_env_names,
             env_lookup: config.env_lookup,
             link,
+            sign_in: config.sign_in,
+            auth_reported: Mutex::new(None),
             answer_wait: config.answer_wait,
             caps: Mutex::new(ClientCaps::default()),
             initialized: AtomicBool::new(false),
@@ -567,7 +577,17 @@ impl Server {
         }
         match name.as_str() {
             method::INITIALIZE => self.answer(&id, self.initialize(&params)),
-            method::AUTHENTICATE => self.answer(&id, self.authenticate(&params)),
+            method::AUTHENTICATE => {
+                self.answer(&id, self.authenticate(&params));
+                self.report_auth();
+            }
+            method::AUTH_STATUS if self.sign_in.is_some() => {
+                self.answer(&id, self.auth_status(&params))
+            }
+            method::LOGOUT if self.sign_in.is_some() => {
+                self.answer(&id, self.logout(&params));
+                self.report_auth();
+            }
             method::SESSION_SET_MODE => self.answer(&id, self.set_mode(&params)),
             method::SESSION_SET_CONFIG_OPTION => self.answer(&id, self.set_config_option(&params)),
             method::SESSION_PROMPT => self.prompt(id, params),
@@ -577,6 +597,7 @@ impl Server {
                 tokio::spawn(async move {
                     let result = server.session_new(&params).await;
                     server.answer(&id, result);
+                    server.report_auth();
                 });
             }
             method::SESSION_LOAD => {
@@ -648,16 +669,39 @@ impl Server {
         self.initialized.store(true, Ordering::SeqCst);
         let (name, version) = self.host.factory().agent_info();
         // whatever version the client asks for, ish speaks protocol version 1
+        // only a client that says it can run one is offered a terminal sign-in
+        let terminal = self
+            .sign_in
+            .as_ref()
+            .filter(|_| flag("/auth/terminal"))
+            .map(|sign_in| sign_in.terminal());
+        *self.auth_reported.lock() = self.sign_in.as_ref().map(|sign_in| sign_in.status());
         Ok(mapping::initialize_result(
             &name,
             &version,
             &self.auth_env_names,
+            terminal.as_ref(),
+            self.sign_in.is_some(),
         ))
     }
 
     fn authenticate(&self, params: &Value) -> Result<Value, RpcError> {
         require_object(params)?;
         let method_id = string_param(params, "methodId")?;
+        if let Some(sign_in) = &self.sign_in {
+            // a client may name the terminal sign-in once it has run it
+            if sign_in.terminal().id == method_id {
+                return if sign_in.signed_in() {
+                    Ok(json!({}))
+                } else {
+                    Err(rpc(UiError::new(
+                        UiErrorCode::AuthRequired,
+                        "authentication required: the sign-in stored no key",
+                    )
+                    .with_details(json!({"variables": self.auth_env_names}))))
+                };
+            }
+        }
         if self.auth_env_names.is_empty() {
             return Ok(json!({}));
         }
@@ -670,7 +714,11 @@ impl Server {
                 "unknown authentication method '{method_id}'"
             )));
         };
-        let set = (self.env_lookup)(name).is_some_and(|value| !value.is_empty());
+        let set = (self.env_lookup)(name).is_some_and(|value| !value.is_empty())
+            || self
+                .sign_in
+                .as_ref()
+                .is_some_and(|sign_in| sign_in.signed_in());
         if set {
             Ok(json!({}))
         } else {
@@ -679,6 +727,38 @@ impl Server {
                 format!("authentication required: set the environment variable {name}"),
             )
             .with_details(json!({"variables": self.auth_env_names}))))
+        }
+    }
+
+    fn auth_status(&self, params: &Value) -> Result<Value, RpcError> {
+        require_object(params)?;
+        Ok(self.sign_in.as_ref().map_or(Value::Null, |s| s.status()))
+    }
+
+    fn logout(&self, params: &Value) -> Result<Value, RpcError> {
+        require_object(params)?;
+        if let Some(sign_in) = &self.sign_in {
+            sign_in
+                .logout()
+                .map_err(|message| RpcError::new(jsonrpc::INTERNAL_ERROR, message))?;
+        }
+        Ok(json!({}))
+    }
+
+    /// Sends `auth/status_update` when the sign-in's status is no longer what the client was
+    /// told (it signed in or out in a terminal meanwhile, say).
+    fn report_auth(&self) {
+        let Some(sign_in) = &self.sign_in else {
+            return;
+        };
+        if !self.initialized.load(Ordering::SeqCst) {
+            return;
+        }
+        let now = sign_in.status();
+        let mut reported = self.auth_reported.lock();
+        if reported.as_ref() != Some(&now) {
+            self.link.notify(method::AUTH_STATUS_UPDATE, now.clone());
+            *reported = Some(now);
         }
     }
 
@@ -949,6 +1029,7 @@ impl Server {
         }
         let server = self.clone();
         tokio::spawn(async move {
+            server.report_auth();
             let started = server
                 .start_prompt(&params, parts, starting.cancel.clone())
                 .await;

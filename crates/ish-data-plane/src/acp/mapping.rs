@@ -1090,6 +1090,7 @@ pub fn modes_state(current: Mode) -> Value {
 pub fn config_options_acp(options: &[ConfigOption]) -> Value {
     let mut out = Vec::new();
     for option in options {
+        let listed = out.len();
         match option.value_type.as_str() {
             "enum" => out.push(json!({
                 "id": option.key,
@@ -1111,29 +1112,63 @@ pub fn config_options_acp(options: &[ConfigOption]) -> Value {
             })),
             _ => {}
         }
+        // the category a client places the option by
+        let category = match option.key.as_str() {
+            "model" => "model",
+            "effort" => "thought_level",
+            _ => continue,
+        };
+        if let Some(added) = out.get_mut(listed) {
+            added["category"] = json!(category);
+        }
     }
     Value::Array(out)
 }
 
-/// `initialize` result. `auth_env_names` lists one `env_var` method per credential variable.
+/// A `terminal` auth method: the client runs the agent's own command line with `args` appended,
+/// in a terminal the person types into.
+#[derive(Clone, Debug)]
+pub struct TerminalAuth {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub args: Vec<String>,
+}
+
+/// `initialize` result. `auth_env_names` lists one method per credential variable (id
+/// `env_var:NAME`, the protocol's `agent` kind: `authenticate` checks that the variable is set),
+/// after `terminal` (given only for a client that runs terminal sign-ins). `account` advertises
+/// `auth/status` and `logout`.
 pub fn initialize_result(
     agent_name: &str,
     agent_version: &str,
     auth_env_names: &[String],
+    terminal: Option<&TerminalAuth>,
+    account: bool,
 ) -> Value {
-    let auth_methods: Vec<Value> = auth_env_names
-        .iter()
-        .map(|name| {
+    let mut auth_methods: Vec<Value> = terminal
+        .map(|auth| {
             json!({
-                "id": format!("env_var:{name}"),
-                "name": format!("Set {name}"),
-                "description": format!("Set the {name} environment variable for the agent process."),
-                "type": "env_var",
-                "vars": [{"name": name, "label": name, "secret": true}],
+                "id": auth.id,
+                "name": auth.name,
+                "description": auth.description,
+                "type": "terminal",
+                "args": auth.args,
+                "env": {},
             })
         })
+        .into_iter()
         .collect();
-    json!({
+    let env_methods = auth_env_names.iter().map(|name| {
+        json!({
+            "id": format!("env_var:{name}"),
+            "name": format!("Set {name}"),
+            "description": format!("Set the {name} environment variable for the agent process."),
+            "_meta": {"ish": {"env": [name]}},
+        })
+    });
+    auth_methods.extend(env_methods);
+    let mut result = json!({
         "protocolVersion": super::PROTOCOL_VERSION,
         "agentCapabilities": {
             "loadSession": true,
@@ -1143,7 +1178,11 @@ pub fn initialize_result(
         },
         "authMethods": auth_methods,
         "agentInfo": {"name": agent_name, "title": agent_name, "version": agent_version},
-    })
+    });
+    if account {
+        result["agentCapabilities"]["auth"] = json!({"status": {}, "logout": {}});
+    }
+    result
 }
 
 #[cfg(test)]

@@ -28,6 +28,10 @@ pub struct Options {
     pub db: Option<String>,
     pub flags: RawFlags,
     pub format: String,
+    /// `serve-acp --login`: the client runs the server's command line this way to sign in.
+    pub login: bool,
+    /// `--check`: try the key with one model call before `login` stores it.
+    pub check: bool,
 }
 
 /// Splits `--flag=value` into the flag and its value.
@@ -67,6 +71,8 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         db: None,
         flags: RawFlags::default(),
         format: "json".into(),
+        login: false,
+        check: false,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = split_flag(&arg);
@@ -85,6 +91,9 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             "--api-key-env" => out.flags.api_key_env = Some(value("--api-key-env")?),
             "--provider-api" => out.flags.provider_api = Some(value("--provider-api")?),
             "--effort" => out.flags.effort = Some(value("--effort")?),
+            "--models" => out.flags.models.push(value("--models")?),
+            "--login" => out.login = true,
+            "--check" => out.check = true,
             "--context-window" => out.flags.context_window = Some(value("--context-window")?),
             "--max-output-tokens" => {
                 out.flags.max_output_tokens = Some(value("--max-output-tokens")?)
@@ -175,12 +184,28 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
             Some(_) => {}
         }
     }
+    if out.login && out.command != "serve-acp" {
+        return Err("--login is only supported by serve-acp".into());
+    }
+    if out.check && !(out.command == "login" || out.login) {
+        return Err("--check is only supported by login".into());
+    }
     out.prompt = prompt;
     Ok(out)
 }
 
 /// The subcommands of `ish code` (`code` is the interactive session, the default).
-const COMMANDS: &[&str] = &["code", "run", "settings", "eval", "serve-acp", "serve-mcp"];
+const COMMANDS: &[&str] = &[
+    "code",
+    "run",
+    "settings",
+    "eval",
+    "serve-acp",
+    "serve-mcp",
+    "login",
+    "logout",
+    "status",
+];
 
 /// Agent options of an invocation (the `coding` preset plus the opt-in toggles).
 pub fn agent_options(options: &Options, settings: &RunSettings) -> CodingAgentOptions {
@@ -563,12 +588,22 @@ async fn interactive(
     agent: &CodingAgent,
     workspace: &Path,
     model_name: &str,
+    key_source: &str,
     mode: &str,
     input: impl BufRead + Send + 'static,
 ) -> Result<bool, String> {
     let interrupts = Interrupts::default();
     let watcher = spawn_interrupt_watcher(interrupts.clone());
-    let result = interactive_loop(agent, workspace, model_name, mode, input, &interrupts).await;
+    let result = interactive_loop(
+        agent,
+        workspace,
+        model_name,
+        key_source,
+        mode,
+        input,
+        &interrupts,
+    )
+    .await;
     watcher.abort();
     interrupts.drop_checkpoint();
     result
@@ -578,6 +613,7 @@ pub(crate) async fn interactive_loop(
     agent: &CodingAgent,
     workspace: &Path,
     model_name: &str,
+    key_source: &str,
     mode: &str,
     input: impl BufRead + Send + 'static,
     interrupts: &Interrupts,
@@ -610,7 +646,7 @@ pub(crate) async fn interactive_loop(
                 "/help /status /clear /compact /undo /model /context /skills /plan /history /exit"
             ),
             "/status" => println!(
-                "Workspace: {}\nMessages: {}",
+                "Workspace: {}\nMessages: {}\nAPI key: {key_source}",
                 workspace.display(),
                 history.len()
             ),
@@ -904,6 +940,8 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         }
         "run" => return headless::run(options).await,
         "settings" => return headless::print_settings(&options),
+        "login" | "logout" | "status" => return crate::login::run(&options).await,
+        "serve-acp" if options.login => return crate::login::run(&options).await,
         "serve-acp" => {
             return match crate::acp::serve_stdio(&options).await {
                 Ok(()) => 0,
@@ -931,6 +969,10 @@ pub async fn run_with_model(
     let result = async {
         let (agent, settings) = make_agent(&options, model, env)?;
         let model_name = settings.model.clone();
+        let key_source = settings
+            .key_source
+            .as_ref()
+            .map_or_else(|| "none".into(), ToString::to_string);
         match options.command.as_str() {
             "eval" => eval_jsonl(
                 &agent,
@@ -945,6 +987,7 @@ pub async fn run_with_model(
                 &agent,
                 &options.workspace,
                 &model_name,
+                &key_source,
                 &options.mode,
                 input,
             )
@@ -971,6 +1014,11 @@ pub async fn run_with_model(
 }
 
 pub const HELP: &str = "ish code [code] | run <prompt> | run --task-file <path|-> | settings | eval <jsonl> | serve-acp | serve-mcp
+                 login [--check] | logout | status
+
+Sign-in: `ish code login` asks for the provider and its key and stores it (macOS Keychain, Windows Credential Manager,
+  else a file only you can read); `logout` removes it; `status` says where the key comes from. A variable wins over a
+  stored key. `serve-acp ... --login` is the same login, as ACP clients start it.
 
 Headless task run (no prompts, all tools auto-run, task text passed as written):
   ish code run --task-file TASK.md --workspace DIR --model MODEL --output-format json
@@ -983,6 +1031,7 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --api-key-env NAME            ISH_API_KEY_ENV (the name of the variable holding the key)
   --provider-api API            ISH_PROVIDER_API: chat-completions, responses, anthropic, gemini
   --effort VALUE                ISH_EFFORT
+  --models ID[,ID]              ISH_MODELS (more models a session can be switched to; repeatable)
   --context-window N            ISH_CONTEXT_WINDOW
   --max-output-tokens N         ISH_MAX_OUTPUT_TOKENS
   --images on|off               ISH_IMAGES
@@ -1219,6 +1268,7 @@ mod tests {
                 &agent,
                 &folder.0,
                 "m",
+                "none",
                 "readonly",
                 io::BufReader::new(Silent(held)),
                 &interrupts,
@@ -1301,9 +1351,17 @@ mod tests {
         };
         let workspace = folder.0.clone();
         let input = io::Cursor::new(b"first\nsecond\n".to_vec());
-        interactive_loop(&agent, &workspace, "m", "readonly", input, &interrupts)
-            .await
-            .unwrap();
+        interactive_loop(
+            &agent,
+            &workspace,
+            "m",
+            "none",
+            "readonly",
+            input,
+            &interrupts,
+        )
+        .await
+        .unwrap();
         // It cancelled the turn; it did not end the session.
         assert_eq!(pressed.join().unwrap(), Pressed::Cancelled);
         // The session took the next prompt, with a conversation a provider accepts: every tool
@@ -1388,7 +1446,7 @@ mod tests {
         let input = io::Cursor::new(b"first\nsecond\n/exit\n".to_vec());
         let interrupts = Interrupts::default();
         let workspace = folder.0.clone();
-        interactive_loop(&agent, &workspace, "m", "auto", input, &interrupts)
+        interactive_loop(&agent, &workspace, "m", "none", "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(model.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
@@ -1501,7 +1559,7 @@ mod tests {
         let agent = create_coding_agent(model, &root, CodingAgentOptions::default()).unwrap();
         let interrupts = Interrupts::default();
         let input = io::Cursor::new(b"first\nsecond\n/undo\n".to_vec());
-        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
+        interactive_loop(&agent, &root, "m", "none", "auto", input, &interrupts)
             .await
             .unwrap();
         let refs = refs.lock().unwrap().clone();
@@ -1567,7 +1625,7 @@ mod tests {
             }
         }));
         let input = io::Cursor::new(b"first\nsecond\n/undo\nthird\n".to_vec());
-        interactive_loop(&agent, &root, "m", "auto", input, &interrupts)
+        interactive_loop(&agent, &root, "m", "none", "auto", input, &interrupts)
             .await
             .unwrap();
         assert_eq!(state(&root), before);
@@ -1729,6 +1787,7 @@ mod tests {
                 &agent,
                 &repo.0,
                 "m",
+                "none",
                 mode,
                 io::Cursor::new(b"hello\n".to_vec()),
                 &interrupts,

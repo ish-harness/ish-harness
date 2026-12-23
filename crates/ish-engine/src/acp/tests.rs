@@ -127,9 +127,10 @@ async fn handshake_numeric_version_capabilities_auth_methods_and_agent_info() {
     let methods = init["authMethods"].as_array().unwrap();
     assert_eq!(methods.len(), 2);
     for (method, name) in methods.iter().zip(["ISH_TEST_KEY", "OTHER_KEY"]) {
-        assert_eq!(method["type"], "env_var");
+        // the schema's `agent` kind: no `type`, the variable named in `_meta`
+        assert_eq!(method.get("type"), None);
+        assert_eq!(method["_meta"]["ish"]["env"], json!([name]));
         assert_eq!(method["id"], format!("env_var:{name}"));
-        assert_eq!(method["vars"][0]["name"], name);
     }
     assert_eq!(init["agentInfo"]["name"], "ish");
     assert!(init["agentInfo"]["version"]

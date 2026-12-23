@@ -32,3 +32,4 @@ tokio.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+ish-data-plane = { version = "0.2.1", path = "../ish-data-plane", features = ["acp-validate"] }

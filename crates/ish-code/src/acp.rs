@@ -7,7 +7,7 @@ use crate::cli::{agent_options, Options};
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::model::build_model;
 use ish_data_plane::events::{ConfigOption, Mode, UiError, UiErrorCode};
-use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
+use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig, SignIn};
 use ish_engine::session::{
     PrunePolicy, SessionFactory, SessionHost, SessionHostConfig, SessionStore, SupervisedJobs,
     TurnAgent, TurnBuild,
@@ -97,8 +97,30 @@ impl CodingSessionFactory {
             true,
         )
         .map_err(|message| {
-            UiError::new(UiErrorCode::AuthRequired, message)
-                .with_details(json!({"variables": variables}))
+            UiError::new(UiErrorCode::AuthRequired, message).with_details(
+                json!({"variables": variables, "authMethods": [crate::login::TERMINAL_METHOD]}),
+            )
+        })
+    }
+
+    /// The models a session can be switched to: the one the server started with, then those of
+    /// `--models` / `ISH_MODELS` (of the same provider). A session's own model is listed with
+    /// them by the session.
+    fn model_option(&self, current: Option<&RunSettings>) -> Option<ConfigOption> {
+        let settings = current?;
+        let mut values = vec![json!(settings.model)];
+        for model in &settings.models {
+            if !values.contains(&json!(model)) {
+                values.push(json!(model));
+            }
+        }
+        Some(ConfigOption {
+            key: "model".into(),
+            name: "Model".into(),
+            description: "Model of the next turn".into(),
+            value_type: "enum".into(),
+            value: json!(settings.model),
+            allowed_values: values,
         })
     }
 }
@@ -113,8 +135,11 @@ impl SessionFactory for CodingSessionFactory {
             false,
         )
         .ok();
-        // ACP config options are selects; the model id is fixed by `--model` / `ISH_MODEL`.
-        vec![ConfigOption {
+        // The effort values hold for every model of a provider API: the model layer maps a level
+        // a model does not take.
+        let mut options: Vec<ConfigOption> =
+            self.model_option(current.as_ref()).into_iter().collect();
+        options.push(ConfigOption {
             key: "effort".into(),
             name: "Reasoning effort".into(),
             description: "Reasoning effort sent to the provider".into(),
@@ -123,7 +148,8 @@ impl SessionFactory for CodingSessionFactory {
                 .and_then(|s| s.effort)
                 .unwrap_or_else(|| "default".into())),
             allowed_values: self.effort_values.clone(),
-        }]
+        });
+        options
     }
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
@@ -293,7 +319,11 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let host = host(options, Arc::clone(&env), store, model)?;
-    serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
+    let sign_in = Arc::new(crate::login::CodeSignIn {
+        options: options.clone(),
+        env: Arc::clone(&env),
+    });
+    serve_host(reader, writer, host, env, Some(sign_in), CLOSE_DEADLINE).await
 }
 
 /// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left.
@@ -302,14 +332,16 @@ async fn serve_host<R, W>(
     writer: W,
     host: SessionHost,
     env: EnvFn,
+    sign_in: Option<Arc<dyn SignIn>>,
     close_deadline: std::time::Duration,
 ) -> Result<(), String>
 where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let config =
+    let mut config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
+    config.sign_in = sign_in;
     let pruning = tokio::spawn({
         let host = host.clone();
         async move {
@@ -492,6 +524,7 @@ mod tests {
             server_write,
             host.clone(),
             env_of(&[]),
+            None,
             std::time::Duration::from_secs(2),
         ));
         let (client_read, mut client_write) = tokio::io::split(client);
@@ -645,7 +678,7 @@ mod tests {
         assert_eq!(auth_err.code, UiErrorCode::AuthRequired);
         assert_eq!(
             auth_err.details,
-            json!({"variables": ["ANTHROPIC_API_KEY"]})
+            json!({"variables": ["ANTHROPIC_API_KEY"], "authMethods": ["ish-code-login"]})
         );
     }
 

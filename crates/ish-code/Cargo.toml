@@ -30,6 +30,14 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+rpassword = "7"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+# The system credential stores `ish code login` uses; both are parts of the system.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }

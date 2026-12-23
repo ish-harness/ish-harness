@@ -17,8 +17,26 @@ Protocol (ACP)**: newline-delimited JSON-RPC over stdio.
 `ish code` provides an ACP server entrypoint:
 
 ```bash
-ish code serve-acp --workspace . --model gpt-4o-mini
+ish code serve-acp --workspace . --model gpt-4o-mini --models gpt-4o
 ```
+
+### Sign-in
+
+The server takes the key from the provider's variable, else from what `ish code login` stored; a login made while the
+server runs is found by the next turn.
+
+- `initialize` lists one method per key variable (id `env_var:NAME`; `authenticate` checks that a key is there). A
+  client that sends `clientCapabilities.auth.terminal` is also offered a `terminal` method: it runs the server's own
+  command line with `--login` appended.
+- `auth/status` says `authenticated`, `unauthenticated` or `not_required`, with where the key comes from.
+  `auth/status_update` is sent when that changes. `logout` removes the stored key; a variable stays.
+- Without a key, a session still opens and its prompt fails with error -32000.
+
+### Model
+
+Each session has a `model` option (category `model`): the model of `--model` and those of `--models` / `ISH_MODELS`.
+`session/set_config_option` changes it from the next turn, the history stays, and `session/load` restores it while the
+model is still configured.
 
 ## Serve ACP from your own program
 
