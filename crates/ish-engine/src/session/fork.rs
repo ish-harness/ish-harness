@@ -419,6 +419,7 @@ fn copy_checkpoints(
 impl SessionStore {
     /// Copy a session under a new id, whole or up to a checkpoint (see the module's description):
     /// the copy is there complete, or not at all. No host owns it yet.
+    #[cfg(test)]
     pub(super) fn fork(
         &self,
         id: &str,
