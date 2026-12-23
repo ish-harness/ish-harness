@@ -46,6 +46,8 @@ struct Pump {
     released: AtomicBool,
     /// The calls spawned on the pump so far: each call's notifications carry its number (`"call"`), 1 for the first.
     spawned: AtomicU64,
+    /// The handles the calls spawned on the pump name: what the thread that takes from it waits on (`uses`).
+    names: Mutex<Vec<String>>,
 }
 
 /// Counts the items queued in any pump and the pumps released: what a thread that waits on two pumps
@@ -79,8 +81,12 @@ impl Pump {
 
     /// Take the next item, if any. A stream event taken is held until the host acknowledges it.
     fn take(&self) -> Option<Value> {
+        self.take_item().map(|(item, _)| item)
+    }
+
+    fn take_item(&self) -> Option<Item> {
         let mut queue = self.queue.lock();
-        let (item, _) = queue.items.pop_front()?;
+        let (item, source) = queue.items.pop_front()?;
         queue.held = item.get("event").is_some();
         self.ready.notify_all();
         drop(queue);
@@ -88,7 +94,7 @@ impl Pump {
         if let (Some(handle), Some(event)) = (item["stream"].as_str(), item["event"].as_str()) {
             super::stream::take_current(handle, serde_json::from_str(event).ok());
         }
-        Some(item)
+        Some((item, source))
     }
 
     /// The host handled the stream event it took last.
@@ -309,6 +315,11 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
     static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
     let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
     let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
+    let payload = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
+    target
+        .names
+        .lock()
+        .extend(super::handles::handles_named(&payload));
     registry().calls.lock().insert(key, (pump_id, call));
     let status = ish_ffi_spawn_completion(
         entry,
@@ -395,6 +406,9 @@ pub extern "C" fn ish_ffi_pump_watch(
 /// such as `__ish_cancel` or the pumped call's `__ish_done`, whose args is its response envelope;
 /// `"call"`, the number of the spawned call that sent it, or `"routed": true` with `"session"`, that
 /// session's user data, when a session routed to the pump sent it) or `{"event"}` for a stream event.
+/// A routed item a thread blocked on `pump` takes from `shared` also has `"needed"`: true when the
+/// calls spawned on `pump` can reach a handle that session serves, so they cannot end before it is
+/// answered; the host then answers it at once or rejects it (`ish_ffi_callback_reject_async`).
 /// Calling it again acknowledges the stream event it returned last (the host handled it): only then
 /// does Rust pull the stream's next event or its end. With `pump` 0 it never blocks: it returns the
 /// next notification of `shared`, or NULL when there is none. Free the result with `ish_ffi_free`.
@@ -402,9 +416,9 @@ pub extern "C" fn ish_ffi_pump_watch(
 #[no_mangle]
 pub extern "C" fn ish_ffi_pump_next(pump_id: u64, shared_id: u64) -> *mut c_char {
     let shared = pump(shared_id);
-    let also = || shared.as_ref().and_then(|shared| shared.take());
+    let also = || shared.as_ref().and_then(|shared| shared.take_item());
     if pump_id == 0 {
-        return also().map_or(std::ptr::null_mut(), raw);
+        return also().map_or(std::ptr::null_mut(), |(item, _)| raw(item));
     }
     let Some(own) = pump(pump_id) else {
         return std::ptr::null_mut();
@@ -413,7 +427,14 @@ pub extern "C" fn ish_ffi_pump_next(pump_id: u64, shared_id: u64) -> *mut c_char
     loop {
         // Read before the queues: an item queued after this is counted, so the wait below does not miss it.
         let seen = *changes().count.lock();
-        if let Some(item) = own.take().or_else(also) {
+        if let Some(item) = own.take() {
+            return raw(item);
+        }
+        if let Some((mut item, source)) = also() {
+            if let Some((notify, user)) = source {
+                let needed = super::uses::needed(&own.names.lock(), (notify as usize, user));
+                item["needed"] = needed.into();
+            }
             return raw(item);
         }
         if own.released.load(Ordering::Acquire) {

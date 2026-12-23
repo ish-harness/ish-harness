@@ -485,6 +485,7 @@ mod runner_registers;
 mod sse_fixtures;
 #[cfg(test)]
 mod test_python;
+mod uses;
 pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
     ish_ffi_pump_spawn,
@@ -5092,8 +5093,29 @@ fn ish_invoke_json_as_tool(op: &str, payload_json: &str) -> String {
     invoke_json(op, payload_json, false)
 }
 
+/// Keep `uses` current: what the handles of a successful operation use, and what a closed handle no longer does.
+fn relate_handles(op: &str, payload_json: &str, response: &str) {
+    if !payload_json.contains("handle") && !payload_json.contains("\"stream\"") {
+        return;
+    }
+    let Ok(payload) = serde_json::from_str::<Value>(payload_json) else {
+        return;
+    };
+    if matches!(op, "handle.close" | "handle.release") {
+        if let (true, Some(id)) = (
+            response.contains("\"closed\":true"),
+            payload["handle"].as_str(),
+        ) {
+            uses::forget(id);
+        }
+        return;
+    }
+    uses::record(&handles::handles_named(&payload), response);
+}
+
 fn invoke_json(op: &str, payload_json: &str, omit_unset: bool) -> String {
     let response = ish_invoke_json_unmutated(op, payload_json, omit_unset);
+    relate_handles(op, payload_json, &response);
     trace_abi_response(op, &response);
     if abi_response_mutated(op) {
         let mutated = mutate_abi_response(&response);

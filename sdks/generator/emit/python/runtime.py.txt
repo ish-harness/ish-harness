@@ -654,7 +654,7 @@ def _quiesce() -> None:
     """At interpreter exit Rust stops calling into Python (`ish_ffi_host_quiesce`): a run, a stream or a retained session that is still alive
     then ends without its notice. A Rust thread that asked for the interpreter while it finalizes would be killed inside Rust, which
     aborts the process."""
-    library = native_library()
+    library = loaded()
     if library is not None:
         library.ish_ffi_host_quiesce()
 

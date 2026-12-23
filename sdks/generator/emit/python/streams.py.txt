@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, AsyncIterator, Iterator
 
 from . import _ops, types
-from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call
+from ._kernel import HandleCell, Session, decode, encode, in_thread, native_call, run_operation
 from .types import AgentRunResponse, StreamEvent
 
 
@@ -24,7 +24,7 @@ class AgentStream:
 
     def next(self) -> StreamEvent | None:
         """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure)."""
-        response = decode(types.AgentStreamAdvanceResponse, native_call(_ops.AGENT_STREAM_ADVANCE, encode({"stream": self._stream.id()}), self._session))
+        response = decode(types.AgentStreamAdvanceResponse, run_operation(_ops.AGENT_STREAM_ADVANCE, {"stream": self._stream.id()}, None, None))
         self._ended = response.event is None
         return response.event
 
@@ -121,7 +121,7 @@ class SessionEventStream:
 
     def next(self) -> types.CoreEvent | None:
         """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed."""
-        response = decode(types.SessionEventsAdvanceResponse, native_call(_ops.SESSION_EVENTS_ADVANCE, encode({"stream": self._stream.id()})))
+        response = decode(types.SessionEventsAdvanceResponse, run_operation(_ops.SESSION_EVENTS_ADVANCE, {"stream": self._stream.id()}, None, None))
         self._ended = response.event is None
         return response.event
 

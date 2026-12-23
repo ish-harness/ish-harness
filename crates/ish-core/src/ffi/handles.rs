@@ -615,6 +615,32 @@ fn named_handles(value: &serde_json::Value, found: &mut Vec<String>) {
     }
 }
 
+/// Every handle id `value` names, stream handles among them.
+pub(crate) fn handles_named(value: &serde_json::Value) -> Vec<String> {
+    let (mut found, mut streams) = (Vec::new(), Vec::new());
+    named_handles(value, &mut found);
+    stream_handles(value, &mut streams);
+    found.append(&mut streams);
+    found
+}
+
+fn stream_handles(value: &serde_json::Value, found: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) => {
+            if handle_kind(text) == Some(HandleKind::AgentStream) {
+                found.push(text.clone());
+            }
+        }
+        serde_json::Value::Array(items) => {
+            items.iter().for_each(|item| stream_handles(item, found))
+        }
+        serde_json::Value::Object(members) => members
+            .values()
+            .for_each(|member| stream_handles(member, found)),
+        _ => {}
+    }
+}
+
 /// The pins of one long-lived core object (a session host, an eval run, a fleet, an HTTP server, a
 /// run or operation in progress) on every handle its request names. Taken when the object is created
 /// and dropped with it, on every path (closed, released, failed to start), so a pin cannot leak.

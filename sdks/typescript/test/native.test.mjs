@@ -828,3 +828,68 @@ test("a chunk sent after the run ended raises chunk_refused", { timeout: TEST_TI
   assert.equal(agent.run("x").content, "done");
   assert.throws(() => kept[0].send("late"), (error) => error instanceof ish.errors.IshError && error.code === "chunk_refused");
 });
+
+// The child of the next test: the store's handler is asynchronous, so no blocking call that needs the store can be answered.
+const ASYNC_STORE_CHILD = `
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const store = new ish.Persistence({ storage: async (request) => (request.op === "query" ? [] : request.op === "get" ? null : request.op === "put_if" ? true : {}) });
+const model_config = JSON.parse(process.env.FIXTURE_MODEL);
+const code = (work) => {
+  try {
+    work();
+    return "answered";
+  } catch (error) {
+    return error.code;
+  }
+};
+const agent = (id) => new ish.Agent({ model_config, persistence: store, session_id: id });
+const session = await agent("prompted").startSessionAsync();
+const run = await ish.Evaluation.prepareRunAsync([{ id: "a", input: "x" }], { persistence: store, run_id: "run-1" });
+console.log("startSession " + code(() => agent("blocking").startSession()));
+console.log("prompt " + code(() => {
+  const stream = session.prompt("x");
+  for (const event of stream) if (event === undefined) break;
+  stream.result();
+}));
+console.log("set " + code(() => new ish.Context({ persistence: store, namespace: "n" }).set("k", "v")));
+console.log("finish " + code(() => run.finish({ status: "failed" })));
+process.exit(0);
+`;
+
+test("a blocking call that needs a store with an asynchronous handler is refused, not hung", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Opening the session and its turn do not wait for the store, so they answer; writing the context and finishing the eval run do,
+  // and Rust says so on the requests they cannot end without.
+  const { spawnSync } = await import("node:child_process");
+  const served = await modelServerOnAThread();
+  try {
+    const env = { ...process.env, FIXTURE_MODEL: JSON.stringify(served.model_config) };
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", ASYNC_STORE_CHILD], { env, encoding: "utf8", timeout: 60_000 });
+    const expected = ["startSession answered", "prompt answered", "set async_handler_in_sync_call", "finish async_handler_in_sync_call"];
+    assert.equal(child.stdout.trim(), expected.join("\n"), child.stderr);
+  } finally {
+    await served.close();
+  }
+});
+
+test("every cancelled run wakes a tool that waits without limit", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // Each run is cancelled from inside its tool, which waits for nothing but that cancellation.
+  const model_handler = () => ({ tool_calls: [{ id: "c1", name: "hold", arguments: { text: "x" } }] });
+  let woke = 0;
+  const runs = 100;
+  for (let index = 0; index < runs; index += 1) {
+    const cancellation = new ish.Cancellation();
+    const wait = (_args, request) =>
+      new Promise((resolve) => {
+        request.onCancel(() => {
+          woke += 1;
+          resolve("woke");
+        });
+        cancellation.cancel();
+      });
+    const hold = new ish.Tool("hold", "d", "text: string", wait);
+    const agent = new ish.Agent({ model_handler, tools: [hold] });
+    await agent.runAsync("x", { cancellation });
+  }
+  for (let deadline = Date.now() + 10_000; woke < runs && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(woke, runs);
+});

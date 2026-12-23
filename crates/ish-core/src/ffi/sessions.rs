@@ -851,16 +851,19 @@ fn events_advance(args: &Value) -> Result<Value, String> {
         .get(handle)
         .map(|entry| entry.clone())
         .ok_or_else(|| coded_error("stream_closed", "the stream is closed"))?;
+    // A pull made under a call's token ends when that token fires.
+    let cancellation = super::call_cancellation().unwrap_or_default();
     let event = super::run_on_shared_ffi_runtime_no_enter(async move {
         let mut cursor = entry.cursor.lock().await;
         // The events already logged come first: the cursor reads them without waiting.
         tokio::select! {
             biased;
-            event = cursor.next() => event,
-            () = entry.closed.cancelled() => None,
-            () = orphaned(&entry) => None,
+            event = cursor.next() => Ok(event),
+            () = entry.closed.cancelled() => Ok(None),
+            () = orphaned(&entry) => Ok(None),
+            () = cancellation.cancelled() => Err("operation cancelled".to_owned()),
         }
-    })?;
+    })??;
     match event {
         Some(event) => {
             Ok(json!({"event": serde_json::to_value(&event).map_err(|e| e.to_string())?}))

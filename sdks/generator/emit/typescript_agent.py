@@ -327,13 +327,8 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     return response.event ?? this.finishPumped(this.pumped!);
   }}
 
-  /** The session of a run that is still going on the event loop (the stream was opened asynchronously): a blocking operation serves its callbacks. */
-  private waited(): Session | undefined {{
-    return this.run !== undefined ? this.call?.session : undefined;
-  }}
-
   private pullDirect(): unknown {{
-    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.waited()) as {{ event?: unknown }};
+    const response = callOp("agent.stream.advance", {{ stream: this.cell.id() }}, undefined, this.call?.session) as {{ event?: unknown }};
     return response.event ?? this.finishAsync();
   }}
 
@@ -417,7 +412,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private resultDirect(): AgentRunResponse {{
-    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session, this.waited()) as AgentRunResponse;
+    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
     return response;
   }}
 

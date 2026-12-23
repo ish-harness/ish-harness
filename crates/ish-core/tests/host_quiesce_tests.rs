@@ -38,6 +38,9 @@ fn eventually(check: impl Fn() -> bool) -> bool {
     })
 }
 
+/// `ish_ffi_spawn_completion`'s status once the hosts are quiesced.
+const SPAWN_HOSTS_QUIESCED: i32 = 6;
+
 /// The model handler mask of an agent run (`handlers` of the completion entry points).
 const HANDLER_MODEL: u32 = 1 << 2;
 
@@ -80,7 +83,11 @@ fn a_quiesced_process_never_calls_a_host_again() {
     // `__ish_cancel`, then the call's `__ish_done`), a late answer, and a new call's first request.
     assert_eq!(ish_ffi_cancellation_token_cancel_id(token), 0);
     let _ = unsafe { ish_ffi_callback_complete(held, c"{}".as_ptr()) };
-    assert_eq!(spawn(), 0);
+    assert_eq!(
+        spawn(),
+        SPAWN_HOSTS_QUIESCED,
+        "nothing that would call the host is started"
+    );
     std::thread::sleep(Duration::from_millis(1500));
     assert_eq!(
         LATE_CALLS.load(Ordering::SeqCst),

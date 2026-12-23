@@ -759,8 +759,6 @@ function serveInline(host: Host, session: Session, id: Id, name: string, argsTex
 export class Core {
   readonly host: Host;
   readonly native: Native;
-  /** The retained sessions (storage connector, fleet, HTTP server) by the handle they serve. */
-  readonly retained = new Map<string, Session>();
 
   constructor() {
     this.host = hostFor();
@@ -771,30 +769,21 @@ export class Core {
    * A blocking operation: a plain native call when no session of the process can ask this thread for anything while it blocks;
    * otherwise a pump, which serves the call's callbacks and those of every routed session on this thread. Node runs the host on one
    * thread, and an operation may reach a routed session (a storage connector, a fleet, an HTTP server, a run on the event loop) through
-   * any object, not only through a handle its request names. `waited` is the run on the event loop the operation waits on.
+   * any object, not only through a handle its request names.
    */
-  call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session, waited?: Session): unknown {
+  call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
     const payload = encode(request);
     const plain = !this.host.routing() && cancellation === undefined;
-    return plain ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload, this.needed(request, waited)), cancellation, causeSession);
+    return plain ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload), cancellation, causeSession);
   }
 
   /** An asynchronous operation: the call runs on a Rust thread and the event loop stays free. */
   callAsync(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): Promise<unknown> {
-    return this.runAsync(this.operationCall(operation, encode(request), []), cancellation, causeSession);
+    return this.runAsync(this.operationCall(operation, encode(request)), cancellation, causeSession);
   }
 
-  private operationCall(operation: string, payload: string, needs: Session[]): Call {
-    return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false, needs };
-  }
-
-  /**
-   * The routed sessions a blocking call cannot end without: the retained sessions whose handles its request names, and the run it
-   * waits on. Their handlers must answer at once; another session's asynchronous handler answers once the call has returned.
-   */
-  needed(request: unknown, waited?: Session): Session[] {
-    const named = Object.values(Object(request) as JsonObject).map((value) => this.retained.get(value as string));
-    return [...named, waited].filter((session): session is Session => session !== undefined);
+  private operationCall(operation: string, payload: string): Call {
+    return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false };
   }
 
   /** Runs a call to its end on this thread, serving its callbacks as they come. */
@@ -833,10 +822,11 @@ export class Core {
   openRetained(open: string, payload: string, session: Session): unknown {
     this.host.sessions.set(session.id, session);
     try {
-      const answer = openEnvelope(this.native[open]!(payload, this.host.trampoline, session.id, 0), session);
+      // Routed first: a request made while the open still runs queues for the thread that serves the session.
       this.host.route(session);
-      return answer;
+      return openEnvelope(this.native[open]!(payload, this.host.trampoline, session.id, 0), session);
     } catch (error) {
+      this.host.unroute(session);
       this.host.sessions.delete(session.id);
       throw error;
     }
@@ -850,9 +840,9 @@ export function core(): Core {
   return (processCore ??= new Core());
 }
 
-export function callOp(operation: string, request: unknown, cancellation?: Cancellation, session?: Session, route?: Session): unknown {
+export function callOp(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): unknown {
   const [asked, answered] = typesOf(operation);
-  return decodeShape(core().call(operation, encodeShape(request, asked), cancellation, session, route), answered);
+  return decodeShape(core().call(operation, encodeShape(request, asked), cancellation, session), answered);
 }
 
 export async function callOpAsync(operation: string, request: unknown, cancellation?: Cancellation, session?: Session): Promise<unknown> {
@@ -886,13 +876,11 @@ export async function callEntryAsync(entry: string, payload: object, handlers: H
 
 export function retain(open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
   const data = core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
-  core().retained.set(data.handle, session);
-  session.onClosed = () => core().retained.delete(data.handle);
   return data;
 }
 
-/** A call: its entry point, its payload, the handlers it serves, the callback kinds it announces and the sessions it cannot end without. */
-export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean; needs: Session[] }
+/** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
+export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
 
 function spawnFailed(core: Core, session: Session, status: number): never {
   core.host.unroute(session);
@@ -918,7 +906,7 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   return done;
 }
 
-interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; session?: number; call?: number }
+interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; needed?: boolean; session?: number; call?: number }
 
 /** The next item of pump `id` or of the process's routed sessions, blocking until there is one. */
 function nextPumpItem(core: Core, id: unknown): Item {
@@ -956,25 +944,17 @@ function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
 
 /**
  * Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped).
- * A request the call cannot end without answers at once or is rejected; another session's answers when it can, as on the event loop.
+ * A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop.
  */
 function serveItem(core: Core, call: Call, item: Item): void {
-  const session = sessionOf(core, call, item);
+  const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
   if (session === undefined) return;
   const id = item.id as Id;
   const name = item.name as string;
   const args = item.args as string;
   if (String(id) === "0") core.host.notice(session, name, args);
-  else serverOf(call, item, session)(core.host, session, id, name, args);
-}
-
-function sessionOf(core: Core, call: Call, item: Item): Session | undefined {
-  return item.routed ? core.host.sessions.get(item.session as number) : call.session;
-}
-
-/** How a blocked thread serves a request: at once, or as on the event loop when the call can end without it. */
-function serverOf(call: Call, item: Item, session: Session): typeof serveInline {
-  return item.routed && !call.needs.includes(session) ? serve : serveInline;
+  // `needed` (Rust's mark on a routed item) says the blocked call cannot end before this request is answered.
+  else (item.routed && !item.needed ? serve : serveInline)(core.host, session, id, name, args);
 }
 
 /** Releases the pump of a blocking stream that is collected without having been released. */
@@ -1277,15 +1257,13 @@ export function selectedRoute(handlers: Handlers, field: string, subject: string
 /** A call of an entry point with the handlers it serves. */
 export function makeCall(core: Core, entry: string, payload: unknown, handlers: Handlers, fallback: Routable | undefined, mask: number, events: boolean): Call {
   const session = new Session(core, routesOf(handlers), fallback ? routeOf(fallback) : undefined, []);
-  return { entry, payload: encode(payload), session, mask, events, needs: core.needed(payload) };
+  return { entry, payload: encode(payload), session, mask, events };
 }
 
 /** A blocking call of an operation that serves the named handlers (`registered_handlers`). */
 export function handlersCall(core: Core, operation: string, request: object, handlers: Handlers): Call {
   const payload = { operation, payload: withMember(request, "registered_handlers", namesOf(handlers)) };
-  const call = makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
-  call.needs = core.needed(request);
-  return call;
+  return makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
 }
 
 /** Runs the call that ends a retained session's class: the closing handler, its answer ignored. */

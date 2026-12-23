@@ -727,6 +727,88 @@ def test_a_script_that_ends_while_rust_still_has_a_notice_to_send_exits_cleanly(
         assert child.returncode == 0 and "exit child ok" in child.stdout, f"{child.returncode} {child.stdout}{child.stderr}"
 
 
+LATE_CALL_CHILD = """
+import atexit
+
+
+def cleanup():
+    try:
+        Agent(model_handler=model).run("x")
+    except IshError as error:
+        print("refused " + error.code)
+
+
+# Registered before the import, so it runs after the SDK's own hook told Rust to stop calling into Python.
+atexit.register(cleanup)
+
+from ish import Agent, types
+from ish.errors import IshError
+
+
+def model(request, chunks):
+    return types.ModelResponse(content="done")
+
+
+assert Agent(model_handler=model).run("x").content == "done"
+"""
+
+
+def test_a_blocking_call_made_after_the_exit_hook_is_refused_instead_of_hanging():
+    import subprocess
+    import sys
+
+    child = subprocess.run([sys.executable, "-c", LATE_CALL_CHILD], capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and child.stdout.strip() == "refused spawn_failed", child.stdout + child.stderr
+
+
+def test_importing_the_package_does_not_load_the_native_library_at_exit():
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "ISH_NATIVE_LIBRARY": os.path.abspath("no-such-library")}
+    child = subprocess.run([sys.executable, "-c", "import ish"], env=env, capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and child.stderr == "", child.stderr
+
+
+INTERRUPTED_LOOP_CHILD = """
+import _thread
+import threading
+import time
+
+from ish import Agent, Tool, types
+
+released = threading.Event()
+
+
+def model(request, chunks):
+    return types.ModelResponse(content="", tool_calls=[types.ToolCall(id="c1", name="hold", arguments={"text": "x"})])
+
+
+def hold(*_arguments):
+    threading.Timer(1.0, _thread.interrupt_main).start()
+    released.wait(60)
+    return "held"
+
+
+started = time.monotonic()
+try:
+    for _event in Agent(model_handler=model, tools=[Tool("hold", "d", "text: string", hold)]).stream("x"):
+        pass
+except KeyboardInterrupt:
+    released.set()
+    print("interrupted", time.monotonic() - started < 30)
+"""
+
+
+def test_an_interrupt_ends_a_loop_over_a_blocking_stream_that_waits():
+    import subprocess
+    import sys
+
+    child = subprocess.run([sys.executable, "-c", INTERRUPTED_LOOP_CHILD], capture_output=True, text=True, timeout=120)
+    assert child.returncode == 0 and child.stdout.strip() == "interrupted True", child.stdout + child.stderr
+
+
 def failing_model(request, chunks):
     raise RuntimeError("the model is down")
 

@@ -196,6 +196,9 @@ pub(crate) fn open_attached() -> (String, Arc<AgentStream>) {
     (handle, stream)
 }
 
+/// How often a waiting pull looks at its call's token.
+const CANCEL_CHECK: std::time::Duration = std::time::Duration::from_millis(20);
+
 /// One pull of the stream, `{stream, max_events?}` -> `{"events": [...], "done": bool}` (the pull
 /// behind `agent.stream.advance` and the pumps): blocks until at least one event is buffered or the
 /// stream is done. `done` is true once the run ended and every event was taken by an earlier pull:
@@ -210,6 +213,8 @@ pub(crate) fn next(args: &Value) -> Result<Value, String> {
             .and_then(|max| usize::try_from(max).ok())
             .ok_or_else(|| super::invalid_argument("max_events must be a positive integer"))?,
     };
+    // A pull made under a call's token ends when that token fires: a host that was interrupted gets its thread back.
+    let cancellation = super::call_cancellation();
     let mut state = stream.state.lock();
     if !state.started {
         state.started = true;
@@ -235,7 +240,13 @@ pub(crate) fn next(args: &Value) -> Result<Value, String> {
             stream.changed.notify_all();
             return Ok(json!({"events": events, "done": done}));
         }
-        stream.changed.wait(&mut state);
+        match &cancellation {
+            None => stream.changed.wait(&mut state),
+            Some(token) if token.is_cancelled() => return Err("operation cancelled".to_owned()),
+            Some(_) => {
+                stream.changed.wait_for(&mut state, CANCEL_CHECK);
+            }
+        }
     }
 }
 
