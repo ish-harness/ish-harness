@@ -43431,6 +43431,33 @@
           ]
         },
         {
+          "key": "shown_after_restore",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "limit": 100
+          },
+          "fields": [
+            "events.0.kind",
+            "events.1.kind",
+            "events.2.kind",
+            "events.3.kind",
+            "events.4.kind",
+            "events.5.kind",
+            "events.6.kind",
+            "events.7.kind",
+            "events.8.kind",
+            "events.9.kind",
+            "events.10.kind",
+            "events.11.kind",
+            "events.12.kind",
+            "events.13.kind",
+            "events.14.kind",
+            "events.15.kind",
+            "has_more"
+          ]
+        },
+        {
           "key": "nothing_left",
           "operation": "session.changes",
           "payload": {
@@ -43456,6 +43483,33 @@
             "conversation.turns",
             "files.restored",
             "conversation.hidden"
+          ]
+        },
+        {
+          "key": "shown_after_undo",
+          "operation": "session.history",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "limit": 100
+          },
+          "fields": [
+            "events.0.kind",
+            "events.1.kind",
+            "events.2.kind",
+            "events.3.kind",
+            "events.4.kind",
+            "events.5.kind",
+            "events.6.kind",
+            "events.7.kind",
+            "events.8.kind",
+            "events.9.kind",
+            "events.10.kind",
+            "events.11.kind",
+            "events.12.kind",
+            "events.13.kind",
+            "events.14.kind",
+            "events.15.kind",
+            "has_more"
           ]
         },
         {
@@ -43737,6 +43791,26 @@
           },
           "also_drain_2": {
             "event.event_type": "session_info_changed"
+          },
+          "shown_after_restore": {
+            "events.0.kind": "checkpoint_created",
+            "events.1.kind": "checkpoint_restored",
+            "has_more": false
+          },
+          "shown_after_undo": {
+            "events.0.kind": "turn_start",
+            "events.1.kind": "checkpoint_created",
+            "events.2.kind": "session_info_changed",
+            "events.3.kind": "usage",
+            "events.4.kind": "tool_start",
+            "events.5.kind": "tool_end",
+            "events.6.kind": "token",
+            "events.7.kind": "usage",
+            "events.8.kind": "files_changed",
+            "events.9.kind": "turn_end",
+            "events.10.kind": "checkpoint_created",
+            "events.11.kind": "checkpoint_restored",
+            "has_more": false
           }
         }
       }
