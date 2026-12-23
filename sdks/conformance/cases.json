@@ -30111,6 +30111,1013 @@
       }
     },
     {
+      "id": "a_running_command_shows_its_output_before_it_ends",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events"
+      ],
+      "description": "A command prints a line and waits for a file; the line comes as a tool_update while the command still runs. Once the file is there the rest comes, in order and before the call's tool_end, and the model reads the whole output. Same events in every SDK.",
+      "temperature": null,
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "catalog",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:catalog.tools"
+            },
+            "options": {
+              "mode": "auto",
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:session.handle",
+            "text": "run it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.tool_name"
+          ]
+        },
+        {
+          "key": "first",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "goes_on",
+          "operation": "context.file.write",
+          "payload": {
+            "storage_dir": "$case:storage_path",
+            "filename": "go.txt",
+            "content": "go"
+          },
+          "record": false
+        },
+        {
+          "key": "o0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "o4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.output.text",
+            "event.data.output.offset"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason",
+            "content"
+          ]
+        },
+        {
+          "key": "turn_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:turn.stream"
+          },
+          "record": false
+        },
+        {
+          "key": "session_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:session.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "\"role\": \"tool\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "run it",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "c1",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo one; until [ -f go.txt ]; do sleep 0.1; done; echo two\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "last_request_contains": [
+          "one\ntwo"
+        ],
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "first": {
+            "event.event_type": "tool_update",
+            "event.data.output.text": "one\n",
+            "event.data.output.offset": 0
+          },
+          "o0": {
+            "event.event_type": "tool_update",
+            "event.data.output.text": "two\n",
+            "event.data.output.offset": 4
+          },
+          "o1": {
+            "event.event_type": "tool_end"
+          },
+          "o2": {
+            "event.event_type": "token"
+          },
+          "o3": {
+            "event.event_type": "usage"
+          },
+          "o4": {
+            "event.event_type": "turn_end"
+          },
+          "turn_result": {
+            "stop_reason": "end_turn",
+            "content": "done"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_plan_that_waited_at_a_close_is_undecided_after_a_load",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A session is closed while its plan waits for the user. Loaded again it is still in plan mode and holds the plan, undecided, with no request open; an approval that names the old request is item_not_found and changes no mode. Same answers and codes in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "plan",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "plan it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "plan",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.revision",
+            "event.data.text"
+          ]
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "loaded",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "info",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "mode",
+            "pending.plan",
+            "plan.state",
+            "plan.reason",
+            "plan.revision",
+            "plan.text"
+          ]
+        },
+        {
+          "key": "late",
+          "operation": "session.answer_plan",
+          "payload": {
+            "handle": "$ref:loaded.handle",
+            "request_id": "$ref:plan.event.data.request_id",
+            "decision": "approved",
+            "mode": "auto"
+          },
+          "expect_error": true,
+          "record": false
+        },
+        {
+          "key": "mode",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "fields": [
+            "mode"
+          ]
+        },
+        {
+          "key": "close_loaded",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:loaded.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p1",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. look\\n2. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "plan": {
+            "event.event_type": "plan_presented",
+            "event.data.revision": 1,
+            "event.data.text": "1. look\n2. write"
+          },
+          "info": {
+            "mode": "plan",
+            "plan.state": "undecided",
+            "plan.reason": "interrupted",
+            "plan.revision": 1,
+            "plan.text": "1. look\n2. write"
+          },
+          "mode": {
+            "mode": "plan"
+          }
+        }
+      }
+    },
+    {
+      "id": "a_steer_reaches_the_model_during_the_turn",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "F.events",
+        "F.errors"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "A message sent with delivery `steer` while a tool call of the turn waits is delivered after the call's result and before the next model request: the model reads it in the same turn, the events say that it was delivered, and nothing is left in the queue. Same answers and events in every SDK.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": [
+                {
+                  "name": "write",
+                  "description": "Write a note file.",
+                  "operation": "context.file.write",
+                  "read_only": false,
+                  "mutates": true,
+                  "base_payload": {
+                    "storage_dir": "$case:storage_path/notes"
+                  },
+                  "parameters": {
+                    "type": "object",
+                    "properties": {
+                      "filename": {
+                        "type": "string"
+                      },
+                      "content": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "filename",
+                      "content"
+                    ]
+                  }
+                }
+              ]
+            },
+            "options": {
+              "mode": "auto",
+              "interactive": true,
+              "cwd": "$case:storage_path"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "turn",
+          "operation": "session.prompt",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "text": "paint it"
+          },
+          "record": false
+        },
+        {
+          "key": "e0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "e2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "question",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.question"
+          ]
+        },
+        {
+          "key": "steer",
+          "operation": "session.enqueue",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "parts": [
+              {
+                "type": "text",
+                "text": "and make it shine"
+              }
+            ],
+            "delivery": "steer",
+            "message_id": "m1"
+          }
+        },
+        {
+          "key": "answered",
+          "operation": "session.answer_question",
+          "payload": {
+            "handle": "$ref:started.handle",
+            "request_id": "$ref:question.event.data.request_id",
+            "selected": [
+              "o1"
+            ]
+          }
+        },
+        {
+          "key": "s0",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s2",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s3",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s5",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "s6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "event.event_type",
+            "event.data.change",
+            "event.data.message_id",
+            "event.data.delivery"
+          ]
+        },
+        {
+          "key": "turn_result",
+          "operation": "agent.stream.result",
+          "payload": {
+            "stream": "$ref:turn.stream"
+          },
+          "fields": [
+            "stop_reason",
+            "content"
+          ]
+        },
+        {
+          "key": "queue",
+          "operation": "session.queue",
+          "payload": {
+            "handle": "$ref:started.handle"
+          }
+        },
+        {
+          "key": "close",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "close_store",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "and make it shine",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "shining red"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 7,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "paint it",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "q1",
+                      "type": "function",
+                      "function": {
+                        "name": "ask_user",
+                        "arguments": "{\"question\": \"Which colour?\", \"options\": [{\"label\": \"red\"}, {\"label\": \"blue\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 5,
+              "completion_tokens": 4
+            }
+          }
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "last_request_contains": [
+          "paint it",
+          "red",
+          "and make it shine"
+        ],
+        "operation_sequence_results": {
+          "e0": {
+            "event.event_type": "turn_start"
+          },
+          "e1": {
+            "event.event_type": "usage"
+          },
+          "e2": {
+            "event.event_type": "tool_start"
+          },
+          "question": {
+            "event.event_type": "question_requested",
+            "event.data.question": "Which colour?"
+          },
+          "steer": {
+            "message_id": "m1",
+            "state": "waiting",
+            "held": false,
+            "position": 0
+          },
+          "answered": {
+            "outcome": "answered"
+          },
+          "s0": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "added",
+            "event.data.message_id": "m1"
+          },
+          "s1": {
+            "event.event_type": "question_resolved"
+          },
+          "s2": {
+            "event.event_type": "tool_end"
+          },
+          "s3": {
+            "event.event_type": "queue_changed",
+            "event.data.change": "delivered",
+            "event.data.message_id": "m1"
+          },
+          "s4": {
+            "event.event_type": "token"
+          },
+          "s5": {
+            "event.event_type": "usage"
+          },
+          "s6": {
+            "event.event_type": "turn_end"
+          },
+          "turn_result": {
+            "stop_reason": "end_turn",
+            "content": "shining red"
+          },
+          "queue": {
+            "held": false,
+            "messages": []
+          }
+        }
+      }
+    },
+    {
       "id": "session_messages_wait_are_changed_and_run_after_the_turn",
       "kind": "basic",
       "level": "sdk",

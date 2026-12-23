@@ -3188,6 +3188,17 @@ async fn a_closed_mock_session_leaves_no_script_behind_and_a_prompt_takes_eight_
     assert_eq!(stream.status(), 200);
     read_until(&mut stream, "turn_end").await;
     drop(stream);
+    // ...and so is one that is queued, or changes one that waits (here none does)...
+    let queue = format!("{base}/api/sessions/{id}/queue");
+    let large = json!({"parts": [{"type": "text", "text": text}]});
+    for (request, expected) in [
+        (client.post(&queue), 200),
+        (client.patch(format!("{queue}/gone")), 404),
+    ] {
+        let sent = request.bearer_auth(ADMIN).json(&large).send().await;
+        let sent = sent.unwrap();
+        assert_eq!(sent.status(), expected, "{}", sent.text().await.unwrap());
+    }
     // ...and refused on every other route (1 MiB), the other session routes included, from the
     // declared length alone
     let address = base.trim_start_matches("http://").to_string();

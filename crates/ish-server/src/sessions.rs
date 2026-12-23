@@ -804,8 +804,8 @@ impl SessionCall {
 /// The key under which the session calls still running are counted.
 pub(crate) const SESSION_CALLS: &str = "session-calls";
 
-/// Whether a request sends a session a message to run (`POST /api/sessions/{id}/prompt` or
-/// `/queue`), in any spelling of the path the session API routes there.
+/// Whether a request carries a message for a session (a prompt, a queued message or a change of
+/// one), in any spelling of the path the session API routes there.
 pub(crate) fn is_prompt(
     api: &ish_engine::http_api::SessionApi,
     method: &Method,
@@ -816,7 +816,7 @@ pub(crate) fn is_prompt(
         path: path.to_string(),
         ..ApiRequest::default()
     };
-    *method == Method::POST && (api.opens_stream(&request) || api.enqueues(&request))
+    api.carries_message(&request)
 }
 
 /// The path segments after `/api/sessions`, percent-decoded as the session API reads them.

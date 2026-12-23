@@ -150,13 +150,39 @@ async fn a_session_nobody_answers_offers_no_question_and_no_plan() {
     prompt(&session, "go").await;
     assert_eq!(offered(1), ["ask_user", "look", "present_plan"]);
     // A client without forms still decides on a plan: that is a permission request to it.
-    session.set_client_forms(false);
+    session.attach_client(false);
     prompt(&session, "go").await;
     assert_eq!(offered(2), ["look", "present_plan"]);
-    session.set_client_forms(true);
+    let forms = session.attach_client(true);
     session.set_mode("auto").unwrap();
+    // One client that shows forms is enough, whoever came last.
+    session.attach_client(false);
     prompt(&session, "go").await;
     assert_eq!(offered(3), ["ask_user", "look", "write"]);
+    session.detach_client(forms);
+    prompt(&session, "go").await;
+    assert_eq!(offered(4), ["look", "write"]);
+}
+
+/// The last client that shows forms leaves: its question ends unanswered, and the turn goes on.
+#[tokio::test]
+async fn a_question_ends_when_the_last_client_that_shows_forms_leaves() {
+    let model = Script::play(vec![asks("1"), says("done")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = asking(&world, "auto").await;
+    let clients = [true, false, true].map(|forms| session.attach_client(forms));
+    let turn = session.prompt(text("go")).await.unwrap();
+    event(&world, &session, "question_requested", 0).await;
+    assert!(session.detach_client(clients[0]));
+    assert_eq!(session.open_requests().len(), 1, "another one can answer");
+    assert!(session.detach_client(clients[2]));
+    let resolved = event(&world, &session, "question_resolved", 0).await;
+    assert_eq!(resolved["outcome"], "cancelled");
+    world.quiet(&session, 1).await;
+    drop(turn);
+    let end = world.events(&session).pop().unwrap();
+    assert_eq!(end.payload["stop_reason"], "end_turn");
+    assert!(!session.detach_client(clients[1]), "none is left");
 }
 
 #[tokio::test]
@@ -734,14 +760,21 @@ async fn a_cancelled_command_shows_nothing_after_its_end() {
     let model = Script::play(vec![runs("c1")]);
     let world = World::new(&model, RunnerConfig::default());
     let bash = Bash::new("while :; do echo more; sleep 0.05; done", false);
-    world.factory.more.lock().push(bash);
+    world.factory.more.lock().push(bash.clone());
     let session = world.session().await;
     let turn = session.prompt(text("go")).await.unwrap();
     event(&world, &session, "tool_update", 0).await;
+    let watched = std::mem::take(&mut *bash.watched.lock());
+    assert_eq!(watched.len(), 1);
     session.cancel();
     world.quiet(&session, 1).await;
     drop(turn);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    for sink in watched {
+        sink.update(ish_caps::live_output::LiveUpdate {
+            text: "late".into(),
+            ..Default::default()
+        });
+    }
     let kinds: Vec<String> = world.events(&session).into_iter().map(|e| e.kind).collect();
     let end = kinds.iter().position(|kind| kind == "tool_end").unwrap();
     assert!(

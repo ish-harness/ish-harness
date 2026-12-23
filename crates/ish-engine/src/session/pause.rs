@@ -807,6 +807,25 @@ impl Pauses {
         }
     }
 
+    /// Take back the open questions: nobody is left who could be shown one.
+    pub(crate) fn withdraw_questions(&self) {
+        for request in self.pending() {
+            if matches!(request.ask, Ask::Question(_)) {
+                self.settle(&request.id, Settled::Cancelled);
+            }
+        }
+    }
+
+    /// Take back request `id`, doing `also` in the same step; false, and nothing is done, when it
+    /// is not open any more.
+    pub(crate) fn withdraw(&self, id: &str, also: impl FnOnce()) -> bool {
+        let taken = self.settle_with(id, false, |_| {
+            also();
+            Ok(Settled::Cancelled)
+        });
+        !matches!(taken, Err(PauseError::Unknown(_)))
+    }
+
     /// The open requests, oldest first.
     pub(crate) fn pending(&self) -> Vec<PauseRequest> {
         let registry = self.registry.lock();

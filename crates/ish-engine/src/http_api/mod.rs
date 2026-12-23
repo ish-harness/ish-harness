@@ -512,16 +512,17 @@ fn route_segments(rest: &str) -> Result<Option<Vec<String>>, UiError> {
 
 /// Whether `request` has one of these methods and paths (`/api/sessions/{id}/<name>`).
 fn is_one_of(request: &ApiRequest, routes: &[(&str, &str)]) -> bool {
-    let Some(rest) = request.path.strip_prefix("/api/sessions") else {
-        return false;
-    };
-    let Ok(Some(segments)) = route_segments(rest) else {
-        return false;
-    };
-    match segments.as_slice() {
+    match session_segments(request).as_slice() {
         [_, name] => routes.contains(&(request.method.as_str(), name)),
         _ => false,
     }
+}
+
+/// The path segments of a session route, decoded as routing decodes them; none for another path.
+fn session_segments(request: &ApiRequest) -> Vec<String> {
+    let rest = request.path.strip_prefix("/api/sessions");
+    let segments = rest.and_then(|rest| route_segments(rest).ok().flatten());
+    segments.unwrap_or_default()
 }
 
 impl SessionApi {
@@ -786,9 +787,13 @@ impl SessionApi {
         is_one_of(request, &[("GET", "events"), ("POST", "prompt")])
     }
 
-    /// Whether `request` queues a message (`POST …/queue`), decided the same way.
-    pub fn enqueues(&self, request: &ApiRequest) -> bool {
-        is_one_of(request, &[("POST", "queue")])
+    /// Whether `request` carries a message for a session, which may hold images (`POST …/prompt`,
+    /// `POST …/queue`, `PATCH …/queue/{message_id}`), decided the same way.
+    pub fn carries_message(&self, request: &ApiRequest) -> bool {
+        let segments = session_segments(request);
+        let changed = matches!(segments.as_slice(), [_, queue, _] if queue == "queue");
+        is_one_of(request, &[("POST", "prompt"), ("POST", "queue")])
+            || (request.method == "PATCH" && changed)
     }
 
     async fn route(&self, request: &ApiRequest, rest: &str) -> Result<ApiReply, UiError> {

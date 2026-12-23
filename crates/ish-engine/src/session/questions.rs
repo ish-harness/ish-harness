@@ -167,6 +167,11 @@ impl ToolBackend for AskUserTool {
             .pauses
             .open(request)
             .map_err(|error| error.to_string())?;
+        // The last one who could answer left while the question was opened: it ends as cancelled.
+        if !(self.can_ask)() {
+            drop(waiter);
+            return result_text(&question, Settled::Cancelled, limit);
+        }
         result_text(&question, waiter.wait(limit).await, limit)
     }
     fn schema_json(&self) -> Option<Value> {

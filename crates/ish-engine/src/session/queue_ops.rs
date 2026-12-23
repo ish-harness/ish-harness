@@ -145,7 +145,7 @@ impl Session {
             Err(error) => return Err(error.told("")),
         };
         if let Some(last) = last {
-            self.started_with(&id, &last).await;
+            self.started_with(&id, &last).await?;
         }
         let (gone, position, held) = {
             let queue = &self.state.lock().queue;
@@ -209,7 +209,7 @@ impl Session {
         if let Some(last) = last {
             // The first the input check lets through begins the turn.
             while let Some(id) = next.take() {
-                match self.started_with(&id, &last).await {
+                match self.started_with(&id, &last).await? {
                     Some(Gone::Delivered(turn)) => turn_id = turn,
                     Some(Gone::Removed | Gone::Blocked) => {
                         let state = self.state.lock();
@@ -232,22 +232,37 @@ impl Session {
 
     /// Wait while the waiting message `id` is the one a turn is being started for, in a session
     /// whose last turn was `last`, and say what became of it; `None`: it waits.
-    async fn started_with(&self, id: &str, last: &Option<String>) -> Option<Gone> {
+    /// `Err`: the session ended before that turn began (the store refused its start).
+    async fn started_with(&self, id: &str, last: &Option<String>) -> Result<Option<Gone>, UiError> {
         let mut log = self.seq_tx.subscribe();
         loop {
+            // A start that failed leaves no event: it lets go of the turn's slot.
+            let over = self.turn_over.notified();
+            tokio::pin!(over);
+            over.as_mut().enable();
+            if let Some(gone) = self.state.lock().queue.gone(id) {
+                return Ok(Some(gone.clone()));
+            }
+            self.refuse_closed()?;
             {
                 let queue = &self.state.lock().queue;
-                if let Some(gone) = queue.gone(id) {
-                    return Some(gone.clone());
-                }
                 let another = self.turn_owner.lock().turn_id != *last;
                 if another || queue.next().is_none_or(|next| next.id != id) {
-                    return None;
+                    // (It may have left the queue since, or the start failed just now.)
+                    let gone = queue.gone(id).cloned();
+                    return match gone {
+                        Some(gone) => Ok(Some(gone)),
+                        None => self.refuse_closed().map(|()| None),
+                    };
                 }
             }
             tokio::select! {
-                changed = log.changed() => changed.ok()?,
-                () = self.closing.cancelled() => return None,
+                _ = log.changed() => {}
+                () = &mut over => {}
+                () = self.closing.cancelled() => {
+                    self.refuse_closed()?;
+                    return Err(super::closed_refusal(&self.id));
+                }
             }
         }
     }

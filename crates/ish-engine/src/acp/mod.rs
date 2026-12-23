@@ -847,7 +847,6 @@ impl Server {
 
     /// Give a session what this connection's client can do.
     fn attach(&self, session: &Session) {
-        session.set_client_forms(self.caps.lock().elicitation_form);
         if let Some(backend) = self.client_backend() {
             session.set_client_backend(Some(backend));
         }
@@ -1122,10 +1121,12 @@ impl Server {
         )
     }
 
-    /// The client disconnected: cancel running turns, give them a moment to end, stop the pumps.
+    /// The client disconnected: cancel running turns (not of a session another client follows),
+    /// give them a moment to end, stop the pumps.
     /// Sessions, their MCP servers and jobs are left as they are, unless the connection closes the ones it opened.
     async fn shutdown(&self) {
-        let contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        let mut contexts: Vec<Arc<SessionCtx>> = self.sessions.lock().values().cloned().collect();
+        contexts.retain(|ctx| !ctx.detach());
         for ctx in &contexts {
             ctx.session.cancel();
         }
@@ -1154,6 +1155,8 @@ impl Server {
         }
         let contexts = std::mem::take(&mut *self.sessions.lock());
         for ctx in contexts.values() {
+            // (Also one that was still being made when the client left.)
+            ctx.detach();
             ctx.stop();
         }
     }

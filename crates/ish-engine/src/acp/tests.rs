@@ -1,7 +1,7 @@
 //! ACP conformance suite (Rust level): an in-memory mock client against `serve_acp`. Every message in
 //! both directions goes through the vendored official schema (see `test_support`).
 
-use super::pump::answer_from_client;
+use super::pump::{answer_from_client, plan_from_client, question_from_client};
 use super::test_support::*;
 use super::{serve_acp, AcpServerConfig};
 use crate::session::tests::{call, host_with, response, text, FixedTool, WaitTool};
@@ -4822,4 +4822,200 @@ async fn questions_and_plans_are_answered_over_the_wire() {
     let late = s.client.request(method, changes(&planned, &second)).await;
     assert_eq!(error_code(&late.unwrap_err()).1, "item_not_found");
     s.client.finish().await;
+}
+
+/// A turn in `mode` that calls `tool` and then answers, once the request of kind `asked` is open.
+async fn waits_for_the_user(
+    mode: &str,
+    tool: ModelResponse,
+    asked: &str,
+) -> (
+    crate::session::TurnHandle,
+    Arc<crate::session::Session>,
+    String,
+) {
+    let model =
+        crate::session::tests::ScriptModel::new(vec![tool, response(Some("went on"), vec![])]);
+    let bash = FixedTool::new("bash", false, "ran") as Arc<dyn ToolBackend>;
+    let factory = crate::session::tests::TestFactory::new(model, vec![bash]);
+    let (host, _) = host_with(factory);
+    let session = host
+        .start_session(ish_data_plane::events::SessionOptions {
+            mode: Some(mode.into()),
+            settings: crate::session::tests::asking(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let request = loop {
+        let event = turn.next().await.expect("the stream stays open");
+        if event.kind == asked {
+            break event.payload_str("request_id").unwrap().to_string();
+        }
+    };
+    (turn, session, request)
+}
+
+async fn goes_on(turn: crate::session::TurnHandle) {
+    let end = tokio::time::timeout(WAIT, turn.finish()).await.unwrap();
+    assert_eq!(end.unwrap().payload["stop_reason"], "end_turn");
+}
+
+/// The client's answer comes to a request that was settled after the pump had looked: whatever it
+/// says, the turn that went on is not cancelled.
+#[tokio::test]
+async fn an_answer_that_comes_just_too_late_does_not_cancel_the_turn() {
+    let chosen = |option: &str| Ok(json!({"outcome": {"outcome": "selected", "optionId": option}}));
+    let dismissed = || Ok(json!({"outcome": {"outcome": "cancelled"}}));
+
+    let bash = || response(None, vec![call("c1", "bash", json!({"command": "x"}))]);
+    for late in [
+        chosen("allow_once"),
+        chosen("maybe"),
+        dismissed(),
+        Err("gone".into()),
+    ] {
+        let (turn, session, id) = waits_for_the_user("ask", bash(), "permission_requested").await;
+        session.answer_permission(&id, "allow_once").unwrap();
+        answer_from_client(&session, &id, late);
+        goes_on(turn).await;
+    }
+
+    let ask = || {
+        response(
+            None,
+            vec![call("c1", "ask_user", json!({"question": "Which?"}))],
+        )
+    };
+    for late in [
+        Ok(json!({"action": "accept", "content": {"text": "b"}})),
+        Ok(json!({"action": "cancel"})),
+        Ok(json!({"action": 1})),
+        Err("gone".into()),
+    ] {
+        let (turn, session, id) = waits_for_the_user("auto", ask(), "question_requested").await;
+        let first = ish_data_plane::events::QuestionAnswer {
+            text: Some("a".into()),
+            ..Default::default()
+        };
+        session.answer_question(&id, first).unwrap();
+        question_from_client(&session, &id, late);
+        goes_on(turn).await;
+    }
+
+    let plan = || {
+        response(
+            None,
+            vec![call("c1", "present_plan", json!({"plan": "1. x"}))],
+        )
+    };
+    for late in [
+        chosen("approve_ask"),
+        chosen("maybe"),
+        dismissed(),
+        Err("gone".into()),
+    ] {
+        let (turn, session, id) = waits_for_the_user("plan", plan(), "plan_presented").await;
+        let approved = json!({"decision": "approved", "mode": "auto"});
+        let approved = serde_json::from_value(approved).unwrap();
+        session.answer_plan(&id, approved).unwrap();
+        plan_from_client(&session, &id, late);
+        goes_on(turn).await;
+        assert_eq!(session.mode().as_str(), "auto");
+    }
+}
+
+/// A dismissal of a request that is still open cancels the turn, as before.
+#[tokio::test]
+async fn a_dismissed_request_that_is_open_cancels_the_turn() {
+    let plan = response(
+        None,
+        vec![call("c1", "present_plan", json!({"plan": "1. x"}))],
+    );
+    let (turn, session, id) = waits_for_the_user("plan", plan, "plan_presented").await;
+    let dismissed = Ok(json!({"outcome": {"outcome": "cancelled"}}));
+    plan_from_client(&session, &id, dismissed);
+    let end = tokio::time::timeout(WAIT, turn.finish()).await.unwrap();
+    assert_eq!(end.unwrap().payload["stop_reason"], "cancelled");
+}
+
+/// Two clients follow one session and both answer: one answer counts, the turn goes on, and it
+/// still does when one of them leaves.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_clients_answer_the_same_request_and_one_of_them_leaves() {
+    let ask = |id: &str| {
+        response(
+            None,
+            vec![call(id, "ask_user", json!({"question": "Which?"}))],
+        )
+    };
+    let forms = json!({"elicitation": {"form": {}}});
+    let s = setup(
+        vec![
+            ask("q1"),
+            response(Some("one"), vec![]),
+            ask("q2"),
+            response(Some("two"), vec![]),
+        ],
+        vec![],
+        defaults(),
+    );
+    let other = serve(&s.host, HashMap::new());
+    let plain = serve(&s.host, HashMap::new());
+    let answers = |word: &'static str| {
+        move |_: &str, _: &Value| {
+            Reply::Result(json!({"action": "accept", "content": {"text": word}}))
+        }
+    };
+    s.client.set_handler(answers("a"));
+    other.set_handler(answers("b"));
+    s.client.initialize(forms.clone()).await;
+    other.initialize(forms).await;
+    plain.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let load = json!({"sessionId": id, "cwd": tmp(), "mcpServers": []});
+    other.request("session/load", load.clone()).await.unwrap();
+    // The one that came last shows no forms: the others are asked all the same.
+    plain.request("session/load", load).await.unwrap();
+
+    let reply = s.client.prompt(&id, "go").await.unwrap();
+    assert_eq!(reply["stopReason"], "end_turn");
+    let of = |kind: &str| {
+        let events = s.host.stored_events(&id, 0).unwrap().into_iter();
+        let events = events.filter(|event| event.kind == kind);
+        events.map(|event| event.payload).collect::<Vec<_>>()
+    };
+    let resolved = of("question_resolved");
+    assert_eq!(
+        (resolved.len(), &resolved[0]["outcome"]),
+        (1, &json!("answered"))
+    );
+    assert!(plain.params_of("elicitation/create").is_empty());
+
+    // One that can answer leaves during a question, then the other: the turn is nobody's to cancel
+    // while a client follows the session, and the question ends when nobody can be shown it.
+    s.client.set_handler(|_, _| Reply::Never);
+    other.set_handler(|_, _| Reply::Never);
+    let turn = plain.start_prompt(&id, "again");
+    let until = |what: &'static str, count: usize| {
+        let of = &of;
+        async move {
+            tokio::time::timeout(WAIT, async {
+                while of(what).len() < count {
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+            })
+            .await
+            .expect(what)
+        }
+    };
+    until("question_requested", 2).await;
+    other.finish().await;
+    assert_eq!(of("question_resolved").len(), 1);
+    s.client.finish().await;
+    until("question_resolved", 2).await;
+    assert_eq!(of("question_resolved")[1]["outcome"], "cancelled");
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "end_turn");
+    plain.finish().await;
 }

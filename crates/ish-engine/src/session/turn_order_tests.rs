@@ -390,6 +390,25 @@ async fn a_turn_that_fails_keeps_what_it_did_up_to_its_last_safe_point() {
     assert!(last.contains("\"id\":\"2\"") && last.contains("again"));
 }
 
+/// The prompt of a turn that fails, even at its first request, is not taken back.
+#[tokio::test]
+async fn the_prompt_of_a_failed_turn_stays_in_the_history() {
+    let model = Script::play(vec![down(), says("both")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    prompt(&session, "the first").await;
+    let end = world.events(&session).pop().unwrap();
+    assert_eq!(end.payload["stop_reason"], "error");
+    assert_eq!(shape(&session.history()), ["user:the first"]);
+    session.close().await;
+    let loaded = world.host.load_session(session.id(), None).await.unwrap();
+    prompt(&loaded.session, "the second").await;
+    let asked = model.histories().pop().unwrap();
+    assert!(asked.contains("the first") && asked.contains("the second"));
+    let expected = ["user:the first", "user:the second", "assistant"];
+    assert_eq!(shape(&loaded.session.history()), expected);
+}
+
 #[tokio::test]
 async fn a_delivered_steer_is_in_the_conversation_when_the_process_ends_right_after() {
     let model = Script::play(vec![looks("1"), says("late"), says("later")]);

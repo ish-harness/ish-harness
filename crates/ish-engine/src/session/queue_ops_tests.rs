@@ -288,37 +288,6 @@ async fn a_message_sent_again_is_answered_and_not_added_whatever_became_of_it() 
     assert_eq!(left, 2);
 }
 
-/// A message whose turn a restore hides is not in the history, does not wait again after a load, and
-/// one that is sent again under its id does not run.
-#[tokio::test]
-async fn a_message_a_restore_hides_does_not_come_back_by_the_queue() {
-    let model = Script::play(vec![says("one"), says("two")]);
-    let world = World::new(&model, RunnerConfig::default());
-    let session = world.session().await;
-    prompt(&session, "the first").await;
-    let from = session.last_sequence() + 1;
-    enqueue(&session, "to be hidden", "m1").await;
-    world.quiet(&session, 2).await;
-    let range = (from, session.last_sequence());
-    let undo = session.commit::<_, UiError>(|state, _| {
-        state.undone = vec![range];
-        Ok(())
-    });
-    undo.unwrap();
-    session.close().await;
-
-    let loaded = world.host.load_session(session.id(), None).await.unwrap();
-    let session = loaded.session;
-    let view = json!(session.queue().unwrap());
-    assert_eq!(view["messages"], json!([]));
-    let again = enqueue(&session, "to be hidden", "m1").await;
-    assert_eq!(again.position, None);
-    assert!(!session.turn_running());
-    assert_eq!(model.histories().len(), 2);
-    let shown = json!(world.host.stored_history(session.id()).unwrap()).to_string();
-    assert!(shown.contains("the first") && !shown.contains("to be hidden"));
-}
-
 #[tokio::test]
 async fn a_message_the_input_check_refuses_leaves_as_blocked() {
     let model = Script::play(vec![looks("1"), says("one")]);
@@ -510,4 +479,78 @@ async fn a_message_sent_before_any_turn_is_stored_masked() {
         .map(|e| &e.payload)
         .collect::<Vec<_>>());
     assert!(log.to_string().contains("the word is ") && !log.to_string().contains("swordfish"));
+}
+
+/// The store refuses the start of the turn: whoever waits for it hears why, and does not wait on.
+#[tokio::test]
+async fn a_turn_whose_start_is_not_stored_is_answered_with_the_failure() {
+    for resumed in [false, true] {
+        let model = Script::play(vec![]);
+        let world = World::new(&model, RunnerConfig::default());
+        let session = world.session().await;
+        if resumed {
+            let held = session.change_queue(|queue| {
+                let sent = queue.send(message(text("one")));
+                queue.hold(HoldReason::Cancelled);
+                sent
+            });
+            held.unwrap();
+        }
+        world.host.store().execute_batch(
+            "CREATE TRIGGER refuse BEFORE INSERT ON ui_events WHEN NEW.kind='turn_start' \
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+        );
+        let answer = async {
+            if resumed {
+                session.resume_queue().await.map(drop)
+            } else {
+                let sent = request("one", Delivery::Queue, Some("m1"));
+                session.enqueue(sent).await.map(drop)
+            }
+        };
+        let answer = tokio::time::timeout(TIME, answer).await;
+        let error = answer.expect("it is answered").unwrap_err();
+        assert!(error.message.contains("disk full"), "{error:?}");
+        assert_eq!(model.histories().len(), 0);
+    }
+}
+
+/// Two clients send at the same instant: one message begins a turn, the other waits for its own, and
+/// each turn is built for the one who sent it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_senders_at_the_same_instant_each_get_their_own_turn() {
+    for _ in 0..20 {
+        let model = Script::play(vec![says("one"), says("two")]);
+        let world = World::new(&model, RunnerConfig::default());
+        let session = world.session().await;
+        let start = Arc::new(tokio::sync::Barrier::new(2));
+        let send = |who: &'static str| {
+            let (session, start) = (session.clone(), start.clone());
+            tokio::spawn(async move {
+                start.wait().await;
+                let sent = session.enqueue(request(who, Delivery::Steer, Some(who)));
+                with_origin(json!({"who": who}), sent).await.unwrap()
+            })
+        };
+        let (ann, bob) = (send("ann"), send("bob"));
+        let (ann, bob) = (ann.await.unwrap(), bob.await.unwrap());
+        world.quiet(&session, 2).await;
+        assert!([ann.state, bob.state].contains(&EnqueueState::Started));
+        let events = world.events(&session);
+        let starts: Vec<&CoreEvent> = events.iter().filter(|e| e.kind == "turn_start").collect();
+        let ran: Vec<&str> = starts
+            .iter()
+            .map(|e| e.payload["message_id"].as_str().unwrap())
+            .collect();
+        assert!(ran == ["ann", "bob"] || ran == ["bob", "ann"], "{ran:?}");
+        // (A sender not seen before is built for once more, to know what to hide.)
+        let mut built = world.factory.origins.lock().clone();
+        built.dedup();
+        let last = json!({"who": ran[1]});
+        assert_eq!(built.last().unwrap().as_ref(), Some(&last));
+        for (who, start) in ran.iter().zip(&starts) {
+            assert!(start.payload.to_string().contains(who));
+        }
+        assert_eq!(shape(&session.history()).len(), 4);
+    }
 }

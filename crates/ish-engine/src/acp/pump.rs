@@ -63,6 +63,8 @@ pub(crate) struct PromptWaiter {
 pub(crate) struct SessionCtx {
     pub session: Arc<Session>,
     pub waiter: Mutex<Option<PromptWaiter>>,
+    /// This connection among the clients of the session ([`Session::attach_client`]).
+    client: u64,
     caps: ClientCaps,
     /// The open requests the client was sent: the core's request id, and the id on the wire.
     asked: Mutex<HashMap<String, i64>>,
@@ -87,6 +89,7 @@ impl SessionCtx {
         let ctx = Arc::new(Self {
             session: session.clone(),
             waiter: Mutex::new(None),
+            client: session.attach_client(caps.elicitation_form),
             caps,
             asked: Mutex::default(),
             pump: Mutex::new(None),
@@ -113,6 +116,11 @@ impl SessionCtx {
         waiter
             .as_ref()
             .is_some_and(|waiter| event.payload["turn_id"] == waiter.turn_id.as_str())
+    }
+
+    /// The client left; true when another one still follows the session.
+    pub fn detach(&self) -> bool {
+        self.session.detach_client(self.client)
     }
 
     pub fn stop(&self) {
@@ -363,7 +371,11 @@ fn ask_client(ctx: &Arc<SessionCtx>, link: &Link, request_id: String, params: Va
     ctx.asked.lock().insert(request_id.clone(), sent.id());
     let ctx = ctx.clone();
     tokio::spawn(async move {
-        let outcome = sent.answer().await.map_err(|error| error.message);
+        // A client that left did not answer: another one may, and without one its turns end.
+        let Some(outcome) = sent.reply().await else {
+            return;
+        };
+        let outcome = outcome.map_err(|error| error.message);
         if !ctx.session.open_requests().contains(&request_id) {
             // already resolved (a cancel, or an answer given elsewhere): nothing to apply
             return;
@@ -383,14 +395,24 @@ fn selected(outcome: &Value) -> Option<&str> {
     chosen.then(|| option.unwrap_or(""))
 }
 
+// The three below come to a request that was open a moment ago. When it was settled meanwhile (the
+// time limit, another client), its event has told the client, and the answer changes nothing.
+
 /// The client's answer to a question. One that cannot be used, or an error, counts as declined.
-fn question_from_client(session: &Session, request_id: &str, outcome: Result<Value, String>) {
+pub(crate) fn question_from_client(
+    session: &Session,
+    request_id: &str,
+    outcome: Result<Value, String>,
+) {
     let answered = outcome.and_then(|result| {
         let answer = question_answer(&result).map_err(|error| error.message)?;
         let applied = session.answer_question(request_id, answer);
         applied.map_err(|error| error.message)
     });
     if let Err(why) = answered {
+        if !session.open_requests().iter().any(|id| id == request_id) {
+            return;
+        }
         session.emit(
             kind::WARNING,
             json!({"code": "question_not_answered",
@@ -401,19 +423,23 @@ fn question_from_client(session: &Session, request_id: &str, outcome: Result<Val
             ..QuestionAnswer::default()
         };
         if session.answer_question(request_id, declined).is_err() {
-            session.cancel();
+            session.cancel_for(request_id);
         }
     }
 }
 
 /// The client's answer to a plan. A dismissal or an error cancels the turn, as for a permission.
-fn plan_from_client(session: &Arc<Session>, request_id: &str, outcome: Result<Value, String>) {
+pub(crate) fn plan_from_client(
+    session: &Arc<Session>,
+    request_id: &str,
+    outcome: Result<Value, String>,
+) {
     let answer = outcome
         .ok()
         .and_then(|result| selected(&result).and_then(plan_answer));
     let applied = answer.map(|answer| session.answer_plan(request_id, answer));
     if !matches!(applied, Some(Ok(_))) {
-        session.cancel();
+        session.cancel_for(request_id);
     }
 }
 
@@ -425,38 +451,23 @@ pub(crate) fn answer_from_client(
     request_id: &str,
     outcome: Result<Value, String>,
 ) {
-    if !session
-        .pending_permissions()
-        .iter()
-        .any(|id| id == request_id)
-    {
-        // already resolved (a cancel withdrew it): nothing to apply
+    let result = outcome.ok();
+    let Some(option) = result.as_ref().and_then(selected) else {
+        return session.cancel_for(request_id);
+    };
+    let Err(error) = session.answer_permission(request_id, option) else {
+        return;
+    };
+    if !session.open_requests().iter().any(|id| id == request_id) {
         return;
     }
-    let result = match outcome {
-        Ok(result) => result,
-        Err(_) => {
-            session.cancel();
-            return;
-        }
-    };
-    match selected(&result) {
-        Some(option) => {
-            if let Err(error) = session.answer_permission(request_id, option) {
-                eprintln!(
-                    "ish acp: permission answer for {request_id} rejected: {}",
-                    error.message
-                );
-                if session
-                    .answer_permission(request_id, PermissionOption::REJECT_ONCE)
-                    .is_err()
-                {
-                    // withdrawn meanwhile (a cancel): nothing is left waiting
-                    session.cancel();
-                }
-            }
-        }
-        _ => session.cancel(),
+    eprintln!(
+        "ish acp: permission answer for {request_id} rejected: {}",
+        error.message
+    );
+    let rejected = session.answer_permission(request_id, PermissionOption::REJECT_ONCE);
+    if rejected.is_err() {
+        session.cancel_for(request_id);
     }
 }
 

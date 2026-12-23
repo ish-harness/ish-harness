@@ -100,9 +100,15 @@ pub async fn with_live_output<F: Future>(live: Option<LiveOutput>, future: F) ->
     }
 }
 
+/// What watches this task's call. A call that goes on in another task takes it along
+/// ([`with_live_output`]).
+pub fn current() -> Option<LiveOutput> {
+    LIVE_OUTPUT.try_with(LiveOutput::clone).ok()
+}
+
 /// Start the reader of `path` for whoever watches this task's call, if anyone does.
 pub(crate) fn watch(path: &Path) -> Option<Watch> {
-    let live = LIVE_OUTPUT.try_with(LiveOutput::clone).ok()?;
+    let live = current()?;
     let control = Arc::new(Control::default());
     let (ended_tx, ended) = tokio::sync::oneshot::channel();
     let mut reader = Reader::new(path.to_path_buf(), live, control.clone());

@@ -9,7 +9,7 @@ use ish_data_plane::events::{PermissionAsk, PermissionOption};
 use ish_data_plane::tool_backend::ToolBackend;
 use parking_lot::Mutex;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -582,6 +582,19 @@ impl Asked {
         }
         self.log.requests.lock().clone()
     }
+}
+
+/// The one who could answer leaves between the check and the question: nothing waits for them.
+#[tokio::test]
+async fn a_question_opened_as_the_last_client_leaves_does_not_wait() {
+    let (pauses, _log) = pauses();
+    let checks = AtomicUsize::new(0);
+    let can_ask: CanAsk = Arc::new(move || checks.fetch_add(1, Ordering::SeqCst) == 0);
+    let tool = AskUserTool::new(pauses.clone(), can_ask, Arc::new(|| None));
+    let asked = tool.call(json!({"question": "Which?"}));
+    let answer = tokio::time::timeout(Duration::from_secs(10), asked).await;
+    assert!(answer.unwrap().unwrap_err().contains("cancelled"));
+    assert!(pauses.pending().is_empty());
 }
 
 fn ask(id: &str, arguments: Value) -> ToolCall {

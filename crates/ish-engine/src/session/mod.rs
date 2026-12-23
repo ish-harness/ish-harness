@@ -192,6 +192,9 @@ pub trait SessionFactory: Send + Sync {
     fn config_options(&self, _context: &SessionContext) -> Vec<ConfigOption> {
         Vec::new()
     }
+    /// Makes the agent and nothing else: no request, no file, no counter. A build may be thrown
+    /// away without a turn: the first message of a sender the session does not know builds once,
+    /// only to learn which secrets to hide in it, and an approved plan builds the turn again.
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError>;
     /// `available_commands` for a new or loaded session.
     fn available_commands(&self, _context: &SessionContext) -> Vec<Value> {
@@ -1613,6 +1616,15 @@ impl pause::PauseObserver for RequestLog {
     }
 }
 
+/// The ACP clients that follow a session.
+#[derive(Default)]
+struct Clients {
+    /// The number the last one got; 0: there never was one.
+    last: u64,
+    /// Whether each of them shows forms.
+    here: HashMap<u64, bool>,
+}
+
 /// The turn slot's holder: the running turn, or one about to start.
 struct ActiveTurn {
     cancel: CancellationToken,
@@ -1715,7 +1727,7 @@ pub struct Session {
     redactor: Redactor,
     meter: Arc<meter::SessionMeter>,
     pub(crate) mcp: tokio::sync::Mutex<Vec<mcp::McpConnection>>,
-    client_forms: Mutex<Option<bool>>,
+    clients: Mutex<Clients>,
     /// The cut results of the session's MCP servers, whichever list started them.
     mcp_outputs: Arc<ish_caps::mcp::McpOutputStore>,
     closed: AtomicBool,
@@ -1835,7 +1847,7 @@ impl Session {
             seq_tx,
             active: Mutex::new(None),
             pauses: Pauses::new(Arc::new(RequestLog(weak.clone()))),
-            client_forms: Mutex::default(),
+            clients: Mutex::default(),
             in_flight: Mutex::new(Vec::new()),
             call_hooks: gate::CallHooks::default(),
             plan_arguments: Mutex::new(HashMap::new()),
@@ -2383,6 +2395,20 @@ impl Session {
         self.pauses.withdraw_all(Withdrawal::Cancelled);
     }
 
+    /// Cancel the running turn because of request `id`, which cannot be answered. Nothing happens
+    /// when the request was settled meanwhile: the turn went on.
+    pub(crate) fn cancel_for(&self, id: &str) {
+        let token = self.active.lock().as_ref().map(|turn| turn.cancel.clone());
+        let open = self.pauses.withdraw(id, || {
+            if let Some(token) = &token {
+                token.cancel();
+            }
+        });
+        if open {
+            self.pauses.withdraw_all(Withdrawal::Cancelled);
+        }
+    }
+
     /// How many event readers (cursors, turn streams) are attached right now.
     pub fn open_cursors(&self) -> usize {
         self.cursors.load(Ordering::SeqCst)
@@ -2763,15 +2789,38 @@ impl Session {
         left
     }
 
-    /// Say whether the ACP client shows forms (`elicitation/create`). A session no such client was
-    /// named for is asked about by its `interactive` option alone.
-    pub fn set_client_forms(&self, shows: bool) {
-        *self.client_forms.lock() = Some(shows);
+    /// An ACP client follows this session from now on; `forms`: it shows questions
+    /// (`elicitation/create`). The answer names it for [`Self::detach_client`].
+    pub fn attach_client(&self, forms: bool) -> u64 {
+        let mut clients = self.clients.lock();
+        clients.last += 1;
+        let id = clients.last;
+        clients.here.insert(id, forms);
+        id
     }
 
-    /// Whether someone can answer a question now.
+    /// That client left. When no client is left that shows forms, the open questions end as
+    /// cancelled and the turn goes on. True when another client still follows the session.
+    pub fn detach_client(&self, id: u64) -> bool {
+        let (left, unanswerable) = {
+            let mut clients = self.clients.lock();
+            let forms = clients.here.remove(&id) == Some(true);
+            let others = clients.here.values().any(|forms| *forms);
+            (!clients.here.is_empty(), forms && !others)
+        };
+        if unanswerable {
+            self.pauses.withdraw_questions();
+        }
+        left
+    }
+
+    /// Whether someone can answer a question now: one of the ACP clients shows forms. A session no
+    /// such client ever followed is asked about by its `interactive` option alone.
     pub fn can_ask_questions(&self) -> bool {
-        self.state.lock().options.interactive && *self.client_forms.lock() != Some(false)
+        let clients = self.clients.lock();
+        let shown = clients.last == 0 || clients.here.values().any(|forms| *forms);
+        drop(clients);
+        shown && self.state.lock().options.interactive
     }
 
     // ----- permission gate -----

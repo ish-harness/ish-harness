@@ -1267,6 +1267,51 @@ fn sessions_closed_during_a_sandbox_bash_call_leave_nothing_running() {
     drop(model);
 }
 
+/// The sandbox's `bash` runs on a task of its own: what it prints is shown all the same, while it runs.
+#[test]
+fn a_command_of_an_sdk_sandbox_shows_its_output_while_it_runs() {
+    use super::sse_fixtures::chat_tool_call_reply;
+    let shell = crate::caps::shell::resolve_shell();
+    if !(shell.is_file() && shell.to_string_lossy().contains("bash")) {
+        assert!(std::env::var_os("CI").is_none(), "bash is missing");
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let sandbox = data(
+        "sandbox.create",
+        json!({"root_dir": root.path().to_str().unwrap()}),
+    )["handle"]
+        .clone();
+    let command = "echo one; until [ -f go ]; do sleep 0.1; done; echo two";
+    let model = Model::scripted(vec![
+        chat_tool_call_reply("bash", &json!({"command": command, "timeout": 20})),
+        chat_reply("done", 3, 2),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&model, &persistence);
+    agent["tools"] = data("sandbox.tools", json!({"handle": sandbox}))["tools"].clone();
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+    let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+    let mut shown = String::new();
+    loop {
+        let next = data("agent.stream.advance", json!({"stream": turn["stream"]}));
+        let event = &next["event"];
+        if event["event_type"] == "tool_update" {
+            shown.push_str(event["data"]["output"]["text"].as_str().unwrap());
+            // The command waits for this file, so the line was shown while it ran.
+            std::fs::write(root.path().join("go"), "").unwrap();
+        }
+        if event["event_type"] == "tool_end" {
+            break;
+        }
+    }
+    assert_eq!(shown, "one\ntwo\n");
+    for open in [&handle, &persistence.into(), &sandbox] {
+        data("handle.close", json!({"handle": open}));
+    }
+}
+
 #[test]
 fn a_missing_credential_has_one_code_on_every_core_surface() {
     let error = crate::models::ModelError::MissingCredential {
