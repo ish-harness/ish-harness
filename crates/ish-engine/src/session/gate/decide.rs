@@ -397,6 +397,23 @@ mod tests {
         }
     }
 
+    /// A link to a folder. On Windows a junction, which needs no privilege.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            // `cmd` reads a `/` in a path as an option.
+            let native = |path: &Path| path.components().collect::<std::path::PathBuf>();
+            let made = std::process::Command::new("cmd")
+                .args(["/D", "/C", "mklink", "/J"])
+                .args([native(link), native(target)])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+    }
+
     fn rule(value: Value, source: RuleSource) -> Rule {
         Rule::from_json(&value, source).unwrap_or_else(|e| panic!("{value}: {e}"))
     }
@@ -520,7 +537,15 @@ mod tests {
         let reject = prefix(&["git", "push"], "reject", work.project());
         for mode in [Mode::Auto, Mode::Ask] {
             let mut state = now(mode, std::slice::from_ref(&allow));
-            assert!(by_rule(&work.decide(&bash("git push"), &state), &allow));
+            let decision = work.decide(&bash("git push"), &state);
+            if !cfg!(windows) {
+                assert!(by_rule(&decision, &allow));
+            } else if mode == Mode::Ask {
+                // No command is read there, so no rule allows one.
+                assert_eq!(reason(&decision), &Reason::Mode);
+            } else {
+                assert!(runs(&decision) && !by_rule(&decision, &allow));
+            }
             state.policy = Policy::Ask;
             let decision = work.decide(&bash("git push"), &state);
             assert_eq!(
@@ -589,7 +614,13 @@ mod tests {
                 "{text}"
             );
         }
-        assert!(runs(&work.decide(&bash("ls"), &state)));
+        let other = work.decide(&bash("ls"), &state);
+        if cfg!(windows) {
+            // Any command there may be the rejected one: none is read.
+            assert_eq!(reason(&other), &Reason::PossibleReject(reject.id()));
+        } else {
+            assert!(runs(&other));
+        }
         state.interactive = false;
         assert!(matches!(
             work.decide(&bash("git -C . push"), &state),
@@ -1061,10 +1092,8 @@ mod tests {
             json!({"path": "src/a.rs", "old_string": "x", "new_string": "y"}),
         );
         assert!(runs(&work.decide(&edit, &state)));
-        #[cfg(unix)]
         for (name, to) in [("g", "main/.git"), ("o", "outside"), ("e", "extra")] {
-            let link = work.root.join("main/src").join(name);
-            std::os::unix::fs::symlink(work.root.join(to), link).unwrap();
+            link_folder(&work.root.join(to), &work.root.join("main/src").join(name));
         }
         for path in [
             "src/../n",
@@ -1084,15 +1113,9 @@ mod tests {
         assert!(!runs(&work.decide(&write("inner/n"), &state)));
         // A rejecting rule holds through links and in every folder.
         let state = now(Mode::Auto, &[edits("src", "reject", RuleSource::User)]);
-        let mut rejected = vec!["src/a.rs", "src/new", "../extra/src/a"];
-        if cfg!(unix) {
-            std::fs::create_dir(work.root.join("extra/src")).unwrap();
-            #[cfg(unix)]
-            std::os::unix::fs::symlink(work.root.join("main/src"), work.root.join("main/s"))
-                .unwrap();
-            rejected.push("s/a.rs");
-        }
-        for path in rejected {
+        std::fs::create_dir(work.root.join("extra/src")).unwrap();
+        link_folder(&work.root.join("main/src"), &work.root.join("main/s"));
+        for path in ["src/a.rs", "src/new", "../extra/src/a", "s/a.rs"] {
             let decision = work.decide(&write(path), &state);
             assert!(
                 matches!(

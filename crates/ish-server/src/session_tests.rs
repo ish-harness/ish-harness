@@ -1224,11 +1224,15 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
         settings.allow_unconfined = allowed;
         let env = Env::start_with(&root, "control.sqlite3", settings);
         let id = env.create(json!({})).await;
+        // a folder that is there, on every system
+        let elsewhere = policy_root("elsewhere");
+        std::fs::create_dir_all(&*elsewhere).unwrap();
+        let elsewhere = elsewhere.to_str().unwrap();
         let trust = env
             .json(
                 "PUT",
                 &format!("/api/sessions/{id}/trust"),
-                Some(json!({"path": "/tmp", "decision": "trust", "content_hash": "0"})),
+                Some(json!({"path": elsewhere, "decision": "trust", "content_hash": "0"})),
             )
             .await;
         let off = env
@@ -1256,7 +1260,7 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
             .json(
                 "POST",
                 &format!("/api/sessions/{id}/folders"),
-                Some(json!({"path": "/tmp"})),
+                Some(json!({"path": elsewhere})),
             )
             .await;
         assert_eq!(status, 400, "{body}");
@@ -1423,9 +1427,15 @@ async fn a_rule_kept_for_a_project_and_one_removed_are_audited() {
     let mut settings = hermetic(ControlPlaneSettings::default());
     settings.allow_stdio_mcp = true;
     let env = Env::start_with(&root, "control.sqlite3", settings);
-    let bash = json!({"id": "c1", "name": "bash", "arguments": {"command": "cargo test"}});
-    let turn = [json!({"tool_calls": [bash]}), json!({"content": "done"})];
-    let agent = json!({"provider": "mock", "mock_tools": ["bash"], "mock_responses": [turn[0], turn[1], turn[0], turn[1]]});
+    // On Windows no command is read, so no rule is offered for one.
+    let (tool, arguments) = if cfg!(windows) {
+        ("write", json!({"path": "a.txt", "content": "x"}))
+    } else {
+        ("bash", json!({"command": "cargo test"}))
+    };
+    let asks = json!({"id": "c1", "name": tool, "arguments": arguments});
+    let turn = [json!({"tool_calls": [asks]}), json!({"content": "done"})];
+    let agent = json!({"provider": "mock", "mock_tools": [tool], "mock_responses": [turn[0], turn[1], turn[0], turn[1]]});
     let id = env
         .create(json!({"mode": "ask", "interactive": true, "cwd": "main", "agent": agent}))
         .await;
