@@ -26960,11 +26960,23 @@
           ]
         },
         {
-          "key": "log_first_checkpoint",
+          "key": "log_first_turn",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:log_first.sequence"
+          },
+          "fields": [
+            "event.sequence",
+            "event.kind"
+          ]
+        },
+        {
+          "key": "log_first_checkpoint",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:log_first_turn.sequence"
           },
           "fields": [
             "event.sequence",
@@ -27291,7 +27303,7 @@
             "event.kind": "sandbox_state"
           },
           "log_first_checkpoint": {
-            "event.sequence": 2,
+            "event.sequence": 3,
             "event.kind": "checkpoint_created"
           },
           "parts_result": {
@@ -27353,6 +27365,10 @@
           },
           "loaded_last_sequence": {
             "last_sequence": 11
+          },
+          "log_first_turn": {
+            "event.sequence": 2,
+            "event.kind": "turn_start"
           }
         }
       }
@@ -30173,11 +30189,22 @@
           ]
         },
         {
-          "key": "question",
+          "key": "e3",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
             "after": "$ref:e2.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "question",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
           },
           "fields": [
             "event.event_type",
@@ -30741,10 +30768,10 @@
             "event.event_type": "turn_start"
           },
           "e1": {
-            "event.event_type": "usage"
+            "event.event_type": "checkpoint_created"
           },
           "e2": {
-            "event.event_type": "tool_start"
+            "event.event_type": "usage"
           },
           "question": {
             "event.event_type": "question_requested",
@@ -30855,6 +30882,9 @@
             "plan.mode": "auto",
             "plan.revision": 2,
             "plan.text": "1. write"
+          },
+          "e3": {
+            "event.event_type": "tool_start"
           }
         }
       }
@@ -32026,6 +32056,15 @@
           "record": false
         },
         {
+          "key": "e4",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:e3.sequence"
+          },
+          "record": false
+        },
+        {
           "key": "first",
           "operation": "session.enqueue",
           "payload": {
@@ -32175,7 +32214,7 @@
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:turn.stream",
-            "after": "$ref:e3.sequence"
+            "after": "$ref:e4.sequence"
           },
           "fields": [
             "event.event_type",
@@ -32467,11 +32506,22 @@
           ]
         },
         {
-          "key": "l3",
+          "key": "l2_checkpoint",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream",
             "after": "$ref:l2.sequence"
+          },
+          "fields": [
+            "event.kind"
+          ]
+        },
+        {
+          "key": "l3",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:l2_checkpoint.sequence"
           },
           "fields": [
             "event.kind",
@@ -32770,6 +32820,9 @@
           },
           "resumed_with_nothing": {
             "held": false
+          },
+          "l2_checkpoint": {
+            "event.kind": "checkpoint_created"
           }
         }
       }
@@ -44048,8 +44101,8 @@
             "files.counts.deleted": 1,
             "conversation.hidden": [
               [
-                1,
-                9
+                2,
+                10
               ]
             ],
             "notes": []
@@ -44067,8 +44120,8 @@
             ],
             "conversation.hidden": [
               [
-                10,
-                11
+                11,
+                12
               ]
             ]
           },
@@ -44560,7 +44613,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 31
+            "after_sequence": 32
           },
           "record": false
         },
@@ -44724,7 +44777,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 37
+            "after_sequence": 38
           },
           "record": false
         },
@@ -45057,32 +45110,32 @@
           "conversation": {
             "undo_checkpoint_id": "cp-8",
             "conversation.turns": 1,
-            "conversation.from_sequence": 18,
+            "conversation.from_sequence": 19,
             "conversation.hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ],
             "conversation.prompt.0.text": "copy the note"
           },
           "restored_event": {
-            "event.sequence": 32,
+            "event.sequence": 33,
             "event.kind": "checkpoint_restored",
             "event.payload.checkpoint_id": "cp-5",
             "event.payload.undo_checkpoint_id": "cp-8",
             "event.payload.conversation.hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ]
           },
           "info": {
             "hidden": [
               [
-                18,
-                30
+                19,
+                31
               ]
             ]
           },
