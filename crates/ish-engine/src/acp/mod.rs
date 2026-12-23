@@ -738,6 +738,8 @@ impl Server {
             &self.auth_env_names,
             terminal.as_ref(),
             self.sign_in.is_some(),
+            &ext::served(),
+            crate::session::built("session.set_title"),
         ))
     }
 

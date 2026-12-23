@@ -11,6 +11,38 @@ use ish_data_plane::events::{
 };
 use std::sync::Arc;
 
+/// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
+const NOT_BUILT: &[&str] = &[
+    "session.enqueue",
+    "session.queue",
+    "session.update_queued",
+    "session.remove_queued",
+    "session.resume_queue",
+    "session.answer_question",
+    "session.answer_plan",
+    "session.rules",
+    "session.remove_rule",
+    "session.trust",
+    "session.set_trust",
+    "session.add_folder",
+    "session.remove_folder",
+    "session.checkpoints",
+    "session.preview_checkpoint",
+    "session.restore_checkpoint",
+    "session.clear_checkpoint_files",
+    "session.changes",
+    "session.compact",
+    "session.job_output",
+    "session.set_title",
+    "session.history",
+    "session.search",
+];
+
+/// `name` is an operation of a session that works.
+pub(crate) fn built(name: &str) -> bool {
+    !NOT_BUILT.contains(&name)
+}
+
 impl Session {
     // ----- messages while a turn runs -----
 
@@ -160,16 +192,29 @@ impl SessionHost {
 
 #[cfg(test)]
 mod tests {
-    /// Run before a release, with `--ignored`: every session operation has its body.
-    #[test]
-    #[ignore = "session operations are still being built"]
-    fn no_session_operation_answers_that_it_is_not_built() {
-        let left: Vec<&str> = include_str!("operations.rs")
+    /// The operations whose body answers that it is not built.
+    fn stubs() -> Vec<&'static str> {
+        include_str!("operations.rs")
             .split(concat!("not_", "built(\""))
             .skip(1)
             .filter_map(|rest| rest.split('"').next())
             .filter(|name| name.starts_with("session."))
-            .collect();
+            .collect()
+    }
+
+    /// `session.fork` works without a checkpoint.
+    #[test]
+    fn the_operations_without_a_body_are_the_listed_ones() {
+        let mut stubs = stubs();
+        stubs.retain(|name| *name != "session.fork");
+        assert_eq!(stubs, super::NOT_BUILT);
+    }
+
+    /// Run before a release, with `--ignored`: every session operation has its body.
+    #[test]
+    #[ignore = "session operations are still being built"]
+    fn no_session_operation_answers_that_it_is_not_built() {
+        let left = stubs();
         assert!(left.is_empty(), "not built: {left:?}");
     }
 }
