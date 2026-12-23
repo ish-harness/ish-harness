@@ -247,4 +247,21 @@ mod tests {
         answer_open_calls(&mut answered);
         assert_eq!(answered, before);
     }
+
+    #[test]
+    fn an_unfinished_call_says_how_it_ended() {
+        let rest = " before it finished: it may not have run, or may have run in part or in full. \
+                    Check its effects before you rely on them.";
+        for (status, how) in [
+            ("cancelled", "was cancelled"),
+            ("failed", "failed"),
+            ("interrupted", "was interrupted"),
+        ] {
+            assert_eq!(
+                unfinished_call_result(status),
+                format!("The call {how}{rest}")
+            );
+        }
+        assert_eq!(unfinished_call_result("cancelled"), UNFINISHED_CALL_RESULT);
+    }
 }
