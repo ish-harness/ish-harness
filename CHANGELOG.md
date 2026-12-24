@@ -6,6 +6,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### Breaking changes
 
+- The members of an object in JSON text keep the order in which they were written; 0.2.0 sorted them by name.
 - Every handle a caller constructs runs its Rust creator in the constructor and raises there. `close()` is idempotent; a call on a closed handle fails with `handle_closed`.
 - Construction takes required members positionally, then one options value: `ish.NewType(..., ish.TypeOptions{})` in Go, `Type::new(..., TypeOptions)` in Rust, `new Type(..., TypeOptions)` in Java. Java handles lose their `.with<Member>` setters.
 - `storage_directory()` and the other creator-response properties of a handle are methods in all six SDKs.
