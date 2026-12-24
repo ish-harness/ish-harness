@@ -2,7 +2,7 @@
 
 ## 0.2.1
 
-Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for CI and benchmark runners. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.
+Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for scripts and CI. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.
 
 ### Breaking changes
 
@@ -68,7 +68,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Undo and changed files: each prompt of a session has a checkpoint. `AgentSession.checkpoints`, `preview_checkpoint`, `restore_checkpoint` and `clear_checkpoint_files` list them, tell what going back would do, and bring back files, the conversation or both, with and without a git repository; a restore can be undone. A file that the user or another session changed since is left as it is and named. `AgentSession.changes` lists the files the session changed, with diffs, and says which changes, those made while its commands ran, are not certain. The same over HTTP and ACP: `docs/session-checkpoints.md`.
 - Each call the model makes has one start and one end event. A call that did not run says why in `refused`: the user, a rule, a hook, the policy handler, the mode, an excluded tool, nobody to ask, an unknown tool or arguments that do not fit.
 - A session belongs to the agent that made it: another agent over the same store does not find it by its id.
-- A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.
+- A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}?stored=true` over HTTP, where the server allows it). ish deletes none on its own, so the storage grows until then. The one exception: an interactive `ish code` session in which no turn was started is not kept.
 - Over ACP a free-text option of an agent, such as `model`, is a select that also takes any other text.
 - New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
 - The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.
@@ -126,7 +126,7 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Coding CLI (`ish code`)
 
 - `ish code run` runs one task headless: no prompts, the task passed as written, `--task-file` (or `-` for standard input), and `--output-format json` for a one-line JSON result.
-- Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
+- Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 1 the run failed for another reason, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
 - `ish code settings --format json` prints what a run would do, with a `file:line` source for each entry.
 - `ish code settings` also records retries, timeouts, `preserve_thinking`, parallel tool calls and image limits. Trajectory step metrics include reasoning and cache-write tokens.
 - `--trajectory` writes an ATIF trajectory, atomically after every step. `--log-dir` keeps logs in files. `--isolated` states that the run is inside a container.

@@ -85,6 +85,7 @@ def render(source: str, target: Target = TARGETS["0.2.0"]) -> str:
     text = text.replace("| Proposed |", f"| {target.version} |").replace(target.proposed_column, f"After ({target.version})")
     for name in ("simple-agent-api.md", "simple-api-required-audit.md", "simple-api-tour.md", "simple-api-before-after.md"):
         text = text.replace(f"]({name}", f"]({BLOB}/docs/design/{name}")
+    text = text.replace("](../", f"]({BLOB}/docs/")
     return text if text.endswith("\n") else text + "\n"
 
 

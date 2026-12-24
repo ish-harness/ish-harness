@@ -145,3 +145,18 @@ such a hook counts from a new session.
 Where the sandbox does not keep commands from writing those files, the hook starts from a private copy of the files its
 command names. What the script looks for beside itself (`dirname "$0"`, an import) is not there; use `ISH_PROJECT_DIR`.
 The report of the run says when it ran from a copy.
+
+## From a client
+
+| | SDK | HTTP | ACP |
+| --- | --- | --- | --- |
+| List the rules | `session.rules()` | `GET /api/sessions/{id}/rules` | `_ish/session/rules/list` |
+| Remove a kept rule | `session.delete_rule(rule_id)` | `DELETE /api/sessions/{id}/rules/{rule_id}` | `_ish/session/rules/remove` |
+| See what the folders ask for | `session.trust()` | `GET /api/sessions/{id}/trust` | `_ish/session/trust/get` |
+| Answer for a folder | `session.set_trust(path, decision, content_hash)` | `PUT /api/sessions/{id}/trust` | `_ish/session/trust/set` |
+| Add a folder | `session.register_folder(path)` | `POST /api/sessions/{id}/folders` | `_ish/session/folders/add` |
+| Take a folder away | `session.unregister_folder(path)` | `POST /api/sessions/{id}/folders/remove` | `_ish/session/folders/remove` |
+
+The members of an ACP request are `sessionId` and those of the HTTP body and path. A server started with
+`Agent.serve_http` lets its clients change trust only with `allow_stdio_mcp_servers`, and add folders only with
+`allow_session_cwd`; otherwise the answer is `forbidden` (403).

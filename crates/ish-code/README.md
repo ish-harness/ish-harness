@@ -147,7 +147,7 @@ exit statuses.
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
-| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
+| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`. The sandbox was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
 | `--db` | none; selects the SQLite persistence file |
 
 ### Permission modes
@@ -191,6 +191,7 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
+The one exception: an interactive `ish code` session in which no turn was started is not kept.
 The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`, and the full outputs of its commands and tools in `sessions.db.outputs/`. An ACP client deletes a session with
 `session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
 folders `sessions.db.open/`, `sessions.db.mcp/` and `sessions.db.outputs/`.

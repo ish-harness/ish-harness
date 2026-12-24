@@ -39,7 +39,7 @@ Every setting has a flag and an `ISH_*` variable of the same meaning; the flag w
 | `--context-window` | `ISH_CONTEXT_WINDOW` | built-in table, else unknown | Unknown means no window trigger (overflow recovery only). |
 | `--max-output-tokens` | `ISH_MAX_OUTPUT_TOKENS` | built-in table, else unknown | Unknown sends no `max_tokens` (Anthropic requires one: 8,192). |
 | `--images` | `ISH_IMAGES` | built-in table, else `off` | `on` or `off`. |
-| `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder only its owner can read, removed when the run ends | Nothing is read from `$HOME`. |
+| `--config-dir` | `ISH_CONFIG_DIR` | a fresh folder only its owner can read, removed when the run ends | Nothing is read from `$HOME`, with one exception: when no variable holds the model key, the key that `ish code login` stored is read (the system's key store, or `credentials.json` in this folder, else in ish's per-user data folder). |
 | `--trajectory` | `ISH_TRAJECTORY` | none | ATIF-v1.7 trajectory, replaced by a rename after every tool result and every step, so the file is a whole document at every moment (also after an interrupt), and a reader that opened it reads that document as long as no more than two later writes happen meanwhile. After a kill, `<path>.ish-prev` and `<path>.ish-next` stay beside the trajectory until the next run at that path. See [Trajectory](#trajectory). |
 | `--log-dir` | `ISH_LOG_DIR` | none | Logs go to files here, never through `tee`. |
 | `--isolated` | | off | The host's statement that the run is inside a container. Checked: refused unless `/.dockerenv`, `/run/.containerenv` or a docker, containerd, kubepods or podman cgroup path exists; `--isolated=force` skips the check for VMs. |
@@ -85,10 +85,9 @@ written to `<log dir>/result.json`, or, when there is no log dir, is the last li
 | 2 | `auth_required` | No model key: the message names the variables ish looked for. Nothing was sent to the provider. |
 | 3 | `provider_error` | Provider failure after retries, or an answer that does not fit the requested schema. |
 | 4 | `context_overflow` | The request does not fit the model's context window. |
+| 130 | `interrupted` | Interrupted by a signal. |
 
 The code comes from the kind of the failure, never from the text of its message.
-
-| 130 | `interrupted` | Interrupted by a signal. |
 
 A run that failed or was interrupted still reports what it used until then: `turns`, `usage`, `tool_calls`, and for an
 interrupted run the partial `answer`. For a failed run `stop_reason` is the error code; for an interrupted run it is
