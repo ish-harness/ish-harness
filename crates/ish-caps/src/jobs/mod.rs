@@ -3172,7 +3172,14 @@ mod controller_tests {
                 .args(["-n", "31", "127.0.0.1"])
                 .stdout(std::process::Stdio::null())
                 .spawn();
-            Sleeper(child.unwrap())
+            let child = child.unwrap();
+            // Linux releases the spawner before the new program's command line can be read: wait until it can.
+            #[cfg(target_os = "linux")]
+            while std::fs::read(format!("/proc/{}/cmdline", child.id())).is_ok_and(|c| c.is_empty())
+            {
+                std::thread::yield_now();
+            }
+            Sleeper(child)
         }
     }
 

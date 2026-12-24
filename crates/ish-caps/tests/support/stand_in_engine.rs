@@ -68,6 +68,12 @@ impl Container {
             places.push((work.clone(), format!("{root}{work}")));
         }
         places.push(("/tmp/.ish".into(), format!("{root}/tmp/.ish")));
+        // `sh` takes a backslash for itself: a folder of Windows is named to it with slashes.
+        if cfg!(windows) {
+            for (_, outside) in &mut places {
+                *outside = outside.replace('\\', "/");
+            }
+        }
         places.sort_by_key(|(target, _)| std::cmp::Reverse(target.len()));
         places
     }
