@@ -160,6 +160,7 @@ async fn making_a_sandbox_starts_nothing() {
 mod inside {
     use super::*;
     use ish_caps::backend::{FileError, Mount, Upload, SANDBOX_GONE};
+    use ish_caps::file_tools::EditSpec;
     use ish_caps::jobs::with_job_owner;
     use ish_caps::{LocalSandbox, ToolSelection};
     use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError};
@@ -749,6 +750,55 @@ mod inside {
             .expect("the place of the whole output");
         let parts = sandbox.tool_read(path, 10_000, 1, 0).await.unwrap();
         assert!(format!("{parts:?}").contains("line 9999"), "{parts:?}");
+        sandbox.close().await;
+    }
+
+    /// `write` and `edit` put no mark of a hidden value where the file has the value, however large it is; a file that
+    /// holds that text itself stays writable.
+    #[tokio::test]
+    async fn what_was_hidden_from_the_model_is_not_overwritten() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let content = |path: &str| {
+            let (sandbox, path) = (sandbox.clone(), format!("/workspace/{path}"));
+            async move {
+                let got = sandbox.download_files(vec![path]).await.unwrap();
+                got.into_iter()
+                    .next()
+                    .unwrap()
+                    .map(|bytes| String::from_utf8(bytes).unwrap())
+            }
+        };
+        let filler = "x".repeat(1_200_000);
+        for filler in ["", filler.as_str()] {
+            let real = format!("key = abc\n{filler}");
+            sandbox.tool_write("conf", &real).await.unwrap();
+            let hidden = format!("key = [redacted]\n{filler}");
+            let refused = sandbox.tool_write("conf", &hidden).await.unwrap_err();
+            assert!(
+                refused.to_string().contains("'conf' was not written"),
+                "{refused}"
+            );
+            assert_eq!(content("conf").await.unwrap(), real);
+
+            let own = format!("shows [redacted]\n{filler}");
+            let upload = Upload {
+                path: "/workspace/own".into(),
+                content: own.clone().into(),
+            };
+            assert_eq!(sandbox.upload_files(vec![upload]).await.unwrap(), [Ok(())]);
+            let changed = format!("{own}more\n");
+            sandbox.tool_write("own", &changed).await.unwrap();
+            assert_eq!(content("own").await.unwrap(), changed);
+        }
+        assert!(sandbox.tool_write("new", "[redacted]").await.is_err());
+        assert_eq!(content("new").await, Err(FileError::NotFound));
+        let edit = [EditSpec {
+            old_string: "abc".into(),
+            new_string: "[redacted]".into(),
+        }];
+        assert!(sandbox.tool_edit("conf", &edit).await.is_err());
+        assert!(content("conf").await.unwrap().starts_with("key = abc\n"));
         sandbox.close().await;
     }
 

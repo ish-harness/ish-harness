@@ -896,6 +896,7 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
     }
 
     pub async fn tool_write(&self, path: &str, content: &str) -> Result<String> {
+        self.refuse_hidden(path, content).await?;
         let before = match crate::jobs::current_job_owner() {
             Some(_) => self.text_before(path).await?,
             None => None,
@@ -909,6 +910,25 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
             content.len(),
             content.lines().count()
         ))
+    }
+
+    /// Refuses a `write` that would replace what was hidden from the model ([`crate::hidden_text`]).
+    async fn refuse_hidden(&self, path: &str, content: &str) -> Result<()> {
+        if crate::hidden_text::marks(content) == 0 {
+            return Ok(());
+        }
+        let resolved = self.resolve(path)?;
+        let place = self.place();
+        // What cannot be read has no mark that is known of.
+        let held = match Self::kind(place.as_ref(), &resolved).await? {
+            Kind::File(_) => match Self::fetch(place.as_ref(), &resolved).await {
+                Ok(bytes) => crate::hidden_text::marks_in(&bytes[..]).unwrap_or(0),
+                Err(SeparateError::Call(_)) => 0,
+                Err(error) => return Err(error),
+            },
+            _ => 0,
+        };
+        Ok(crate::hidden_text::refuse_write(path, content, held)?)
     }
 
     /// The text of the file a `write` is about to replace, `Some(None)` when there is none; `None` when it cannot be

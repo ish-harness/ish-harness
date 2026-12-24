@@ -718,6 +718,7 @@ impl LocalSandbox {
 
     /// `write`: create or replace a file, creating parent folders.
     pub fn tool_write(&self, path: &str, content: &str) -> Result<String, String> {
+        self.refuse_hidden(&self.tool_path(path)?, path, content)?;
         self.write_bytes(path, content.as_bytes())?;
         Ok(format!(
             "Wrote {} bytes ({} lines) to {path}.",
@@ -738,7 +739,6 @@ impl LocalSandbox {
                     .message(path, "write"));
             }
         }
-        self.refuse_hidden(&resolved, path, content)?;
         self.create_parent_folders(&resolved)
             .map_err(|e| format!("could not create folders for '{path}': {e}"))?;
         // Opened for writing so a file the caller may not write stays refused, as before; the
