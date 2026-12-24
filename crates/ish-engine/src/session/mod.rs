@@ -610,13 +610,17 @@ fn may_run_unconfined(
 /// given back after it has released it (or stopped waiting). The map entry goes with the last claim,
 /// so everyone who uses the lock of an id at the same time uses the same mutex.
 struct LoadClaim {
-    host: Arc<HostInner>,
+    /// (A delete that is finished in the background does not keep a host that is gone.)
+    host: Weak<HostInner>,
     id: String,
 }
 
 impl Drop for LoadClaim {
     fn drop(&mut self) {
-        let mut locks = self.host.load_locks.lock();
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        let mut locks = host.load_locks.lock();
         let Some(entry) = locks.get_mut(&self.id) else {
             debug_assert!(false, "a load lock entry outlives its claims");
             return;
@@ -678,24 +682,36 @@ impl HostInner {
     async fn lock_session(self: &Arc<Self>, id: &str) -> LoadGuard {
         // The claim is made with the count, before any await: a caller cancelled while waiting
         // gives it back too.
-        let (mutex, claim) = {
-            let mut locks = self.load_locks.lock();
-            let entry = locks.entry(id.to_string()).or_insert_with(|| LoadLock {
-                mutex: Arc::new(tokio::sync::Mutex::new(())),
-                users: 0,
-            });
-            entry.users += 1;
-            let claim = LoadClaim {
-                host: self.clone(),
-                id: id.to_string(),
-            };
-            (entry.mutex.clone(), claim)
-        };
+        let (mutex, claim) = self.claim_lock(id);
         let guard = mutex.lock_owned().await;
         LoadGuard {
             guard: Some(guard),
             _claim: claim,
         }
+    }
+
+    /// The load lock of `id`, unless someone holds it.
+    fn try_lock_session(self: &Arc<Self>, id: &str) -> Option<LoadGuard> {
+        let (mutex, claim) = self.claim_lock(id);
+        let guard = mutex.try_lock_owned().ok()?;
+        Some(LoadGuard {
+            guard: Some(guard),
+            _claim: claim,
+        })
+    }
+
+    fn claim_lock(self: &Arc<Self>, id: &str) -> (Arc<tokio::sync::Mutex<()>>, LoadClaim) {
+        let mut locks = self.load_locks.lock();
+        let entry = locks.entry(id.to_string()).or_insert_with(|| LoadLock {
+            mutex: Arc::new(tokio::sync::Mutex::new(())),
+            users: 0,
+        });
+        entry.users += 1;
+        let claim = LoadClaim {
+            host: Arc::downgrade(self),
+            id: id.to_string(),
+        };
+        (entry.mutex.clone(), claim)
     }
 }
 
