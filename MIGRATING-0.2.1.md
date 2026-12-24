@@ -229,7 +229,7 @@ The summary lists every change. Section 2 shows the construction call of each la
     `sequence`. Rust keeps the last event it answered and answers it again to a pull that does not name it, so a pull that was cancelled or dropped loses
     nothing. A loop that never sends `after` gets the first event again and again. An `after` before the event handed
     out last is `invalid_argument`. The SDKs send it themselves: the `after`, `stream` and `demanded` that the pull options of Go, Java and Rust show are ignored.
-  - `ish_ffi_pump_next` takes a second pump, which other calls share (0: none). New: `ish_ffi_session_id`, `ish_ffi_agent_host_open_completion`, `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop` and `ish_ffi_host_quiesce`. A pump lives until `ish_ffi_pump_release` or until the thread that created it ends; a request
+  - `ish_ffi_pump_next` takes a second pump, which other calls share (0: none). New: `ish_ffi_session_id`, `ish_ffi_agent_host_open_completion`, `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop`, `ish_ffi_callback_answers_later` and `ish_ffi_host_quiesce`. A pump lives until `ish_ffi_pump_release` or until the thread that created it ends; a request
     nobody can serve any more then fails. Once a host is quiesced, opening an object that would call it fails with `interrupted`.
 - **A pull can be cancelled.** `next` of `AgentStream` and `SessionEventStream` takes a cancellation in all six SDKs: the wait ends with `stream_cancelled`, and the event it waited
   for comes with the next pull. Pulls made at once each get an event of their own, in order. A pull ended by a timeout (`asyncio.wait_for`, `tokio::time::timeout`) loses none either.

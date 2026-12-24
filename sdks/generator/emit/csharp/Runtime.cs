@@ -547,14 +547,9 @@ internal static class Codec
         return TaskOf(value) is { } next ? await Awaited(next).ConfigureAwait(false) : ToElement(value);
     }
 
-    private static Task? TaskOf(object? value) => value switch
-    {
-        Task task => task,
-        ValueTask task => task.AsTask(),
-        _ when value?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(ValueTask<>) =>
-            (Task)type.GetMethod("AsTask")!.Invoke(value, null)!,
-        _ => null,
-    };
+    /// <summary>The task `value` is or offers (a ValueTask, of any result: its AsTask); null for a value.</summary>
+    private static Task? TaskOf(object? value) =>
+        value as Task ?? value?.GetType().GetMethod("AsTask", Type.EmptyTypes)?.Invoke(value, null) as Task;
 
     /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
@@ -704,7 +699,7 @@ internal static class Runtime
     {
         if (cancel is null) return OpenEnvelope(Library.Call(operation, payload), session);
         var request = $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
-        return OpenEnvelope(RunEntry("ish_ffi_call", request, new Session(null, null, false), cancel, 0), session);
+        return OpenEnvelope(RunEntry("ish_ffi_call", request, new Session(null, null), cancel, 0), session);
     }
 
     /// <summary>The Rust core's own error for a state the host found (client closed, handler not registered, ...).</summary>
@@ -834,7 +829,6 @@ internal sealed unsafe class Session
     private static readonly IReadOnlyDictionary<string, Route> NoRoutes = new Dictionary<string, Route>();
     private readonly IReadOnlyDictionary<string, Route> _routes;
     private readonly Route? _fallback;
-    private readonly bool _allowAsync;
     private readonly Dictionary<string, Action<string?>> _notices;
     private readonly ConcurrentDictionary<ulong, Cancellation> _pending = new();
     private readonly ConcurrentDictionary<ulong, Exception> _failures = new();
@@ -844,11 +838,10 @@ internal sealed unsafe class Session
     /// <summary>The Rust token the call runs under (0: none); the handlers' Cancellations read it.</summary>
     internal ulong CallToken { get; set; }
 
-    internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, bool allowAsync, params string[] closedNotices)
+    internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, params string[] closedNotices)
     {
         _routes = routes ?? NoRoutes;
         _fallback = fallback;
-        _allowAsync = allowAsync;
         var notices = new Dictionary<string, Action<string?>> { ["__ish_cancel"] = Cancel, ["__ish_done"] = Finished };
         foreach (var notice in closedNotices) notices[notice] = Closed;
         _notices = notices;
@@ -976,25 +969,21 @@ internal sealed unsafe class Session
     private Route RouteOf(string name) =>
         _routes.TryGetValue(name, out var found) ? found : _fallback ?? Runtime.Require<Route>("handler", "not_registered", name);
 
-    /// <summary>A blocking call refuses a handler registered as asynchronous before it is invoked, and one that answers with a task after;
-    /// both through ish_ffi_callback_reject_async (Rust words the error).</summary>
-    private void Answer(ulong id, Pending work, Cancellation cancel)
+    /// <summary>Answers a request, once its work has ended. A handler registered as asynchronous is invoked only when Rust says that its call waits
+    /// for it (0); any other answer means that Rust ended the request.</summary>
+    private static void Answer(ulong id, Pending work, Cancellation cancel)
     {
-        if (Refuses(work.IsAsync)) Library.CallbackRejectAsync(id);
-        else Complete(id, work.Start(), cancel);
+        if (work.IsAsync && Library.CallbackAnswersLater(id) != 0) return;
+        Complete(id, work.Start(), cancel);
     }
 
-    private void Complete(ulong id, Task<string> task, Cancellation cancel)
+    /// <summary>Rust is told of a task a function answered with, and refuses it in a blocking call. It runs already, so it keeps its Cancellation
+    /// until it ends, and Rust ignores its late answer.</summary>
+    private static void Complete(ulong id, Task<string> task, Cancellation cancel)
     {
-        if (Refuses(cancel.AnsweredLater || !task.IsCompleted))
-        {
-            Library.CallbackRejectAsync(id);
-            Task.WhenAny(task).Wait(); // it runs already: it keeps its Cancellation, for the request's __ish_cancel notice
-        }
-        else Library.CallbackComplete(id, task.GetAwaiter().GetResult());
+        if (cancel.AnsweredLater || !task.IsCompleted) Library.CallbackAnswersLater(id);
+        Library.CallbackComplete(id, task.GetAwaiter().GetResult());
     }
-
-    private bool Refuses(bool pending) => pending && !_allowAsync;
 }
 
 /// <summary>The handle of a class: closed by Close (when owned) or, as the finalizer, told to Rust as no longer referred to when the class is garbage collected.</summary>

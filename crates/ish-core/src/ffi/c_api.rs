@@ -4627,6 +4627,17 @@ pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
         .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 
+/// Tells Rust that the function the host has for the pending completion-mode callback `id` answers later: it is
+/// asynchronous, or it answered with an awaitable. Rust decides whether the call that asked can wait for that. `0`:
+/// it waits; start or await the work and complete the request. `2` (the request is over: in a blocking call Rust
+/// refused it now, as `ish_ffi_callback_reject_async` does) or `1` (unknown id): do not start the function; one that
+/// runs already keeps its cancellation until its work ends, and Rust ignores its answer.
+#[no_mangle]
+pub extern "C" fn ish_ffi_callback_answers_later(id: u64) -> i32 {
+    catch_unwind(|| super::completion::answers_later(id))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
 /// Tells Rust which event loop the calling thread runs, until it is told another: `event_loop` is a
 /// nonzero number of the host's choice for the loop, 0 for none (a thread runs none until it says so). A
 /// blocking operation made on the thread (`ish_ffi_call`, `ish_ffi_pump_spawn` and an

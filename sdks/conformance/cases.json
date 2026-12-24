@@ -22725,7 +22725,7 @@
       "kind": "basic",
       "level": "sdk",
       "temperature": null,
-      "description": "One rule in every SDK: a handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable (promise, future, task, coroutine) is refused after it returns; both through ish_ffi_callback_reject_async, so Rust ends the call with async_handler_in_sync_call and its own message. A language whose blocking handler type cannot return an awaitable (C#, Java, Rust: the type system refuses it at compile time) runs the returns_awaitable step through an asynchronously registered handler, so every SDK records the same code; invoked is recorded for the registered_async step only.",
+      "description": "One rule in every SDK: a handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable (promise, future, task, coroutine) is refused after it returns; both through ish_ffi_callback_answers_later (Rust decides) or ish_ffi_callback_reject_async, so Rust ends the call with async_handler_in_sync_call and its own message. A language whose blocking handler type cannot return an awaitable (C#, Java, Rust: the type system refuses it at compile time) runs the returns_awaitable step through an asynchronously registered handler, so every SDK records the same code; invoked is recorded for the registered_async step only.",
       "operation_sequence": [
         {
           "key": "registered_async",

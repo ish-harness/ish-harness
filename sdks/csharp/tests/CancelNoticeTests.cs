@@ -31,7 +31,7 @@ public static class CancelNoticeTests
                 return work.Task;
             });
         }
-        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null, false);
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null);
         session.Receive(NeverIssued, "work", "{}");
         Check.That(refused.Wait(10_000), "the function never ran");
         Thread.Sleep(200); // the worker has refused it by now
@@ -62,7 +62,7 @@ public static class CancelNoticeTests
             served.Set();
             return new Pending(false, () => Task.FromResult("null"));
         }
-        var session = new Session(new Dictionary<string, Route> { ["work"] = Work, ["last"] = Last }, null, true);
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work, ["last"] = Last }, null);
         for (var i = 0; i < 20; i++) session.Receive(1, "work", "{}");
         session.Receive(NeverIssued, "last", "{}");
         Check.That(served.Wait(10_000), "no worker ran");
@@ -80,7 +80,7 @@ public static class CancelNoticeTests
             seen.TrySetResult(cancel.Wait(5));
             return new Pending(false, () => Task.FromResult("null"));
         }
-        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null, true);
+        var session = new Session(new Dictionary<string, Route> { ["work"] = Work }, null);
         session.Receive(NeverIssued, "work", "{}");
         session.Receive(0, "__ish_cancel", $"{{\"id\":{NeverIssued}}}");
         Check.That(seen.Task.Wait(TimeSpan.FromSeconds(10)) && seen.Task.Result, "the handler's Cancellation was not cancelled by a notice delivered right after its request");
@@ -132,7 +132,7 @@ public static class CancelNoticeTests
             other.Set();
             return new Pending(false, () => new TaskCompletionSource<string>().Task);
         }
-        var session = new Session(new Dictionary<string, Route> { ["slow"] = Slow, ["quick"] = Quick }, null, true);
+        var session = new Session(new Dictionary<string, Route> { ["slow"] = Slow, ["quick"] = Quick }, null);
         try
         {
             session.Receive(NeverIssued, "slow", "{}");
@@ -157,7 +157,7 @@ public static class CancelNoticeTests
     {
         using var release = new ManualResetEventSlim();
         using var closing = new ManualResetEventSlim();
-        var session = new Session(null, null, true, "closed");
+        var session = new Session(null, null, "closed");
         session.OnClosed(() =>
         {
             closing.Set();

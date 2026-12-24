@@ -508,7 +508,7 @@ class ClassesMixin:
         cancel = "cancellation" if has_cancel else "null"
         ret = "" if rt is None else f"        return {extract};\n"
         sync = (doc(m["doc"], "    ") + f"    {mod} {rt or 'void'} {n}({', '.join(decl)})\n    {{\n"
-                f"        var reply_ = Codec.Decode<{rs}>(Core.RunEntryCall({call}, {cancel}, false));\n{ret}    }}\n\n")
+                f"        var reply_ = Codec.Decode<{rs}>(Core.RunEntryCall({call}, {cancel}));\n{ret}    }}\n\n")
         aret = "Task" if rt is None else f"Task<{rt}>"
         asyn = (f"    /// <summary>The async form of `{n}`: async functions are served.</summary>\n"
                 f"    {mod} async {aret} {n}Async({', '.join(decl + ['CancellationToken cancellationToken = default'])})\n    {{\n"
@@ -539,7 +539,7 @@ class ClassesMixin:
         puts = self.creator_puts(c, names, a["request"]).replace("body,", "connector_,")
         return (f"        if ({storage} is not null)\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
                 f"            var routes = new Dictionary<string, Route> {{ [\"__ish_storage\"] = {storage_h}.AsRoute() }};\n"
-                f"            var session = new Session(routes, null, true, {lit(a['close_notice'])});\n{closer}"
+                f"            var session = new Session(routes, null, {lit(a['close_notice'])});\n{closer}"
                 f"            var opened = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(a['completion_entry'])}, Codec.Encode(connector_), session), session);\n"
                 f"            return new HandleCell(Runtime.HandleOf(opened.{hm}), true, {lit(name)});\n        }}\n")
 
@@ -725,7 +725,7 @@ class ClassesMixin:
                 f"    private HandleCell Create()\n    {{\n        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, req)}"
                 f"        var table = new Dictionary<string, ToolHandler>();\n{table}"
                 f"        body[{lit(h['names_field'])}] = table.Keys.Select(n => {wrap}).ToList();\n"
-                f"        var session = new Session(null, ToolHandler.Table(table), true, {lit(cr['close_notice'])});\n"
+                f"        var session = new Session(null, ToolHandler.Table(table), {lit(cr['close_notice'])});\n"
                 f"        var response = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(cr['completion_entry'])}, Codec.Encode(body), session), session);\n"
                 f"{'        _created = response;' + chr(10) if c.get('properties') else ''}"
                 f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)});\n    }}\n\n"
@@ -932,7 +932,7 @@ class AgentMixin:
             else:
                 out.append(doc(m["doc"], "    ") + f"    public {rt} {n}({', '.join(decl)})\n    {{\n{inits}"
                            f"        var (composed, routes, mask) = Compose(prompt, over, extra, cancellation);\n"
-                           f"        return Codec.Decode<{rt}>(Core.RunEntryCall(new Prepared(\"ish_ffi_agent_run_completion_v2\", composed, routes, null, mask), cancellation, false));\n    }}\n\n")
+                           f"        return Codec.Decode<{rt}>(Core.RunEntryCall(new Prepared(\"ish_ffi_agent_run_completion_v2\", composed, routes, null, mask), cancellation));\n    }}\n\n")
                 out.append(f"    /// <summary>The async form of `{n}`: async functions are served.</summary>\n    public async Task<{rt}> {n}Async({', '.join(decl + ['CancellationToken cancellationToken = default'])})\n    {{\n{inits}"
                            f"        var (composed, routes, mask) = await Task.Run(() => Compose(prompt, over, extra, cancellation)).ConfigureAwait(false);\n"
                            f"        return Codec.Decode<{rt}>(await Core.RunEntryCallAsync(new Prepared(\"ish_ffi_agent_run_completion_v2\", composed, routes, null, mask), cancellation, cancellationToken).ConfigureAwait(false));\n    }}\n\n")
@@ -961,7 +961,7 @@ class AgentMixin:
             "        TaskLink? link = null;\n"
             "        try\n        {\n"
             "            var node = JsonNode.Parse(composed)!.AsObject();\n            node[\"stream_handle\"] = id;\n"
-            "            var session = new Session(routes, null, allowAsync);\n"
+            "            var session = new Session(routes, null);\n"
             "            // The run holds a token only when the caller gave one (a Cancellation or a cancellable host task token), as in every SDK; the stream's end releases it.\n"
             "            link = new TaskLink(cancellation, cancellationToken);\n"
             "            var done = Runtime.RunEntryAsync(\"ish_ffi_agent_run_completion_v2\", node.ToJsonString(), session, link.Cancellation, Runtime.StreamMask(mask, allowAsync));\n"
@@ -981,7 +981,7 @@ class AgentMixin:
                 "        var (composed, routes, mask) = Core.ComposeAgent(Core.Layer(Wire()), new[] { Hosts() }, null);\n"
                 f"        body[{lit(call['members_key'])}] = Codec.Parse(composed);\n"
                 "        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
-                f"        var session = new Session(routes, null, true, {lit(sessions['closed_notice'])});\n"
+                f"        var session = new Session(routes, null, {lit(sessions['closed_notice'])});\n"
                 f"        var opened = Runtime.Opened<HandleReply>(Runtime.OpenRetained({lit(sessions['entry'])}, options, session), session);\n"
                 "        var host = new HandleCell(Runtime.HandleOf(opened.Handle), true, \"Agent\");\n"
                 f"        body[{lit(call['host_key'])}] = host.Id();\n"

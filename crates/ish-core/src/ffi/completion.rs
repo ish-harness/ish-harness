@@ -78,6 +78,8 @@ struct Slot {
     /// Partial output of a streaming request (`ish_ffi_callback_chunk`), when the waiting caller
     /// accepts it.
     chunks: Option<ChunkSink>,
+    /// A blocking call asked: nothing can wait for a function that answers later ([`answers_later`]).
+    blocking: bool,
     /// Set when the host failed the request (`ish_ffi_callback_fail`).
     host_failed: std::sync::atomic::AtomicBool,
     /// The requester answers a failure of this request itself and never names it
@@ -270,6 +272,21 @@ pub(super) fn refuse(id: u64) -> i32 {
         id,
         ish_data_plane::host_error::async_handler_in_sync_call_report(),
     )
+}
+
+/// The function the host has for the request `id` answers later. A blocking call cannot wait for that: the request is
+/// refused ([`refuse`]). Returns `COMPLETION_OK` when the call waits for the answer, else the `COMPLETION_*` status of
+/// a request that is over.
+pub(super) fn answers_later(id: u64) -> i32 {
+    match pending(id) {
+        Err(status) => status,
+        Ok(slot) if slot.completed.load(Ordering::SeqCst) => COMPLETION_ALREADY_COMPLETED,
+        Ok(slot) if slot.blocking => {
+            refuse(id);
+            COMPLETION_ALREADY_COMPLETED
+        }
+        Ok(_) => COMPLETION_OK,
+    }
 }
 
 fn finish_with(
@@ -757,7 +774,7 @@ impl CompletionHost {
             .lock()
             .get(&(self.notify as usize, self.user_data))
             .map(|(gate, _)| gate.clone());
-        let _handler_slot = match gate {
+        let handler_slot = match gate {
             Some(gate) => {
                 match gate.acquire(&|| cancelled() || request_cancelled() || must_not_start()) {
                     Some(slot) => Some(slot),
@@ -774,6 +791,7 @@ impl CompletionHost {
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(Slot {
             chunks: CHUNK_SINK.with(|sink| sink.borrow().clone()),
+            blocking: handler_slot.is_some(),
             failure_answered: self.answers_failures,
             asked: Some(super::loops::Asked {
                 host: (self.notify as usize, self.user_data),
@@ -2025,6 +2043,45 @@ mod tests {
             .filter(|n| n.1 == CANCEL_NOTICE && n.2.contains(&format!("\"id\":{id}")))
             .count();
         assert_eq!(notices, 1);
+    }
+
+    /// Rust decides whether a call waits for a function that answers later: only one that is not blocking does.
+    #[test]
+    fn a_function_that_answers_later_is_refused_in_a_blocking_call_only() {
+        use crate::ffi::{ish_ffi_callback_answers_later, ish_ffi_callback_complete};
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        assert_eq!(
+            ish_ffi_callback_answers_later(u64::MAX),
+            COMPLETION_UNKNOWN_ID
+        );
+        for (name, user_data, blocking) in
+            [("al_waits", 0x6a81, false), ("al_blocks", 0x6a82, true)]
+        {
+            let _bound =
+                blocking.then(|| bound_handlers(record, user_data, BLOCKING_HANDLER_BOUND));
+            let mut asked = host(None, None);
+            asked.user_data = user_data;
+            let call = std::thread::spawn(move || asked.request_text(name, &json!({})));
+            let id = id_of(name);
+            let status = if blocking {
+                COMPLETION_ALREADY_COMPLETED
+            } else {
+                COMPLETION_OK
+            };
+            assert_eq!(ish_ffi_callback_answers_later(id), status, "{name}");
+            // A refused request takes no later answer.
+            let late = unsafe { ish_ffi_callback_complete(id, c"1".as_ptr()) };
+            assert_eq!(late == COMPLETION_OK, !blocking, "{name}");
+            let answer = call.join().unwrap();
+            assert_eq!(answer.is_err(), blocking, "{name}: {answer:?}");
+            if let Err(error) = answer {
+                assert!(
+                    error.contains("pending awaitable during a blocking call"),
+                    "{error}"
+                );
+            }
+        }
     }
 
     /// A refused request is told once that it is over, also when its host closes or its deadline passes before the
