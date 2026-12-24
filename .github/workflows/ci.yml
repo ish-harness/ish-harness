@@ -483,6 +483,8 @@ jobs:
         run: python3 scripts/check_package_versions.py
       - run: uv sync --locked --no-install-project --extra dev
         working-directory: sdks/python
+      - name: Check the release workflows as they are released (this job too)
+        run: cp .github/original-workflows/*.yml .github/workflows/
       - name: Test the packaging, release and CI scripts (every scripts/test_*.py)
         run: uv run --no-sync python -m pytest ../../scripts -v
         working-directory: sdks/python
