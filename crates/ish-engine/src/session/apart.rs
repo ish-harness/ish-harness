@@ -1,14 +1,15 @@
 //! A session whose commands and files are in a sandbox apart from this machine: what `session.info` says of it, the one
 //! value its `sandbox` option has, and its folders, which stay as they were when its sandbox was made.
 
+use super::in_force::InForce;
 use super::store::SessionState;
 use super::user_hooks::HookEntry;
 use super::{Session, SessionFiles};
 use crate::settings::file::SettingsFile;
 use crate::settings::resolve::Server;
 use ish_data_plane::events::{
-    ConfigOption, FolderPresence, ForkedFiles, NetworkConfinement, SandboxMode, SandboxState,
-    UiError, WorkspaceFolder,
+    ConfigOption, FolderPresence, ForkedFiles, McpServerSpec, NetworkConfinement, SandboxMode,
+    SandboxState, UiError, WorkspaceFolder,
 };
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -372,25 +373,33 @@ impl Session {
     /// What of this session runs on this machine although its commands and files are in a sandbox: a line for each MCP
     /// server and hook. Empty when the commands run on this machine too.
     pub fn programs_here(&self) -> Vec<String> {
-        if self.factory().files().fixed_mode().is_none() {
-            return Vec::new();
-        }
         let given = self.state.lock().mcp_servers.clone();
-        let read = self.settings_read();
-        let effective = read.as_ref().and_then(|read| read.effective.as_ref());
-        let of_files = effective.iter().flat_map(|e| &e.mcp_servers);
-        let of_files = of_files.filter_map(|server| match server {
-            Server::File {
-                entry,
-                files: Ok(_),
-                ..
-            } => Some((&*entry.name, entry.url.is_some())),
-            _ => None,
-        });
-        let servers = given.iter().map(|spec| (&*spec.name, spec.url.is_some()));
-        let hooks = effective.iter().flat_map(|e| &e.hooks);
-        lines(servers.chain(of_files), hooks.map(|hook| &hook.entry))
+        of_session(&*self.factory(), &given, self.settings_read().as_deref())
     }
+}
+
+/// [`Session::programs_here`] of a session of `factory` with the servers `given` by its client and the settings `read`.
+pub(super) fn of_session(
+    factory: &dyn super::SessionFactory,
+    given: &[McpServerSpec],
+    read: Option<&InForce>,
+) -> Vec<String> {
+    if factory.files().fixed_mode().is_none() {
+        return Vec::new();
+    }
+    let effective = read.and_then(|read| read.effective.as_ref());
+    let of_files = effective.iter().flat_map(|e| &e.mcp_servers);
+    let of_files = of_files.filter_map(|server| match server {
+        Server::File {
+            entry,
+            files: Ok(_),
+            ..
+        } => Some((&*entry.name, entry.url.is_some())),
+        _ => None,
+    });
+    let servers = given.iter().map(|spec| (&*spec.name, spec.url.is_some()));
+    let hooks = effective.iter().flat_map(|e| &e.hooks);
+    lines(servers.chain(of_files), hooks.map(|hook| &hook.entry))
 }
 
 /// What the user's settings file `settings` starts on this machine, also for a session whose commands and files are in

@@ -76,7 +76,7 @@ written to `<log dir>/result.json`, or, when there is no log dir, is the last li
 | Status | `error.code` | Meaning |
 | --- | --- | --- |
 | 0 | none | The run finished, whatever the stop reason (`end_turn`, `empty_final`, `max_turns`, `length_error`, `refusal`). |
-| 1 | `storage_error` | The `--db` store could not be written or read (trace, session history, checkpoint). |
+| 1 | `storage_error` | A session history or checkpoint could not be written or read. A trace that cannot be written to `--db` does not fail the run. |
 | 1 | `tool_error` | A tool failed in a way the run cannot continue from. |
 | 1 | `budget_exceeded` | A token or cost budget stopped the run. |
 | 1 | `guardrail_violation` | A guardrail stopped the run. |
@@ -103,6 +103,17 @@ signal ends ish at once with 130, also when the run cannot end by itself (its ou
 Each run has its own ids: the session id `ish-<id>` (the trajectory's `session_id`) and the run id `ish-code-<id>`
 (the trace row with `--db`), where `<id>` is the start time in nanoseconds and 64 random bits, both in hexadecimal.
 Two runs never share them, also when they have the same process id in two containers and one `--db` file.
+
+A model call can add these to `warnings`, each with a `code` and a `message`:
+
+| `code` | Meaning |
+| --- | --- |
+| `temperature_dropped` | The configured temperature was not sent: the model accepts only 1. |
+| `thinking_skipped` | Thinking was not sent: the message says why. |
+| `thinking_dropped` | Thinking blocks were left out because the history before them was rewritten. |
+| `small_window` | The context window is below 16,384 tokens: no compaction ahead of time, only after an overflow. |
+| `usage_missing` | The provider reports no prompt tokens: requests are counted from their size in bytes, which can bring compaction earlier. |
+| `ceiling_unattainable` | The compaction ceiling cannot be met in this run: only the window triggers a compaction. |
 
 A warning in `warnings` that starts with `the trajectory was not fully written:` means a write of the trajectory file
 failed; the file may then be older than the end of the run.

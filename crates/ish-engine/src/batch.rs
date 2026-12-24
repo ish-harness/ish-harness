@@ -1,4 +1,5 @@
 use super::*;
+use crate::schedule::Step;
 use crate::types::MessagePart;
 use ish_data_plane::events::RefusedBy;
 use tokio_util::sync::CancellationToken;
@@ -816,7 +817,8 @@ impl CoreRunner {
     }
 
     /// Run the calls of one reply concurrently where their classes allow (plan A.6) and record
-    /// their results in the model's call order. Each call goes through
+    /// their results in the model's call order, each as soon as it and the calls before it have ended. A call is told as
+    /// started when it begins. Each call goes through
     /// [`call_tool_parts_with_cancellation`] with the run's token, registers and trace, exactly as
     /// a call of the ordered path: once the token fires no call starts, an interruptible call
     /// stops, and a call that must not be interrupted gets its grace.
@@ -828,18 +830,6 @@ impl CoreRunner {
         let PreparedBatch { calls, classes } = batch;
         let image_policy =
             ish_models::images::ImagePolicy::new(true, self.model.resolved_limits().image_limits);
-        for item in &calls {
-            let (call, arguments) = match item {
-                PreparedCall::Run {
-                    call, arguments, ..
-                } => (call, arguments),
-                PreparedCall::Reject { call, .. } => (call, &call.arguments),
-            };
-            if let Some(callback) = ctx.on_event.as_deref_mut() {
-                emit_start(callback, call, arguments);
-            }
-        }
-
         let scopes: Vec<Option<crate::subagents::CallScope>> = calls
             .iter()
             .map(|item| match item {
@@ -854,212 +844,262 @@ impl CoreRunner {
         let registers = ctx.source_data.clone();
         let cancellation = ctx.cancellation;
         let (trace_id, run_span_id) = (ctx.trace_id, ctx.run_span_id);
-        let results = crate::schedule::run_scheduled(
-            &classes,
-            |_| {},
-            |_, _| {},
-            |index| {
-                let work = match &calls[index] {
-                    PreparedCall::Run {
-                        tool, arguments, ..
-                    } => Some((tool.clone(), arguments.clone())),
-                    PreparedCall::Reject { .. } => None,
-                };
-                let scope = scopes[index].clone();
-                let registers = &registers;
-                async move {
-                    match (work, scope) {
-                        (Some((tool, arguments)), Some(scope)) => Executed::Called(
-                            crate::subagents::CURRENT_CALL
-                                .scope(
-                                    scope,
-                                    call_tool_parts_live(
-                                        tool,
-                                        arguments,
-                                        Some(registers),
-                                        cancellation,
-                                        Some(trace_id),
-                                        Some(run_span_id),
-                                    ),
-                                )
-                                .await,
-                        ),
-                        _ => Executed::Rejected,
-                    }
-                }
-            },
-        )
-        .await;
-
-        // Commit in the model's call order.
-        let mut items: Vec<(PreparedCall, Executed)> = calls.into_iter().zip(results).collect();
-        let mut cancelled = false;
-        for position in 0..items.len() {
-            // Counted like the calls that run one by one: a call the cancel kept from starting
-            // is not a call of the run.
-            let counts = match (&items[position].0, &items[position].1) {
-                (PreparedCall::Reject { .. }, _) => !cancelled,
-                (_, Executed::Called(ToolPartsCompletion::Cancelled { started })) => *started,
-                _ => true,
-            };
-            *ctx.total_tool_calls += usize::from(counts);
-            let (item, result) = {
-                let (item, result) = &mut items[position];
-                let placeholder = PreparedCall::Reject {
-                    call: ToolCall {
-                        id: String::new(),
-                        name: String::new(),
-                        arguments: serde_json::Value::Null,
-                    },
-                    by: RefusedBy::UnknownTool,
-                    message: String::new(),
-                };
-                (
-                    std::mem::replace(item, placeholder),
-                    std::mem::replace(result, Executed::Rejected),
-                )
-            };
-            let (call, canonical_name, tool, arguments) = match item {
-                PreparedCall::Reject {
-                    call,
-                    by,
-                    mut message,
-                } => {
-                    if let Some(callback) = ctx.on_event.as_deref_mut() {
-                        emit_refused_end(callback, &call, by, &message);
-                    }
-                    if let Some(guard) = ctx.stuck.as_deref_mut() {
-                        guard.answer(&call.name, &call.arguments, &mut message);
-                    }
-                    ctx.history
-                        .push(ChatMessage::tool(message, call.id, Some(call.name)));
-                    continue;
-                }
+        let mut schedule = crate::schedule::Schedule::new(&classes, |index| {
+            let work = match &calls[index] {
                 PreparedCall::Run {
-                    call,
-                    canonical_name,
-                    tool,
-                    arguments,
-                } => (call, canonical_name, tool, arguments),
+                    tool, arguments, ..
+                } => Some((tool.clone(), arguments.clone())),
+                PreparedCall::Reject { .. } => None,
             };
-            let result = match result {
-                Executed::Called(ToolPartsCompletion::Completed(result)) => result,
-                Executed::Called(ToolPartsCompletion::Cancelled { started }) => {
-                    if started {
-                        let _ = tool.finish_tool_output(false).await;
+            let scope = scopes[index].clone();
+            let registers = &registers;
+            async move {
+                match (work, scope) {
+                    (Some((tool, arguments)), Some(scope)) => Executed::Called(
+                        crate::subagents::CURRENT_CALL
+                            .scope(
+                                scope,
+                                call_tool_parts_live(
+                                    tool,
+                                    arguments,
+                                    Some(registers),
+                                    cancellation,
+                                    Some(trace_id),
+                                    Some(run_span_id),
+                                ),
+                            )
+                            .await,
+                    ),
+                    _ => Executed::Rejected,
+                }
+            }
+        });
+        let mut results: Vec<Option<Executed>> = calls.iter().map(|_| None).collect();
+        // The calls before it are committed.
+        let mut next = 0;
+        let mut cancelled = false;
+        let mut failed = None;
+        loop {
+            if failed.is_some() || cancellation.is_some_and(CancellationToken::is_cancelled) {
+                schedule.stop_starting();
+            }
+            let Some(step) = schedule.next().await else {
+                break;
+            };
+            let (index, result) = match step {
+                Step::Started(index) => {
+                    if let Some(callback) = ctx.on_event.as_deref_mut() {
+                        let (call, arguments) = match &calls[index] {
+                            PreparedCall::Run {
+                                call, arguments, ..
+                            } => (call, arguments),
+                            PreparedCall::Reject { call, .. } => (call, &call.arguments),
+                        };
+                        emit_start(callback, call, arguments);
                     }
-                    cancelled = true;
                     continue;
                 }
-                Executed::Rejected => continue,
+                Step::Ended(index, result) => (index, result),
             };
-            let rest = position + 1;
-            let mut image_parts: Vec<MessagePart> = Vec::new();
-            let mut raw_output = RawOutput::default();
-            let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
-                Ok(output) => {
-                    raw_output.path = output.raw_output_path.clone();
-                    crate::runner::turn_loop::emit_tool_warnings(
-                        ctx.on_event,
-                        ctx.warnings,
-                        output.warnings.clone(),
-                    );
-                    let (text, images) = split_tool_parts(output.parts, &image_policy);
-                    image_parts = images;
-                    text
+            results[index] = Some(result);
+            // In the model's call order: each call that ended, once those before it are committed.
+            while failed.is_none() {
+                let Some(result) = results.get_mut(next).and_then(Option::take) else {
+                    break;
+                };
+                let commit = self.commit(
+                    &calls[next],
+                    result,
+                    scopes[next].as_ref(),
+                    &mut ctx,
+                    &image_policy,
+                    &mut cancelled,
+                );
+                failed = schedule.beside(commit).await.err();
+                next += 1;
+            }
+        }
+        // Behind a call that never started: the run was cancelled.
+        while failed.is_none() && next < calls.len() {
+            match results[next].take() {
+                Some(result) => {
+                    let scope = scopes[next].as_ref();
+                    failed = self
+                        .commit(
+                            &calls[next],
+                            result,
+                            scope,
+                            &mut ctx,
+                            &image_policy,
+                            &mut cancelled,
+                        )
+                        .await
+                        .err();
                 }
-                Err(ToolCallError::Fatal(error)) => {
-                    let _ = tool.finish_tool_output(false).await;
-                    finish_unrecorded(&items[rest..]).await;
-                    return Err(CoreRunnerError::fatal_tool(error));
-                }
-                Err(ToolCallError::Recoverable(error) | ToolCallError::NotStarted(error)) => {
-                    raw_output.failed = true;
-                    self.log_tool_failure(trace_id, &call.name).await;
-                    format!("Error executing tool '{}': {error}", call.name)
-                }
-                Err(ToolCallError::RecoverableObservation(observation)) => {
-                    raw_output.failed = true;
-                    self.log_tool_failure(trace_id, &call.name).await;
-                    observation
-                }
-            };
-
-            let masked_observation = if let Some(masker) = self.config.secret_masker.as_ref() {
-                masker.mask_with_provenance(&raw_observation, &canonical_name)
-            } else {
-                raw_observation
-            };
-            if let Err(details) = self
-                .config
-                .guardrails
-                .check_typed("tool_output", &masked_observation)
-            {
-                let _ = tool.finish_tool_output(false).await;
-                finish_unrecorded(&items[rest..]).await;
-                return Err(CoreRunnerError::GuardrailViolation(details));
+                None => cancelled = true,
             }
-            if let Err(error) = tool.finish_tool_output(true).await {
-                finish_unrecorded(&items[rest..]).await;
-                return Err(CoreRunnerError::fatal_tool(error));
-            }
-            if let Err(error) = self.publish_tool_result(&call.name, &masked_observation) {
-                finish_unrecorded(&items[rest..]).await;
-                return Err(error);
-            }
-            if self.register_scope_matches(&arguments) {
-                ctx.source_data
-                    .insert(call.name.clone(), masked_observation.clone());
-            }
-
-            let mut final_observation = self.cap_tool_result(
-                tool.as_ref(),
-                &call.name,
-                masked_observation,
-                ctx.archives,
-                ctx.source_data,
-            );
-            if let Some(guard) = ctx.stuck.as_deref_mut() {
-                guard.answer(&canonical_name, &arguments, &mut final_observation);
-            }
-
-            if let (Some(callback), Some(scope)) =
-                (ctx.on_event.as_deref_mut(), scopes[position].as_ref())
-            {
-                for event in scope.subagent_events() {
-                    callback(event);
-                }
-            }
-            if ctx.on_event.is_some() {
-                let data = self
-                    .tool_end_data(&canonical_name, &final_observation, &call.id, &raw_output)
-                    .await;
-                if let Some(callback) = ctx.on_event.as_deref_mut() {
-                    callback(crate::types::StreamEvent {
-                        event_type: "tool_end".to_string(),
-                        data,
-                        ..Default::default()
-                    });
-                }
-            }
-            if image_parts.is_empty() {
-                ctx.history.push(ChatMessage::tool(
-                    final_observation,
-                    call.id,
-                    Some(call.name),
-                ));
-            } else {
-                let mut parts = vec![MessagePart::text(final_observation)];
-                parts.extend(image_parts);
-                ctx.history
-                    .push(ChatMessage::tool_parts(parts, call.id, Some(call.name)));
-            }
+            next += 1;
+        }
+        if let Some(error) = failed {
+            finish_unrecorded(&calls[next..], &results[next..]).await;
+            return Err(error);
         }
 
         if cancelled || cancellation.is_some_and(CancellationToken::is_cancelled) {
             return Ok(BatchEnd::Cancelled);
         }
         Ok(BatchEnd::Done)
+    }
+
+    /// Record the result of one call: checked and masked, then kept, told and added to the history. One block, so that
+    /// nothing of a result is shown before it is masked and checked.
+    async fn commit(
+        &self,
+        item: &PreparedCall,
+        result: Executed,
+        scope: Option<&crate::subagents::CallScope>,
+        ctx: &mut BatchContext<'_, '_>,
+        image_policy: &ish_models::images::ImagePolicy,
+        cancelled: &mut bool,
+    ) -> Result<(), CoreRunnerError> {
+        // Counted like the calls that run one by one: a call the cancel kept from starting
+        // is not a call of the run.
+        let counts = match (item, &result) {
+            (PreparedCall::Reject { .. }, _) => !*cancelled,
+            (_, Executed::Called(ToolPartsCompletion::Cancelled { started })) => *started,
+            _ => true,
+        };
+        *ctx.total_tool_calls += usize::from(counts);
+        let (call, canonical_name, tool, arguments) = match item {
+            PreparedCall::Reject { call, by, message } => {
+                let mut message = message.clone();
+                if let Some(callback) = ctx.on_event.as_deref_mut() {
+                    emit_refused_end(callback, call, *by, &message);
+                }
+                if let Some(guard) = ctx.stuck.as_deref_mut() {
+                    guard.answer(&call.name, &call.arguments, &mut message);
+                }
+                ctx.history.push(ChatMessage::tool(
+                    message,
+                    call.id.clone(),
+                    Some(call.name.clone()),
+                ));
+                return Ok(());
+            }
+            PreparedCall::Run {
+                call,
+                canonical_name,
+                tool,
+                arguments,
+            } => (call, canonical_name, tool, arguments),
+        };
+        let result = match result {
+            Executed::Called(ToolPartsCompletion::Completed(result)) => result,
+            Executed::Called(ToolPartsCompletion::Cancelled { started }) => {
+                if started {
+                    let _ = tool.finish_tool_output(false).await;
+                }
+                *cancelled = true;
+                return Ok(());
+            }
+            Executed::Rejected => return Ok(()),
+        };
+        let mut image_parts: Vec<MessagePart> = Vec::new();
+        let mut raw_output = RawOutput::default();
+        let raw_observation = match result.map_err(ToolCallError::strip_recoverable) {
+            Ok(output) => {
+                raw_output.path = output.raw_output_path.clone();
+                crate::runner::turn_loop::emit_tool_warnings(
+                    ctx.on_event,
+                    ctx.warnings,
+                    output.warnings.clone(),
+                );
+                let (text, images) = split_tool_parts(output.parts, image_policy);
+                image_parts = images;
+                text
+            }
+            Err(ToolCallError::Fatal(error)) => {
+                let _ = tool.finish_tool_output(false).await;
+                return Err(CoreRunnerError::fatal_tool(error));
+            }
+            Err(ToolCallError::Recoverable(error) | ToolCallError::NotStarted(error)) => {
+                raw_output.failed = true;
+                self.log_tool_failure(ctx.trace_id, &call.name).await;
+                format!("Error executing tool '{}': {error}", call.name)
+            }
+            Err(ToolCallError::RecoverableObservation(observation)) => {
+                raw_output.failed = true;
+                self.log_tool_failure(ctx.trace_id, &call.name).await;
+                observation
+            }
+        };
+
+        let masked_observation = if let Some(masker) = self.config.secret_masker.as_ref() {
+            masker.mask_with_provenance(&raw_observation, canonical_name)
+        } else {
+            raw_observation
+        };
+        if let Err(details) = self
+            .config
+            .guardrails
+            .check_typed("tool_output", &masked_observation)
+        {
+            let _ = tool.finish_tool_output(false).await;
+            return Err(CoreRunnerError::GuardrailViolation(details));
+        }
+        if let Err(error) = tool.finish_tool_output(true).await {
+            return Err(CoreRunnerError::fatal_tool(error));
+        }
+        self.publish_tool_result(&call.name, &masked_observation)?;
+        if self.register_scope_matches(arguments) {
+            ctx.source_data
+                .insert(call.name.clone(), masked_observation.clone());
+        }
+
+        let mut final_observation = self.cap_tool_result(
+            tool.as_ref(),
+            &call.name,
+            masked_observation,
+            ctx.archives,
+            ctx.source_data,
+        );
+        if let Some(guard) = ctx.stuck.as_deref_mut() {
+            guard.answer(canonical_name, arguments, &mut final_observation);
+        }
+
+        if let (Some(callback), Some(scope)) = (ctx.on_event.as_deref_mut(), scope) {
+            for event in scope.subagent_events() {
+                callback(event);
+            }
+        }
+        if ctx.on_event.is_some() {
+            let data = self
+                .tool_end_data(canonical_name, &final_observation, &call.id, &raw_output)
+                .await;
+            if let Some(callback) = ctx.on_event.as_deref_mut() {
+                callback(crate::types::StreamEvent {
+                    event_type: "tool_end".to_string(),
+                    data,
+                    ..Default::default()
+                });
+            }
+        }
+        if image_parts.is_empty() {
+            ctx.history.push(ChatMessage::tool(
+                final_observation,
+                call.id.clone(),
+                Some(call.name.clone()),
+            ));
+        } else {
+            let mut parts = vec![MessagePart::text(final_observation)];
+            parts.extend(image_parts);
+            ctx.history.push(ChatMessage::tool_parts(
+                parts,
+                call.id.clone(),
+                Some(call.name.clone()),
+            ));
+        }
+        Ok(())
     }
 
     async fn log_tool_failure(&self, trace_id: &str, name: &str) {
@@ -1077,12 +1117,12 @@ impl CoreRunner {
 }
 
 /// A batch that fails at one call: every later call that ran gets its output finished unpublished.
-async fn finish_unrecorded(rest: &[(PreparedCall, Executed)]) {
-    for (item, result) in rest {
+async fn finish_unrecorded(calls: &[PreparedCall], results: &[Option<Executed>]) {
+    for (item, result) in calls.iter().zip(results) {
         let started = match result {
-            Executed::Called(ToolPartsCompletion::Completed(_)) => true,
-            Executed::Called(ToolPartsCompletion::Cancelled { started }) => *started,
-            Executed::Rejected => false,
+            Some(Executed::Called(ToolPartsCompletion::Completed(_))) => true,
+            Some(Executed::Called(ToolPartsCompletion::Cancelled { started })) => *started,
+            Some(Executed::Rejected) | None => false,
         };
         if let (PreparedCall::Run { tool, .. }, true) = (item, started) {
             let _ = tool.finish_tool_output(false).await;

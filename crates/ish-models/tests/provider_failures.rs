@@ -219,13 +219,35 @@ async fn a_timeout_that_is_not_a_positive_number_is_a_configuration_error() {
     }
 }
 
+/// Without a deadline a call waits as long as the provider asks, also above the backoff maximum, and
+/// says so; above 600 s it ends, and the error names the seconds.
 #[tokio::test]
-async fn a_retry_after_longer_than_the_backoff_maximum_ends_the_call() {
-    let server = StubServer::start(vec![
-        Reply::text(503, "slow").with_header("retry-after", "120"),
-        chat_stop("ok"),
-    ])
-    .await;
+async fn a_retry_after_is_waited_for_up_to_600_seconds_and_ends_the_call_above() {
+    let slow = |asked: &str| {
+        vec![
+            Reply::text(429, "slow").with_header("retry-after", asked),
+            chat_stop("ok"),
+        ]
+    };
+    for asked in [120_u64, 600] {
+        let server = StubServer::start(slow(&asked.to_string())).await;
+        let clock = FakeClock::new(0.0);
+        let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
+        let (result, events) = run(&m, &[user("hi")], &[], &opts()).await;
+        result.unwrap();
+        assert_eq!(clock.recorded(), vec![asked as f64]);
+        assert_eq!(server.request_count(), 2);
+        let told = events.iter().find_map(|event| match event {
+            ish_models::ModelEvent::Retry {
+                reason, delay_ms, ..
+            } => Some((reason.clone(), *delay_ms)),
+            _ => None,
+        });
+        let reason = format!("HTTP 429: the provider asked to wait {asked} s");
+        assert_eq!(told, Some((reason, asked * 1_000)));
+    }
+
+    let server = StubServer::start(slow("601")).await;
     let clock = FakeClock::new(0.0);
     let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
     let error = run(&m, &[user("hi")], &[], &opts()).await.0.unwrap_err();
@@ -235,8 +257,11 @@ async fn a_retry_after_longer_than_the_backoff_maximum_ends_the_call() {
     else {
         panic!("{error:?}");
     };
-    assert_eq!(*status, Some(503));
-    assert!(message.contains("asked to wait 120 s"), "{message}");
+    assert_eq!(*status, Some(429));
+    assert!(
+        message.contains("asked to wait 601 s before a retry, longer than a call without a timeout waits (600 s)"),
+        "{message}"
+    );
     assert_eq!(server.request_count(), 1);
     assert!(clock.recorded().is_empty());
 }
