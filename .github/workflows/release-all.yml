@@ -914,10 +914,20 @@ jobs:
           python3 scripts/verify_release_registries.py check maven --manifest dist/prepared/release-manifest.json --prepared dist/prepared --source-sha "$SOURCE_SHA"
           # Central has this release's four files: done. It has none: upload. Other files under the version: the check above failed.
           if grep -q '^publish_needed=false$' "$GITHUB_OUTPUT"; then echo 'published=true' >> "$GITHUB_OUTPUT"; else echo 'published=false' >> "$GITHUB_OUTPUT"; fi
+      # Zulu when Temurin cannot be downloaded (its API goes offline at times): the same Java version either way.
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        id: temurin
         if: steps.central.outputs.published != 'true'
+        continue-on-error: true
         with:
           distribution: temurin
+          java-version: '25'
+          gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          gpg-passphrase: MAVEN_GPG_PASSPHRASE
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        if: steps.central.outputs.published != 'true' && steps.temurin.outcome == 'failure'
+        with:
+          distribution: zulu
           java-version: '25'
           gpg-private-key: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
           gpg-passphrase: MAVEN_GPG_PASSPHRASE
