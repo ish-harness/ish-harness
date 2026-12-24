@@ -30,7 +30,7 @@ impl SessionHost {
         let context = info::context(None, &state, None);
         let mut config = options_of(factory, &context, &state);
         if !factory.given("models") {
-            read.offer_models(&mut config);
+            read.offer_models(&mut config, factory);
         }
         let of_settings = read.sandbox_mode(state.unconfined_allowed, super::mode_of(&state));
         let sandbox = sandbox::of_stored(factory, self.store(), &context, &state, of_settings);

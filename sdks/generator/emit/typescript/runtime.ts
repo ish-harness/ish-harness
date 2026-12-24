@@ -981,12 +981,12 @@ export async function callEntryAsync(entry: string, payload: object, handlers: H
 }
 
 export function retain(open: string, payload: object, session: Session): { handle: string; [key: string]: unknown } {
-  const data = core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
-  return data;
+  return core().openRetained(open, encode(payload), session) as { handle: string; [key: string]: unknown };
 }
 
 /** Opens the functions of an agent for the sessions of one call and answers their handle; they are served until Rust's closed notice. */
-export function openAgentHost(open: string, closed: string, handlers: Handlers, mask: number): string {
+export function openAgentHost(open: string, closed: string, handlers: Handlers, mask: number, operation: string, request: unknown): string {
+  encode(encodeShape(request, typesOf(operation)[0])); // a request that cannot be sent is refused, as the call would, before anything is opened for it
   return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
 }
 

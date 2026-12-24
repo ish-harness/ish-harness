@@ -229,18 +229,17 @@ def validate_agent(agent: Any, fields: list[dict[str, Any]]) -> None:
 
 def open_agent_host(entry: str, closed: str, routes: dict[str, Route], mask: int, loop: Any) -> str:
     """Opens the agent's functions for the sessions of one call and answers their handle; the routes are kept until Rust's closed notice."""
-    data, _session = open_call(entry, {"handlers": mask}, None, routes, (closed,), loop)
-    return created_handle(data)
+    return created_handle(open_call(entry, {"handlers": mask}, None, routes, (closed,), loop)[0])
 
 
 def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: tuple[str, str], fields: list[dict[str, Any]], rows: list[tuple[str, Any]],
                     nested: dict[str, list[tuple[str, Any]]], response: Any, options: Mapping[str, object], allowed: tuple[str, ...], take: Callable[[Any], Any], loop: Any = None) -> Any:
     """An operation that starts, loads or serves the agent's sessions (`session.start`, ...): the agent composed as a run composes it under `key`,
-    the handle of its functions under `host_key` (`host`: the entry point that opens them and its closed notice), the parameters and options
-    under their wire keys. The sessions keep the functions; Rust releases the handle when the operation ends."""
+    the handle of its functions under `host_key` (`host`: the entry point that opens them and its closed notice), the parameters and options under their wire keys. The sessions keep the functions; Rust releases the handle when the operation ends."""
     reject_unknown(options, allowed)
     composed, routes, mask = compose_request(agent, own_request(agent), [], fields)
     request = {key: composed, **agent_rows(rows, nested)}
+    encode(request_of(operation, request))  # a request that cannot be sent is refused before anything is opened for it
     request[host_key] = open_agent_host(*host, routes, mask, loop)
     return take(decode(response, native_call(operation, encode(request_of(operation, request)))))
 

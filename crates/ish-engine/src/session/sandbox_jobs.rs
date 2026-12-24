@@ -181,8 +181,14 @@ impl JobHost for SandboxJobs {
     }
 
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
-        let running = self.running(session_id);
-        let Some((sandbox, _)) = running.iter().find(|(_, job)| job.id == job_id) else {
+        // (also one that is recorded as ended because its sandbox was silent: it may still run)
+        let held = self.sandboxes.iter().find(|sandbox| {
+            let jobs = sandbox.jobs();
+            jobs.may_run(job_id)
+                && (jobs.jobs_now().iter())
+                    .any(|job| job.id == job_id && job.owner.as_deref() == Some(session_id))
+        });
+        let Some(sandbox) = held else {
             return self.machine.end(session_id, job_id);
         };
         let ended = block(async { sandbox.jobs().end_job(job_id).await })

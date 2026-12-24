@@ -414,7 +414,7 @@ impl InForce {
         let mut options = options.to_vec();
         // (a list the program was started with counts before that of the files)
         if !factory.given("models") {
-            self.offer_models(&mut options);
+            self.offer_models(&mut options, factory);
         }
         let mut found = Vec::new();
         for option in options {
@@ -450,8 +450,9 @@ impl InForce {
     }
 
     /// The list of models of the settings files, as the values of the option `model`; and their `model` among the
-    /// values of an option that lists some.
-    pub fn offer_models(&self, options: &mut [ConfigOption]) {
+    /// values of that list, or of the factory's own where it is open ([`SessionFactory::takes_file_model`]). A list
+    /// the application fixed stays as it is, and the value of the file is refused.
+    pub fn offer_models(&self, options: &mut [ConfigOption], factory: &dyn SessionFactory) {
         let Some(effective) = &self.effective else {
             return;
         };
@@ -466,8 +467,9 @@ impl InForce {
             option.value_type = "enum".into();
             option.allowed_values = values;
         }
+        let open = effective.models.is_some() || factory.takes_file_model();
         if let Some(model) = effective.model.as_ref().map(|model| json!(model)) {
-            if option.value_type == "enum" && !option.allowed_values.contains(&model) {
+            if open && option.value_type == "enum" && !option.allowed_values.contains(&model) {
                 option.allowed_values.push(model);
             }
         }

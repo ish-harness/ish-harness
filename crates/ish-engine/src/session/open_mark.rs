@@ -78,21 +78,25 @@ impl Drop for Gate {
 }
 
 impl Gate {
-    /// The gate of `folder`, locked with `lock`; `None` when it is not to be had within `wait`.
+    /// The gate of `folder`, locked with `lock`; `Ok(None)` where there is no gate to lock, `Err` when another
+    /// holds it for all of `wait`.
     fn take(
         folder: &Path,
         lock: fn(&File) -> Result<(), TryLockError>,
         wait: Duration,
-    ) -> Option<Self> {
-        let gate = lock_file(&folder.join(GATE))?;
+    ) -> Result<Option<Self>, ()> {
+        let Some(gate) = lock_file(&folder.join(GATE)) else {
+            return Ok(None);
+        };
         let end = Instant::now() + wait;
         loop {
             match lock(&gate) {
-                Ok(()) => return Some(Self(gate)),
+                Ok(()) => return Ok(Some(Self(gate))),
                 Err(TryLockError::WouldBlock) if Instant::now() < end => {
                     std::thread::sleep(Duration::from_millis(1));
                 }
-                Err(_) => return None,
+                Err(TryLockError::WouldBlock) => return Err(()),
+                Err(TryLockError::Error(_)) => return Ok(None),
             }
         }
     }
@@ -113,10 +117,11 @@ pub(crate) struct OpenMark {
 impl Drop for OpenMark {
     fn drop(&mut self) {
         if self.pid == std::process::id() {
-            let gate = self
-                .path
-                .parent()
-                .and_then(|folder| Gate::take(folder, File::try_lock, CLOSE_WAIT));
+            let gate = self.path.parent().and_then(|folder| {
+                Gate::take(folder, File::try_lock, CLOSE_WAIT)
+                    .ok()
+                    .flatten()
+            });
             if gate.is_some() {
                 let _ = std::fs::remove_file(&self.path);
             }
@@ -138,8 +143,10 @@ impl OpenMark {
             return Ok(None);
         }
         let path = folder.join(id);
-        // without it the mark holds too, unless the file is removed at this moment
-        let _gate = Gate::take(&folder, File::try_lock_shared, OPEN_WAIT);
+        // While another holds the gate exclusively the file may be removed right after it was locked, so
+        // the session is not taken then. The wait is for another process: the runtime's workers go on.
+        let _gate =
+            super::off_the_worker(|| Gate::take(&folder, File::try_lock_shared, OPEN_WAIT))?;
         let Some(file) = lock_file(&path) else {
             return Ok(None);
         };
@@ -161,7 +168,7 @@ pub(super) fn remove_left(store: &SessionStore) {
     let Some(folder) = marks_dir(store).filter(|folder| folder.is_dir()) else {
         return;
     };
-    let Some(_gate) = Gate::take(&folder, File::try_lock, Duration::ZERO) else {
+    let Ok(Some(_gate)) = Gate::take(&folder, File::try_lock, Duration::ZERO) else {
         return;
     };
     for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
@@ -733,6 +740,36 @@ mod tests {
             }
         });
         assert!(taken.load(Ordering::SeqCst) > 0);
+    }
+
+    /// Without the gate its file could be removed under the lock: the session is refused, and the wait
+    /// holds no worker of the runtime.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_mark_is_not_taken_while_another_holds_the_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::open(&dir.path().join("sessions.db")).unwrap();
+        drop(super::OpenMark::take(&store, "one").unwrap().unwrap());
+        let folder = super::marks_dir(&store).unwrap();
+        let gate = super::Gate::take(&folder, std::fs::File::try_lock, Duration::ZERO)
+            .unwrap()
+            .unwrap();
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let taking = tokio::spawn({
+            let ran = ran.clone();
+            async move {
+                let other = tokio::spawn({
+                    let ran = ran.clone();
+                    async move { ran.store(true, std::sync::atomic::Ordering::SeqCst) }
+                });
+                let refused = super::OpenMark::take(&store, "one").is_err();
+                // read before this task yields: the other one ran while the mark waited
+                let went_on = ran.load(std::sync::atomic::Ordering::SeqCst);
+                other.await.unwrap();
+                (refused, went_on)
+            }
+        });
+        assert_eq!(taking.await.unwrap(), (true, true));
+        drop(gate);
     }
 
     /// A session's cut MCP results are beside the store file, and go with the session only.

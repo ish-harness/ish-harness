@@ -98,24 +98,38 @@ pub(super) struct Given<'a> {
 
 impl<'a> Given<'a> {
     pub(super) fn of(reg: &'a UniversalHandleRegistry, op: &str, args: &Value) -> Self {
-        let takes = matches!(
-            op,
-            "agent.configuration"
-                | "session.start"
-                | "session.load"
-                | "session.list"
-                | "session.search"
-                | "session.delete"
-                | "session.serve_acp"
-                | "session.serve_http"
-        );
         let handle = args.get(REQUEST_MEMBER).and_then(Value::as_str);
-        let handle = handle.filter(|handle| takes && handle.starts_with(HANDLE_PREFIX));
+        Self::held(reg, op, handle)
+    }
+
+    /// [`Self::of`] for a request that ends before it is read: the handle is found in its text. A quote inside a
+    /// string is escaped, so only a member of the request (or of an object in it) reads like this; the SDKs write
+    /// theirs last.
+    pub(super) fn unread(reg: &'a UniversalHandleRegistry, op: &str, payload: &str) -> Self {
+        let member = format!("\"{REQUEST_MEMBER}\"");
+        let handle = payload.rmatch_indices(&member).find_map(|(at, _)| {
+            let rest = payload[at + member.len()..]
+                .trim_start()
+                .strip_prefix(':')?;
+            rest.trim_start().strip_prefix('"')?.split('"').next()
+        });
+        Self::held(reg, op, handle)
+    }
+
+    /// The operations that take the functions are those whose request has the member.
+    fn held(reg: &'a UniversalHandleRegistry, op: &str, handle: Option<&str>) -> Self {
+        let handle = handle.filter(|handle| handle.starts_with(HANDLE_PREFIX) && takes(op));
         Self {
             reg,
             handle: handle.map(str::to_string),
         }
     }
+}
+
+fn takes(op: &str) -> bool {
+    super::abi_operation_schemas()["operations"][op]["request_schema"]["properties"]
+        .get(REQUEST_MEMBER)
+        .is_some()
 }
 
 impl Drop for Given<'_> {
@@ -240,5 +254,37 @@ impl Drop for TurnHost {
             // A thread that outlived the turn (an abandoned call) may still read it for a moment.
             completion::retire(run);
         }
+    }
+}
+
+#[cfg(test)]
+mod given_tests {
+    use super::*;
+
+    unsafe extern "C" fn ignores(
+        _: u64,
+        _: *const std::ffi::c_char,
+        _: *const std::ffi::c_char,
+        _: *mut std::ffi::c_void,
+    ) {
+    }
+
+    #[test]
+    fn a_request_that_ends_before_it_is_read_releases_the_functions() {
+        let opened = || {
+            let answer = open(&json!({}), ignores, 0, 0).unwrap();
+            answer["handle"].as_str().unwrap().to_string()
+        };
+        // (not a number Rust reads, as a client's encoder may write it)
+        let handle = opened();
+        let request = format!(r#"{{"cwd": NaN, "agent_host": "{handle}"}}"#);
+        let answer = crate::ffi::ish_invoke_json("session.start", &request);
+        assert!(answer.contains(r#""ok":false"#), "{answer}");
+        assert!(!agent_hosts().contains_key(&handle));
+        // an operation that takes no functions leaves a handle it is only told of
+        let handle = opened();
+        let request = format!(r#"{{"x": NaN, "agent_host": "{handle}"}}"#);
+        crate::ffi::ish_invoke_json("abi.validate", &request);
+        assert!(close_handle(&handle));
     }
 }

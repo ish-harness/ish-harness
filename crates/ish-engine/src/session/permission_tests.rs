@@ -51,6 +51,9 @@ impl SessionFactory for Factory {
     fn given(&self, key: &str) -> bool {
         self.given.contains(&key)
     }
+    fn takes_file_model(&self) -> bool {
+        self.given.contains(&"open models")
+    }
     fn agent_info(&self) -> (String, String) {
         (self.agent.into(), "1".into())
     }
@@ -1704,7 +1707,8 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
     );
 }
 
-/// A file's `model` needs no list beside it; beside a list the program was started with it is not taken, and said.
+/// A file's `model` needs no list beside it where the program's own list is open; beside a list the application
+/// fixed, or one the program was started with, it is not taken, and said.
 #[tokio::test]
 async fn the_model_of_a_file_is_offered_and_a_value_that_is_not_taken_is_said() {
     let options = || {
@@ -1713,26 +1717,20 @@ async fn the_model_of_a_file_is_offered_and_a_value_that_is_not_taken_is_said() 
     };
     let work = work_with(Vec::new(), options());
     work.write("data/settings.json", &json!({"model": "model-u"}));
-    let session = work.start(None, true).await;
-    let config = session.config();
-    assert_eq!(config[0].value, "model-u");
-    let offered = json!(config[0].allowed_values);
-    assert_eq!(offered, json!(["model-d", "model-u"]));
-    session.set_config("model", json!("model-d")).unwrap();
-    session.set_config("model", json!("model-u")).unwrap();
-
-    let given = Arc::new(Factory {
-        masker: None,
-        model: Mutex::new(ScriptModel::new(vec![])),
-        apps: Vec::new(),
-        options: options(),
-        helper: false,
-        given: &["models"],
-        rewrites: false,
-        agent: "ish",
-    });
-    let own = host(&work.root, given);
-    let start = SessionOptions {
+    let program = |given: &'static [&'static str]| {
+        let factory = Arc::new(Factory {
+            masker: None,
+            model: Mutex::new(ScriptModel::new(vec![])),
+            apps: Vec::new(),
+            options: options(),
+            helper: false,
+            given,
+            rewrites: false,
+            agent: "ish",
+        });
+        host(&work.root, factory)
+    };
+    let start = || SessionOptions {
         cwd: Some(work.path("main")),
         settings: SettingsChange {
             settings_files: Some(true),
@@ -1740,13 +1738,29 @@ async fn the_model_of_a_file_is_offered_and_a_value_that_is_not_taken_is_said() 
         },
         ..SessionOptions::default()
     };
-    let session = own.start_session(start).await.unwrap();
-    assert_eq!(session.config()[0].value, "model-d");
-    let log = own.stored_events(session.id(), 0).unwrap();
-    let told: Vec<_> = log.iter().filter(|e| e.kind == "warning").collect();
-    assert_eq!(told.len(), 1);
-    let message = told[0].payload["message"].as_str().unwrap();
-    assert!(message.contains("model-u"), "{message}");
+
+    let open = program(&["open models"]);
+    let session = open.start_session(start()).await.unwrap();
+    let config = session.config();
+    assert_eq!(config[0].value, "model-u");
+    let offered = json!(config[0].allowed_values);
+    assert_eq!(offered, json!(["model-d", "model-u"]));
+    session.set_config("model", json!("model-d")).unwrap();
+    session.set_config("model", json!("model-u")).unwrap();
+
+    let closed: [&'static [&'static str]; 2] = [&[], &["models", "open models"]];
+    for given in closed {
+        let own = program(given);
+        let session = own.start_session(start()).await.unwrap();
+        let config = session.config();
+        assert_eq!(config[0].value, "model-d");
+        assert_eq!(json!(config[0].allowed_values), json!(["model-d"]));
+        let log = own.stored_events(session.id(), 0).unwrap();
+        let told: Vec<_> = log.iter().filter(|e| e.kind == "warning").collect();
+        assert_eq!(told.len(), 1);
+        let message = told[0].payload["message"].as_str().unwrap();
+        assert!(message.contains("model-u"), "{message}");
+    }
 }
 
 /// What the program was started with counts before the files for the sandbox and the list of models too, and the

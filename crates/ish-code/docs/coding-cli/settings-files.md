@@ -18,7 +18,9 @@ What a client chose for the session counts first, then what the program was star
 the project's file, then yours. That holds for the model, the list of models, the effort, the mode, the features and
 the sandbox: `--sandbox workspace` confines commands also where a file says `off`, and `--sandbox off` leaves them
 unconfined where a file says `workspace`. The interactive session says as it starts which sandbox is in force, whatever
-chose it. A value of a file that the session does not take is told as a warning of the session. `ish code run` reads
+chose it. A value of a file that the session does not take is told as a warning of the session. A file's `model` is offered beside a
+list of models of the files, and beside ish's own model where no list was named; a list of models that an application
+fixed for the session stays as it is. `ish code run` reads
 no settings file: its model, effort and the rest come from flags and variables alone. For rules the strictest wins, wherever it stands: `reject`, then `ask`, then `allow`.
 
 ```json
