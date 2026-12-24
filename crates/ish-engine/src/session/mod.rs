@@ -705,7 +705,7 @@ type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
 impl HostInner {
     /// The store was opened: the output files that earlier processes left are masked, in the
     /// background, whichever session they belong to.
-    fn mask_left_outputs(&self) {
+    fn mask_left_outputs(&self, factory: &Arc<dyn SessionFactory>) {
         let store = Arc::downgrade(&self.store);
         let logs = move || {
             let mut logs = Vec::new();
@@ -720,10 +720,12 @@ impl HostInner {
             }
             logs
         };
+        let factory = Arc::downgrade(factory);
+        let known = move || Redactor::new(factory.upgrade().map_or(Vec::new(), |f| f.secrets()));
         let kept = open_mark::output_roots(&self.store);
         let kept = kept.into_iter().flatten().collect();
         let folders = ["code-jobs", "session-jobs"].map(ish_caps::user_temp_dir);
-        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs);
+        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs, known);
     }
 
     /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
@@ -917,7 +919,7 @@ impl SessionHost {
                 life: weak_life,
             }
         });
-        inner.mask_left_outputs();
+        inner.mask_left_outputs(&config.factory);
         inner.finish_deletes(&config.factory, None);
         fork::sweep_unfinished(&inner.store);
         if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {

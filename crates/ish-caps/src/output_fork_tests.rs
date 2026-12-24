@@ -87,7 +87,11 @@ fn a_copy_has_the_files_and_neither_locks_nor_notes() {
         fs::remove_dir_all(&folder).unwrap();
         fs::remove_dir_all(&mcp).unwrap();
         let expected = [
-            (".ish-masked", "s 6 bash-1.out\n"),
+            // The logs had no mark: the copy was looked at when it was stored.
+            (
+                ".ish-masked",
+                "s 6 bash-1.out\nf 6 bash-1.out\nf 3 jobs/bash-1.log.1\nf 3 jobs/bash-1.log\n",
+            ),
             ("bash-1.out", "output"),
             ("jobs/bash-1.log", "new"),
             ("jobs/bash-1.log.1", "old"),

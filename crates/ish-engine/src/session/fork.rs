@@ -44,6 +44,7 @@ use super::store::{sql_integer, ForkedFrom, SessionState, SessionStore, StoreErr
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::types::ChatMessage;
 use ish_caps::output_fork::{ForkedOutputs, Named};
+use ish_data_plane::redact::Redactor;
 use tokio_util::sync::CancellationToken;
 
 use ish_data_plane::events::{
@@ -427,22 +428,29 @@ impl SessionStore {
         new_id: &str,
         point: ForkPoint<'_>,
     ) -> Result<Copied, StoreError> {
-        self.fork_until(id, new_id, point, &CancellationToken::new())
+        self.fork_until(
+            id,
+            new_id,
+            point,
+            &CancellationToken::new(),
+            Redactor::default(),
+        )
     }
 
     /// [`Self::fork`], given up between two pieces once `stop` is cancelled: nothing of the copy
-    /// stays.
+    /// stays. `hides` masks the files that come along.
     pub(super) fn fork_until(
         &self,
         id: &str,
         new_id: &str,
         point: ForkPoint<'_>,
         stop: &CancellationToken,
+        hides: Redactor,
     ) -> Result<Copied, StoreError> {
         // A failure from here on removes the folders again.
         let roots = super::open_mark::output_roots(self);
         let kept = roots.each_ref().map(|root| root.as_deref());
-        let mut outputs = ForkedOutputs::of_session(id, new_id, self.path(), kept)?;
+        let mut outputs = ForkedOutputs::of_session(id, new_id, self.path(), kept)?.hiding(hides);
         // the source as it is now: what it gets from here on is not of the copy
         let (plan, last) = {
             let conn = self.connection();
