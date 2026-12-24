@@ -419,7 +419,7 @@ async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_lo
     let session = host.load_session(&id, None).await.unwrap().session;
     let undo = say(&session, "/undo").await;
     assert!(
-        undo.ends_with("Went back to before the latest turn."),
+        undo.contains("Went back to before the latest turn."),
         "{undo}"
     );
     assert_eq!(session.history(), before);
@@ -639,7 +639,7 @@ async fn a_skill_command_is_a_prompt_that_names_the_skill_and_the_arguments() {
     // A skill never takes the name of a command.
     let undo = say(&session, "/undo").await;
     assert!(
-        undo.ends_with("Went back to before the latest turn."),
+        undo.contains("Went back to before the latest turn."),
         "{undo}"
     );
     let told = announced(&host, &session);

@@ -82,7 +82,9 @@ session has: they are taken at each prompt, kept with the stored session (so `/u
 no Git repository. Nothing is written into the repository of the workspace.
 
 A file the user or another session changed since is left as it is, and so is a file that is new since a command and
-may not be the command's; `/undo` names each file it restored, removed, left and could not restore. What a checkpoint
+may not be the command's; `/undo` names each file it restored, removed, left and could not restore. A file you saved while
+a command ran goes back too, because it cannot be told from the command's: it is listed as `changed during a command`, and
+the checkpoint named in the last line of the answer holds what you saved. What a checkpoint
 records and what it does not is in the
 [session checkpoints guide](https://github.com/ish-harness/ish-harness/blob/main/docs/session-checkpoints.md).
 

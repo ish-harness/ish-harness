@@ -82,6 +82,31 @@ pub(crate) struct Prepared {
     pub(crate) recording: Recording,
 }
 
+impl Prepared {
+    /// Of a turn whose files cannot be recorded: the conversation can go back to it alone.
+    pub(crate) fn without_files(store: &Arc<SessionStore>, session: &str) -> Result<Self, Fault> {
+        let last = Journal::open(store, session).last_checkpoint()?;
+        let unavailable = Some(RecordReason::Interrupted);
+        let (seq, workspaces) =
+            last.map_or((0, Vec::new()), |last| (last.seq, last.files.workspaces));
+        let files = FilesMark {
+            unavailable,
+            workspaces,
+            ..FilesMark::default()
+        };
+        Ok(Self {
+            checkpoint: NewCheckpoint::new(seq + 1, files, None),
+            writes: Vec::new(),
+            given_up: Vec::new(),
+            recording: Recording {
+                unavailable,
+                unwatched: Unwatched::default(),
+                disk_full: false,
+            },
+        })
+    }
+}
+
 /// One file a turn changed.
 pub(crate) struct TurnFile {
     pub(crate) path: String,

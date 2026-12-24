@@ -188,6 +188,19 @@ impl Bench {
         self.host.start_session(options).await.unwrap()
     }
 
+    /// A session that knows the commands.
+    async fn commanded(&self) -> Arc<Session> {
+        let options = SessionOptions {
+            cwd: Some(self.root.to_string_lossy().into_owned()),
+            settings: SettingsChange {
+                commands: Some(true),
+                ..SettingsChange::default()
+            },
+            ..SessionOptions::default()
+        };
+        self.host.start_session(options).await.unwrap()
+    }
+
     fn put(&self, name: &str, content: &str) {
         std::fs::write(self.root.join(name), content).unwrap();
     }
@@ -249,6 +262,21 @@ async fn turn(session: &Arc<Session>, prompt: &str) -> Vec<CoreEvent> {
         events.push(event);
     }
     events
+}
+
+/// What `/undo` says.
+async fn undo(session: &Arc<Session>) -> String {
+    let events = turn(session, "/undo").await;
+    let said = events.iter().filter(|event| event.kind == "token");
+    said.map(|event| event.payload["text"].as_str().unwrap())
+        .collect()
+}
+
+/// The checkpoint the last line of [`undo`] names.
+fn takes_back(said: &str) -> &str {
+    let last = said.lines().last().unwrap();
+    last.strip_prefix("Take this back: restore checkpoint ")
+        .unwrap_or_else(|| panic!("{said}"))
 }
 
 fn restore(scope: RestoreScope) -> RestoreRequest {
@@ -1788,6 +1816,8 @@ async fn a_hidden_checkpoint_is_known_to_nobody() {
         ] {
             assert_eq!(error.code, UiErrorCode::ItemNotFound);
         }
+        let copy = bench.host.fork(&id, Some(hidden)).await;
+        assert_eq!(copy.unwrap_err().code, UiErrorCode::ItemNotFound);
     }
     let undone = session
         .restore_checkpoint(
@@ -1816,8 +1846,6 @@ async fn the_event_of_a_restore_is_bounded() {
         .iter()
         .map(|name| (name.clone(), json!("x")))
         .collect();
-        let copy = bench.host.fork(&id, Some(hidden)).await;
-        assert_eq!(copy.unwrap_err().code, UiErrorCode::ItemNotFound);
     let bench = Bench::new([calls("bash", json!({"write": made}))]);
     let session = bench.session().await;
     let id = session.id().to_string();
@@ -1921,6 +1949,139 @@ async fn a_restore_whose_last_write_fails_is_finished_by_the_next() {
         assert_eq!(users(&session).len(), 2, "{scope:?}");
         assert_eq!(bench.read("a.txt").unwrap(), "one\n", "{scope:?}");
     }
+}
+
+/// `/undo` names the files that changed during a command apart, and the checkpoint that brings back
+/// what the user saved meanwhile.
+#[tokio::test]
+async fn an_undo_says_how_to_get_back_what_changed_during_a_command() {
+    let [wrote, _] = write("a.txt", "agent\n");
+    let waits = json!({"wait": true, "write": {"b.txt": "command\n"}});
+    let [ran, done] = calls("bash", waits);
+    let bench = Bench::new([[wrote, ran], [done.clone(), done]]);
+    for name in ["a.txt", "b.txt", "notes.md"] {
+        bench.put(name, "zero\n");
+    }
+    let session = bench.commanded().await;
+    let running = tokio::spawn({
+        let session = session.clone();
+        async move { turn(&session, "go").await }
+    });
+    bench.started.notified().await;
+    bench.put("notes.md", "the user's\n");
+    bench.gate.notify_one();
+    running.await.unwrap();
+
+    let said = undo(&session).await;
+    let lines: Vec<&str> = said.lines().collect();
+    let restored = format!("Restored {}", bench.path("a.txt"));
+    assert_eq!(lines[0], restored, "{said}");
+    for (line, name) in lines[1..3].iter().zip(["b.txt", "notes.md"]) {
+        let apart = format!("Restored (changed during a command): {}", bench.path(name));
+        assert_eq!(*line, apart, "{said}");
+    }
+    assert_eq!(bench.read("notes.md").unwrap(), "zero\n");
+    session
+        .restore_checkpoint(takes_back(&said), restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    assert_eq!(bench.read("notes.md").unwrap(), "the user's\n");
+}
+
+/// An `/undo` that fails after files went back says so, and the next one finishes it. What undoes
+/// both can still be restored.
+#[tokio::test]
+async fn an_undo_that_does_not_finish_says_so_and_the_next_one_finishes_it() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    bench.put("a.txt", "zero\n");
+    let session = bench.commanded().await;
+    turn(&session, "first").await;
+    let rename = |from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        let store = bench.host.store();
+        store.write(false, |conn| conn.execute_batch(&sql)).unwrap();
+    };
+    // the record cannot be read from the moment the first file goes back
+    let stopped = Stopped::at(&bench, "noted");
+    let undoing = tokio::spawn({
+        let session = session.clone();
+        async move { undo(&session).await }
+    });
+    stopped.reached.notified().await;
+    rename("ui_checkpoints", "ui_away");
+    stopped.go_on.send(()).unwrap();
+    let said = undoing.await.unwrap();
+    rename("ui_away", "ui_checkpoints");
+    assert!(said.starts_with("Undo did not finish"), "{said}");
+    assert!(said.ends_with("Run /undo again to finish it."), "{said}");
+    assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+    assert_eq!(users(&session).len(), 1);
+
+    let said = undo(&session).await;
+    assert!(said.contains("Went back"), "{said}");
+    assert_eq!(bench.read("a.txt").unwrap(), "zero\n");
+    assert!(users(&session).is_empty());
+    session
+        .restore_checkpoint(takes_back(&said), restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(bench.read("a.txt").unwrap(), "one\n");
+    assert_eq!(users(&session).len(), 1);
+}
+
+/// A turn whose files could not be recorded goes back alone, and its files stay.
+#[tokio::test]
+async fn an_undo_takes_back_one_turn_when_its_files_were_not_recorded() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.commanded().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    // nothing can be recorded from here on
+    session.tracker().unwrap().close().unwrap();
+    turn(&session, "second").await;
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    let said = undo(&session).await;
+    assert!(
+        said.contains("files of that turn were not recorded"),
+        "{said}"
+    );
+    assert_eq!(bench.read("a.txt").unwrap(), "two\n");
+    assert_eq!(users(&session).len(), 1);
+}
+
+/// Without a checkpoint of the latest turn `/undo` does not take that of the turn before.
+#[tokio::test]
+async fn an_undo_refuses_a_turn_without_a_checkpoint() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("a.txt", "two\n")]);
+    let session = bench.commanded().await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let drop = "DELETE FROM ui_checkpoints WHERE checkpoint_id='cp-2'";
+    let store = bench.host.store();
+    store.write(false, |conn| conn.execute_batch(drop)).unwrap();
+    // a command between them is no turn to go back to
+    turn(&session, "/status").await;
+    let said = undo(&session).await;
+    assert!(said.contains("the latest turn has no checkpoint"), "{said}");
+    assert_eq!(bench.read("a.txt").unwrap(), "two\n");
+    assert_eq!(users(&session).len(), 2);
+}
+
+/// `/undo` says that a background job goes on.
+#[tokio::test]
+async fn an_undo_says_that_a_background_job_still_runs() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.commanded().await;
+    turn(&session, "first").await;
+    let job = json!({"job_id": "j1", "pid": std::process::id(), "command": "serve",
+        "started_at": 1, "state": "running"});
+    let job = serde_json::from_value(job).unwrap();
+    bench.jobs.started(session.id(), job);
+    let said = undo(&session).await;
+    assert!(said.contains("A background job still runs"), "{said}");
+    bench.jobs.ended("j1", Some(0), None);
 }
 
 fn git(bench: &Bench, args: &[&str]) {

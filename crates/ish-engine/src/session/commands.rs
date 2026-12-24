@@ -8,6 +8,7 @@
 //! In a session with the option `commands` a message that is a command runs as a turn of its own
 //! (`turn.rs`), whoever sent it and however it came.
 
+use super::checkpoints::Undone;
 use super::compact::{Compaction, NOTHING_TO_COMPACT};
 use super::title::{one_line, shortened};
 use super::{features, Session};
@@ -17,6 +18,7 @@ use ish_data_plane::events::{
     SandboxState, TrustState, UiError,
 };
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -41,6 +43,11 @@ pub enum BuiltIn {
     Context,
     Status,
     Skills,
+}
+
+/// Whether every host has a command of this name.
+pub(super) fn is_built_in(name: &str) -> bool {
+    BUILT_IN.iter().any(|entry| entry.1 == name)
 }
 
 /// The commands only the terminal session has. It runs them itself.
@@ -538,12 +545,19 @@ impl Session {
         let start = self.host.store.last_sequence_of(&self.id, kind::TURN_START);
         let done = match start {
             Ok(Some(start)) => self.undo_latest(start).await,
-            Ok(None) => Ok(None),
+            Ok(None) => Ok(Undone::Nothing),
             Err(error) => Err(super::ui_store_error(error)),
         };
         match done {
-            Ok(Some(done)) => undone_text(&done),
-            Ok(None) => "Nothing to undo.".into(),
+            Ok(Undone::Back {
+                done,
+                during_command,
+            }) => undone_text(&done, &during_command),
+            Ok(Undone::Nothing) => "Nothing to undo.".into(),
+            Ok(Undone::Unfinished(error)) => format!(
+                "Undo did not finish, files may have gone back already: {}\nRun /undo again to finish it.",
+                error.message
+            ),
             Err(error) => format!("Not undone, nothing was changed: {}", error.message),
         }
     }
@@ -653,12 +667,18 @@ fn sandbox_text(state: &SandboxState) -> String {
     format!("{mode} (not enforced for {}{why})", open.join(" and "))
 }
 
-/// What `/undo` says it did.
-fn undone_text(done: &CheckpointRestored) -> String {
+/// What `/undo` says it did. A file that changed during a command is named apart: the user may
+/// have saved it meanwhile.
+fn undone_text(done: &CheckpointRestored, during_command: &HashSet<String>) -> String {
     let mut lines = Vec::new();
     if let Some(files) = &done.files {
-        lines.extend(files.restored.iter().map(|path| format!("Restored {path}")));
-        lines.extend(files.deleted.iter().map(|path| format!("Removed {path}")));
+        for (did, paths) in [("Restored", &files.restored), ("Removed", &files.deleted)] {
+            let (theirs, own): (Vec<_>, Vec<_>) =
+                (paths.iter()).partition(|path| during_command.contains(*path));
+            lines.extend(own.iter().map(|path| format!("{did} {path}")));
+            let apart = |path: &&String| format!("{did} (changed during a command): {path}");
+            lines.extend(theirs.iter().map(apart));
+        }
         lines.extend(
             files
                 .left
@@ -678,6 +698,10 @@ fn undone_text(done: &CheckpointRestored) -> String {
     }
     lines.extend(done.notes.iter().cloned());
     lines.push("Went back to before the latest turn.".into());
+    lines.push(format!(
+        "Take this back: restore checkpoint {}",
+        done.undo_checkpoint_id
+    ));
     lines.join("\n")
 }
 
