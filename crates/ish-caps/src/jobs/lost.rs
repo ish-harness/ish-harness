@@ -59,8 +59,14 @@ fn call_cgroup(pid: u32) -> Option<std::path::PathBuf> {
 /// Opens the call's Job Object. The supervisor makes it before it answers any request, so one answer is enough.
 #[cfg(windows)]
 pub(super) fn shell(server: &client::Server) -> Option<Shell> {
-    use std::os::windows::io::FromRawHandle;
     ask(server, "PING")?;
+    job(server)
+}
+
+/// The call's Job Object by its name, of a supervisor that has answered.
+#[cfg(windows)]
+pub(super) fn job(server: &client::Server) -> Option<Shell> {
+    use std::os::windows::io::FromRawHandle;
     let id = server.endpoint.rsplit('\\').next()?;
     let name: Vec<u16> = job_name(id).encode_utf16().chain([0]).collect();
     let job = unsafe { win::OpenJobObjectW(win::QUERY | win::TERMINATE, 0, name.as_ptr()) };
@@ -227,8 +233,16 @@ pub(super) fn end(shell: &Shell, program: &std::path::Path, _grace: Duration) ->
     use std::os::windows::io::AsRawHandle;
     let job = shell.job.as_raw_handle();
     let _held = (!members(job).is_empty()).then(|| super::runtime_hold::hold(program));
-    let until = Instant::now() + Duration::from_secs(2);
     super::runtime_hold::ending();
+    end_members(shell)
+}
+
+/// Ends every process of the Job Object of a call whose shell has long started. Returns the processes left.
+#[cfg(windows)]
+pub(super) fn end_members(shell: &Shell) -> Vec<u32> {
+    use std::os::windows::io::AsRawHandle;
+    let job = shell.job.as_raw_handle();
+    let until = Instant::now() + Duration::from_secs(2);
     loop {
         unsafe { TerminateJobObject(job, 1) };
         let left = members(job);

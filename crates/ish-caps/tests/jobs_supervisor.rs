@@ -3199,6 +3199,30 @@ async fn an_identity_end_reports_the_same_signal_in_its_result_and_its_event() {
     );
 }
 
+/// The supervisor is gone, and the job starts one more process, which no look has seen: ending the job ends it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_without_the_supervisor_takes_what_was_started_since_the_last_look() {
+    if !have_shell() {
+        return;
+    }
+    let e = env(false);
+    let c = JobController::new(e.cfg.clone());
+    let (go, late) = (e.dir.path().join("go"), e.dir.path().join("late"));
+    let command = format!(
+        "(while [ ! -e {} ]; do sleep 0.1; done; {} wait) > /dev/null 2>&1 &",
+        bash_path(&go),
+        hb_server(&late)
+    );
+    let out = c.run_call(req(&e, "late1", &command, 20.0)).await.unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    kill_all(&[c.persisted()[0].supervisor_pid]);
+    std::fs::write(&go, "").unwrap();
+    assert!(growing(&late).await);
+    let ended = c.end_job(&out.jobs[0].id).await;
+    assert!(stops_growing(&late).await, "{ended:?}");
+    ended.unwrap();
+}
+
 // ───────────────────────────── what the supervisor inherits, output, scans ─────────────────────────────
 
 /// A supervisor driven directly (no controller): started on `script`, with `configure` applied to its command.
