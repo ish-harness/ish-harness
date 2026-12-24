@@ -36,6 +36,8 @@ pub struct GatedTool {
     gate: Gate,
     /// Snapshot at the start of the turn: a changed declaration applies next turn.
     rule: GateRule,
+    /// What it was declared to be then.
+    declared_read_only: bool,
     /// Whose tool it is, for the permission rules.
     owner: ToolOwner,
     /// The ACP client's file and terminal capabilities, when it advertised them.
@@ -177,6 +179,7 @@ impl GatedTool {
             }
         };
         Self {
+            declared_read_only: inner.declared_read_only(),
             inner,
             gate,
             rule,
@@ -475,7 +478,7 @@ impl ToolBackend for GatedTool {
         self.inner.read_only()
     }
     fn declared_read_only(&self) -> bool {
-        self.inner.declared_read_only()
+        self.declared_read_only
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()
