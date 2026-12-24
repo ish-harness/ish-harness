@@ -1078,7 +1078,10 @@ jobs:
           env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 ./ish ./tests
           # The lookup says which file it loads: the module's copy, extracted under the cache folder or, where others can write that
           # folder (RUNNER_TEMP on Windows), under the user's own temporary folder.
-          reported="$(env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 -v -run '^TestTheBundledCopyIsExtractedWhereTheLookupSays$' ./tests | tee /dev/stderr | tr -d '\r' | sed -n 's/^BUNDLED //p')"
+          # (no `tee /dev/stderr`: Git's bash on Windows has no such path)
+          output="$(env -u ISH_NATIVE_LIBRARY ISH_CACHE_DIR="$cache" go test -count=1 -v -run '^TestTheBundledCopyIsExtractedWhereTheLookupSays$' ./tests)" || { printf '%s\n' "$output"; exit 1; }
+          printf '%s\n' "$output"
+          reported="$(printf '%s\n' "$output" | tr -d '\r' | sed -n 's/^BUNDLED //p')"
           if [[ -z "$reported" ]]; then echo "the SDK reported no extracted library" >&2; exit 1; fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             reported="$(cygpath -u "$reported")"
