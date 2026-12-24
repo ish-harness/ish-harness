@@ -1059,7 +1059,7 @@ impl LocalSandbox {
         let closed = self.closed_folders().iter().any(|folder| {
             let holds_root = ish_data_plane::paths::strip_canonical_prefix(&self.root_dir, folder);
             let in_root = holds_root.is_some() && lies_in(&self.root_dir);
-            lies_in(folder) && !in_root
+            crate::workspace::lies_in_own(resolved, folder) && !in_root
         });
         let output = || ish_data_plane::paths::canonicalize(&self.output_dir);
         if closed && !output().is_ok_and(|output| lies_in(&output)) {
@@ -1853,14 +1853,13 @@ impl LocalSandbox {
 
     /// Whether `path` is one of [`Self::own_files`] or in one, also by a link.
     pub(crate) fn is_own_file(&self, path: &Path) -> bool {
-        use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
         if self.own_files.is_empty() {
             return false;
         }
-        let path = canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let path = ish_data_plane::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         self.own_files
             .iter()
-            .any(|own| strip_canonical_prefix(&path, own).is_some())
+            .any(|own| crate::workspace::lies_in_own(&path, own))
     }
 
     pub fn grep(&self, query: &str, path: &str, case_sensitive: bool) -> Result<String, String> {
