@@ -2680,6 +2680,55 @@ async fn the_conversation_goes_back_across_a_compaction() {
     assert_eq!(session.history(), short);
 }
 
+/// The conversation of before a compaction names an archive that the compacted one does not. It is
+/// read again after the restore, also by the next process.
+#[tokio::test]
+async fn a_conversation_taken_back_finds_the_archives_it_names() {
+    let said = |word: &str| response(Some(word), vec![]);
+    let archived = json!([crate::types::ChatMessage::tool(
+        "a long result",
+        "c0",
+        Some("read".into())
+    )]);
+    let archived = archived.to_string();
+    let key = format!(
+        "{}{}",
+        crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX,
+        crate::crypto::hash_sha256(archived.as_bytes())
+    );
+    let reads = calls(
+        crate::context_archive::CONTEXT_ARCHIVE_TOOL_NAME,
+        json!({"archive_id": key}),
+    );
+    let bench = Bench::new([[said("alpha"), said("beta")], reads]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, &format!("see {key}")).await;
+    let changed = session.commit::<_, UiError>(|state, _| {
+        state.set_archives(&[(key.clone(), archived)].into());
+        Ok(())
+    });
+    changed.unwrap();
+    turn(&session, "second").await;
+    let compacted = session.commit::<_, UiError>(|state, _| {
+        let summary = json!({"role": "user", "content": "Goal: done."});
+        state.rewrite_history(vec![summary.into()]);
+        Ok(())
+    });
+    compacted.unwrap();
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Conversation))
+        .await
+        .unwrap();
+    drop(session);
+    let bench = bench.restart().await;
+    let session = bench.host.load_session(&id, None).await.unwrap().session;
+    turn(&session, "what was it?").await;
+    let history = json!(session.history()).to_string();
+    assert!(history.contains("see context_archive_"), "{history}");
+    assert!(history.contains("a long result"), "{history}");
+}
+
 /// The process ends after the record of a deleted session went and before its copies did: the
 /// next host removes them.
 #[tokio::test]

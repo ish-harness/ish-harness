@@ -199,7 +199,9 @@ pub struct SessionState {
     pub closed_reason: Option<String>,
     /// The archives of the conversation's compactions, by the key the summary names
     /// (`read_context_archive` reads them in every later turn).
-    #[serde(default)]
+    /// Each under the hash of its text. They have rows of their own (`ui_archives`), written once;
+    /// the state names those that count.
+    #[serde(default, rename = "archive_keys", with = "archive_keys")]
     pub context_archives: BTreeMap<String, Arc<str>>,
     /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
     /// lists only its own agent's sessions to an ACP client.
@@ -331,6 +333,26 @@ impl SessionState {
         let mut history = std::mem::take(&mut self.history);
         history.extend(later.into_iter().skip(usize::from(twice)));
         self.rewrite_history(history);
+    }
+}
+
+/// Archives in the state's row: their keys. [`read_archives`] gives them their texts.
+mod archive_keys {
+    use super::{Arc, BTreeMap};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        archives: &BTreeMap<String, Arc<str>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(archives.keys())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<String, Arc<str>>, D::Error> {
+        let keys = Vec::<String>::deserialize(deserializer)?;
+        Ok(keys.into_iter().map(|key| (key, "".into())).collect())
     }
 }
 
@@ -500,8 +522,9 @@ pub fn default_store_path_in(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -
 const VERSION: i64 = 1;
 
 /// The tables that hold rows of one session, besides its log, record and owner.
-const SESSION_TABLES: [&str; 6] = [
+const SESSION_TABLES: [&str; 7] = [
     "ui_history",
+    "ui_archives",
     "ui_queue",
     "ui_checkpoints",
     "ui_file_changes",
@@ -550,6 +573,12 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ui_archives(
+    session_id TEXT NOT NULL,
+    archive_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY(session_id, archive_key)
+);
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
     session_id TEXT NOT NULL,
     checkpoint_id TEXT NOT NULL,
@@ -771,6 +800,44 @@ fn read_history(conn: &Connection, id: &str) -> Result<Option<StoredHistory>, St
         history.push(serde_json::from_str(&text?)?);
     }
     Ok(Some((epoch, history)))
+}
+
+/// Store the archives of `state` that have no row yet. A row is never changed: its key is the hash
+/// of its text.
+fn write_archives(conn: &Connection, id: &str, state: &SessionState) -> rusqlite::Result<()> {
+    if state.context_archives.is_empty() {
+        return Ok(());
+    }
+    let stored: BTreeSet<String> = conn
+        .prepare_cached("SELECT archive_key FROM ui_archives WHERE session_id=?1")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO ui_archives(session_id, archive_key, text) VALUES (?1,?2,?3)",
+    )?;
+    for (key, text) in &state.context_archives {
+        if !stored.contains(key) {
+            insert.execute(params![id, key, text])?;
+        }
+    }
+    Ok(())
+}
+
+/// Give the archives that a stored state names their texts.
+fn read_archives(
+    conn: &Connection,
+    id: &str,
+    archives: &mut BTreeMap<String, Arc<str>>,
+) -> Result<(), StoreError> {
+    let mut select =
+        conn.prepare("SELECT text FROM ui_archives WHERE session_id=?1 AND archive_key=?2")?;
+    for (key, text) in archives {
+        let stored = select.query_row([id, key], |row| row.get(0)).optional()?;
+        *text = stored.ok_or_else(|| {
+            std::io::Error::other(format!("the archive {key} of {id} is missing"))
+        })?;
+    }
+    Ok(())
 }
 
 /// The warning of a delete that cannot find all jobs of the session.
@@ -1004,6 +1071,7 @@ impl SessionStore {
             params![id, now, state.title, state.closed_reason, serde_json::to_string(state)?],
         )?;
         write_history(tx, id, state)?;
+        write_archives(tx, id, state)?;
         super::queue::write_rows(tx, id, &state.queue)?;
         Ok(())
     }
@@ -1096,6 +1164,7 @@ impl SessionStore {
                     return Ok(false);
                 }
                 write_history(&tx, id, state)?;
+                write_archives(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
                 let first = events.first().map_or(0, |event| event.sequence);
                 crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
@@ -1165,6 +1234,7 @@ impl SessionStore {
                     state.cost.complete = false;
                 }
                 super::queue::read_rows(conn, id, &mut state.queue)?;
+                read_archives(conn, id, &mut state.context_archives)?;
                 if let Some((epoch, history)) = read_history(conn, id)? {
                     state.history_epoch = epoch;
                     let later = std::mem::replace(&mut state.history, history);
@@ -1819,6 +1889,17 @@ impl SessionStore {
     #[cfg(test)]
     pub(crate) fn all_events(&self, id: &str) -> Result<Vec<CoreEvent>, StoreError> {
         self.events_after(id, 0, usize::MAX)
+    }
+
+    /// The rows of the archives of session `id`.
+    #[cfg(test)]
+    pub(crate) fn archives(&self, id: &str) -> BTreeMap<String, Arc<str>> {
+        let conn = self.connection();
+        let mut select = conn
+            .prepare("SELECT archive_key, text FROM ui_archives WHERE session_id=?1")
+            .unwrap();
+        let rows = select.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().collect::<Result<_, _>>().unwrap()
     }
 
     /// Run SQL on the store's connection (a trigger that makes a write fail).

@@ -497,6 +497,7 @@ async fn a_compaction_and_its_history_are_stored_in_one_commit() {
         let state = host.inner.store.load_state(&id).unwrap().unwrap();
         assert_eq!(json!(state.history), json!(before), "{on}");
         assert!(state.context_archives.is_empty(), "{on}");
+        assert!(host.inner.store.archives(&id).is_empty(), "{on}");
         let completed =
             |e: &CoreEvent| e.kind == "compaction" && e.payload["status"] == "completed";
         assert!(!events(&host, &id).iter().any(completed), "{on}");

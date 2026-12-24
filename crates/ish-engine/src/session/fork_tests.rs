@@ -184,6 +184,8 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
             checkpoint_id: checkpoint.map(str::to_string),
         })
     };
+    // the rows of the copy are those its conversation names; the source keeps its own
+    assert_eq!(log.store.archives("s"), state.context_archives);
     let expected = SessionState {
         jobs: Vec::new(),
         title: title.clone(),
@@ -1291,10 +1293,13 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
     };
     store.append_event(&event, HOST).unwrap();
     store.fork(&source.id, &copy.id, ForkPoint::Whole).unwrap();
+    assert_eq!(store.archives(&source.id), state.context_archives);
     store.delete(&source.id, HOST).unwrap();
     source.remove();
 
     let state = store.load_state(&copy.id).unwrap().unwrap();
+    assert_eq!(state.context_archives.len(), 2);
+    assert_eq!(store.archives(&copy.id), state.context_archives);
     let events = store.all_events(&copy.id).unwrap();
     let everything = format!(
         "{}{}{}",

@@ -4423,6 +4423,8 @@ impl SessionFactory for FnSessionFactory {
 }
 
 #[cfg(test)]
+mod archives_tests;
+#[cfg(test)]
 mod delete_tests;
 #[cfg(test)]
 pub(crate) mod integrity_tests;

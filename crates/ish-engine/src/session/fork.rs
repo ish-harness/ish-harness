@@ -377,7 +377,7 @@ impl Looked {
     ) -> Result<Named, StoreError> {
         let mut named = self.named.clone();
         outputs.look(&serde_json::to_string(state)?, &mut named);
-        // (the state is written without it)
+        // (the state is written without them)
         outputs.look(&serde_json::to_string(&state.history)?, &mut named);
         for text in state.context_archives.values() {
             outputs.look(text, &mut named);
