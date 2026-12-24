@@ -1038,10 +1038,7 @@ impl SessionHost {
                     .store
                     .create_session_owned(&id, &state, &inner.owner)
                     .map(|()| mark)
-                    .map_err(|error| {
-                        open_mark::remove_mark(&inner.store, &id);
-                        ui_store_error(error)
-                    }),
+                    .map_err(ui_store_error),
                 Err(()) => Err(UiError::conflict(format!(
                     "session '{id}' is open in another process"
                 ))),
@@ -1428,7 +1425,6 @@ impl SessionHost {
         };
         let Some(state) = state else {
             // deleted elsewhere just now
-            open_mark::remove_mark(&self.inner.store, id);
             return Err(UiError::session_not_found(id));
         };
         if mcp_servers.is_none() {
@@ -1942,16 +1938,14 @@ impl SessionHost {
                 if let Err(error) = host.store.delete_events(&id) {
                     report(format_args!("cannot remove the log of {id}: {error}"));
                 }
-                open_mark::remove_mark(&host.store, &id);
                 drop(mark);
             });
-        } else if rows.is_ok() {
-            open_mark::remove_mark(&host.store, id);
-            drop(mark);
         } else {
-            // given up, so that a host that looks for deletes to finish can take it
             drop(mark);
-            host.give_back(id, &session.runtime);
+            if rows.is_err() {
+                // given up, so that a host that looks for deletes to finish can take it
+                host.give_back(id, &session.runtime);
+            }
         }
         // (rows that are left are removed later, and the host is told then)
         if draining || rows_removed {

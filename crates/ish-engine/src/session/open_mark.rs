@@ -6,12 +6,27 @@
 //! rows are gone); the operating system drops the lock when the process ends, however it ends.
 //! A session is loaded, and so deleted, only by the process that gets that lock: one that is open
 //! elsewhere is neither, and one left by a process that was killed is both.
+//!
+//! A mark file is there while its session is open: the process that has the lock removes it as it gives the
+//! lock back, and what a killed process left is removed when the store is opened ([`remove_left`]). So that
+//! nobody locks a file that is just removed, who takes a mark has the gate of the folder shared, and who
+//! removes one has it alone. The gate is held for a moment only, and never waited for long: a mark that is not
+//! removed stays until the store is opened again.
 
 use super::store::SessionStore;
 use ish_caps::mcp::McpOutputStore;
 use ish_caps::session_outputs::{plain, SessionOutputs};
 use std::fs::{File, OpenOptions, TryLockError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The file in the folder of the marks whose lock is the gate. No session has this name:
+/// [`plain`] ids have no dot.
+const GATE: &str = ".gate";
+
+/// How long a session that is opened waits for the gate, and how long one that is closed does.
+const OPEN_WAIT: Duration = Duration::from_secs(2);
+const CLOSE_WAIT: Duration = Duration::from_millis(50);
 
 /// The folder of the mark files of `store`; `None` for a store in memory, which no other process
 /// can open.
@@ -44,15 +59,43 @@ pub(crate) fn mcp_outputs(store: &SessionStore, id: &str) -> McpOutputStore {
     McpOutputStore::for_session(root, id)
 }
 
-fn mark_file(store: &SessionStore, id: &str) -> Option<File> {
-    let folder = marks_dir(store).filter(|_| plain(id))?;
-    ish_storage::private_fs::create_private_dir_all(&folder).ok()?;
+fn lock_file(path: &Path) -> Option<File> {
     OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(folder.join(id))
+        .open(path)
         .ok()
+}
+
+/// The gate of a folder of marks, given back by unlocking: a forked child may share the open file.
+struct Gate(File);
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+impl Gate {
+    /// The gate of `folder`, locked with `lock`; `None` when it is not to be had within `wait`.
+    fn take(
+        folder: &Path,
+        lock: fn(&File) -> Result<(), TryLockError>,
+        wait: Duration,
+    ) -> Option<Self> {
+        let gate = lock_file(&folder.join(GATE))?;
+        let end = Instant::now() + wait;
+        loop {
+            match lock(&gate) {
+                Ok(()) => return Some(Self(gate)),
+                Err(TryLockError::WouldBlock) if Instant::now() < end => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
 }
 
 /// A session's mark file, locked exclusively for as long as this value lives.
@@ -63,12 +106,20 @@ fn mark_file(store: &SessionStore, id: &str) -> Option<File> {
 /// process that crashed still holds the marks until it ends or runs another program.
 pub(crate) struct OpenMark {
     file: File,
+    path: PathBuf,
     pid: u32,
 }
 
 impl Drop for OpenMark {
     fn drop(&mut self) {
         if self.pid == std::process::id() {
+            let gate = self
+                .path
+                .parent()
+                .and_then(|folder| Gate::take(folder, File::try_lock, CLOSE_WAIT));
+            if gate.is_some() {
+                let _ = std::fs::remove_file(&self.path);
+            }
             // closing the file releases it too, once no other process shares it
             let _ = self.file.unlock();
         }
@@ -80,12 +131,22 @@ impl OpenMark {
     /// in memory) or the mark cannot be made (the session works the same); `Err` when another
     /// holds the mark.
     pub(crate) fn take(store: &SessionStore, id: &str) -> Result<Option<Self>, ()> {
-        let Some(file) = mark_file(store, id) else {
+        let Some(folder) = marks_dir(store).filter(|_| plain(id)) else {
+            return Ok(None);
+        };
+        if ish_storage::private_fs::create_private_dir_all(&folder).is_err() {
+            return Ok(None);
+        }
+        let path = folder.join(id);
+        // without it the mark holds too, unless the file is removed at this moment
+        let _gate = Gate::take(&folder, File::try_lock_shared, OPEN_WAIT);
+        let Some(file) = lock_file(&path) else {
             return Ok(None);
         };
         match file.try_lock() {
             Ok(()) => Ok(Some(Self {
                 file,
+                path,
                 pid: std::process::id(),
             })),
             Err(TryLockError::WouldBlock) => Err(()),
@@ -94,10 +155,27 @@ impl OpenMark {
     }
 }
 
-/// Remove the mark file of a session that is not in the store: ids are not used again.
-pub(crate) fn remove_mark(store: &SessionStore, id: &str) {
-    if let Some(folder) = marks_dir(store).filter(|_| plain(id)) {
-        let _ = std::fs::remove_file(folder.join(id));
+/// Remove the mark files that no process holds: of processes that were killed, and of builds that kept them.
+/// The sessions are not touched.
+pub(super) fn remove_left(store: &SessionStore) {
+    let Some(folder) = marks_dir(store).filter(|folder| folder.is_dir()) else {
+        return;
+    };
+    let Some(_gate) = Gate::take(&folder, File::try_lock, Duration::ZERO) else {
+        return;
+    };
+    for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if !entry.file_name().to_str().is_some_and(plain) {
+            continue;
+        }
+        let Ok(file) = OpenOptions::new().write(true).open(&path) else {
+            continue;
+        };
+        if file.try_lock().is_ok() {
+            let _ = std::fs::remove_file(&path);
+            let _ = file.unlock();
+        }
     }
 }
 
@@ -583,18 +661,78 @@ mod tests {
         assert!(!mark_path(&db, &id).exists());
     }
 
+    /// The names in the folder of the marks, without the gate.
+    fn marks(db: &Path) -> Vec<String> {
+        let folder = mark_path(db, "");
+        let names = std::fs::read_dir(folder).unwrap();
+        let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        sorted(names.filter(|name| name != super::GATE).collect())
+    }
+
     #[tokio::test]
-    async fn a_deleted_session_leaves_no_mark_file() {
+    async fn a_session_has_a_mark_file_while_it_is_open() {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("sessions.db");
         let (host, _) = host(Some(&db), "agent-a");
-        let live = started(&host).await;
-        let stored = closed(&host).await;
-        for id in [live, stored] {
-            assert!(mark_path(&db, &id).exists());
-            host.delete_session(&id).await.unwrap();
-            assert!(!mark_path(&db, &id).exists(), "{id}");
+        let (deleted, other) = (started(&host).await, started(&host).await);
+        assert_eq!(marks(&db), sorted(vec![deleted.clone(), other.clone()]));
+        host.delete_session(&deleted).await.unwrap();
+        assert_eq!(marks(&db), [other.as_str()]);
+        host.close_session(&other).await.unwrap();
+        assert!(marks(&db).is_empty());
+        // and again, for as long as a load has it open
+        host.load_session(&other, None).await.unwrap();
+        assert_eq!(marks(&db), [other.as_str()]);
+        host.close_session(&other).await.unwrap();
+        host.delete_session(&other).await.unwrap();
+        assert!(marks(&db).is_empty());
+    }
+
+    /// The marks of killed processes go when the store is opened; the sessions, and what is open, stay.
+    #[tokio::test]
+    async fn an_open_of_the_store_removes_the_marks_no_process_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("sessions.db");
+        let (one, _) = host(Some(&db), "agent-a");
+        let (left, open) = (closed(&one).await, started(&one).await);
+        for id in [left.as_str(), "of-no-session"] {
+            std::fs::write(mark_path(&db, id), "").unwrap();
         }
+        let (other, _) = host(Some(&db), "agent-a");
+        assert_eq!(marks(&db), [open.as_str()]);
+        assert!(other.load_session(&open, None).await.is_err());
+        other.load_session(&left, None).await.unwrap();
+        assert_eq!(
+            sorted(remaining(&other, &[]).await),
+            sorted(vec![left, open])
+        );
+    }
+
+    /// Files come and go while others take the same mark: never do two have it.
+    #[test]
+    fn a_mark_that_is_removed_and_made_again_has_one_holder() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::open(&dir.path().join("sessions.db")).unwrap();
+        let (holders, taken) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    for _ in 0..300 {
+                        let Ok(mark) = super::OpenMark::take(&store, "one") else {
+                            continue;
+                        };
+                        assert_eq!(holders.fetch_add(1, Ordering::SeqCst), 0);
+                        taken.fetch_add(1, Ordering::SeqCst);
+                        std::thread::yield_now();
+                        holders.fetch_sub(1, Ordering::SeqCst);
+                        drop(mark);
+                        super::remove_left(&store);
+                    }
+                });
+            }
+        });
+        assert!(taken.load(Ordering::SeqCst) > 0);
     }
 
     /// A session's cut MCP results are beside the store file, and go with the session only.

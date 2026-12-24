@@ -425,6 +425,8 @@ pub enum StoreError {
     Io(#[from] std::io::Error),
     #[error("session store: the store has version {found} and this build of ish knows versions up to {known}; open it with a newer ish")]
     Newer { found: i64, known: i64 },
+    #[error("session store: the store says it has version {VERSION} but lacks tables of it ({tables}): move it aside or give another path")]
+    Incomplete { tables: String },
     /// A write of a session this host no longer owns (or that is gone): nothing was written.
     #[error("session store: another session host or process has taken this session over")]
     NotOwner,
@@ -656,6 +658,13 @@ CREATE TABLE IF NOT EXISTS ui_session_owners(
     claimed_ms INTEGER NOT NULL
 ) WITHOUT ROWID;
 ";
+
+fn schema_tables() -> impl Iterator<Item = &'static str> {
+    let created = SCHEMA
+        .lines()
+        .filter_map(|line| line.strip_prefix("CREATE TABLE IF NOT EXISTS "));
+    created.filter_map(|rest| rest.split('(').next())
+}
 
 #[cfg(test)]
 thread_local! {
@@ -949,6 +958,7 @@ impl SessionStore {
         let conn = Connection::open(path)?;
         let mut store = Self::init(conn, Some(path.to_path_buf()))?;
         store.warnings.extend(warning);
+        super::open_mark::remove_left(&store);
         Ok(store)
     }
 
@@ -989,6 +999,20 @@ impl SessionStore {
                 tx.pragma_update(None, "user_version", VERSION)?;
             }
             tx.commit()?;
+        }
+        // (a store of this version is not changed: one without a table of it is refused here, not at the first use of it)
+        let mut table =
+            conn.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1")?;
+        let mut lacking = Vec::new();
+        for name in schema_tables() {
+            if !table.exists([name])? {
+                lacking.push(name);
+            }
+        }
+        drop(table);
+        if !lacking.is_empty() {
+            let tables = lacking.join(", ");
+            return Err(StoreError::Incomplete { tables });
         }
         let warning = super::mcp::saved_specs::erase_from_database(&conn, existed)?
             .map(|message| ish_data_plane::types::Warning::new("mcp_values_not_erased", message));
@@ -2276,6 +2300,27 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, VERSION);
+    }
+
+    #[test]
+    fn a_store_of_this_version_without_one_of_its_tables_says_so_at_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        drop(SessionStore::open(&path).unwrap());
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("DROP TABLE ui_archives").unwrap();
+        let error = SessionStore::open(&path)
+            .map(|_| ())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("lacks tables of it (ui_archives)"),
+            "{error}"
+        );
+        assert_eq!(
+            schema_tables().count(),
+            SCHEMA.matches("CREATE TABLE").count()
+        );
     }
 
     /// An `after` beyond SQLite's integers is past every event, not before the first one.

@@ -1567,7 +1567,8 @@ async fn a_start_whose_claim_is_refused_leaves_nothing_stored() {
     assert!(host.start_session(SessionOptions::default()).await.is_err());
     assert_eq!(host.list_sessions().unwrap().len(), 0);
     let marks = std::fs::read_dir(dir.path().join("sessions.db.open")).unwrap();
-    assert_eq!(marks.count(), 0);
+    let marks = marks.map(|entry| entry.unwrap().file_name());
+    assert_eq!(marks.filter(|name| name != ".gate").count(), 0);
 }
 
 /// Another connection holds the write lock for longer than one wait: the event and the state are

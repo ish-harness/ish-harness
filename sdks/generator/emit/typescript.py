@@ -443,7 +443,7 @@ export const operations = new Operations();
             "files": ["dist", *(lib.bundled_relative(s, a) for s, a in lib.SHIPPED), "README.md", "LICENSE"],
             "scripts": {"build": "tsc -p tsconfig.json", "build:native": "node scripts/build-native.mjs", "check:package": "node scripts/verify-package.mjs",
                         "prepack": "npm run check:package", "typecheck": "tsc -p tsconfig.json --noEmit", "typecheck:tests": "tsc -p test/tsconfig.json",
-                        "test": "npm run build && npm run typecheck:tests && node --test --test-concurrency=1 test/*.test.mjs"},
+                        "test": "npm run build && npm run typecheck:tests && node --import ./test/home.mjs --test --test-concurrency=1 test/*.test.mjs"},
             "engines": {"node": ">=22"}, "dependencies": {"koffi": "~3.3.8"},
             "devDependencies": {"@types/node": "^22.20.5", "typescript": "^5.9.3"},
         }
