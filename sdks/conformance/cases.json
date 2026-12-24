@@ -39057,7 +39057,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         },
@@ -39086,7 +39086,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         }
