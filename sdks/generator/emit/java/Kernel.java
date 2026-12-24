@@ -446,6 +446,8 @@ public final class Kernel {
 
     /** The accounts a folder the loader shares may allow besides its owner and its user: the operating system's own. */
     private static final List<String> SYSTEM_ACCOUNTS = List.of(%%SYSTEM_ACCOUNTS%%);
+    /** OWNER RIGHTS: an entry for it gives the owner of the path its rights and no one else. Every caller checks the owner apart. */
+    private static final String OWNER_RIGHTS = %%OWNER_RIGHTS%%;
 
     /** The accounts that may be able to swap what is in the folder a base is made in, besides its owner and its user: the system's own and
      * TrustedInstaller. */
@@ -460,7 +462,7 @@ public final class Kernel {
      * missing list allows everyone). */
     private record Security(String owner, List<String> allowed, boolean listed) {
       boolean allowsOnly(List<String> accounts) {
-        return listed && allowed.stream().allMatch(sid -> !sid.isEmpty() && accounts.contains(sid));
+        return listed && allowed.stream().allMatch(sid -> !sid.isEmpty() && (sid.equals(OWNER_RIGHTS) || accounts.contains(sid)));
       }
     }
 

@@ -920,6 +920,26 @@ func TestOnWindowsASharedBaseIsCheckedAndNeverRewritten(t *testing.T) {{
 	}}
 }}
 
+// Windows: a folder made for its owner alone lists OWNER RIGHTS beside the system's accounts (Python's tempfile.mkdtemp makes one). That
+// entry gives no one but the owner anything, so the folder is used, as a shared base and as the loader's own.
+func TestOnWindowsAFolderThatAllowsItsOwnerByOwnerRightsIsUsed(t *testing.T) {{
+	if runtime.GOOS != "windows" {{
+		t.Skip("Windows access lists")
+	}}
+	for _, shared := range []bool{{false, true}} {{
+		base := filepath.Join(t.TempDir(), "ish-owner-rights")
+		if err := os.Mkdir(base, 0o700); err != nil {{
+			t.Fatal(err)
+		}}
+		if err := icacls(t, base, "/inheritance:r", "/grant", "*S-1-3-4:(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"); err != nil {{
+			t.Fatal(err)
+		}}
+		if _, err := native.ExtractBytesIn(base, shared, "probe.dll", []byte("ish native extraction probe owner rights "+t.Name())); err != nil {{
+			t.Fatalf("shared=%v: %v\\n%s", shared, err, accessList(t, base))
+		}}
+	}}
+}}
+
 // Windows: the list the loader gives its own folder is protected. An entry added to the parent afterwards, inherited by everything below
 // it, does not reach the folder or the file.
 func TestOnWindowsTheOwnFoldersDoNotInheritFromTheParent(t *testing.T) {{

@@ -727,10 +727,13 @@ func swapperSid(entry unsafe.Pointer) []string {
 	return allowedSid(entry)
 }
 
-// within reports whether every SID the list allows is one of accounts.
+// ownerRights is OWNER RIGHTS: an entry for it gives the owner of the path its rights and no one else. Every caller checks the owner apart.
+const ownerRights = %(owner_rights)s
+
+// within reports whether every SID the list allows is one of accounts, or ownerRights.
 func within(allowed, accounts []string) bool {
 	for _, sid := range allowed {
-		if !slices.Contains(accounts, sid) {
+		if sid != ownerRights && !slices.Contains(accounts, sid) {
 			return false
 		}
 	}
@@ -768,5 +771,6 @@ def bundle_files(banner: str) -> dict[str, str]:
     out["internal/native/bundled_none.go"] = NONE_GO % {"banner": banner, "constraint": none}
     out["internal/native/owner_unix.go"] = OWNER_UNIX_GO % {"banner": banner}
     out["internal/native/owner_windows.go"] = OWNER_WINDOWS_GO % {"banner": banner, "system": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_SYSTEM_ACCOUNTS),
-                                                                    "enclosing": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_ENCLOSING_ACCOUNTS), "swap": f"{lib.WINDOWS_SWAP_RIGHTS:#x}"}
+                                                                    "enclosing": ", ".join(json.dumps(sid) for sid in lib.WINDOWS_ENCLOSING_ACCOUNTS), "swap": f"{lib.WINDOWS_SWAP_RIGHTS:#x}",
+                                                                    "owner_rights": json.dumps(lib.WINDOWS_OWNER_RIGHTS)}
     return out
