@@ -1578,8 +1578,7 @@ def run_one(sdk, case):
     })
     if case.get("storage_path"):
         env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
-    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...), and where it keeps the user's data: one
-    # whose sessions have no store of their own names its temporary directory there ("$ISH_CONFORMANCE_STORAGE_DIR").
+    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...); "$NAME" is the value of NAME.
     for name, value in case.get("environment", {}).items():
         env[name] = env[value[1:]] if value.startswith("$") else value
     # Linux limits each environment string to roughly 128 KiB. The full ABI
