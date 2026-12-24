@@ -6,6 +6,8 @@
 //! [`SessionHost`] and [`Session`].
 
 mod apart;
+#[cfg(test)]
+mod apart_tests;
 mod call;
 mod checkpoints;
 #[cfg(test)]

@@ -397,7 +397,7 @@ pub(super) const RESTORE_INCOMPLETE: &str = "restore_incomplete";
 impl Session {
     /// The folders whose files are recorded: those of the session that are there, and those its
     /// tools work in.
-    fn recorded_folders(&self, workspaces: &[PathBuf]) -> Vec<PathBuf> {
+    pub(super) fn recorded_folders(&self, workspaces: &[PathBuf]) -> Vec<PathBuf> {
         let state = self.state.lock();
         if let Some(here) = self.factory().files().recorded_here(&self.id, &state) {
             return here;
