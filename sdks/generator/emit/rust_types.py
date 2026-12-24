@@ -305,14 +305,12 @@ class TypesMixin:
         for f in t["fields"]:
             s = self.shape(t, f)
             name = self.fident(f)
-            if s["host"]:
-                inits.append(f"{name}: Default::default()")  # an object the host keeps: unset it is absent, and the core refuses it
-            elif self.is_required_value(t, f):
+            if self.is_required_value(t, f):
                 k = f["type"]["k"]
                 if k == "string":
                     params.append(f"{name}: impl Into<String>")
                     inits.append(f"{name}: {name}.into()")
-                elif k == "type":
+                elif k in ("type", "class"):  # a class: an object the host keeps
                     params.append(f"{name}: impl Into<{f['type']['name']}>")
                     inits.append(f"{name}: {'Box::new(' + name + '.into())' if s['boxed'] else name + '.into()'}")
                 elif k == "json":
@@ -321,6 +319,8 @@ class TypesMixin:
                 else:
                     params.append(f"{name}: {s['ty']}")
                     inits.append(name if name.isidentifier() else f"{name}: {name}")
+            elif s["host"]:
+                inits.append(f"{name}: Default::default()")  # an object the host keeps: unset it is absent, and the core refuses it
             elif s["optional"]:
                 inits.append(f"{name}: None")
             else:

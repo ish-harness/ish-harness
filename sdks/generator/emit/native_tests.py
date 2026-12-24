@@ -629,7 +629,6 @@ func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	// The placed library is read-only: damaging it takes making it writable first.
 	if err := errors.Join(os.Chmod(first, 0o600), os.WriteFile(first, []byte("damaged"), 0o600)); err != nil {{
 		t.Fatal(err)
 	}}
