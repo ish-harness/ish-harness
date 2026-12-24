@@ -1481,6 +1481,9 @@ impl SessionHost {
         }
         state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
+        if !deleting {
+            in_force::refuse_own_files_inside(&*self.factory, &self.inner.store, id, &state)?;
+        }
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
         state.queue.no_turn();

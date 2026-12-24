@@ -706,7 +706,7 @@ pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
 
 /// Whether `path` is `folder` or in it. Letter case is ignored where the file systems ignore it: this is asked for
 /// restrictions only.
-fn under(path: &Path, folder: &Path) -> bool {
+pub(super) fn under(path: &Path, folder: &Path) -> bool {
     under_on(path, folder, cfg!(any(windows, target_os = "macos")))
 }
 

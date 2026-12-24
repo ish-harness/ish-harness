@@ -8,7 +8,7 @@ use ish_caps::backend::{
     ContainerOptions, ContainerPlaces, EngineKind, SeparateSandbox, SeparateSettings,
 };
 use ish_data_plane::events::{
-    CoreEvent, RecordReason, RecordedFiles, RestoreRequest, RestoreScope, SandboxMode,
+    CoreEvent, RecordReason, RecordedFiles, RestoreRequest, RestoreScope, SandboxMode, UiErrorCode,
 };
 use ish_data_plane::types::ModelResponse;
 use serde_json::json;
@@ -349,4 +349,40 @@ async fn undo_without_a_mounted_folder_changes_no_file() {
     }
     assert!(said.contains("sandbox"), "{said}");
     assert!(place.project().join("stored.txt").exists());
+}
+
+/// Hooks, servers and rules come from ish's own files: no container gets them in a folder it can change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_with_ishs_own_files_is_not_mounted_writable() {
+    for form in FORMS {
+        let place = place(form, vec![], json!({}));
+        let names = |error: UiError, mount: &Path| {
+            assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+            assert!(error.message.contains(mount.to_str().unwrap()), "{error:?}");
+        };
+        // The store, the settings and the copies of the hooks lie under the first, the copies alone in the second.
+        let copies = place.root.join("data/hook-files/one");
+        std::fs::create_dir_all(&copies).unwrap();
+        let start = |folder: &Path, files: bool| {
+            let mut options = SessionOptions {
+                cwd: Some(folder.to_string_lossy().into_owned()),
+                ..SessionOptions::default()
+            };
+            options.settings.settings_files = Some(files);
+            place.host.start_session(options)
+        };
+        for (folder, files) in [(&place.root, true), (&place.root, false), (&copies, true)] {
+            names(start(folder, files).await.err().expect("refused"), folder);
+        }
+        let session = start(&place.project(), true).await.unwrap();
+        let id = session.id().to_string();
+        session.close().await;
+        let load = LoadOptions {
+            cwd: Some(place.root.to_string_lossy().into_owned()),
+            ..LoadOptions::default()
+        };
+        let refused = place.host.load_session_with(&id, load).await;
+        names(refused.err().expect("refused"), &place.root);
+        place.host.load_session(&id, None).await.unwrap();
+    }
 }
