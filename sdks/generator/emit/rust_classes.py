@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_util import BANNER, FUNCTIONS, doc, ident
 
 class ClassesMixin:
     # ---- the description's classes ----
@@ -32,9 +32,6 @@ class ClassesMixin:
         if t["k"] == "string":
             return f"{json.dumps(value)}.to_string()"
         raise SystemExit(f"fixed value for {struct}.{key} of type {t}")
-
-    def json_literal(self, value) -> str:
-        return f"Json::from({json.dumps(value)})"
 
     # ---- parameters ----
     def param_sig(self, p: dict, n: int = 0) -> dict:
@@ -87,21 +84,6 @@ class ClassesMixin:
         if (p.get("type") or {}).get("k") == "bytes":
             return f"        crate::runtime::put_json(&mut payload, {key}, Json::String(crate::runtime::serde_bytes::encode(&{name})));\n"  # binary data is base64 on the wire
         return f"        crate::runtime::put(&mut payload, {key}, &{name})?;\n"
-
-    def result_type(self, m: dict) -> tuple[str, str]:
-        """(Rust return type, expression turning `response` into it)."""
-        r = m["result"]
-        resp = m["response"]
-        if r["kind"] == "ack":
-            return "()", "let _ = response;\n        Ok(())"
-        if r["kind"] == "whole":
-            return self.resp_ty(resp), "Ok(response)"
-        if r["kind"] == "object":
-            cls = r["class"]
-            return cls, f"{cls}::opened(response.{ident(self.member(resp, r['handle_field'])['name'])})"
-        f = self.member(resp, r["field"])
-        s = self.shape(self.T[resp], f)
-        return s["ty"], f"Ok(response.{ident(f['name'])})"
 
     # ---- members ----
     def pseudo(self, c: dict) -> dict:

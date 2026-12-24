@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words
+from rust_util import FUNCTIONS, doc, ident, pascal_words
 
 
 class AgentMixin:

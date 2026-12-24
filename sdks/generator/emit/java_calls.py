@@ -4,7 +4,7 @@ the persistence connector). Generated from `classes` and `runtime` of the descri
 
 from __future__ import annotations
 
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, getter, head, ident, javadoc, lit, method_ident
 
 AITER = """\
   /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests; cancelling the subscription closes the stream. */
@@ -65,12 +65,6 @@ AITER = """\
   }
 }
 """
-
-ROUTE_KINDS = {
-    # signature -> how the arguments of a request reach the function and how its result goes back
-    "tool": "tool", "tool_stage": "tool", "event": "event", "lifecycle": "lifecycle", "model": "model", "policy": "policy", "storage": "storage", "storage_close": "storage_close",
-}
-
 
 class CallsMixin:
     # ---- Tool and Subagent: the asynchronous form is a subclass over the same members ----

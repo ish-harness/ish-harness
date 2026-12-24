@@ -998,10 +998,6 @@ def wire(value: Any) -> Any:
     return parse(encode(value))
 
 
-def route_or_none(handler: Any) -> Route | None:
-    return None if handler is None else handler._route()
-
-
 def run_operation(operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation that names no host handler through the plain call entry point, under the cancellation token."""
     return run_call(_ops.CALL, {"operation": operation, "payload": request_of(operation, request)}, None, {}, cancel, loop)

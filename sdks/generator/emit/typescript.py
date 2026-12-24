@@ -304,13 +304,6 @@ export const operations = new Operations();
         used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.T and self.T[w].get("public") is not False})
         return "import type { " + ", ".join(used) + ' } from "./types.js";\n' if used else ""
 
-    def class_imports(self, text: str, own: str = "") -> str:
-        """`import type { ... } from "./classes.js"` of the classes a module's text names."""
-        code = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-        code = re.sub(r'"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`', '""', code)
-        used = sorted({w for w in re.findall(r"(?<![\w.])[A-Z][A-Za-z0-9]*", code) if w in self.d["classes"] and w != own})
-        return "import type { " + ", ".join(used) + ' } from "./classes.js";\n' if used else ""
-
     # ---- shapes ----
     def shape_ref(self, t: dict) -> list | str | int:
         """What a member holds, for the codec walk of shapes.ts: 0 for any JSON, scalar codes ('s','i','n','b','e'), else [kind, name or what it holds]

@@ -3,9 +3,8 @@ and of agent.rs: a value holds its members and no handle; it is built with `new(
 
 from __future__ import annotations
 
-import json
 
-from rust_util import BANNER, FUNCTIONS, debug_field, doc, ident, pascal_words
+from rust_util import BANNER, FUNCTIONS, debug_field, doc, ident
 
 
 class ValuesMixin:

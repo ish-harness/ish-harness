@@ -201,11 +201,6 @@ public final class Wire {
     return value;
   }
 
-  /** A request value as JSON; no request stays no request (Rust reads it as the empty request). */
-  public static <T> JsonNode enc(T value, Function<T, JsonNode> encoder) {
-    return value == null ? null : encoder.apply(value);
-  }
-
   /** The request as the object a handle or a registered name is set on. */
   public static ObjectNode body(JsonNode request) {
     return request == null ? object() : (ObjectNode) request;
@@ -358,13 +353,6 @@ public final class Wire {
     Optional.ofNullable(extra).filter(given -> given.size() > 0).ifPresent(given -> put(object, "extra", given, mapOf(Wire::same)));
   }
 
-  /** Sets a facade option's value on a layer when the facade has one. */
-  public static <O, T> void putFrom(ObjectNode object, String key, O options, Function<O, T> member, Function<T, JsonNode> encoder) {
-    if (options != null) {
-      put(object, key, member.apply(options), encoder);
-    }
-  }
-
   /** The handle id an object passes to Rust as a member's value (the object creates its handle first when it has none). */
   public static JsonNode handle(HandleOwner owner) {
     return NODES.textNode(owner.handleId());
@@ -398,11 +386,6 @@ public final class Wire {
   /** An optional member: null when absent or null. */
   public static <T> T get(JsonNode node, String key, Function<JsonNode, T> decoder) {
     return field(node, key).map(decoder).orElse(null);
-  }
-
-  /** An open JSON member: null when absent or null, like every other member. */
-  public static JsonNode getJson(JsonNode node, String key) {
-    return field(node, key).orElse(null);
   }
 
   private static IshError mismatch(JsonNode node) {

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from rust_util import debug_field, BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_util import debug_field, BANNER, FUNCTIONS, doc, ident, snake_words
 
 SKIP = {
     "String": "String::is_empty",
@@ -474,10 +474,6 @@ class TypesMixin:
         return (BANNER + "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::Error;\nuse crate::handlers::*;\nuse crate::runtime::{Cancellation, Json};\nuse crate::values::*;\nuse serde_json::Map;\n"
                 + extra_uses + "use serde::{Deserialize, Serialize};\nuse std::borrow::Cow;\nuse std::collections::BTreeMap;\n\n")
 
-    def class_uses(self) -> str:
-        names = sorted(n for n, c in self.d.get("classes", {}).items() if c["kind"] != "static" or True)
-        return ""
-
     def types_rs(self) -> str:
         """The public `types` namespace: every type a program names that is not one of the top-level names."""
         public = self.public_types()
@@ -563,7 +559,6 @@ class TypesMixin:
             for name, spec in callback.items())
         code_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(cls)}, {wraps[cls]}),\n' for code, cls in e["codes"].items())
         each_arms = "".join(f"            Error::{c}($class) => {{\n                let $name = {json.dumps(c)};\n                $body\n            }}\n" for c in [base] + list(classes))
-        is_arms = ""
         named_uses = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
         named_use = f"use crate::types::{{{', '.join(named_uses)}}};\n" if named_uses else ""
         return BANNER + f'''#![allow(clippy::all, missing_docs, dead_code, unused_imports)]

@@ -131,7 +131,6 @@ class ClassesMixin:
         kind = creator["kind"]
         recv = f"(c *{n})"
         out = []
-        handle_members = [m for m in c.get("members", []) if m.get("handle") and not m.get("host")]
         if kind in ("operation", "entry"):
             out.append(f"// handleID is the handle id of this {n}: its creator ran at construction; a closed {n} answers Rust's closed-handle error.\n"
                        f"func {recv} handleID() (string, error) {{\n\treturn c.cell.ID()\n}}\n\n")
@@ -348,9 +347,6 @@ class ClassesMixin:
         return f'`json:"{m["key"]}{"" if plain_required else ",omitzero"}"`'
 
     # ---- methods ----
-    def method_names(self, c: dict) -> set[str]:
-        return {pascal_words(m["name"]) for m in c.get("methods", [])}
-
     def methods_go(self, c: dict) -> str:
         return "".join(self.method_go(c, m) for m in c.get("methods", []))
 
@@ -467,7 +463,6 @@ class ClassesMixin:
         impl_params = ", ".join(x for x in (impl_sig, f"options types.{request}" if with_options else "", "allowAsync bool") if x)
         out = [f"func {recv} {impl}({impl_params}) {sig_ret} {{\n{body}}}\n\n"]
         fut = result or "struct{}"
-        spawn_ret = f"{result}, error" if result else "struct{}, error"
         no_opts = f"types.{request}{{}}" if with_options else ""
         pass_args = lambda opt, asy: ", ".join(x for x in (args, opt, asy) if x)  # noqa: E731
         docs = doc(m.get("doc") or f"{go} runs `{call.get('op') or call.get('entry')}`.")
@@ -676,7 +671,6 @@ class ClassesMixin:
         top = [f"\ttop[{json.dumps(p['key'])}] = {name}\n" for p, name in zip(m["params"], names) if p["kind"] == "member"]
         parent = next((o["wire_parent"] for o in m["options"]["members"] if o.get("wire_parent")), None) if with_options else None
         own_members = bool(call.get("members_key")) and request is not None and self.has_key(request, call["members_key"])
-        zero_ret = "return result, err" if result else "return err"
         if with_options and not parent and own_members:
             # the request also holds the class's own members (under members_key): only the options are taken from the caller's
             layer = self.options_copy_go(m, "request", "options")

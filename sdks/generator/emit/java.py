@@ -212,9 +212,6 @@ class Emitter(ClassesMixin):
             return f"Unions.encode{n}({arg})" if n in self.unions else f"{n}Codec.encode({arg})"
         return f"{self.enc(t)}.apply({arg})"
 
-    def is_optional(self, struct: dict, f: dict) -> bool:
-        return bool(struct.get("all_optional")) or not f["required"] or f["nullable"]
-
     # ---- types ----
     def type_files(self) -> dict[str, str]:
         out = {}
@@ -341,7 +338,6 @@ class Emitter(ClassesMixin):
         classes = e["classes"]
         files = {}
         rows = ",\n      ".join(f"Map.entry({lit(code)}, Wire.maker({pascal(cls)}Error.class))" for code, cls in e["codes"].items())
-        host_rows = ", ".join(f"Map.entry({lit(code)}, {lit(spec['message'])})" for code, spec in e["host"].items())
         files["NonNull.java"] = (
             head() + "import java.lang.annotation.*;\n\n" + javadoc("Marks a getter whose member Rust always sends (the schema requires it and it is not nullable); every other getter may return null.")
             + "@Documented\n@Retention(RetentionPolicy.RUNTIME)\n@Target(ElementType.METHOD)\npublic @interface NonNull {\n}\n")

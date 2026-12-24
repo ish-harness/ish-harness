@@ -9,12 +9,11 @@ description exactly as the Rust reference emitter (emit/rust.py) does. Python st
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 from csharp_classes import AgentMixin, ClassesMixin
 from csharp_native import native_cs, nl as native_library
-from csharp_util import BANNER, EXCEPTION_MEMBERS, camel, const_name, doc, lit, member, pascal, tpl
+from csharp_util import BANNER, camel, const_name, doc, lit, member, pascal, tpl
 
 HERE = Path(__file__).resolve().parent
 
