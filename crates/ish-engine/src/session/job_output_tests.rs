@@ -298,6 +298,16 @@ async fn what_the_events_hide_is_hidden_in_a_jobs_output_and_in_its_log() {
     settle(|| std::fs::read_to_string(&log).unwrap() == hidden).await;
 }
 
+/// The agent's secrets are looked for in a title before any turn has run.
+#[tokio::test]
+async fn a_title_given_before_the_first_turn_hides_what_the_agent_was_given() {
+    let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let (host, _jobs) = host_with(Arc::new(Trusted(agent)));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let title = host.set_title(session.id(), &format!("use {GIVEN}")).await;
+    assert_eq!(title.unwrap(), "use [redacted]");
+}
+
 /// A job that was taken over may end before the session has built an agent.
 #[tokio::test]
 async fn a_session_masks_files_with_what_it_knows_before_its_first_agent() {
