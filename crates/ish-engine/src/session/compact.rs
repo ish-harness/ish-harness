@@ -9,6 +9,7 @@
 //! however it ends.
 
 use super::queue::HoldReason;
+use super::store::archive_texts;
 use super::turn::{mask_value, masked_history, SessionScope};
 use super::{shutting_down, ActiveTurn, Session};
 use crate::turn_loop::{CompactReport, CompactRequest};
@@ -20,6 +21,7 @@ use ish_data_plane::events::{
     CompactionTrigger, UiError, UiErrorCode,
 };
 use parking_lot::Mutex;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -140,8 +142,8 @@ impl Session {
             (state.history.clone(), state.context_archives.clone())
         };
         // the summary replaces the conversation: nothing of it is left out in silence
-        let history: Vec<ChatMessage> = (history.into_iter())
-            .map(serde_json::from_value)
+        let history: Vec<ChatMessage> = (history.iter())
+            .map(|message| ChatMessage::deserialize(&**message))
             .collect::<Result<_, _>>()
             .map_err(|error| {
                 UiError::invalid_request(format!(
@@ -149,7 +151,7 @@ impl Session {
                 ))
             })?;
         let agent = self.agent_now(cancel)?;
-        let archives = Arc::new(Mutex::new(archives));
+        let archives = Arc::new(Mutex::new(archive_texts(&archives)));
         let tools = self.run_tools(agent.tools, self.cwd()).await;
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
         let mut config = agent.config;
@@ -277,7 +279,7 @@ impl Session {
         let history = masked_history(&report.history, &self.hider());
         let stored = self.commit::<_, UiError>(|state, events| {
             state.rewrite_history(history);
-            state.context_archives = archives;
+            state.set_archives(&archives);
             state.set_meter(self.meter.read());
             events.push((kind::COMPACTION.to_string(), compaction));
             Ok(())

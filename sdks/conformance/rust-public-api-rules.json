@@ -1395,6 +1395,14 @@
     },
     {
       "crate": "ish_caps",
+      "source": "hidden_text.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
       "source": "confine/",
       "link": {
         "kind": "operation_group",

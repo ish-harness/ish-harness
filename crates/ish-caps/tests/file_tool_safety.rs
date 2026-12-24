@@ -1800,6 +1800,7 @@ mod mounts {
 #[cfg(windows)]
 mod windows_acls {
     use super::*;
+    use ish_caps::file_tools::{Carried, Given};
     use std::process::Command;
 
     fn icacls(path: &Path, args: &[&str]) {
@@ -2028,6 +2029,93 @@ mod windows_acls {
             .unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "two a\n");
         assert_eq!(acl(&path), before, "the edit changed the moved file's ACL");
+    }
+
+    /// The owner, and the DACL with its flags, as SDDL.
+    fn owner_and_dacl(path: &Path) -> (String, String) {
+        let out = Command::new("powershell")
+            .args(["-NoProfile", "-Command"])
+            .arg("(New-Object IO.FileInfo $env:ISH_TEST_FILE).GetAccessControl().Sddl")
+            .env("ISH_TEST_FILE", path)
+            .output()
+            .unwrap();
+        let sddl = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let (owner, rest) = sddl.split_once("G:").expect(&sddl);
+        let dacl = &rest[rest.find("D:").expect(&sddl)..];
+        (owner.to_string(), dacl.to_string())
+    }
+
+    /// The files of one user can have two owners: Git Bash and the programs it starts make files of
+    /// the user, an elevated process makes files of the Administrators group. A new file takes the
+    /// place of either and keeps its owner and access list.
+    #[test]
+    fn a_file_of_either_owner_the_user_has_is_replaced_and_keeps_it() {
+        let work = tempdir();
+        let whoami = Command::new("whoami").output().unwrap();
+        let user = String::from_utf8_lossy(&whoami.stdout).trim().to_string();
+        let mut owners = Vec::new();
+        for (name, owner) in [("user.txt", &*user), ("group.txt", "*S-1-5-32-544")] {
+            let path = work.path().join(name);
+            std::fs::write(&path, "one a\n").unwrap();
+            let set = Command::new("icacls")
+                .arg(&path)
+                .args(["/setowner", owner])
+                .output()
+                .unwrap();
+            // only an elevated process may give a file to the group
+            assert!(set.status.success() || name == "group.txt", "{set:?}");
+            let before = owner_and_dacl(&path);
+            owners.push(before.0.clone());
+
+            let identity = inode(&path);
+            let sb = sandbox(work.path());
+            sb.tool_edit(name, &edit("one", "two")).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "two a\n");
+            assert_ne!(inode(&path), identity, "{name} was written in place");
+            assert_eq!(owner_and_dacl(&path), before, "after the edit of {name}");
+
+            // as an undo does it: the new file is made with what the folder gives
+            let carried = Carried::of(&std::fs::File::open(&path).unwrap()).unwrap();
+            let new = work.path().join("new.txt");
+            let mut options = std::fs::OpenOptions::new();
+            std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0xC00C_0000);
+            let file = options.write(true).create_new(true).open(&new).unwrap();
+            assert_eq!(carried.give(&file, &new, 0), Given::All, "{name}");
+            drop(file);
+            assert_eq!(owner_and_dacl(&new), before, "the new file for {name}");
+            std::fs::remove_file(&new).unwrap();
+        }
+        eprintln!("owners: {owners:?}");
+        if std::env::var_os("GITHUB_ACTIONS").is_some() {
+            assert_ne!(owners[0], owners[1], "the runner is elevated: two owners");
+        }
+    }
+
+    /// An owner the user does not have is not given, and nothing is replaced then.
+    #[test]
+    fn a_file_of_another_owner_is_written_in_place_and_keeps_it() {
+        let work = tempdir();
+        let path = work.path().join("system.txt");
+        std::fs::write(&path, "one a\n").unwrap();
+        let system = ["/setowner", "*S-1-5-18"];
+        let set = Command::new("icacls").arg(&path).args(system).output();
+        if !set.unwrap().status.success() {
+            eprintln!("skipped: only an elevated process can give a file to the system");
+            return;
+        }
+        let (before, identity) = (owner_and_dacl(&path), inode(&path));
+        assert_eq!(before.0, "O:SY");
+        let sb = sandbox(work.path());
+        sb.tool_edit("system.txt", &edit("one", "two")).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two a\n");
+        assert_eq!(inode(&path), identity, "a new file took its place");
+        assert_eq!(owner_and_dacl(&path), before);
+        let carried = Carried::of(&std::fs::File::open(&path).unwrap()).unwrap();
+        let new = work.path().join("new.txt");
+        let mut options = std::fs::OpenOptions::new();
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0xC00C_0000);
+        let file = options.write(true).create_new(true).open(&new).unwrap();
+        assert_eq!(carried.give(&file, &new, 0), Given::Not);
     }
 
     #[test]

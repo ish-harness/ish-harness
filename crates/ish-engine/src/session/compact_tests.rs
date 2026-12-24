@@ -424,7 +424,7 @@ async fn a_cancel_or_a_close_ends_a_compaction_and_changes_nothing() {
         let answer = compacting.await.unwrap().unwrap();
         assert_eq!(answer.status, CompactStatus::Cancelled, "{answer:?}");
         let state = host.inner.store.load_state(&id).unwrap().unwrap();
-        assert_eq!(state.history, before);
+        assert_eq!(json!(state.history), json!(before));
         let log = events(&host, &id);
         let end = log.iter().find(|e| e.kind == "compaction").unwrap();
         assert_eq!(end.payload["status"], "cancelled");
@@ -495,7 +495,7 @@ async fn a_compaction_and_its_history_are_stored_in_one_commit() {
         assert!(session.compact(None).await.is_err(), "{on}");
         assert_eq!(session.history(), before, "{on}");
         let state = host.inner.store.load_state(&id).unwrap().unwrap();
-        assert_eq!(state.history, before, "{on}");
+        assert_eq!(json!(state.history), json!(before), "{on}");
         assert!(state.context_archives.is_empty(), "{on}");
         let completed =
             |e: &CoreEvent| e.kind == "compaction" && e.payload["status"] == "completed";

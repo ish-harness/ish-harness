@@ -1787,7 +1787,7 @@ impl Carried {
 
     /// Gives the written new file at `path` all of it, with the permission bits `mode` (Unix).
     /// Its mode is set once: it is never more open than `mode` on the way there. On Windows `new`
-    /// must be open for `WRITE_DAC` too.
+    /// must be open for `WRITE_DAC` and `WRITE_OWNER` too.
     pub fn give(&self, new: &std::fs::File, path: &Path, mode: u32) -> Given {
         #[cfg(unix)]
         {
@@ -2276,6 +2276,7 @@ pub(crate) mod windows_replace {
     const SE_DACL_PROTECTED: u16 = 0x1000;
     const DELETE: u32 = 0x0001_0000;
     const WRITE_DAC: u32 = 0x0004_0000;
+    const WRITE_OWNER: u32 = 0x0008_0000;
     const FILE_GENERIC_WRITE: u32 = 0x0012_0116;
     const FILE_READ_ATTRIBUTES: u32 = 0x0000_0080;
     const FILE_ATTRIBUTE_ARCHIVE: u32 = 0x0000_0020;
@@ -2645,6 +2646,23 @@ pub(crate) mod windows_replace {
         if own == wanted {
             return true;
         }
+        // The system gives a new file the owner the process's token names, which need not be the
+        // target's although both are this user's: an elevated process makes files of the
+        // Administrators group, Git Bash and what it starts make files of the user. The system
+        // lets a process give an owner its token holds, and no other.
+        if own.0 != wanted.0 {
+            // SAFETY: a self-relative descriptor that holds the owner; an open handle.
+            let set = unsafe {
+                SetKernelObjectSecurity(
+                    file.as_raw_handle(),
+                    OWNER_SECURITY_INFORMATION,
+                    target.full.descriptor.as_ptr().cast(),
+                )
+            };
+            if set == 0 {
+                return false;
+            }
+        }
         // A file created with a DACL does not get the auto-inherited mark the target's DACL may
         // carry: set the target's DACL again, asking for auto-inheritance when the target has it
         // (the system keeps the inherited entries the file has and marks the DACL), then check
@@ -2668,9 +2686,9 @@ pub(crate) mod windows_replace {
 
     /// Creates `name` in `dir` (relative to its handle, so a folder swapped for a link is not
     /// followed; never an existing file or a reparse point), with `target`'s security descriptor
-    /// (its DACL; the owner is the caller's) from the start, or the folder's inherited one.
+    /// (its DACL; [`same_security`] gives the owner) from the start, or the folder's inherited one.
     /// Share mode 0: no one else can open its content while the handle lives. The handle may
-    /// write, delete, rename it and set its DACL, whatever its DACL says (the creator gets the
+    /// write, delete, rename it and set its DACL and owner, whatever its DACL says (the creator gets the
     /// access it asks for).
     pub(super) fn create_new(
         dir: &cap_std::fs::Dir,
@@ -2704,7 +2722,7 @@ pub(crate) mod windows_replace {
         let status = unsafe {
             NtCreateFile(
                 &mut handle,
-                FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | DELETE | WRITE_DAC,
+                FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | DELETE | WRITE_DAC | WRITE_OWNER,
                 &attributes,
                 &mut io_status,
                 std::ptr::null(),

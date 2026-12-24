@@ -341,7 +341,7 @@ mod tests {
         let db = dir.path().join("sessions.db");
         let (host, factory) = host(Some(&db), "agent-a");
         let session = host.start_session(SessionOptions::default()).await.unwrap();
-        let said = serde_json::json!({"role": "user", "content": "kept"});
+        let said = Arc::new(serde_json::json!({"role": "user", "content": "kept"}));
         session.state.lock().history.push(said.clone());
         let id = session.id().to_string();
         drop(session);
@@ -476,7 +476,7 @@ mod tests {
             .start_session(SessionOptions::default())
             .await
             .unwrap();
-        let said = serde_json::json!({"role": "user", "content": "kept"});
+        let said = Arc::new(serde_json::json!({"role": "user", "content": "kept"}));
         session.state.lock().history.push(said.clone());
         session.save_state();
         let id = session.id().to_string();

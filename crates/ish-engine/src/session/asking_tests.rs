@@ -480,7 +480,7 @@ async fn a_stored_message_that_cannot_be_read_fails_the_turn() {
     let world = World::new(&model, RunnerConfig::default());
     let session = world.session().await;
     prompt(&session, "one").await;
-    session.state.lock().history[1] = json!({"role": 7});
+    session.state.lock().history[1] = json!({"role": 7}).into();
     prompt(&session, "two").await;
     assert_eq!(model.seen.lock().len(), 1, "the model is not asked");
     let end = event(&world, &session, "turn_end", 1).await;

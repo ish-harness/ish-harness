@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
@@ -152,9 +152,10 @@ pub struct SessionState {
     pub agent: Option<Value>,
     /// The conversation (`ChatMessage` JSON) as of the last safe point of the running turn, or
     /// the end of the last one. Kept in rows of its own (`ui_history`), so a step adds what is new
-    /// instead of writing all of it again; a row written before that holds it here.
+    /// instead of writing all of it again; a row written before that holds it here. Its messages
+    /// never change, so a copy of the state shares them.
     #[serde(default, skip_serializing)]
-    pub history: Vec<Value>,
+    pub history: Vec<Arc<Value>>,
     /// Which rewriting of the conversation `history` is, counted from 0.
     #[serde(default)]
     pub history_epoch: i64,
@@ -199,7 +200,7 @@ pub struct SessionState {
     /// The archives of the conversation's compactions, by the key the summary names
     /// (`read_context_archive` reads them in every later turn).
     #[serde(default)]
-    pub context_archives: BTreeMap<String, String>,
+    pub context_archives: BTreeMap<String, Arc<str>>,
     /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
     /// lists only its own agent's sessions to an ACP client.
     #[serde(default)]
@@ -259,9 +260,21 @@ impl SessionState {
     }
 
     /// Replace the conversation by one that does not go on from it (a compaction).
-    pub(crate) fn rewrite_history(&mut self, history: Vec<Value>) {
+    pub(crate) fn rewrite_history(&mut self, history: Vec<Arc<Value>>) {
         self.history = history;
         self.history_epoch += 1;
+    }
+
+    /// Keep the compaction archives a run has now. An archive goes by the hash of what it holds,
+    /// so one that is here already is the same.
+    pub(crate) fn set_archives(&mut self, archives: &BTreeMap<String, String>) {
+        let kept = &mut self.context_archives;
+        kept.retain(|key, _| archives.contains_key(key));
+        for (key, text) in archives {
+            if !kept.contains_key(key) {
+                kept.insert(key.clone(), text.as_str().into());
+            }
+        }
     }
 
     /// Give every call at the end of the conversation that has no result `result` as one: the
@@ -276,12 +289,12 @@ impl SessionState {
         known: &BTreeMap<String, String>,
         result: &str,
     ) {
-        let open: Vec<Value> = self
+        let open: Vec<Arc<Value>> = self
             .open_calls()
             .into_iter()
             .map(|(id, name)| {
                 let result = known.get(&id).map_or(result, String::as_str);
-                json!(ChatMessage::tool(result, id, Some(name)))
+                Arc::new(json!(ChatMessage::tool(result, id, Some(name))))
             })
             .collect();
         self.history.extend(open);
@@ -307,17 +320,26 @@ impl SessionState {
 
     /// An older build does not know the rows of the conversation: it began with none, and kept what
     /// it added (`later`) in the state. That goes behind the stored conversation, as a new epoch.
-    fn append_of_older_build(&mut self, later: Vec<Value>) {
+    fn append_of_older_build(&mut self, later: Vec<Arc<Value>>) {
         if later.is_empty() {
             return;
         }
         self.answer_open_calls(&super::interrupted_call());
-        let is_system = |message: Option<&Value>| message.is_some_and(|m| m["role"] == "system");
+        let is_system =
+            |message: Option<&Arc<Value>>| message.is_some_and(|m| m["role"] == "system");
         let twice = is_system(self.history.first()) && is_system(later.first());
         let mut history = std::mem::take(&mut self.history);
         history.extend(later.into_iter().skip(usize::from(twice)));
         self.rewrite_history(history);
     }
+}
+
+/// Compaction archives as a run takes them.
+pub(super) fn archive_texts(archives: &BTreeMap<String, Arc<str>>) -> BTreeMap<String, String> {
+    let texts = archives.iter();
+    texts
+        .map(|(key, text)| (key.clone(), text.to_string()))
+        .collect()
 }
 
 impl Default for SessionState {
@@ -732,8 +754,11 @@ fn write_history(conn: &Connection, id: &str, state: &SessionState) -> rusqlite:
     Ok(())
 }
 
+/// The epoch of a conversation and its messages.
+pub(super) type StoredHistory = (i64, Vec<Arc<Value>>);
+
 /// The stored conversation and its epoch; `None` for a session written before it had rows of its own.
-fn read_history(conn: &Connection, id: &str) -> Result<Option<(i64, Vec<Value>)>, StoreError> {
+fn read_history(conn: &Connection, id: &str) -> Result<Option<StoredHistory>, StoreError> {
     let Some(epoch) = last_epoch(conn, id)? else {
         return Ok(None);
     };
@@ -783,13 +808,6 @@ impl SessionState {
         self.context.size = meter.window;
         self.cost = meter.cost;
     }
-}
-
-/// The state as its row holds it, with the length of the conversation that is stored beside it.
-fn saved_json(state: &SessionState) -> serde_json::Result<String> {
-    let mut saved = serde_json::to_value(state)?;
-    saved["history_len"] = json!(state.history.len());
-    serde_json::to_string(&saved)
 }
 
 impl SessionStore {
@@ -983,7 +1001,7 @@ impl SessionStore {
     ) -> Result<(), StoreError> {
         tx.execute(
             "INSERT INTO ui_sessions(id, created_ms, updated_ms, title, closed_reason, state_json) VALUES (?1,?2,?2,?3,?4,?5)",
-            params![id, now, state.title, state.closed_reason, saved_json(state)?],
+            params![id, now, state.title, state.closed_reason, serde_json::to_string(state)?],
         )?;
         write_history(tx, id, state)?;
         super::queue::write_rows(tx, id, &state.queue)?;
@@ -1051,7 +1069,7 @@ impl SessionStore {
         let state = match state {
             Some(state) => {
                 let folders = self.folder_to_index(id, state);
-                Some((state, saved_json(state)?, folders))
+                Some((state, serde_json::to_string(state)?, folders))
             }
             None => None,
         };

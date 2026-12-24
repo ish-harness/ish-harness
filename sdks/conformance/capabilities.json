@@ -3177,50 +3177,50 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21005,
-    "mapped_item_count": 21005,
+    "public_item_count": 20979,
+    "mapped_item_count": 20979,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "04d3174f22ad9ff938185a0d200a0ff70fb2f9062dc5ccf2ed4a7968f8c26e17",
+    "surface_fingerprint": "d3b9a925275c052a54b27e6b0dab643291edb6c130a2d3f732b6a487dfd49f80",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 19621,
-    "rust_specific_item_count": 1384,
+    "portable_item_count": 19638,
+    "rust_specific_item_count": 1341,
     "classification_by_crate": {
       "ish_caps": {
         "rust-specific": 97,
-        "portable": 748
+        "portable": 755
       },
       "ish_code": {
-        "rust-specific": 177
+        "rust-specific": 178
       },
       "ish_context": {
         "rust-specific": 15,
         "portable": 192
       },
       "ish_core": {
-        "rust-specific": 205,
+        "rust-specific": 167,
         "portable": 200
       },
       "ish_data_plane": {
-        "rust-specific": 262,
-        "portable": 1850
+        "rust-specific": 259,
+        "portable": 1846
       },
       "ish_engine": {
-        "portable": 1489,
-        "rust-specific": 207
+        "portable": 1506,
+        "rust-specific": 209
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 14119,
+        "portable": 14117,
         "rust-specific": 160
       },
       "ish_models": {
-        "portable": 388,
-        "rust-specific": 122
+        "portable": 389,
+        "rust-specific": 123
       },
       "ish_server": {
         "portable": 111,
@@ -3234,8 +3234,8 @@
         "rust-specific": 46
       },
       "ish_workflows": {
-        "rust-specific": 48,
-        "portable": 181
+        "rust-specific": 42,
+        "portable": 179
       }
     },
     "portable_link_kind_counts": {
@@ -3244,18 +3244,18 @@
       "member": 8222,
       "namespace": 538,
       "operation": 1000,
-      "operation_group": 5883,
+      "operation_group": 5902,
       "runtime": 8,
-      "type": 3038
+      "type": 3036
     },
     "rust_specific_reason_counts": {
-      "coding-agent-application": 155,
+      "coding-agent-application": 158,
       "host-binding-error": 45,
       "internal-operation-type": 115,
-      "model-http-transport": 44,
-      "native-constant": 337,
+      "model-http-transport": 45,
+      "native-constant": 338,
       "platform-path-normalization": 4,
-      "rust-module-path": 638,
+      "rust-module-path": 590,
       "test-support-crate": 46
     }
   },
