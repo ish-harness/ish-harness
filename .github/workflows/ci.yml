@@ -368,7 +368,7 @@ jobs:
       - run: cargo test --workspace --locked --no-fail-fast
       - name: Store, list and remove a key in the system's own credential store
         # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.
-        if: matrix.platform == 'windows-x86_64'
+        if: matrix.platform == 'windows-x86_64' || matrix.platform == 'macos-arm64'
         shell: bash
         run: |
           set -euo pipefail
