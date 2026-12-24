@@ -522,7 +522,8 @@ async fn a_plan_nobody_decides_on_in_time_is_undecided() {
     let planned = tokio::time::timeout(Duration::from_secs(20), planned).await;
     assert_eq!(planned.expect("the limit holds"), 0);
     assert_eq!(desk.undecided(), Some(PlanReason::TimedOut));
-    assert!(model.seen.lock()[1].history.contains("No answer within "));
+    // The turn is over: nobody is there for another plan.
+    assert_eq!(model.seen.lock().len(), 1);
 }
 
 #[tokio::test]
