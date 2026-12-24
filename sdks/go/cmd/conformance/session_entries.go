@@ -137,6 +137,11 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		if read, ok := call["settings_files"].(bool); ok {
 			options.SettingsFiles = read
 		}
+		if folders, ok := call["additional_folders"].([]any); ok {
+			for _, folder := range folders {
+				options.AdditionalFolders = append(options.AdditionalFolders, asString(folder))
+			}
+		}
 		return c.opened(c.agent.StartSessionWith(options))
 	case "load":
 		return c.opened(c.agent.LoadSession(text("session_id")))
