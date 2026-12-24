@@ -7,7 +7,9 @@ use super::*;
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
 use crate::session::store::{archive_texts, ClientSet, JobRecord, SessionOwner};
+use ish_caps::output_mask::{CallOutput, Reach};
 use ish_data_plane::events::{ForkedFiles, TitleSource};
+use ish_data_plane::redact::Redactor;
 use serde_json::json;
 use std::borrow::Borrow;
 use std::sync::Arc;
@@ -1374,6 +1376,43 @@ async fn the_files_of_a_copy_hide_what_the_source_knows_before_it_is_opened() {
     // Written after the turn, whose end masks what is there.
     let text = format!("a {GIVEN} b learnt-by-the-source c\n");
     source.put(false, "bash-1.out", &text);
+    let copy = host.fork(session.id(), None).await.unwrap().session_id;
+    let copied = std::fs::read_to_string(source.path(&copy).join("bash-1.out")).unwrap();
+    let stars = |hidden: &str| "*".repeat(hidden.len());
+    let hidden = format!("a {} b {} c\n", stars(GIVEN), stars("learnt-by-the-source"));
+    assert_eq!(copied, hidden);
+    session.close().await;
+}
+
+/// The look at what was left, which a host takes as it opens the store, may mask a file of the
+/// source before the copy: its mark says nothing of what only the source knows.
+#[tokio::test]
+async fn a_copy_hides_what_the_source_knows_in_a_file_that_was_masked_with_less() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(model, vec![]))),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session
+        .redactor()
+        .learn(["learnt-by-the-source".to_string()]);
+    let mut source = Folders::beside(&db);
+    source.id = session.id().to_string();
+    let named = source.put(false, "bash-1.out", "");
+    turn(&session, &format!("see {named}")).await;
+    // Written after the turn, whose end masks what is there.
+    let text = format!("a {GIVEN} b learnt-by-the-source c\n");
+    source.put(false, "bash-1.out", &text);
+    let out = source.path(&source.id).join("bash-1.out");
+    let less = Redactor::new([GIVEN.to_string()]);
+    CallOutput::of_out(&out)
+        .unwrap()
+        .mask(&less, Reach::Forms)
+        .unwrap();
     let copy = host.fork(session.id(), None).await.unwrap().session_id;
     let copied = std::fs::read_to_string(source.path(&copy).join("bash-1.out")).unwrap();
     let stars = |hidden: &str| "*".repeat(hidden.len());
