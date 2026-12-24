@@ -2,7 +2,8 @@
 
 use crate::models::{AttemptUsage, ModelError};
 use crate::session::meter::{Cost, Meter, SessionMeter};
-use crate::session::SessionState;
+use crate::session::tests::{ScriptModel, TestFactory};
+use crate::session::{SessionHost, SessionHostConfig, SessionOptions, SessionState, SessionStore};
 use crate::turn_loop::usage_test_support::{call, dollar_rates, response, Bulk, Script};
 use crate::types::{ChatMessage, CostRateProvenance, MessagePart, ModelResponse};
 use crate::{Agent, CoreRunner, CoreRunnerError, RunnerConfig, ToolBackend};
@@ -425,6 +426,73 @@ async fn a_background_job_that_outlives_its_turn_still_adds_its_cost() {
     })
     .await
     .expect("nothing adds to it any more");
+}
+
+/// Once its session is closed, a job the session's turn launched asks the model nothing more and starts no
+/// tool, a read-only one included: its run ends at its next step.
+#[tokio::test]
+async fn a_job_whose_session_closed_ends_before_its_next_step() {
+    let (reached, open) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let gate: Arc<dyn ToolBackend> = Arc::new(Gate {
+        reached: reached.clone(),
+        open: open.clone(),
+    });
+    let script = Arc::new(Script::new(vec![asks("gate", 200, 20), answer(300, 30)]));
+    let fleet = Arc::new(crate::async_delegation::AsyncDelegationFleet::new(None).unwrap());
+    let worker = Agent::builder(script.clone())
+        .name("worker")
+        .tool(gate.clone())
+        .build()
+        .unwrap();
+    fleet.register_subagent(Arc::new(worker)).unwrap();
+    let launch = call(
+        "p1",
+        "launch_subagent",
+        json!({"subagent_name": "worker", "prompt": "work"}),
+    );
+    let model = ScriptModel::new(vec![
+        response(None, vec![launch], 100, 10, 0),
+        response(Some("launched"), Vec::new(), 100, 10, 0),
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&dir.path().join("sessions.db")).unwrap()),
+        factory: TestFactory::new(model, fleet.tools()),
+        jobs: Arc::new(crate::session::NoJobs),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    // the policy a job of the session's turn takes along
+    let detached = crate::session::plan::access(&session).detached().unwrap();
+    let prompt = session.prompt(crate::session::tests::text("go")).await;
+    prompt.unwrap().finish().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        .await
+        .expect("the job's first call was made");
+    assert_eq!(detached.ended(), None);
+    session.close().await;
+    let refused = detached.admit(&gate, &json!({})).await.err().unwrap();
+    assert!(refused.contains("session"), "{refused}");
+    assert_eq!(detached.refusal(&gate), Some(refused.clone()));
+    open.notify_one();
+    let job = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let job = fleet.jobs.list().unwrap()[0].clone();
+            if job["status"] != "running" {
+                return job;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the job ends");
+    assert_eq!(job["status"], "failed");
+    assert_eq!(job["error"].as_str(), Some(refused.as_str()));
+    assert_eq!(
+        script.turns.lock().unwrap().len(),
+        1,
+        "no model request after the close"
+    );
+    fleet.close().await;
 }
 
 #[tokio::test]

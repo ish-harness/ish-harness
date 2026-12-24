@@ -824,26 +824,38 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 // says of it.
 func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err error) {
 	observed := newObservedAgent(spec)
-	closed := make(chan struct{})
-	var once sync.Once
+	turned, ran, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once, turnedOnce sync.Once
 	release := func() { once.Do(func() { close(closed) }) }
+	answeredTurns := func() { turnedOnce.Do(func() { close(turned) }) }
 	fleet, err := ish.NewFleet([]ish.Subagent{{Name: "worker", Description: "Works", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+		run := func(prompt string) (any, error) {
+			agent := observed.agent(nil, asSlice(spec["tools"]))
+			agent.Name, agent.Delegation = new("worker"), args["delegation"]
+			answer, err := agent.Run(prompt)
+			if err != nil {
+				return nil, err
+			}
+			return answer.Content, nil
+		}
+		if err := reached(turned, "the turn never ended"); err != nil {
+			return nil, err
+		}
+		if _, err := run("Get ready."); err != nil {
+			return nil, err
+		}
+		close(ran)
 		if err := reached(closed, "the session was never closed"); err != nil {
 			return nil, err
 		}
-		agent := observed.agent(nil, asSlice(spec["tools"]))
-		agent.Name, agent.Delegation = new("worker"), args["delegation"]
-		answer, err := agent.Run(asString(args["prompt"]))
-		if err != nil {
-			return nil, err
-		}
-		return answer.Content, nil
+		return run(asString(args["prompt"]))
 	}}}, ish.FleetOptions{})
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, fleet.Close()) }()
 	defer release()
+	defer answeredTurns()
 	handle, err := fleet.FleetHandle()
 	if err != nil {
 		return nil, err
@@ -865,6 +877,10 @@ func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err erro
 	}
 	turns := &sessionTurns{observed: observed, session: session, permissions: []any{}}
 	answered, err := turns.all(asSlice(spec["prompts"]))
+	answeredTurns()
+	if err == nil {
+		err = reached(ran, "the job never ran")
+	}
 	if err = errors.Join(err, session.Close()); err != nil {
 		return nil, err
 	}
@@ -879,8 +895,10 @@ func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err erro
 	job := plain(jobs[0])
 	out := observed.report()
 	out["turns"], out["permissions"], out["function_cancelled"] = answered, turns.permissions, false
-	out["job"] = map[string]any{"status": asMap(job)["status"], "result": asMap(job)["result"],
-		"prompt_tokens": asMap(asMap(asMap(job)["usage"])["total"])["prompt_tokens"]}
+	out["model_requests"] = len(observed.requests)
+	out["job"] = map[string]any{"status": asMap(job)["status"],
+		"names_the_close": strings.Contains(asString(asMap(job)["error"]), "the session that started this work is closed"),
+		"prompt_tokens":   asMap(asMap(asMap(job)["usage"])["total"])["prompt_tokens"]}
 	return out, nil
 }
 

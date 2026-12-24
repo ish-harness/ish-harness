@@ -478,10 +478,14 @@ function driveFolders(spec, folder) {
 async function driveFleetJob(spec, store) {
   const observed = new Observed(spec);
   const permissions = [];
-  const closed = new Latch();
+  const [turned, ran, closed] = [new Latch(), new Latch(), new Latch()];
   const fleet = new Fleet([new AsyncSubagent("worker", "Works", async (args) => {
+    const run = async (prompt) => (await observed.agent(undefined).runAsync(prompt, { name: "worker", delegation: args.delegation })).content;
+    await turned.reached("the turn never ended");
+    await run("Get ready.");
+    ran.open();
     await closed.reached("the session was never closed");
-    return (await observed.agent(undefined).runAsync(args.prompt, { name: "worker", delegation: args.delegation })).content;
+    return run(args.prompt);
   })]);
   let turns;
   let job;
@@ -492,6 +496,8 @@ async function driveFleetJob(spec, store) {
     try {
       turns = [];
       for (const prompt of spec.prompts) turns.push(await turnAsync(observed, session, prompt));
+      turned.open();
+      await ran.reached("the job never ran");
     } finally {
       // a blocking close would refuse the answer of the job's asynchronous function, which is still pending
       await session.closeAsync();
@@ -500,11 +506,13 @@ async function driveFleetJob(spec, store) {
     await fleet.drainAsync({ timeout_seconds: WAIT });
     [job] = await fleet.listAsync();
   } finally {
+    turned.open();
     closed.open();
     await fleet.closeAsync();
   }
   return { turns, permissions, function_cancelled: false, ...observed.report(),
-    job: { status: job.status, result: job.result, prompt_tokens: job.usage.total.prompt_tokens } };
+    model_requests: observed.requests.length,
+    job: { status: job.status, names_the_close: (job.error ?? "").includes("the session that started this work is closed"), prompt_tokens: job.usage.total.prompt_tokens } };
 }
 
 const DRIVES = { fleet_job: driveFleetJob, session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions };

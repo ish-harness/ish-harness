@@ -5,7 +5,7 @@
 //! session. A session of a store in memory ends with its process: its folders are in the temporary folder.
 
 use crate::os_sandbox::LocalSandbox;
-use crate::output_mask::{mask_folder, Reach};
+use crate::output_mask::{mask_folder, Reach, Trust};
 use ish_data_plane::redact::Redactor;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -70,7 +70,9 @@ impl SessionOutputs {
     pub fn mask(&self, masker: &Redactor) {
         match &self.0 {
             Place::Temporary(name) => LocalSandbox::mask_session_output_dir(name, masker),
-            Place::Kept { root, id } => mask_folder(&root.join(id), masker, Reach::Session),
+            Place::Kept { root, id } => {
+                mask_folder(&root.join(id), masker, Reach::Session, Trust::Process)
+            }
         }
     }
 

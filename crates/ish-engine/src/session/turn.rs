@@ -1817,9 +1817,8 @@ impl Session {
             maskers.insert(0, (origin.cloned(), masker));
             maskers.truncate(MASKERS);
         }
-        if (self.output_masker.lock().replace(outputs.clone())).is_none() {
-            self.mask_earlier_outputs(outputs);
-        }
+        *self.output_masker.lock() = Some(outputs);
+        self.hide_new_secrets();
         Ok(agent)
     }
 
