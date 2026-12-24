@@ -1570,7 +1570,10 @@ def run_one(sdk, case):
         "ISH_CONFORMANCE_MCP_SERVER_LINE": shlex.join([sys.executable, str(HERE / "fixtures" / "mcp_stdio_server.py")]),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
-    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...).
+    if case.get("storage_path"):
+        env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
+    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...), and where it keeps the user's data: one
+    # whose sessions have no store of their own names its temporary directory there ("$ISH_CONFORMANCE_STORAGE_DIR").
     for name, value in case.get("environment", {}).items():
         env[name] = env[value[1:]] if value.startswith("$") else value
     # Linux limits each environment string to roughly 128 KiB. The full ABI
@@ -1582,8 +1585,6 @@ def run_one(sdk, case):
         env.pop("ISH_CONFORMANCE_CASE_JSON", None)
     else:
         env["ISH_CONFORMANCE_CASE_JSON"] = case_json
-    if case.get("storage_path"):
-        env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
     if "killed_process" in case:
         try:
             session_id = run_killed_process(sdk, case, env)
