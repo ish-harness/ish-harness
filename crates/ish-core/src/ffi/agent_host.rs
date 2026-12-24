@@ -8,7 +8,7 @@
 //! can reach the host during a later one.
 
 use super::completion::{self, CompletionHost, CompletionRun, Inflight};
-use super::{invalid_argument, IshCompletionCallback, RunCancellation};
+use super::{invalid_argument, IshCompletionCallback, RunCancellation, UniversalHandleRegistry};
 use dashmap::DashMap;
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock};
@@ -86,6 +86,45 @@ pub(super) fn open(
 pub(super) fn close_handle(handle: &str) -> bool {
     // Dropped after `remove` returned: the host's notice runs outside the map's shard lock.
     agent_hosts().remove(handle).is_some()
+}
+
+/// The handle of the functions an operation on an agent's sessions, or on its configuration, was given. It is released
+/// when the operation ends, however it ends: the caller opened it for this call alone. What the operation made keeps the
+/// functions for as long as it calls them.
+pub(super) struct Given<'a> {
+    reg: &'a UniversalHandleRegistry,
+    handle: Option<String>,
+}
+
+impl<'a> Given<'a> {
+    pub(super) fn of(reg: &'a UniversalHandleRegistry, op: &str, args: &Value) -> Self {
+        let takes = matches!(
+            op,
+            "agent.configuration"
+                | "session.start"
+                | "session.load"
+                | "session.list"
+                | "session.search"
+                | "session.delete"
+                | "session.serve_acp"
+                | "session.serve_http"
+        );
+        let handle = args.get(REQUEST_MEMBER).and_then(Value::as_str);
+        let handle = handle.filter(|handle| takes && handle.starts_with(HANDLE_PREFIX));
+        Self {
+            reg,
+            handle: handle.map(str::to_string),
+        }
+    }
+}
+
+impl Drop for Given<'_> {
+    fn drop(&mut self) {
+        if let Some(handle) = &self.handle {
+            // nothing to say where it cannot be: the operation's own answer stands
+            let _ = super::handles::release_handle(self.reg, handle);
+        }
+    }
 }
 
 /// The functions a request names, if it names any.

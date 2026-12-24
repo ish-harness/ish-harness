@@ -141,6 +141,21 @@ The optional `ish-server` binary is a separate Control Plane service rather than
 `AgentSession` queues and steers messages, answers the model's questions, decides on plans and shows live output and
 usage: see [Sessions while a turn runs](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md) for each operation in its SDK, HTTP and ACP form.
 
+## Fleets and sessions
+
+A `Fleet` is the application's object, not a session's. A job that a session's model launches through the fleet's
+launch tool is that turn's subagent: a run your function starts with the job's `delegation` passes the session's mode,
+rules and sandbox with its model and tool calls and its subagents, counts in the session's usage, and after the session
+is closed runs no tool that changes something.
+
+What your function does otherwise is your application's code and is not held to the session. A job your own code starts
+with `Fleet.launch`, also from a tool of a session, belongs to no session.
+
+Closing or deleting a session cancels none of its jobs and does not close the fleet, which other sessions may share: end
+jobs with `Fleet.cancel`, `drain` or `close`. A fleet job is not a background job: `jobs`, `end_job` and `job_output`
+list the commands the session's tools started, nothing else. Fleet jobs are not stored with a session, and a load
+resumes none.
+
 ## Shared output helpers
 
 Output offload and the prompt-cache text block are internal to the Rust agent loop in 0.2.1: neither is a public class or method in any SDK.

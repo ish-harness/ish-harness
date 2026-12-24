@@ -1061,6 +1061,7 @@ impl SessionHost {
                     session.spawn_job_listener(session.host.jobs.subscribe());
                     Box::pin(session.open_servers(stop)).await;
                     session.announce_commands();
+                    session.tell_refused();
                     Ok(session)
                 }
             };

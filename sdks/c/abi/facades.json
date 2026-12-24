@@ -1356,7 +1356,7 @@
           }
         ]
       },
-      "doc": "A fleet of asynchronous subagent jobs run by host functions."
+      "doc": "A fleet of asynchronous subagent jobs run by host functions. It is the application's, not a session's: closing a session cancels no job and does not close the fleet."
     },
     "Graph": {
       "kind": "handle",

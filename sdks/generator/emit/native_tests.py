@@ -629,7 +629,7 @@ func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T)
 	if err != nil {{
 		t.Fatal(err)
 	}}
-	if err := os.WriteFile(first, []byte("damaged"), 0o600); err != nil {{
+	if err := errors.Join(os.Chmod(first, 0o600), os.WriteFile(first, []byte("damaged"), 0o600)); err != nil {{
 		t.Fatal(err)
 	}}
 	again, err := native.ExtractBytesIn(base, false, "libprobe.so", data)

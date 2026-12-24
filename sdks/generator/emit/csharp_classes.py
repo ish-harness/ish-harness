@@ -976,16 +976,15 @@ class AgentMixin:
     def with_host_cs(self, call: dict) -> str:
         """The one way a method that starts, loads or serves sessions sends the agent: composed as for a run, with its functions opened for the call."""
         sessions = self.d["runtime"]["agent"]["sessions"]
-        return (f"    /// <summary>Runs `call` with the agent in `body`: composed as for a run, without a prompt or run options, and its functions opened (`{sessions['entry']}`). The handle is closed when the call ends; Rust calls the functions until its closed notice.</summary>\n"
+        return (f"    /// <summary>Runs `call` with the agent in `body`: composed as for a run, without a prompt or run options, and its functions opened (`{sessions['entry']}`). Rust releases the handle when the call ends, and calls the functions until its closed notice.</summary>\n"
                 "    private T WithHost<T>(Dictionary<string, object?> body, Func<T> call)\n    {\n"
                 "        var (composed, routes, mask) = Core.ComposeAgent(Core.Layer(Wire()), new[] { Hosts() }, null);\n"
                 f"        body[{lit(call['members_key'])}] = Codec.Parse(composed);\n"
                 "        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
                 f"        var session = new Session(routes, null, {lit(sessions['closed_notice'])});\n"
                 f"        var opened = Runtime.Opened<HandleReply>(Runtime.OpenRetained({lit(sessions['entry'])}, options, session), session);\n"
-                "        var host = new HandleCell(Runtime.HandleOf(opened.Handle), true, \"Agent\");\n"
-                f"        body[{lit(call['host_key'])}] = host.Id();\n"
-                "        return Core.Closing(host, call);\n    }\n\n")
+                f"        body[{lit(call['host_key'])}] = Runtime.HandleOf(opened.Handle);\n"
+                "        return call();\n    }\n\n")
 
     def self_request_cs(self, m: dict) -> str:
         """An agent method that sends the composed agent and the handle of its functions (`WithHost`) with its own parameters and options."""
@@ -1005,7 +1004,6 @@ class AgentMixin:
         if rt is None:
             lines.append(f"        WithHost(body, () => {sent});\n")
         else:
-            # the object is made inside the call: when the close fails, `Core.Closing` disposes it
             lines.append(f"        return WithHost(body, () =>\n        {{\n            var reply_ = {sent};\n            return {extract};\n        }});\n")
         args = ", ".join(f"{v}: {v}" if not any(v == camel(q["name"]) for q in m["params"]) else v for v, _ in items)
         aret = "Task" if rt is None else f"Task<{rt}>"

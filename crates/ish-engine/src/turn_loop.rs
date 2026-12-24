@@ -239,6 +239,8 @@ pub(crate) struct RunUsage {
     /// reaches this scope is added there too (a session's cost, [`crate::meter`]).
     tally: Option<Arc<RunUsage>>,
     limits: BudgetLimits,
+    /// What holds the work it delegated to another task, once it has delegated some.
+    pub(crate) carried: std::sync::OnceLock<Arc<crate::usage_scopes::Carried>>,
 }
 
 impl RunUsage {
@@ -255,6 +257,7 @@ impl RunUsage {
             parent,
             tally: None,
             limits,
+            carried: Default::default(),
         })
     }
 
@@ -828,8 +831,9 @@ impl CoreRunner {
         ) {
             redactor.follow(masker);
         }
-        let result = RUN_USAGE
-            .scope(
+        // (boxed: what joins a session's turn from another task is wrapped once more)
+        let run = Box::pin(
+            RUN_USAGE.scope(
                 run_usage.clone(),
                 // Nor is its place in the delegation chain lost: a background job it launches
                 // starts below this run.
@@ -856,8 +860,10 @@ impl CoreRunner {
                         })),
                     ),
                 ),
-            )
-            .await;
+            ),
+        );
+        let result =
+            crate::usage_scopes::Carried::joined(self.config.usage_scope.as_deref(), run).await;
         // The run has ended, also when it failed: a background job it launched now adds to its
         // own usage only.
         run_usage.close();

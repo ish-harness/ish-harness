@@ -14,7 +14,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from ish import Agent, Persistence, Sandbox, SecretMasker, Subagent, Tool
+import python_host
+from ish import Agent, Fleet, Persistence, Sandbox, SecretMasker, Subagent, Tool
 from ish.errors import IshError
 from ish.types import ModelResponse, ToolCall
 
@@ -87,7 +88,7 @@ class Observed:
             raise ValueError(reply["throw"])
         calls = [ToolCall(id=call["id"], name=call["name"], arguments={key: self.token if value == "$secret" else value for key, value in call["arguments"].items()})
                  for call in reply.get("tool_calls", [])]
-        return ModelResponse(content=reply.get("content"), tool_calls=calls)
+        return ModelResponse(content=reply.get("content"), tool_calls=calls, prompt_tokens=reply.get("prompt_tokens"))
 
     def decide(self, request: Any) -> Any:
         with self.lock:
@@ -151,6 +152,36 @@ class Observed:
             results = ["".join(part["text"] for part in message["content"]) for message in messages if message["role"] == "tool"]
             return {"calls": list(self.calls), "policy": list(self.policy), "offered": sorted(offered), "tool_results": results,
                     "event_types": [event["type"] for event in self.events], "session_calls": list(self.session_calls)}
+
+
+def drive_fleet_job(spec: dict, store: Persistence) -> dict:
+    """A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only then the job's
+    function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet says of it."""
+    observed, permissions, closed = Observed(spec), [], threading.Event()
+
+    def work(args: Any, _cancellation: Any) -> str:
+        if not closed.wait(WAIT):
+            raise RuntimeError("the session was never closed")
+        return observed.agent(None).run(args["prompt"], name="worker", delegation=python_host.wire(args["delegation"])).content
+
+    fleet = Fleet([Subagent("worker", "Works", work)])
+    try:
+        tools = python_host.call("async_fleet.tool_definitions", {"handle": fleet._handle()})["tools"]
+        spec["operation_tools"] = [tool for tool in tools if tool["name"] == "launch_subagent"]
+        session = observed.agent(store).start_session()
+        try:
+            turns = [turn(observed, session, prompt, [], permissions) for prompt in spec["prompts"]]
+        finally:
+            session.close()
+        closed.set()
+        fleet.drain(timeout_seconds=WAIT)
+        job = fleet.list()[0]
+    finally:
+        closed.set()
+        fleet.close()
+    usage = job.usage
+    return {"turns": turns, "permissions": permissions, "function_cancelled": False, **observed.report(),
+            "job": {"status": job.status, "result": job.result, "prompt_tokens": usage.total.prompt_tokens}}
 
 
 def outcome(call: Any) -> dict:
@@ -371,7 +402,7 @@ def drive_folders(spec: dict, folder: str) -> dict:
     return {"sessions": sessions, "files": read_files(spec, root), "model_requests": len(observed.requests), "tool_results": observed.report()["tool_results"]}
 
 
-DRIVES = {"session": drive_session, "cancel": drive_stopped, "close": drive_stopped, "two_sessions": drive_two_sessions}
+DRIVES = {"fleet_job": drive_fleet_job, "session": drive_session, "cancel": drive_stopped, "close": drive_stopped, "two_sessions": drive_two_sessions}
 
 
 def drive(spec: dict, folder: str) -> dict:
