@@ -37,7 +37,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{hash_map::Entry, HashMap};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -571,15 +571,15 @@ pub(super) struct Folders(HashMap<String, String>);
 
 impl Folders {
     fn add(&mut self, store: &SessionStore, cwd: String) {
-        if !self.0.contains_key(&cwd) {
+        if let Entry::Vacant(folder) = self.0.entry(cwd) {
             #[cfg(test)]
             if let Some(hook) = store.on_real_path.lock().as_ref() {
                 hook();
             }
             #[cfg(not(test))]
             let _ = store;
-            let real = off_the_worker(|| real_path(&cwd));
-            self.0.insert(cwd, real);
+            let real = off_the_worker(|| real_path(folder.key()));
+            folder.insert(real);
         }
     }
 }

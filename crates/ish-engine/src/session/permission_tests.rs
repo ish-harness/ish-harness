@@ -1643,6 +1643,7 @@ async fn a_given_sandbox_and_a_given_list_of_models_count_before_the_files() {
     let file = json!({"sandbox": "off", "models": ["model-u"]});
     work.write("data/settings.json", &file);
     let given = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: options(),

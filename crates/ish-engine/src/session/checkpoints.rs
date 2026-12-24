@@ -1127,7 +1127,7 @@ impl Session {
                 done.notes.push(job.into());
             }
             Ok(Undone::Back {
-                done,
+                done: Box::new(done),
                 during_command: step.during_command,
             })
         })
@@ -1314,7 +1314,7 @@ pub(super) enum Undone {
     /// It failed when files had gone back, or may have: the same again finishes it.
     Unfinished(UiError),
     Back {
-        done: CheckpointRestored,
+        done: Box<CheckpointRestored>,
         /// Of the files that went back, those that changed during a command: by the command, or
         /// by the user meanwhile.
         during_command: HashSet<String>,
