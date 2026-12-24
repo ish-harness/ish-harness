@@ -3720,6 +3720,49 @@ async function uerrors_cancel_code() {
   };
 }
 
+/** `queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts. */
+function uerrors_queued_tool_after_cancel() {
+  const started = [];
+  const token = new ish.Cancellation();
+  const script = [{ tool_calls: ["a", "b"].map((path) => ({ id: `call_${path}`, name: "write", arguments: { path } })) }, { content: "done" }];
+  // Declared parallel, so Rust asks for both calls at once.
+  const request = {
+    user_prompt: "go",
+    tools: [{ name: "write", description: "Write a file.", parallel_safe: true, parameters: { type: "object", properties: { path: { type: "string" } } } }],
+  };
+  const env = uerrors_run(uerrors_Probe_new(script, (args) => {
+    started.push(at(args, "path"));
+    hold_ms(300); // the second call is asked for meanwhile
+    token.cancel();
+    return "written";
+  }), request, token);
+  return { started: started.length, stop_reason: at(env, "data", "stop_reason"), tool_calls_count: at(env, "data", "tool_calls_count") };
+}
+
+/** Holds this thread for `ms` milliseconds. */
+function hold_ms(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
+ * `handler_timeout`, the model of the other one reads the error and goes on. */
+function uerrors_tool_timeout_code() {
+  const outcome = (tool_errors) => {
+    const script = uerrors_tool_call_script("slow");
+    const routes = {
+      __ish_model: model_handler(() => script.shift()),
+      slow: ToolHandler.blocking(() => { hold_ms(3000); return "late"; }),
+    };
+    const { tools, ...rest } = uerrors_tool_request("slow");
+    const request = { ...rest, tools: tools.map(({ parameters, ...tool }) => ({ ...tool, schema: parameters })), tool_errors };
+    const call = makeCall(core(), "ish_ffi_agent_run_completion_v2", request, routes, undefined, 4, false);
+    const env = envelope(() => core().runBlocking({ ...call, callbackTimeoutMs: 2000 }, undefined));
+    const code = at(env, "code");
+    return { code, error_type: code === null ? null : uerrors_error_type(code), content: at(env, "data", "content") };
+  };
+  return { raise: outcome("raise"), report: outcome("report") };
+}
+
 /** `host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the
  * failure: a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or
  * stream handler, and the failure texts Rust itself classifies (`HandlerTimeout:`, a missing status lookup). */
@@ -4213,6 +4256,26 @@ async function simple_api_results(kind, test_case) {
       return {
         blocking: { code: blocking?.code ?? null, error_type: blocking?.error_type ?? null, invoked: blocking_probe.invoked === true },
         asynchronous,
+      };
+    }
+    case "function_answers_later": {
+      // A plain Tool whose function answers with a promise.
+      const later_agent = (seen) => {
+        const tool = new ish.Tool("get_weather", "Current weather for a city.", "city: string", () => Promise.resolve("Sunny in x"));
+        let calls = 0;
+        const model_handler = (request) => {
+          seen.push(request);
+          calls += 1;
+          return calls === 1 ? { tool_calls: [{ id: "call_1", name: "get_weather", arguments: { city: "x" } }] } : { content: "ok" };
+        };
+        return new ish.Agent({ name: "assistant", tools: [tool], model_handler });
+      };
+      const refused = caught(() => later_agent([]).run(prompt));
+      const seen = [];
+      const run = await later_agent(seen).runAsync(prompt);
+      return {
+        blocking: { code: refused?.code ?? null, error_type: refused?.error_type ?? null },
+        asynchronous: { content: at(run, "content"), model_saw_result: JSON.stringify(at(seen.at(-1), "messages") ?? []).includes("Sunny in x") },
       };
     }
     case "agent_borrows_context": {
@@ -4825,7 +4888,7 @@ async function public_runs(test_case) {
   return results;
 }
 
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "function_answers_later", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE
@@ -7809,6 +7872,8 @@ async function run_case() {
         case "host_tool_approval": u_error_results = await uerrors_host_tool_approval(); break;
         case "stream_pull": u_error_results = await uerrors_stream_pull(); break;
         case "cancel_code": u_error_results = await uerrors_cancel_code(); break;
+        case "queued_tool_after_cancel": u_error_results = uerrors_queued_tool_after_cancel(); break;
+        case "tool_timeout_code": u_error_results = uerrors_tool_timeout_code(); break;
         case "host_failure_codes": u_error_results = await uerrors_host_failure_codes(); break;
         case "workflow_pending_raise": u_error_results = await uerrors_workflow_pending_raise(); break;
         case "event_bus_wait": u_error_results = await uerrors_event_bus_wait(); break;
@@ -7887,6 +7952,8 @@ async function run_case() {
         stream_pull_results: kind === "stream_pull" ? clone(u_error_results) : null,
         host_failure_codes_results: kind === "host_failure_codes" ? clone(u_error_results) : null,
         cancel_code_results: kind === "cancel_code" ? clone(u_error_results) : null,
+        queued_tool_after_cancel_results: kind === "queued_tool_after_cancel" ? clone(u_error_results) : null,
+        tool_timeout_code_results: kind === "tool_timeout_code" ? clone(u_error_results) : null,
         workflow_pending_raise_results: kind === "workflow_pending_raise" ? clone(u_error_results) : null,
         event_bus_wait_results: kind === "event_bus_wait" ? clone(u_error_results) : null,
         json_numbers_results: kind === "json_numbers" ? clone(u_error_results) : null,

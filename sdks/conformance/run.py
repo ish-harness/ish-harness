@@ -1624,6 +1624,8 @@ def run_one(sdk, case):
             "host_tool_approval_results": output.get("host_tool_approval_results"),
             "stream_pull_results": output.get("stream_pull_results"),
             "cancel_code_results": output.get("cancel_code_results"),
+            "queued_tool_after_cancel_results": output.get("queued_tool_after_cancel_results"),
+            "tool_timeout_code_results": output.get("tool_timeout_code_results"),
             "host_failure_codes_results": output.get("host_failure_codes_results"),
             "workflow_pending_raise_results": output.get("workflow_pending_raise_results"),
             "event_bus_wait_results": output.get("event_bus_wait_results"),
@@ -1634,6 +1636,7 @@ def run_one(sdk, case):
             "agent_run_forms_results": output.get("agent_run_forms_results"),
             "agent_stream_definition_results": output.get("agent_stream_definition_results"),
             "async_tool_blocking_run_results": output.get("async_tool_blocking_run_results"),
+            "function_answers_later_results": output.get("function_answers_later_results"),
             "agent_borrows_context_results": output.get("agent_borrows_context_results"),
             "agent_skill_paths_results": output.get("agent_skill_paths_results"),
             "facade_required_positional_results": output.get("facade_required_positional_results"),
@@ -2034,9 +2037,9 @@ def run_one(sdk, case):
                     "durable_state_results", "storage_connector_results", "session_functions_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
-        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
+        for key in ("host_tool_approval_results", "stream_pull_results", "cancel_code_results", "queued_tool_after_cancel_results", "tool_timeout_code_results", "host_failure_codes_results", "workflow_pending_raise_results", "event_bus_wait_results", "json_numbers_results", "cancellation_wait_results", "wire_contract_results",
                     # the simple API (0.2.0): one result object per case kind.
-                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results",
+                    "public_runs_results", "public_surface_results", "no_client_results", "agent_run_forms_results", "agent_stream_definition_results", "async_tool_blocking_run_results", "function_answers_later_results", "agent_borrows_context_results", "agent_skill_paths_results", "facade_required_positional_results", "facade_bare_result_results", "mailbox_path_results", "store_warnings_results", "workflow_run_graph_results", "stream_result_early_results", "optional_function_option_results", "first_use_error_results", "side_effect_idempotency_results", "sandbox_call_of_a_host_tool_results",
                     # leftovers: the agent surface every SDK exposes the same way (one result object per case kind).
                     "agent_workflows_results", "agent_resume_claim_results", "agent_stream_policy_results", "agent_sse_results", "agent_sse_forms_results",
                     "agent_history_results", "agent_call_forms_results", "agent_registration_forms_results",

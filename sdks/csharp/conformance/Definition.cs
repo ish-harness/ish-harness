@@ -192,6 +192,7 @@ internal static class Definition
                 "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),
                 "async_tool_blocking_run" => AsyncToolBlockingRun(testCase),
+                "function_answers_later" => FunctionAnswersLater(testCase),
                 "agent_borrows_context" => BorrowsContext(testCase),
                 "agent_skill_paths" => SkillPaths(testCase),
                 "stream_result_early" => StreamResultEarly(testCase),
@@ -297,6 +298,33 @@ internal static class Definition
         return Js.Obj(
             ("blocking", refused),
             ("asynchronous", Js.Obj(("content", response.Content), ("invoked", asyncCalls.Count > 0))));
+    }
+
+    /// <summary>A plain Tool whose function answers with a task.</summary>
+    private static JsonNode FunctionAnswersLater(JsonNode? testCase)
+    {
+        static async Task<string> Later()
+        {
+            await Task.Yield();
+            return "Sunny in x";
+        }
+        static Agent AgentWith(Scripted model) => new(
+            name: "assistant", tools: [new Tool("get_weather", "Current weather for a city.", "city: string", (_, _) => Later())], modelHandler: model.Call);
+        JsonObject refused;
+        try
+        {
+            AgentWith(new Scripted("get_weather")).Run(PromptOf(testCase));
+            refused = Js.Obj(("code", null), ("error_type", null));
+        }
+        catch (IshException error)
+        {
+            refused = Js.Obj(("code", error.Code), ("error_type", ErrorType(error)));
+        }
+        var model = new Scripted("get_weather");
+        var response = AgentWith(model).RunAsync(PromptOf(testCase)).GetAwaiter().GetResult();
+        return Js.Obj(
+            ("blocking", refused),
+            ("asynchronous", Js.Obj(("content", response.Content), ("model_saw_result", model.Messages[^1]!.ToJsonString().Contains("Sunny in x", StringComparison.Ordinal)))));
     }
 
     private static JsonNode BorrowsContext(JsonNode? testCase)

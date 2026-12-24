@@ -2236,6 +2236,8 @@ public final class CaseProbes {
       case "host_tool_approval" -> UErrors.hostToolApproval();
       case "stream_pull" -> UErrors.streamPull();
       case "cancel_code" -> UErrors.cancelCode();
+      case "queued_tool_after_cancel" -> UErrors.queuedToolAfterCancel();
+      case "tool_timeout_code" -> UErrors.toolTimeoutCode();
       case "host_failure_codes" -> UErrors.hostFailureCodes();
       case "workflow_pending_raise" -> UErrors.workflowPendingRaise();
       case "event_bus_wait" -> UErrors.eventBusWait();
@@ -2313,6 +2315,8 @@ public final class CaseProbes {
         "host_tool_approval_results", uError.apply("host_tool_approval"),
         "stream_pull_results", uError.apply("stream_pull"),
         "cancel_code_results", uError.apply("cancel_code"),
+        "queued_tool_after_cancel_results", uError.apply("queued_tool_after_cancel"),
+        "tool_timeout_code_results", uError.apply("tool_timeout_code"),
         "host_failure_codes_results", uError.apply("host_failure_codes"),
         "workflow_pending_raise_results", uError.apply("workflow_pending_raise"),
         "event_bus_wait_results", uError.apply("event_bus_wait"),

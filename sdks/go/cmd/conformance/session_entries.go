@@ -182,6 +182,13 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		return c.session.Jobs()
 	case "end_job":
 		return c.session.EndJob(text("job_id"))
+	case "fork":
+		source := c.session
+		copied, err := c.opened(source.Fork())
+		if err != nil {
+			return nil, err
+		}
+		return copied, source.Close()
 	case "close":
 		return nil, c.session.Close()
 	}

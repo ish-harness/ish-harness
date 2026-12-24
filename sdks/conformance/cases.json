@@ -24269,6 +24269,72 @@
       }
     },
     {
+      "id": "queued_tool_after_cancel_never_starts",
+      "kind": "queued_tool_after_cancel",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A blocking run serves one handler at a time. Its model asks for two calls of a tool that changes something and is declared parallel_safe; the first call cancels the run while the second waits for its turn. The second call never starts, and the run ends as cancelled with the one call that ran, in every SDK.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "queued_tool_after_cancel_results": {
+          "started": 1,
+          "stop_reason": "cancelled",
+          "tool_calls_count": 1
+        }
+      }
+    },
+    {
+      "id": "tool_timeout_keeps_its_code",
+      "kind": "tool_timeout_code",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A host tool misses the deadline of its request (the callback_timeout_ms of the C ABI). With tool_errors 'raise' the run ends with the code handler_timeout, not with the general code of a failed tool; with 'report' the model reads the error and the run goes on.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "tool_timeout_code_results": {
+          "raise": {
+            "code": "handler_timeout",
+            "error_type": "HandlerTimeout",
+            "content": null
+          },
+          "report": {
+            "code": null,
+            "error_type": null,
+            "content": "done"
+          }
+        }
+      }
+    },
+    {
+      "id": "function_that_answers_later",
+      "kind": "function_answers_later",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A plain Tool, not declared asynchronous, whose function returns asynchronous work as its value (a Task in C#, a CompletableFuture in Java, a Future in Go, a promise in TypeScript, a coroutine in Python). A blocking run refuses it with async_handler_in_sync_call; an asynchronous run awaits it and the model reads what the work gave, never the object itself. Rust cannot compile such a function, so its runner uses an AsyncTool.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "function_answers_later_results": {
+          "blocking": {
+            "code": "async_handler_in_sync_call",
+            "error_type": "AsyncHandlerInSyncCall"
+          },
+          "asynchronous": {
+            "content": "ok",
+            "model_saw_result": true
+          }
+        }
+      }
+    },
+    {
       "id": "agent_borrows_context",
       "kind": "agent_borrows_context",
       "level": "sdk",
@@ -54742,12 +54808,7 @@
           ],
           "shows": [
             "session_forked"
-          ],
-          "entries": [
-            "http",
-            "acp"
-          ],
-          "why": "AgentSession.fork fails for a session of an SDK agent (invalid_argument: invalid agent host handle); add sdk here once ish-core's fork is fixed."
+          ]
         },
         {
           "row": "tool_update",
@@ -58106,6 +58167,37 @@
           ]
         },
         {
+          "row": "a_fork_calls_the_functions_of_its_source",
+          "steps": [
+            [
+              "fork"
+            ],
+            [
+              "until",
+              "session_forked"
+            ],
+            [
+              "prompt",
+              "look up A1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_forked",
+            "tool_end"
+          ]
+        },
+        {
           "row": "asked_and_allowed",
           "steps": [
             [
@@ -58944,6 +59036,56 @@
                 {
                   "text": "done",
                   "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 2,
+            "calls": [
+              "lookup_order A1"
+            ],
+            "offered": [
+              "lookup_order",
+              "check_stock",
+              "ship_order",
+              "break_order",
+              "hold_order",
+              "hold_stock",
+              "list_orders",
+              "keep_order"
+            ]
+          },
+          "a_fork_calls_the_functions_of_its_source": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "session_forked",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_forked",
+                {
+                  "from_session_id": "<source>"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_lookup",
+                  "name": "lookup_order",
+                  "status": "completed",
+                  "kind": "other",
+                  "locations": [],
+                  "result": "lookup_order handled A1"
                 }
               ]
             ],

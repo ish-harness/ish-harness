@@ -327,6 +327,44 @@ def cancel_code() -> dict:
     }
 
 
+def _write_twice() -> tuple[list, dict]:
+    """A model that writes two paths in one answer, and the tool: declared parallel, so Rust asks for both calls at once."""
+    script = [{"tool_calls": [{"id": f"call_{path}", "name": "write", "arguments": {"path": path}} for path in ("a", "b")]}, {"content": "done"}]
+    return script, {"user_prompt": "go", "tools": [{"name": "write", "description": "Write a file.", "parallel_safe": True,
+                                                    "schema": {"type": "object", "properties": {"path": {"type": "string"}}}}]}
+
+
+def queued_tool_after_cancel() -> dict:
+    """`queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts."""
+    started: list = []
+    token = Cancellation()
+
+    def write(arguments: Any, cancellation: Any) -> str:
+        started.append(arguments["path"])
+        time.sleep(0.3)  # the second call is asked for meanwhile
+        token.cancel()
+        cancellation.wait(10)
+        return "written"
+
+    script, request = _write_twice()
+    out = _probe_run(_Probe(script, write), request, token)
+    return {"started": len(started), "stop_reason": _get(out, "data", "stop_reason"), "tool_calls_count": _get(out, "data", "tool_calls_count")}
+
+
+def tool_timeout_code() -> dict:
+    """`tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
+    `handler_timeout`, the model of the other one reads the error and goes on."""
+
+    def outcome(tool_errors: str) -> dict:
+        script = _tool_call_script("slow")
+        routes = {"__ish_model": lambda _name, _arguments, _cancel, _id: script.pop(0), "slow": lambda _name, _arguments, _cancel, _id: time.sleep(3)}
+        request = {**_tool_request("slow"), "tool_errors": tool_errors}
+        out = host.envelope(lambda: _kernel.run_entry("ish_ffi_agent_run_completion_v2", json.dumps(request), _kernel.Session(routes, None, None), None, 2000, 4))
+        return {"code": out.get("code"), "error_type": error_type(out["code"]) if out.get("code") else None, "content": _get(out, "data", "content")}
+
+    return {"raise": outcome("raise"), "report": outcome("report")}
+
+
 def host_failure_codes() -> dict:
     """`host_failure_codes`: one host callback fails and the run ends with the catalogue code Rust decides from the
     failure: a coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or
@@ -1299,6 +1337,8 @@ U_ERROR_PROBES: dict[str, Callable[[], Any]] = {
     "host_tool_approval": host_tool_approval,
     "stream_pull": stream_pull,
     "cancel_code": cancel_code,
+    "queued_tool_after_cancel": queued_tool_after_cancel,
+    "tool_timeout_code": tool_timeout_code,
     "host_failure_codes": host_failure_codes,
     "workflow_pending_raise": workflow_pending_raise,
     "event_bus_wait": event_bus_wait,
@@ -1567,6 +1607,25 @@ def _simple_async_tool_blocking_run(test_case: dict) -> dict:
         "blocking": {**refused, "invoked": blocking_calls.count > 0},
         "asynchronous": {"content": response.content, "invoked": async_calls.count > 0},
     }
+
+
+def _simple_function_answers_later(test_case: dict) -> dict:
+    """A plain `Tool` whose function answers with a coroutine."""
+
+    async def later() -> Any:
+        return "Sunny in x"
+
+    def agent(model: _simple_Scripted) -> Agent:
+        return Agent(name="assistant", tools=[Tool("get_weather", "Current weather for a city.", "city: string", lambda _arguments, _cancellation: later())], model_handler=model)
+
+    try:
+        agent(_simple_Scripted("get_weather")).run(_simple_prompt_of(test_case))
+        refused = {"code": None, "error_type": None}
+    except IshError as error:
+        refused = {"code": error.code, "error_type": _simple_error_type(error)}
+    model = _simple_Scripted("get_weather")
+    response = asyncio.run(agent(model).run_async(_simple_prompt_of(test_case)))
+    return {"blocking": refused, "asynchronous": {"content": response.content, "model_saw_result": "Sunny in x" in json.dumps(model.messages[-1])}}
 
 
 def _simple_agent_borrows_context(test_case: dict) -> dict:
@@ -2454,6 +2513,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "fleet_drains_to_completed": _simple_fleet_drains_to_completed,
     "agent_stream_definition": _simple_agent_stream_definition,
     "async_tool_blocking_run": _simple_async_tool_blocking_run,
+    "function_answers_later": _simple_function_answers_later,
     "agent_borrows_context": _simple_agent_borrows_context,
     "agent_skill_paths": _simple_agent_skill_paths,
     "facade_required_positional": _simple_facade_required_positional,

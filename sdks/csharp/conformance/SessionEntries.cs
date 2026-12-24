@@ -91,6 +91,11 @@ internal sealed class SessionEntries
             case "set_trust": return _session!.SetTrust(Text("path"), new TrustDecision(Text("decision")), Text("content_hash"));
             case "jobs": return _session!.Jobs();
             case "end_job": return _session!.EndJob(Text("job_id"));
+            case "fork":
+                var source = _session!;
+                var copy = Opened(source.Fork());
+                source.Close();
+                return copy;
             case "close": _session!.Close(); return null;
             default: throw new InvalidOperationException($"unknown call {call.ToJsonString()}");
         }

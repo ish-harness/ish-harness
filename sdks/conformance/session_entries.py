@@ -219,6 +219,9 @@ class SdkEntry(Entry):
     def trust_folder(self):
         self.call("set_trust", **self.trusted())
 
+    def fork(self):
+        self.session_id = self.call("fork")  # the copy is open, and its source closed
+        self.forget()
 
     def steer(self, text):
         self.call("enqueue", text=text, delivery="steer", message_id="m1")

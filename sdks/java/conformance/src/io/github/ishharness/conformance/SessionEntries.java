@@ -128,6 +128,12 @@ final class SessionEntries {
         return session.jobs();
       case "end_job":
         return session.endJob(call.get("job_id").asText());
+      case "fork": {
+        AgentSession source = session;
+        String copy = opened(source.fork());
+        source.close();
+        return copy;
+      }
       case "close":
         session.close();
         return null;

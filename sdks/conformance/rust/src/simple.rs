@@ -317,6 +317,7 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "agent_run_forms" => agent_run_forms,
         "agent_stream_definition" => agent_stream_definition,
         "async_tool_blocking_run" => async_tool_blocking_run,
+        "function_answers_later" => function_answers_later,
         "agent_borrows_context" => agent_borrows_context,
         "agent_skill_paths" => agent_skill_paths,
         "facade_required_positional" => facade_required_positional,
@@ -478,6 +479,36 @@ fn first_tool(case: &Value) -> Option<String> {
     case["agent_definition"]["tools"][0]["name"]
         .as_str()
         .map(str::to_string)
+}
+
+/// A function that answers later. A Rust function of a `Tool` answers with a value, never with a future (the compiler refuses it), so the
+/// function is the one of an `AsyncTool`.
+fn function_answers_later(case: &Value) -> Result<Value, InvokeError> {
+    let agent = |model: &Arc<Scripted>| {
+        Agent::new()
+            .name("assistant")
+            .tools(vec![AsyncTool::new(
+                "get_weather",
+                "Current weather for a city.",
+                "city: string",
+                |_arguments: Map<String, Value>, _cancel: Cancellation| async {
+                    Ok::<Value, Error>(json!("Sunny in x"))
+                },
+            )])
+            .model_handler(model.function())
+    };
+    let refused = code_of(agent(&Scripted::new(Some("get_weather".into()))).run(prompt_of(case)));
+    let model = Scripted::new(Some("get_weather".into()));
+    let response = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| InvokeError::new(error.to_string()))?
+        .block_on(agent(&model).run_async(prompt_of(case)))?;
+    let seen = json!(model.messages().last()).to_string();
+    Ok(json!({
+        "blocking": refused,
+        "asynchronous": {"content": response.content, "model_saw_result": seen.contains("Sunny in x")},
+    }))
 }
 
 fn async_tool_blocking_run(case: &Value) -> Result<Value, InvokeError> {

@@ -25,6 +25,12 @@ def _sdk_calls(agent: Agent) -> dict[str, Callable[[dict], Any]]:
         held["session"], held["events"] = session, session.events(after_sequence=0)
         return session.id()
 
+    def fork(_call: dict) -> Any:
+        source = held["session"]
+        copy = opened(source.fork())
+        source.close()
+        return copy
+
     return {
         "start": lambda call: opened(agent.start_session(**{name: value for name, value in call.items() if name != "do"})),
         "load": lambda call: opened(agent.load_session(call["session_id"])),
@@ -45,6 +51,7 @@ def _sdk_calls(agent: Agent) -> dict[str, Callable[[dict], Any]]:
         "set_trust": lambda call: held["session"].set_trust(call["path"], call["decision"], call["content_hash"]),
         "jobs": lambda _call: held["session"].jobs(),
         "end_job": lambda call: held["session"].end_job(call["job_id"]),
+        "fork": fork,
         "close": lambda _call: held["session"].close(),
     }
 

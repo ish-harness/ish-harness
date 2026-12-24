@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
 	"github.com/ish-harness/ish-harness/sdks/go/ish/types"
@@ -278,6 +279,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"agent_run_forms":             simpleAgentRunForms,
 	"agent_stream_definition":     simpleAgentStreamDefinition,
 	"async_tool_blocking_run":     simpleAsyncToolBlockingRun,
+	"function_answers_later":      simpleFunctionAnswersLater,
 	"agent_borrows_context":       simpleAgentBorrowsContext,
 	"agent_skill_paths":           simpleAgentSkillPaths,
 	"facade_required_positional":  simpleFacadeRequiredPositional,
@@ -510,6 +512,30 @@ func simpleAsyncToolBlockingRun(_ *IshClient, testCase map[string]any) (map[stri
 	return map[string]any{
 		"blocking":     refused,
 		"asynchronous": map[string]any{"content": response.Content, "invoked": asyncCalls.count() > 0},
+	}, nil
+}
+
+// simpleFunctionAnswersLater: a plain Tool whose function answers with a Future.
+func simpleFunctionAnswersLater(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	agent := func(model *simpleScripted) ish.Agent {
+		return ish.Agent{Name: new("assistant"), ModelHandler: model.handle, Tools: []ish.Tool{{Name: "get_weather", Description: "Current weather for a city.", Parameters: "city: string",
+			Function: func(map[string]any, *ish.Cancellation) (any, error) {
+				return core.Spawn(func() (string, error) { return "Sunny in x", nil }), nil
+			}}}}
+	}
+	_, refused := agent(&simpleScripted{tool: "get_weather"}).Run(simplePrompt(testCase))
+	model := &simpleScripted{tool: "get_weather"}
+	response, err := agent(model).RunAsync(simplePrompt(testCase)).Wait()
+	if err != nil {
+		return nil, err
+	}
+	seen, err := json.Marshal(model.messages[len(model.messages)-1])
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"blocking":     simpleCode(refused),
+		"asynchronous": map[string]any{"content": response.Content, "model_saw_result": strings.Contains(string(seen), "Sunny in x")},
 	}, nil
 }
 
