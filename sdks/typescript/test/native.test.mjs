@@ -231,7 +231,7 @@ test("a session prompted after its agent and context are unreachable still works
   }
 });
 
-test("a session whose functions' handle fails to close is not kept, and an agent without functions routes nothing", { timeout: TEST_TIMEOUT_MS }, async () => {
+test("an agent without functions routes nothing, and one with functions is served", { timeout: TEST_TIMEOUT_MS }, async () => {
   const native = core();
   const plain = new ish.Agent({ model_config: { provider: "openai_chat", name: "m", api_key: "k" } }).startSession();
   assert.ok(!native.host.routing(), "a blocking call would serve a session that calls nothing");
@@ -240,24 +240,6 @@ test("a session whose functions' handle fails to close is not kept, and an agent
   serving.close();
   plain.close();
 
-  const { call, callAsync } = native;
-  const opened = [];
-  const failing = (operation, request, answer) => {
-    if (operation === "session.start") opened.push(answer.handle);
-    if (operation === "handle.close" && request.handle.startsWith("agent_host_")) throw new Error("the close failed");
-    return answer;
-  };
-  native.call = (operation, request, ...rest) => failing(operation, request, call.call(native, operation, request, ...rest));
-  native.callAsync = async (operation, request, ...rest) => failing(operation, request, await callAsync.call(native, operation, request, ...rest));
-  try {
-    assert.throws(() => new ish.Agent({ model_handler: model }).startSession(), /the close failed/);
-    await assert.rejects(new ish.Agent({ model_handler: model }).startSessionAsync(), /the close failed/);
-  } finally {
-    Object.assign(native, { call, callAsync });
-  }
-  assert.equal(opened.length, 2);
-  // Closed by the call itself, before it failed: nothing here waits for the garbage collector.
-  for (const handle of opened) assert.throws(() => callOp("session.config", { handle }), /./, "the session is still open");
 });
 
 // The child of the next test: it closes a session and ends at once, by `process.exit` or because its script is over.

@@ -5866,6 +5866,7 @@ fn ish_invoke_json_unmutated(
 ) -> String {
     trace_abi_operation(&format!("{origin}{op}"), payload_json);
     if let Some(fault) = origin.is_empty().then(|| abi_hooks::fault(op)).flatten() {
+        let _given = agent_host::Given::unread(global_registry(), op, payload_json);
         return error_envelope(fault).to_string();
     }
     const MAX_EVAL_DIFF_REQUEST_BYTES: usize =
@@ -5905,6 +5906,7 @@ fn ish_invoke_json_unmutated(
             if op == "agent.run" {
                 stream::refuse_run_in(payload_json, &error);
             }
+            let _given = agent_host::Given::unread(global_registry(), op, payload_json);
             return error_envelope(error).to_string();
         }
     };

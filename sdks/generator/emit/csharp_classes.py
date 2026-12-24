@@ -980,7 +980,7 @@ class AgentMixin:
                 "    private T WithHost<T>(Dictionary<string, object?> body, Func<T> call)\n    {\n"
                 "        var (composed, routes, mask) = Core.ComposeAgent(Core.Layer(Wire()), new[] { Hosts() }, null);\n"
                 f"        body[{lit(call['members_key'])}] = Codec.Parse(composed);\n"
-                "        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
+                "        _ = Codec.Encode(body); // a request that cannot be sent is refused before anything is opened for it\n        var options = Codec.Encode(new Dictionary<string, object?> { [\"handlers\"] = mask });\n"
                 f"        var session = new Session(routes, null, {lit(sessions['closed_notice'])});\n"
                 f"        var opened = Runtime.Opened<HandleReply>(Runtime.OpenRetained({lit(sessions['entry'])}, options, session), session);\n"
                 f"        body[{lit(call['host_key'])}] = Runtime.HandleOf(opened.Handle);\n"

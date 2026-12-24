@@ -132,10 +132,12 @@ class HandleLifetimeTest {
   }
 
   @Test
-  void aLoopLeftEarlyClosesTheStreamThatIsStillHeld() {
+  void aLoopLeftEarlyLeavesTheStreamThatIsStillHeldUsable() {
     AgentStream stream = new Agent().withModelConfig(modelConfig).stream("x");
     leaveAfterTheFirstEvent(stream);
-    collectEverything();
+    collectEverything(); // also collects the loop's iterator: what the stream does next must not depend on that
+    assertEquals("done", drain(stream));
+    stream.close();
     IshError error = assertThrows(IshError.class, stream::next);
     assertEquals("stream_closed", error.getCode());
   }
