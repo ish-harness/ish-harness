@@ -7,7 +7,7 @@ slug: /coding-cli/settings-files
 # Settings Files, Rules, Trust and Hooks
 
 The interactive `ish code` and `ish code serve-acp` read two kinds of settings files. A session of an SDK or of the HTTP API reads them when it is
-started with `settings_files`.
+started with `settings_files`; the sessions of `Agent.serve_acp` read them when the server is started with it.
 
 | File | Whose |
 | --- | --- |

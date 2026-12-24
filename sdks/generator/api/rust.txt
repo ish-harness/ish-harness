@@ -5171,6 +5171,7 @@ field ish.types.SessionSearchResult.session_id: String
 field ish.types.SessionSearchResult.title: Option<String>
 field ish.types.SessionSearchResult.updated_at: String
 field ish.types.SessionServeAcpRequest.auth_env_names: Vec<String>
+field ish.types.SessionServeAcpRequest.settings_files: bool
 field ish.types.SessionServeHttpRequest.options: SessionHttpServerOptions
 field ish.types.SessionServeHttpResponse.host: String
 field ish.types.SessionServeHttpResponse.port: i64
@@ -11694,6 +11695,7 @@ fn ish.types.SessionSearchResult::title(mut self, value: impl Into<String>) -> t
 fn ish.types.SessionSearchResult::updated_at(mut self, value: impl Into<String>) -> types.SessionSearchResult
 fn ish.types.SessionServeAcpRequest::auth_env_names(mut self, value: impl IntoIterator<Item = impl Into<String>>) -> types.SessionServeAcpRequest
 fn ish.types.SessionServeAcpRequest::new() -> types.SessionServeAcpRequest
+fn ish.types.SessionServeAcpRequest::settings_files(mut self, value: impl Into<bool>) -> types.SessionServeAcpRequest
 fn ish.types.SessionServeAcpResponse::new() -> types.SessionServeAcpResponse
 fn ish.types.SessionServeHttpRequest::new() -> types.SessionServeHttpRequest
 fn ish.types.SessionServeHttpRequest::options(mut self, value: impl Into<SessionHttpServerOptions>) -> types.SessionServeHttpRequest

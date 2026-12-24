@@ -60,6 +60,8 @@ pub struct AcpServerConfig {
     /// The credential variables the provider reads, plus `ish code --api-key-env`: one `env_var:`
     /// auth method each.
     pub auth_env_names: Vec<String>,
+    /// The sessions of this connection read the settings files. Off: they go by what the factory says.
+    pub settings_files: bool,
     pub env_lookup: EnvLookup,
     /// The longest message (one line) the server reads; a longer one is skipped and refused.
     pub max_message_bytes: usize,
@@ -91,6 +93,7 @@ impl AcpServerConfig {
         let mut config = Self {
             host,
             auth_env_names: Vec::new(),
+            settings_files: false,
             env_lookup: Arc::new(|name| std::env::var(name).ok()),
             max_message_bytes: MAX_MESSAGE_BYTES,
             answer_wait: ANSWER_WAIT,
@@ -406,6 +409,7 @@ pub(crate) struct Server {
     auth_reported: Mutex<Option<Value>>,
     host: SessionHost,
     auth_env_names: Vec<String>,
+    settings_files: bool,
     env_lookup: EnvLookup,
     link: Link,
     answer_wait: Duration,
@@ -501,12 +505,17 @@ fn additional_folders(params: &Value, files: &SessionFiles) -> Result<Vec<String
 }
 
 /// The start options of a session whose client is on this connection: a person who answers requests
-/// and types the prompts.
-fn client_settings(params: &Value, files: &SessionFiles) -> Result<SettingsChange, RpcError> {
+/// and types the prompts. `settings_files`: see [`AcpServerConfig::settings_files`].
+fn client_settings(
+    params: &Value,
+    files: &SessionFiles,
+    settings_files: bool,
+) -> Result<SettingsChange, RpcError> {
     Ok(SettingsChange {
         interactive: Some(true),
         commands: Some(true),
         additional_folders: Some(additional_folders(params, files)?),
+        settings_files: settings_files.then_some(true),
         ..SettingsChange::default()
     })
 }
@@ -560,6 +569,7 @@ impl Server {
             sign_in: config.host.factory().sign_in(),
             host: config.host,
             auth_env_names: config.auth_env_names,
+            settings_files: config.settings_files,
             env_lookup: config.env_lookup,
             link,
             auth_reported: Mutex::new(None),
@@ -863,7 +873,7 @@ impl Server {
         let files = self.host.factory().files();
         let cwd = cwd_param(params, &files)?;
         let mcp_servers = Self::mcp_servers(params)?;
-        let settings = client_settings(params, &files)?;
+        let settings = client_settings(params, &files, self.settings_files)?;
         let session = self
             .host
             .start_session(SessionOptions {
@@ -905,7 +915,7 @@ impl Server {
         let options = LoadOptions {
             cwd: Some(cwd),
             mcp_servers: Some(mcp_servers),
-            settings: client_settings(params, &files)?,
+            settings: client_settings(params, &files, self.settings_files)?,
         };
         let loaded = self
             .host

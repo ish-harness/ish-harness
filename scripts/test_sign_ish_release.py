@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -15,6 +16,7 @@ import package_ish_release as packager  # noqa: E402
 import sign_ish_release as signer  # noqa: E402
 from test_package_ish_release import fake_macho, fake_pe  # noqa: E402
 
+VERSION = tomllib.loads((HERE.parent / "Cargo.toml").read_text(encoding="utf-8"))["workspace"]["package"]["version"]
 SIGN = HERE / "sign_ish_release.py"
 VARIABLES = [name for names in signer.VARIABLES.values() for name in names]
 
@@ -97,7 +99,7 @@ class AssembleTest(Base):
             raise AssertionError(target)
         binary.write_bytes(binary.read_bytes() + extra)
         done = subprocess.run([sys.executable, str(HERE / "package_ish_release.py"), "package", "--binary", str(binary),
-                               "--target", target, "--version", "0.2.1", "--out", str(out)], capture_output=True, text=True)
+                               "--target", target, "--version", VERSION, "--out", str(out)], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def release(self, signed=()):
@@ -113,7 +115,7 @@ class AssembleTest(Base):
         for target in packager.TARGETS:
             if target not in signer.SIGNED_TARGETS:
                 # A Linux archive needs a static ELF and readelf; its own tests cover it, so here only its name counts.
-                name = f"ish-0.2.1-{target}.tar.gz"
+                name = f"ish-{VERSION}-{target}.tar.gz"
                 (prepared / name).write_bytes(b"linux")
                 (prepared / f"{name}.sha256").write_text("")
         return prepared, results
@@ -129,7 +131,7 @@ class AssembleTest(Base):
         self.assertEqual(self.assemble(prepared, results), 0)
         out = self.root / "out/ish"
         self.assertEqual(len(list(out.iterdir())), 12)
-        name = "ish-0.2.1-aarch64-apple-darwin.tar.gz"
+        name = f"ish-{VERSION}-aarch64-apple-darwin.tar.gz"
         self.assertEqual((out / name).read_bytes(), (results / "aarch64-apple-darwin" / name).read_bytes())
         self.assertNotEqual((out / name).read_bytes(), (prepared / name).read_bytes())
         notes = (self.root / "out/notes.md").read_text()
@@ -141,7 +143,7 @@ class AssembleTest(Base):
         self.assertEqual([line.partition("#")[0] for line in assets], sorted(p.name for p in out.iterdir()))
         labels = {line.partition("#")[0]: line.partition("#")[2] for line in assets if "#" in line}
         self.assertEqual(labels, {unsigned: f"{unsigned} (not signed)" for unsigned in (
-            "ish-0.2.1-x86_64-apple-darwin.tar.gz", "ish-0.2.1-x86_64-pc-windows-msvc.zip", "ish-0.2.1-aarch64-pc-windows-msvc.zip")})
+            f"ish-{VERSION}-x86_64-apple-darwin.tar.gz", f"ish-{VERSION}-x86_64-pc-windows-msvc.zip", f"ish-{VERSION}-aarch64-pc-windows-msvc.zip")})
 
     def test_a_missing_signing_result_stops(self):
         prepared, results = self.release()
@@ -151,13 +153,13 @@ class AssembleTest(Base):
 
     def test_a_missing_binary_stops(self):
         prepared, results = self.release()
-        (prepared / "ish-0.2.1-x86_64-pc-windows-msvc.zip").unlink()
+        (prepared / f"ish-{VERSION}-x86_64-pc-windows-msvc.zip").unlink()
         with self.assertRaises(SystemExit):
             self.assemble(prepared, results)
 
     def test_a_checksum_file_with_a_windows_line_end_stops(self):
         prepared, results = self.release()
-        checksum = prepared / "ish-0.2.1-x86_64-pc-windows-msvc.zip.sha256"
+        checksum = prepared / f"ish-{VERSION}-x86_64-pc-windows-msvc.zip.sha256"
         self.assertTrue(checksum.read_bytes().endswith(b".zip\n"))
         checksum.write_bytes(checksum.read_bytes().replace(b"\n", b"\r\n"))
         with self.assertRaises(SystemExit) as failed:

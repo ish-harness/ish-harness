@@ -200,6 +200,36 @@ fn anthropic_adaptive(provider: &str, model: &str) -> Option<bool> {
     }
 }
 
+/// The efforts to offer for a model: those that are something of their own there, in the order of [`ACCEPTED`] with
+/// `default` first. One that is sent as another one is left out (`minimal` as `low`, `off` as `none`, `xhigh` on a model
+/// without that level), and so is `none` on a model that cannot do without thinking. `None`: what the model takes is not
+/// known, or its API leaves that to the model.
+pub fn offered(provider: &str, model: &str) -> Option<Vec<&'static str>> {
+    crate::limits::lookup(model).filter(|known| known.provider == provider)?;
+    let sent = |effort: &str| plan_turn_thinking(provider, model, effort, Room::Unbounded);
+    let off = match sent("none") {
+        // Anthropic's models without the field do not think, Gemini's do
+        Thinking::None => provider == "anthropic",
+        Thinking::Adaptive(_) => false,
+        Thinking::LowestLevel(level) => Thinking::Level(level) != sent("low"),
+        _ => true,
+    };
+    let mut levels: Vec<&'static str> = Vec::new();
+    // `medium` after `high`: where both are sent as `high`, that is the one to name
+    for level in ["low", "high", "medium", "xhigh", "max"] {
+        if !levels.iter().any(|known| sent(known) == sent(level)) {
+            levels.push(level);
+        }
+    }
+    let there = |effort: &&str| match *effort {
+        "default" => true,
+        "none" => off,
+        level => levels.contains(&level),
+    };
+    let order = ["default", "none", "low", "medium", "high", "xhigh", "max"];
+    Some(order.into_iter().filter(there).collect())
+}
+
 /// The room a call leaves for the reply, as far as A.1 needs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
@@ -361,6 +391,56 @@ pub fn summary_budget_in_limit(provider: &str, model: &str, effort: Option<&str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The levels of the providers' own pages, as the model table and the mapping above have them.
+    #[test]
+    fn a_model_is_offered_the_efforts_it_takes() {
+        let of = |provider, model| offered(provider, model).map(|efforts| efforts.join(" "));
+        for (provider, model, efforts) in [
+            (
+                "anthropic",
+                "claude-opus-4-8",
+                "default none low medium high xhigh max",
+            ),
+            (
+                "anthropic",
+                "claude-opus-4-6",
+                "default none low medium high max",
+            ),
+            (
+                "anthropic",
+                "claude-haiku-4-5",
+                "default none low medium high",
+            ),
+            // always thinks: `none` would be sent as `low`
+            (
+                "anthropic",
+                "claude-mythos-preview",
+                "default low medium high max",
+            ),
+            (
+                "gemini",
+                "gemini-2.5-flash-lite",
+                "default none low medium high",
+            ),
+            ("gemini", "gemini-3.6-flash", "default none low medium high"),
+            (
+                "gemini",
+                "gemini-3.1-pro-preview",
+                "default low medium high",
+            ),
+        ] {
+            assert_eq!(of(provider, model).as_deref(), Some(efforts), "{model}");
+        }
+        for (provider, model) in [
+            ("anthropic", "a-model-of-tomorrow"),
+            ("openai_chat", "gpt-4.1"),
+            // another API in front of it takes what it wants
+            ("openai_chat", "claude-opus-4-8"),
+        ] {
+            assert_eq!(of(provider, model), None, "{provider} {model}");
+        }
+    }
 
     #[test]
     fn effort_strings_are_validated_for_gemini_and_anthropic_only() {

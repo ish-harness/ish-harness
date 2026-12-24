@@ -763,8 +763,8 @@ pub struct ConfigOption {
     pub category: Option<String>,
 }
 
-/// The values of the `effort` option every session has. They do not depend on the model: the
-/// model layer maps a level a model does not take to its nearest.
+/// The values of the `effort` option where it is not known which of them the model takes; a session offers only those of
+/// its model. The model layer maps a level a model does not take to its nearest.
 const EFFORTS: [&str; 9] = [
     "default", "none", "off", "minimal", "low", "medium", "high", "xhigh", "max",
 ];

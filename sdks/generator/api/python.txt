@@ -7873,6 +7873,7 @@ ish.types: field SessionSearchResult.session_id: str
 ish.types: field SessionSearchResult.title: str | None = None
 ish.types: field SessionSearchResult.updated_at: str
 ish.types: field SessionServeAcpRequest.auth_env_names: list[str]
+ish.types: field SessionServeAcpRequest.settings_files: bool
 ish.types: field SessionServeHttpRequest.options: SessionHttpServerOptions
 ish.types: field SessionServeHttpResponse.host: str
 ish.types: field SessionServeHttpResponse.port: int
@@ -9136,6 +9137,7 @@ ish.types: field _SessionSearchRequestOptions.limit: int
 ish.types: field _SessionSearchRequestOptions.since_ms: int
 ish.types: field _SessionSearchRequestOptions.until_ms: int
 ish.types: field _SessionServeAcpRequestOptions.auth_env_names: list[str]
+ish.types: field _SessionServeAcpRequestOptions.settings_files: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_private_mcp_servers: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_private_webhooks: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_session_cwd: bool

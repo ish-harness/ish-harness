@@ -247,6 +247,39 @@ fn a_session_runs_turns_and_reports_its_log() {
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// A session offers the efforts its model takes, for each model it is given; what was chosen before stays.
+#[test]
+fn the_efforts_offered_follow_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&Model::new("unused"), &persistence);
+    agent["model_config"]["provider"] = json!("anthropic");
+    agent["model_config"]["name"] = json!("claude-opus-4-8");
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+    let efforts = || {
+        let options = data("session.config", json!({"handle": handle}))["options"].clone();
+        let options = options.as_array().unwrap().clone();
+        let effort = options.iter().find(|option| option["key"] == "effort");
+        effort.unwrap()["allowed_values"].clone()
+    };
+    let set = |key: &str, value: &str| json!({"handle": handle, "key": key, "value": value});
+    let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
+    assert_eq!(efforts(), all);
+    data("session.set_config", set("effort", "xhigh"));
+    data("session.set_config", set("model", "claude-haiku-4-5"));
+    let kept = json!(["default", "none", "low", "medium", "high", "xhigh"]);
+    assert_eq!(efforts(), kept);
+    let refused = failure("session.set_config", set("effort", "max"));
+    assert_eq!(refused["code"], "invalid_option_value", "{refused}");
+    data("session.set_config", set("effort", "high"));
+    let taken = json!(["default", "none", "low", "medium", "high"]);
+    assert_eq!(efforts(), taken);
+    data("session.set_config", set("model", "a-model-of-tomorrow"));
+    assert_eq!(efforts().as_array().unwrap().len(), 9);
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
 #[test]
 fn modes_config_permissions_and_jobs_answer_through_rust() {
     let model = Model::new("ok");
@@ -3393,8 +3426,8 @@ fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
             "an HTTP server",
         );
 
-        let id = serve_acp_once(agent);
-        elsewhere(round, &id, "an ACP server");
+        let made = serve_acp_once(agent, false);
+        elsewhere(round, made["sessionId"].as_str().unwrap(), "an ACP server");
     }
     stop.store(true, Ordering::Relaxed);
     busy.into_iter().for_each(|thread| thread.join().unwrap());
@@ -3404,8 +3437,23 @@ fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// `session.serve_acp` for a client that makes one session and leaves; the session's id.
-fn serve_acp_once(agent: &Value) -> String {
+/// The user's settings file counts for an ACP client of an agent only where the server was started with it.
+#[test]
+fn an_acp_server_reads_the_settings_files_when_it_is_told_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = json!({"default_mode": "readonly"}).to_string();
+    std::fs::write(dir.path().join("settings.json"), settings).unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&Model::new("unused"), &persistence);
+    let mode =
+        |settings_files| serve_acp_once(&agent, settings_files)["modes"]["currentModeId"].clone();
+    assert_ne!(mode(false), json!("readonly"));
+    assert_eq!(mode(true), json!("readonly"));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// `session.serve_acp` for a client that makes one session and leaves; the answer to `session/new`.
+fn serve_acp_once(agent: &Value, settings_files: bool) -> Value {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let host = super::sessions::host_of(agent, None).unwrap();
     super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -3426,13 +3474,13 @@ fn serve_acp_once(agent: &Value) -> String {
             while let Some(line) = lines.next_line().await.unwrap() {
                 let message: Value = serde_json::from_str(&line).unwrap();
                 if message["id"] == 2 {
-                    made = message["result"]["sessionId"].as_str().map(str::to_string);
+                    made = Some(message["result"].clone());
                     write.shutdown().await.unwrap();
                 }
             }
             made.expect("no session was made")
         });
-        super::sessions::serve_acp_on(host, None, Vec::new(), server_read, server_write)
+        super::sessions::serve_acp_on(host, None, Vec::new(), settings_files, server_read, server_write)
             .await
             .unwrap();
         client.await.unwrap()

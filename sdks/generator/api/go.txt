@@ -4734,6 +4734,7 @@ field types.SessionSearchResult.SessionID string `json:"session_id"`
 field types.SessionSearchResult.Title *string `json:"title,omitzero"`
 field types.SessionSearchResult.UpdatedAt string `json:"updated_at"`
 field types.SessionServeAcpRequest.AuthEnvNames []string `json:"auth_env_names,omitzero"`
+field types.SessionServeAcpRequest.SettingsFiles bool `json:"settings_files,omitzero"`
 field types.SessionServeHttpRequest.Options SessionHttpServerOptions `json:"options,omitzero"`
 field types.SessionServeHttpResponse.Host string `json:"host"`
 field types.SessionServeHttpResponse.Port int `json:"port"`

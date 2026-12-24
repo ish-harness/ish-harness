@@ -165,6 +165,32 @@ CONNECTION = {
     "TERMINAL_RELEASE": ("ish", "Gives the terminal back."),
 }
 
+# What a client starts a session with: how an ACP client says it.
+ACP_START = {
+    "mode": "`session/set_mode` after it",
+    "cwd": "`cwd`",
+    "mcp_servers": "`mcpServers`",
+    "interactive": "always on",
+    "answer_timeout_seconds": "none",
+    "commands": "always on",
+    "settings_files": "the server's: `settings_files` of `serve_acp`; `ish code serve-acp` always",
+    "additional_folders": "`additionalDirectories`",
+    "sandbox": "`session/set_config_option` after it",
+}
+# The keys of a session's config options: their values, and what else is to say.
+CONFIG = {
+    "model": ("a name, or one of a list", "The model of the next turn. A list the server or a settings file gives is the choice; else any name."),
+    "effort": (
+        "one of a list",
+        "How much the model reasons. The list has what the current model takes, and all efforts where ish does not know that; "
+        "it changes with `model`. A value chosen before stays until another one is chosen.",
+    ),
+    "planner": ("on or off", "The planning tools. Listed where the agent has them; so are the next two."),
+    "subagents": ("on or off", "The tool that gives a task to a subagent."),
+    "skills": ("on or off", "The workspace's skills, as commands and for the model."),
+    "sandbox": ("one of a list", "What confines the commands of the session, as at the start."),
+}
+
 # The members of `clientCapabilities` ish reads: with it, and without it.
 CAPABILITIES = {
     "/elicitation/form": (
@@ -497,6 +523,29 @@ def capabilities() -> str:
     )
 
 
+def options() -> str:
+    schemas = json.loads(read("crates/ish-core/schemas/operation-schemas.json"))["operations"]
+    start = schemas["session.start"]["request_schema"]["properties"]["options"]["properties"]
+    load = schemas["session.load"]["request_schema"]["properties"]
+    same("start options", set(ACP_START), set(start))
+    if missing := sorted(set(start) - set(load) - {"mode"}):
+        raise ContractError(f"a load does not take the start options {missing}")
+    rows = [[f"`{name}`", first_sentence(start[name]["description"]), acp] for name, acp in ACP_START.items()]
+    keys = between(read("crates/ish-engine/src/session/in_force.rs"), "const OF_SETTINGS", "];")
+    same("config options", set(CONFIG), set(re.findall(r'"(\w+)"', keys)))
+    return (
+        "## Start options\n\n"
+        "`Agent.start_session` takes them by name, `POST /api/sessions` as members of `options`, and an ACP client in\n"
+        "`session/new`. A load takes all but `mode`; what it leaves out stays as it was stored. Over HTTP a server refuses\n"
+        "what it does not allow its clients (`forbidden`), such as a folder without `allow_session_cwd`.\n\n"
+        + table(["Option", "What it does", "ACP"], rows)
+        + "\n## Config options\n\n"
+        "`config` lists those a session has, each with its value and the allowed ones, and `set_config` changes one for the\n"
+        "next turn. `config_changed` has the whole list again: read it there, since one option can change another's values.\n\n"
+        + table(["Key", "Values", "What it does"], [[f"`{key}`", *texts] for key, texts in CONFIG.items()])
+    )
+
+
 def errors(contract: dict) -> str:
     rows = [[f"`{error['code']}`", str(error["http"]), str(error["json_rpc"])] for error in contract["errors"]]
     return (
@@ -512,7 +561,7 @@ def page() -> str:
     contract = json.loads(read("crates/ish-data-plane/src/acp/contract.json"))
     body = "\n".join([INTRO, operations(methods)])
     return "\n".join(
-        [body, connection(methods, body), events(contract), CLIENT, capabilities(), errors(contract)]
+        [body, connection(methods, body), options(), events(contract), CLIENT, capabilities(), errors(contract)]
     )
 
 

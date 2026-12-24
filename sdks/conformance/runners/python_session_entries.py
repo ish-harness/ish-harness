@@ -74,7 +74,7 @@ def run_session_entries(case: dict) -> None:
         max_tool_result_chars=case.get("max_tool_result_chars"), secret_masker=masker,
     )
     if case["entry"] == "acp":
-        agent.serve_acp()
+        agent.serve_acp(settings_files=case["settings_files"])
         return
     if case["entry"] == "http":
         server = agent.serve_http(allow_session_cwd=True, allow_stdio_mcp_servers=True, auth_token="conformance")

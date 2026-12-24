@@ -4367,6 +4367,7 @@ index.types: SessionSearchResult.session_id: string
 index.types: SessionSearchResult.title?: string
 index.types: SessionSearchResult.updated_at: string
 index.types: SessionServeAcpRequest.auth_env_names?: string[]
+index.types: SessionServeAcpRequest.settings_files?: boolean
 index.types: SessionServeHttpRequest.options?: SessionHttpServerOptions
 index.types: SessionServeHttpResponse.host: string
 index.types: SessionServeHttpResponse.port: number | bigint

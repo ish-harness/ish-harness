@@ -47,7 +47,7 @@ final class SessionEntries {
     }
     String entry = testCase.get("entry").asText();
     if (entry.equals("acp")) {
-      agent.serveAcp();
+      agent.serveAcp(new SessionServeAcpRequest().withSettingsFiles(testCase.get("settings_files").asBoolean()));
       return;
     }
     if (entry.equals("http")) {

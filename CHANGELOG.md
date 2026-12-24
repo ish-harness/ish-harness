@@ -54,7 +54,8 @@ Handles are built when they are constructed, with one construction rule per lang
 - `Sandbox.execute` runs its command as `Sandbox.bash` does: it returns when the command ends, without waiting for processes left in the background, and `close()` ends those, including ones in a session of their own and on Windows. What cannot be ended is named in `close_warnings()`. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close. On Windows it now needs the job supervisor: where that cannot start, the call fails.
 - The `bash` of a `Sandbox` with `kernel_isolation` runs isolated too, background jobs included. File tools never open ish's own folders, also with `isolated`.
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
-- Settings files, for the user and for a project, set the models, mode, features, MCP servers, permission rules and hooks of a session (`settings_files`; `ish code serve-acp` reads them). A project's file can only make a session stricter until its folder is trusted, and asks again when its content changes.
+- The option `effort` of a session offers the values its current model takes, and changes with the option `model`. Where ish does not know what a model takes it offers all of them.
+- Settings files, for the user and for a project, set the models, mode, features, MCP servers, permission rules and hooks of a session (`settings_files`, also of `serve_acp` for the sessions of its clients; `ish code serve-acp` reads them). A project's file can only make a session stricter until its folder is trusted, and asks again when its content changes.
 - "Always" in a permission request keeps a stated rule, such as a command prefix, for the session or the project; a compound command is covered only when each of its commands is. The request for an edit shows its diff. Rules can be listed and removed.
 - Hooks: commands of a settings file that run at session start, before a prompt, before and after a tool call and at turn end. A `before_tool` hook can block the call.
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
@@ -88,6 +89,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ModelFailureDetails.retry_after_seconds` is the wait a provider asked for, when a call failed because that wait is too long.
 - `Workflow.warnings()` and `Sandbox.close_warnings()` say what opening a workflow's store or closing a sandbox could not do.
 - A prompt can carry images. They are scaled once to the model's limits. An image that cannot be decoded fails the request with `invalid_argument` (`details.kind` `invalid_image`, with the part's index and the reason) before any model call; nothing is stored, and the session can take the next prompt.
+- A CMYK JPEG is converted to RGB before it is sent.
 - Guardrails (`blocked_keywords`, `denied_commands`) check the text of prompts, tool arguments, tool results and replies. They do not inspect images.
 - `preset: "coding"` gives every SDK the prompt, workspace instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`), tools and shell settings of `ish code`. Without a sandbox it works in the current folder.
 - `tool_toggles.planner`, `.subagents`, `.skills` and `.context` mount their tools.

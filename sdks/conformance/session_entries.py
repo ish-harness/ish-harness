@@ -655,16 +655,19 @@ def run_row(entry, row, case, errors):
     return sorted(log, key=lambda event: event[0] in row.get("beside", [])), seen
 
 
-def run_entry(sdk, case, name, tools):
+def run_entry(sdk, case, name, tools, settings_files=False):
     """The logs of the rows of `case` that entry point `name` has, each with what the model and the agent's functions saw of it, in one
-    process of the SDK's runner."""
-    rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES)]
+    process of the SDK's runner. An ACP client cannot ask for the settings files, the server is started with them: the rows that want
+    them (`settings_files`) have a server of their own."""
+    rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES)
+            and (name != "acp" or bool(row.get("options", {}).get("settings_files")) == settings_files)]
     if not rows:
         return {}
-    storage = str(Path(case["storage_path"]) / name)
+    place = f"{name}-settings" if settings_files else name
+    storage = str(Path(case["storage_path"]) / place)
     os.makedirs(os.path.join(storage, "workspace"))
     storage = os.path.realpath(storage)
-    served = {**case, "entry": name, "storage_path": storage, "workspace": os.path.join(storage, "workspace"),
+    served = {**case, "entry": name, "settings_files": settings_files, "storage_path": storage, "workspace": os.path.join(storage, "workspace"),
               "calls_file": os.path.join(storage, "calls")}
     served.pop("expected")
     server, state, url = tools.start_mock(served)
@@ -672,7 +675,7 @@ def run_entry(sdk, case, name, tools):
            "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}
     tools.scrub_credentials(env)
     env.pop("ISH_CONFORMANCE_CASE_FILE", None)
-    errors_path = Path(case["storage_path"]) / f"{name}.stderr"
+    errors_path = Path(case["storage_path"]) / f"{place}.stderr"
     errors = open(errors_path, "wb")
     process = tools._tool_Popen(tools.command_for(sdk, case), cwd=tools.ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=errors, start_new_session=os.name != "nt")
@@ -704,6 +707,7 @@ def run_session_entries(sdk, case, tools):
     shows, the number of requests the model received and, for an agent with functions of its own, their calls and the tools offered.
     `tools` is run.py's module (its mock model and its way to start a runner)."""
     logs = {name: run_entry(sdk, case, name, tools) for name in ENTRIES}
+    logs["acp"].update(run_entry(sdk, case, "acp", tools, settings_files=True))
     observed = {}
     for row in case["rows"]:
         name, entries = row["row"], row.get("entries", ENTRIES)
