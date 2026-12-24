@@ -284,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "sse_bad_utf8" and text == "bad":
             return self.stream_raw(b"event: message\ndata: {\"jsonrpc\": \"2.0\", \"id\": "
                                    + str(request_id).encode() + b", \"result\": \"\xff\"}\n\n")
+        if mode == "sse_bad_utf8" and text == "unanswered":
+            return self.stream_raw(b": nothing more\n\n")
         if mode == "sse_oversized" and text == "big":
             # One event of 17 data lines of 1 MiB each: every line is under the cap, the event over it.
             line = b"data: " + b"x" * (1024 * 1024) + b"\n"
@@ -1008,6 +1010,18 @@ async fn an_sse_reply_that_is_not_utf8_fails_clearly_and_the_client_stays_usable
         "{error}"
     );
     assert_eq!(call(&client, "hi").await.unwrap(), "ok");
+    client.close().await;
+}
+
+/// A stream that ends before the answer leaves open whether the tool ran, and the error says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_that_ends_before_the_answer_says_that_the_call_may_have_run() {
+    let Some(fake) = fake("sse_bad_utf8") else {
+        return;
+    };
+    let client = fake.start(15.0).await.unwrap();
+    let error = call(&client, "unanswered").await.unwrap_err();
+    assert!(error.ends_with("the tool call may have run"), "{error}");
     client.close().await;
 }
 

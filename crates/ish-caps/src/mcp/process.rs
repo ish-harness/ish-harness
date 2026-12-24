@@ -340,7 +340,7 @@ pub(crate) struct ServerProcess {
     /// only reach processes this client started.
     #[cfg(unix)]
     group: Option<i32>,
-    /// Ends the group when this process dies, where the system has no death signal.
+    /// Ends the group when this process dies.
     #[cfg(unix)]
     watcher: Option<tokio::process::Child>,
     /// Shared with the thread that holds shells before it is ended: the last one to drop it closes it.
@@ -353,16 +353,16 @@ pub(crate) struct ServerProcess {
     ended: bool,
 }
 
-/// Whether the system can end a child when its parent dies (Linux's `PR_SET_PDEATHSIG`). Elsewhere on Unix a
-/// watcher process does it ([`watch_for_host_death`]).
+/// Whether the system can end a child when its parent dies (Linux's `PR_SET_PDEATHSIG`). It ends the child alone: what
+/// a launcher (`npx`, `uvx`) started is ended by the watcher process, as elsewhere on Unix ([`watch_for_host_death`]).
 #[cfg(unix)]
 const HAS_DEATH_SIGNAL: bool = cfg!(target_os = "linux");
 
 impl ServerProcess {
     /// Spawns `command` in a new process group (Unix) or Job Object (Windows). The server also
-    /// ends when this process dies, however it does (Ctrl-C, SIGKILL): by the death signal on Linux
-    /// ([`spawn_child`]), by a watcher process elsewhere on Unix ([`watch_for_host_death`]), by the
-    /// job on Windows.
+    /// ends when this process dies, however it does (Ctrl-C, SIGKILL): by a watcher process on Unix
+    /// ([`watch_for_host_death`]), on Linux also by the death signal ([`spawn_child`]), by the job on
+    /// Windows.
     pub(crate) async fn spawn(command: tokio::process::Command) -> std::io::Result<Self> {
         #[cfg(unix)]
         return Self::spawn_with(command, HAS_DEATH_SIGNAL).await;
@@ -400,10 +400,8 @@ impl ServerProcess {
         let group = child.id().and_then(|pid| i32::try_from(pid).ok());
         // A watcher that cannot be started leaves the server to end when its stdin closes.
         #[cfg(unix)]
-        let watcher = group
-            .filter(|_| !death_signal)
-            .and_then(|group| watch_for_host_death(group).ok());
-        #[cfg(windows)]
+        let watcher = group.and_then(|group| watch_for_host_death(group).ok());
+        #[cfg(not(target_os = "linux"))]
         let _ = death_signal;
         #[cfg(windows)]
         let job = job.and_then(|job| {
@@ -679,9 +677,7 @@ fn hold_shells(
 /// killed without a chance to close it. `PR_SET_PDEATHSIG` fires when the *thread* that forked
 /// the child exits, so the fork happens on one thread that lives as long as the process. A child
 /// whose parent died between the fork and the `prctl` sees a different parent and does not start.
-/// Only the server itself is covered; what it starts sees its stdin close and normally exits.
-///
-/// macOS and the BSDs have no such mechanism: see [`watch_for_host_death`].
+/// Only the server itself is covered: [`watch_for_host_death`] ends what it starts.
 #[cfg(target_os = "linux")]
 async fn spawn_child(
     mut command: tokio::process::Command,
@@ -817,12 +813,12 @@ mod tests {
             .push((group, signal));
     }
 
-    /// Where there is no death signal (macOS), a server that ignores the end of its input, and what it started,
-    /// end with a host that Ctrl-C ended. The test runs itself again as that host, with the watcher in place of
-    /// Linux's death signal. Closing the server ends the watcher.
+    /// A server that ignores the end of its input, and what it started (as a launcher does), end with a host that
+    /// Ctrl-C ended: where there is no death signal, and as servers are started on this system. The test runs itself
+    /// again as that host. Closing the server ends the watcher.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_server_ends_with_an_interrupted_host_where_there_is_no_death_signal() {
+    async fn a_server_and_what_it_started_end_with_an_interrupted_host() {
         use std::time::{Duration, Instant};
         const HOST: &str = "ISH_TEST_MCP_WATCHER_HOST";
         let server_command = |pids: &std::path::Path| {
@@ -874,7 +870,7 @@ mod tests {
         let mut host = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "mcp::process::tests::a_server_ends_with_an_interrupted_host_where_there_is_no_death_signal",
+                "mcp::process::tests::a_server_and_what_it_started_end_with_an_interrupted_host",
             ])
             .env(HOST, &pids)
             .stdout(std::process::Stdio::null())

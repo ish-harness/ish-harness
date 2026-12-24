@@ -240,6 +240,15 @@ while True:
         out.write(line.rstrip()[:-1] + b", ...\n")
         out.flush()
         text = "ran"
+    elif argument == "many_requests":
+        # Eight pings, whose long ids fill the pipe with replies while nothing is read.
+        ids = ["%d%s" % (n, "x" * 200_000) for n in range(8)]
+        for ping in ids:
+            send({"jsonrpc": "2.0", "id": ping, "method": "ping"})
+        time.sleep(0.5)
+        replies = [json.loads(stdin.readline()) for _ in ids]
+        refused = [reply["error"]["code"] for reply in replies if "error" in reply]
+        text = "%s %s" % (sorted(reply["id"] for reply in replies) == ids, refused)
     elif argument == "reply_not_utf8":
         out.write(b'{"jsonrpc": "2.0", "id": %d, "result": "\xff\xfe"}\n' % request_id)
         out.flush()
@@ -1241,6 +1250,19 @@ async fn the_marker_of_a_cut_result_names_the_reader_alone() {
         path.display()
     );
     assert!(text.contains(&marker), "{}", &text[3900..4300]);
+    client.close().await;
+}
+
+/// A server that sends more requests at once than are answered beside each other gets an answer to each: an error to
+/// those past the fourth.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_of_many_requests_of_the_server_at_once_is_answered() {
+    let Some(server) = server() else { return };
+    let client = server.start("plain", 30.0).await.unwrap();
+    assert_eq!(
+        call(&client, "many_requests").await.unwrap(),
+        "True [-32000, -32000, -32000, -32000]"
+    );
     client.close().await;
 }
 
