@@ -48,6 +48,12 @@ dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj -c Release
 mvn -f sdks/java/pom.xml test
 ```
 
+No test uses the data folder of whoever runs it, where ish keeps sessions when no store is given. The test programs of the
+SDKs and the conformance runner set a home folder of their own; a Rust test gives a store, or its test program takes
+`crates/ish-testkit/own_home.rs` as a module. CI fails when `scripts/own_home.py` finds something there after the tests;
+`python3 scripts/own_home.py -- cargo test --workspace` does the same on your machine, and with `--refuse` in front of the
+`--` the tests that use the folder fail and name themselves.
+
 Benchmark runners and methodology are maintained at
 <https://github.com/ish-harness/ish-benchmarks>. Follow that repository's
 parity rules and the user's authorized workload and budget.

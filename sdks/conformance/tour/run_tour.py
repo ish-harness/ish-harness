@@ -47,6 +47,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import own_home  # noqa: E402
+
 DOC = ROOT / "docs/design/simple-api-tour.md"
 FIXTURE = ROOT / "sdks/conformance/fixtures/mcp_stdio_server.py"
 LANGS = ("python", "typescript", "go", "csharp", "java", "rust")
@@ -389,6 +392,8 @@ def build_and_run(language: str, work: Path, urls: dict[str, str], env: dict[str
             return fail("cargo build", done)
         command = [str(Path(env["CARGO_TARGET_DIR"]) / "debug" / ("ish-tour.exe" if sys.platform == "win32" else "ish-tour"))]
 
+    # the program alone has a user's folder of its own: the tools that built it have their caches in the one of this process
+    env.update(own_home.variables(work / "home"))
     done = sh(command, cwd, {**env, **TRIPWIRE.environment()} if TRIPWIRE else env, RUN_TIMEOUT)
     external = [TRIPWIRE.hits.pop() for _ in range(len(TRIPWIRE.hits))] if TRIPWIRE else []
     if external:

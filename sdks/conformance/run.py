@@ -30,6 +30,8 @@ import operation_exercise
 import rust_api_links
 import rust_test_platforms
 import session_entries
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import own_home  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1546,6 +1548,9 @@ def run_one(sdk, case):
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
     case_json = json.dumps(case, separators=(",", ":"))
     case_file = None
+    # A case has a user's folder of its own: a session without a store given goes to `<the user's data folder>/ish/sessions.db`, which is
+    # neither the one of whoever runs the cases nor the one of another case.
+    home = tempfile.mkdtemp(prefix="ish-conformance-home-")
     env = os.environ.copy()
     # main() scrubbed the process environment; this holds when run_one is called on its own too
     scrub_credentials(env)
@@ -1569,6 +1574,7 @@ def run_one(sdk, case):
         # The same peer as the command line a McpClient takes ("$mcp_server" in a public_runs case).
         "ISH_CONFORMANCE_MCP_SERVER_LINE": shlex.join([sys.executable, str(HERE / "fixtures" / "mcp_stdio_server.py")]),
         "ISH_ABI_TRACE_FILE": str(trace_file),
+        **own_home.variables(home),
     })
     if case.get("storage_path"):
         env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
@@ -2448,6 +2454,7 @@ def run_one(sdk, case):
         if case_file is not None:
             case_file.unlink(missing_ok=True)
         mcp_notification_marker.unlink(missing_ok=True)
+        shutil.rmtree(home, ignore_errors=True)
         if artifact_path is not None:
             artifact_path.unlink(missing_ok=True)
 
