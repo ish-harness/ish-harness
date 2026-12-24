@@ -54,7 +54,7 @@ download once. An image that already has your project's tools saves installing t
 - **Without a container nothing runs.** When there is no engine, it does not answer or the image does not start, `ish
   code` ends with `sandbox_unavailable`. It never goes on without the container.
 - The container goes when the run or the session is over, with what was installed or written outside the workspace and
-  with its background jobs, also with `--isolated`. In `serve-acp` every session has a container of its own.
+  with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
   refused. So is a workspace that holds your keys and logins.
 - A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
@@ -67,8 +67,8 @@ download once. An image that already has your project's tools saves installing t
 
 The boundary is the container engine's; `ish` does not test attempts to break out of it.
 
-In your own settings file, `"sandbox": "container"` and `"sandbox_image"` do the same for `serve-acp`, read when the
-server starts. A project's file cannot ask for a container. While one of an agent that works on this machine is asked for
+In your own settings file, `"sandbox": "container"` and `"sandbox_image"` do the same for `ish code` and `serve-acp`, read
+when they start. A project's file cannot ask for a container. While one of an agent that works on this machine is asked for
 in your file, its sessions are refused unless the client names another sandbox.
 
 ### MCP servers and hooks from the settings files
