@@ -23265,6 +23265,57 @@
       }
     },
     {
+      "id": "agent_run_switches_off_what_the_agent_has",
+      "kind": "agent_run_forms",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A run option that is false, 0, an empty text of an optional member, an empty list or an empty object replaces what the agent has: Rust lays the run's members over the agent's by presence (agent.request.layer), so every SDK sends the option although it is the zero value of its type. The agent.run request built from the typed options equals, byte for byte, the one that holds the same members written out.",
+      "agent_definition": {
+        "name": "assistant",
+        "instructions": "Answer in one word.",
+        "sovereign": true,
+        "pass_by_reference": true,
+        "sanitize_literal_arguments": true,
+        "known_secrets": [
+          "a-secret-value"
+        ],
+        "artifact_barrier": true,
+        "max_artifact_retries": 1,
+        "initial_source_data": {
+          "k": "v"
+        },
+        "tool_toggles": {
+          "planner": true
+        },
+        "finish_gate": true,
+        "web": true
+      },
+      "user_prompt": "hello",
+      "run_options": {
+        "instructions": "",
+        "sovereign": false,
+        "pass_by_reference": false,
+        "sanitize_literal_arguments": false,
+        "known_secrets": [],
+        "artifact_barrier": false,
+        "max_artifact_retries": 0,
+        "initial_source_data": {},
+        "tool_toggles": {},
+        "finish_gate": false,
+        "web": false
+      },
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "agent_run_forms_results": {
+          "requests_equal_bytes": true,
+          "content_equal": true,
+          "provider_messages_equal": true
+        }
+      }
+    },
+    {
       "id": "wasi_module_bytes_reach_rust",
       "agent_definition": {},
       "kind": "wasi_module_bytes",

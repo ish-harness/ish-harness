@@ -331,6 +331,15 @@ def build() -> dict:
     M.types["AgentRunRequest"]["fields"] = [dict(m, required=False) for m in agent["members"]] + per_run + [
         {"key": None, "name": "cancellation", "type": {"k": "cancellation"}, "required": False, "nullable": False, "doc": "Cancels the run.", "plain": False,
          "host": {"kind": "cancellation"}}]
+    # Rust lays the run's members over the agent's by presence (`agent.request.layer`): false, 0, an empty object and an empty list replace what the
+    # agent has, so a member both have is never plain. Text and any-JSON stay as they are: "" and null are not set in every SDK (json_codec).
+    own = {m["name"] for m in agent["members"]}
+    runs = [me["options"]["members"] for me in agent["methods"] if me["request"] == "AgentRunRequest"]
+    for f in (f for fields in [M.types["AgentRunRequest"]["fields"], *runs] for f in fields if f["name"] in own):
+        if f["type"]["k"] in ("list", "map"):
+            f["empty_is_a_value"] = True
+        elif f["type"]["k"] not in ("string", "json"):
+            f["plain"] = False
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
     # AgentStream has no class entry: the options of its `next` are the request of the pull, with the cancellation every cancellable call takes.
     M.types["AgentStreamAdvanceRequest"]["fields"].append({"key": None, "name": "cancellation", "type": {"k": "cancellation"}, "required": False, "nullable": False,

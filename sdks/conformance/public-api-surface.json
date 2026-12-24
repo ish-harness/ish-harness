@@ -16,7 +16,7 @@
       "declarations": 10207,
       "lock": "sdks/generator/api/go.txt",
       "members": 6080,
-      "sha256": "4de81a4140045111d6c549f4dcbcb216075be85c22f3d65e56c8ee740d27a5e6",
+      "sha256": "bee7b1f506c05a405578e1ebda5d4e3e5f230a41fcb5a69c3cfcf50283d77a16",
       "types": 1651
     },
     "java": {
@@ -30,14 +30,14 @@
       "declarations": 9551,
       "lock": "sdks/generator/api/python.txt",
       "members": 5833,
-      "sha256": "509a9f8f65716ab65aab1d3a02c9b20813d96f6e2b88c6038b3be8cfed9ec3b5",
+      "sha256": "fde65cbfbbea52a307e07dabe7ef0b70083447f73dfbb8dc4dc6afa3cb16a4ea",
       "types": 1807
     },
     "rust": {
       "declarations": 15756,
       "lock": "sdks/generator/api/rust.txt",
       "members": 7410,
-      "sha256": "f7afd887436bb58aa21e03f74ac010c3129f011bacb8dd328d8ce04eb18fe070",
+      "sha256": "f35f42127d143500c714ff535385a793c34b70edcbdfa30a004066b2064882ba",
       "types": 1653
     },
     "typescript": {

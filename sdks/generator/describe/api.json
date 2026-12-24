@@ -4712,10 +4712,10 @@
      "required": false,
      "nullable": false,
      "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "speculative_draft_model",
@@ -4727,10 +4727,10 @@
      "required": false,
      "nullable": false,
      "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-     "plain": true,
+     "plain": false,
      "secret": true,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "speculative_gate",
@@ -4769,10 +4769,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "spent",
@@ -4784,9 +4784,9 @@
      "required": false,
      "nullable": true,
      "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "timeout",
@@ -4824,9 +4824,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "prompt_cost_per_million_tokens",
@@ -4975,10 +4975,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "resolve_source_data_in_rust",
@@ -5002,10 +5002,10 @@
      "required": false,
      "nullable": false,
      "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_unfolded_calls",
@@ -5065,10 +5065,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_artifact_retries",
@@ -5141,9 +5141,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "blob_table_handle",
@@ -5344,9 +5344,9 @@
      "required": false,
      "nullable": true,
      "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "finish_gate",
@@ -5357,10 +5357,10 @@
      "required": false,
      "nullable": false,
      "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_tool_result_chars",
@@ -5741,6 +5741,7 @@
       "list": true
      },
      "positional": false,
+     "empty_is_a_value": true,
      "render": "plain",
      "wire_type": {
       "k": "list",
@@ -5793,10 +5794,10 @@
      "required": false,
      "nullable": true,
      "doc": "Give the agent the web tools.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "host_persistence",
@@ -8755,10 +8756,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the agent that delegates has it.",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "return_direct",
@@ -18444,10 +18444,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the context was created (context.create).",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "storage_dir",
@@ -54418,9 +54417,8 @@
      "required": false,
      "nullable": false,
      "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "max_cpu_seconds",
@@ -54455,9 +54453,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create.",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "strict_cpu",
@@ -54492,9 +54489,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
@@ -54916,9 +54912,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Omitted: as the sandbox was created (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "network",
@@ -54929,9 +54924,8 @@
      "required": false,
      "nullable": false,
      "doc": "Network access of a kernel-isolated command; omitted: the sandbox's network (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "strict_cpu",
@@ -78014,10 +78008,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the graph has it.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
@@ -104754,10 +104747,10 @@
         "required": false,
         "nullable": false,
         "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_draft_model",
@@ -104769,10 +104762,10 @@
         "required": false,
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-        "plain": true,
+        "plain": false,
         "secret": true,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_gate",
@@ -104811,10 +104804,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "spent",
@@ -104826,9 +104819,9 @@
         "required": false,
         "nullable": true,
         "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "timeout",
@@ -104866,9 +104859,9 @@
         "required": false,
         "nullable": true,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "prompt_cost_per_million_tokens",
@@ -105017,10 +105010,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "resolve_source_data_in_rust",
@@ -105044,10 +105037,10 @@
         "required": false,
         "nullable": false,
         "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_unfolded_calls",
@@ -105107,10 +105100,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_artifact_retries",
@@ -105183,9 +105176,9 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "blob_table_handle",
@@ -105366,9 +105359,9 @@
         "required": false,
         "nullable": true,
         "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "finish_gate",
@@ -105379,10 +105372,10 @@
         "required": false,
         "nullable": false,
         "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_tool_result_chars",
@@ -105738,6 +105731,7 @@
          "list": true
         },
         "positional": false,
+        "empty_is_a_value": true,
         "render": "optional"
        },
        {
@@ -105784,10 +105778,10 @@
         "required": false,
         "nullable": true,
         "doc": "Give the agent the web tools.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "host_persistence",
@@ -106422,10 +106416,10 @@
         "required": false,
         "nullable": false,
         "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_draft_model",
@@ -106437,10 +106431,10 @@
         "required": false,
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-        "plain": true,
+        "plain": false,
         "secret": true,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_gate",
@@ -106479,10 +106473,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "spent",
@@ -106494,9 +106488,9 @@
         "required": false,
         "nullable": true,
         "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "timeout",
@@ -106534,9 +106528,9 @@
         "required": false,
         "nullable": true,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "prompt_cost_per_million_tokens",
@@ -106685,10 +106679,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "resolve_source_data_in_rust",
@@ -106712,10 +106706,10 @@
         "required": false,
         "nullable": false,
         "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_unfolded_calls",
@@ -106775,10 +106769,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_artifact_retries",
@@ -106851,9 +106845,9 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "blob_table_handle",
@@ -107034,9 +107028,9 @@
         "required": false,
         "nullable": true,
         "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "finish_gate",
@@ -107047,10 +107041,10 @@
         "required": false,
         "nullable": false,
         "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_tool_result_chars",
@@ -107406,6 +107400,7 @@
          "list": true
         },
         "positional": false,
+        "empty_is_a_value": true,
         "render": "optional"
        },
        {
@@ -107452,10 +107447,10 @@
         "required": false,
         "nullable": true,
         "doc": "Give the agent the web tools.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "host_persistence",
@@ -112983,10 +112978,9 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "doc": "Omitted: as the context was created (context.create).",
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "storage_dir",
@@ -119305,10 +119299,9 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "doc": "Omitted: as the graph has it.",
+        "plain": false,
+        "render": "optional"
        }
       ],
       "names": [
@@ -128241,9 +128234,8 @@
         "required": false,
         "nullable": false,
         "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "max_cpu_seconds",
@@ -128278,9 +128270,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create.",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "strict_cpu",
@@ -128315,9 +128306,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        }
       ],
       "names": [
@@ -128971,9 +128961,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Omitted: as the sandbox was created (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "network",
@@ -128984,9 +128973,8 @@
         "required": false,
         "nullable": false,
         "doc": "Network access of a kernel-isolated command; omitted: the sandbox's network (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "strict_cpu",

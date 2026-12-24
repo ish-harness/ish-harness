@@ -460,6 +460,15 @@ func TestATypedValueSendsOnlyItsSetMembersAndAnAnyJSONValueAsGiven(t *testing.T)
 	}}
 }}
 
+func TestFalseGivenOverWhatAnObjectHasIsSent(t *testing.T) {{
+	text, err := core.Encode([]any{{types.SandboxExecuteRequest{{Network: new(false)}}, types.SandboxProcessExecuteRequest{{Network: new(false)}},
+		types.WorkflowGraphConfigureRequest{{CompensateOnFailure: new(false)}}, types.ContextAgentToolsRequest{{BlackboardOnly: new(false)}},
+		types.SubagentDefinition{{PassByReference: new(false)}}}})
+	if err != nil || strings.Count(text, ":false") != 5 {{
+		t.Fatalf("sent %s, %v", text, err)
+	}}
+}}
+
 func TestAPlainStringRunOptionLeftEmptyKeepsTheAgentsOwnValue(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", "v"); err != nil {{
@@ -1627,6 +1636,15 @@ fn a_typed_value_sends_only_its_set_members_and_an_any_json_value_as_given() {{
     assert_eq!(sent, serde_json::from_str::<serde_json::Value>(r#"{SET_MEMBERS}"#).unwrap());
     let unset = serde_json::to_value(A2aMessageSendRequest::new().message(A2aMessageInput::new().sender("a").recipient("b"))).unwrap();
     assert_eq!(unset, serde_json::from_str::<serde_json::Value>(r#"{NULL_MEMBER}"#).unwrap());
+}}
+
+#[test]
+fn false_given_over_what_an_object_has_is_sent() {{
+    let given = (SandboxExecuteRequest::new().network(false), SandboxProcessExecuteRequest::new().network(false), WorkflowGraphConfigureRequest::new().compensate_on_failure(false),
+        ContextAgentToolsRequest::new().blackboard_only(false), SubagentDefinition::new().pass_by_reference(false));
+    let sent = serde_json::to_string(&given).unwrap();
+    assert_eq!(sent.matches(":false").count(), 5, "{{sent}}");
+    assert!(AgentRunRequest::new().mcp_clients(Vec::<McpClient>::new()).mcp_clients.is_some_and(|clients| clients.is_empty()));
 }}
 
 #[test]

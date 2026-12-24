@@ -1431,7 +1431,7 @@ field types.AgentResumePlanResponse.Status string `json:"status"`
 field types.AgentResumePlanResponse.StepIndex int `json:"step_index"`
 field types.AgentResumePlanResponse.TraceID string `json:"trace_id"`
 field types.AgentRunRequest.ApprovedActions []ToolInvocation `json:"approved_actions,omitzero"`
-field types.AgentRunRequest.ArtifactBarrier bool `json:"artifact_barrier,omitzero"`
+field types.AgentRunRequest.ArtifactBarrier *bool `json:"artifact_barrier,omitzero"`
 field types.AgentRunRequest.AsyncModelHandler func(HostModelRequest, *ModelChunks) (ModelResponse, error) `json:"-"`
 field types.AgentRunRequest.BlobTable core.BlobTable `json:"-"`
 field types.AgentRunRequest.CacheWriteCostPerMillionTokens *float64 `json:"cache_write_cost_per_million_tokens,omitzero"`
@@ -1452,7 +1452,7 @@ field types.AgentRunRequest.ContextPrompt string `json:"context_prompt,omitzero"
 field types.AgentRunRequest.ContextStorageDir string `json:"context_storage_dir,omitzero"`
 field types.AgentRunRequest.ContextTools []any `json:"context_tools,omitzero"`
 field types.AgentRunRequest.ContextWindowTokens *int `json:"context_window_tokens,omitzero"`
-field types.AgentRunRequest.CostRateProvenance CostRateProvenance `json:"cost_rate_provenance,omitzero"`
+field types.AgentRunRequest.CostRateProvenance *CostRateProvenance `json:"cost_rate_provenance,omitzero"`
 field types.AgentRunRequest.DataPlanePolicy any `json:"data_plane_policy,omitzero"`
 field types.AgentRunRequest.DataPolicy core.DataPolicy `json:"-"`
 field types.AgentRunRequest.Delegation any `json:"delegation,omitzero"`
@@ -1462,8 +1462,8 @@ field types.AgentRunRequest.EventBus core.EventBus `json:"-"`
 field types.AgentRunRequest.ExecutionFingerprint *string `json:"execution_fingerprint,omitzero"`
 field types.AgentRunRequest.ExpectedArtifacts []string `json:"expected_artifacts,omitzero"`
 field types.AgentRunRequest.Extra map[string]any `json:"-"`
-field types.AgentRunRequest.FinishGate bool `json:"finish_gate,omitzero"`
-field types.AgentRunRequest.Guardrails GuardrailSet `json:"guardrails,omitzero"`
+field types.AgentRunRequest.FinishGate *bool `json:"finish_gate,omitzero"`
+field types.AgentRunRequest.Guardrails *GuardrailSet `json:"guardrails,omitzero"`
 field types.AgentRunRequest.History []ChatMessage `json:"history,omitzero"`
 field types.AgentRunRequest.HostWarnings []string `json:"host_warnings,omitzero"`
 field types.AgentRunRequest.InheritedSourceData map[string]string `json:"inherited_source_data,omitzero"`
@@ -1492,7 +1492,7 @@ field types.AgentRunRequest.OnBudgetExceeded *BudgetExitPolicy `json:"on_budget_
 field types.AgentRunRequest.OnEvent func(StreamEvent) error `json:"-"`
 field types.AgentRunRequest.OnLifecycle func(LifecycleRequest) (any, error) `json:"-"`
 field types.AgentRunRequest.OnToolStage func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
-field types.AgentRunRequest.PassByReference bool `json:"pass_by_reference,omitzero"`
+field types.AgentRunRequest.PassByReference *bool `json:"pass_by_reference,omitzero"`
 field types.AgentRunRequest.Persistence core.Persistence `json:"-"`
 field types.AgentRunRequest.PersistenceHooks map[string]func(map[string]any, *core.Cancellation) (any, error) `json:"-"`
 field types.AgentRunRequest.Plan core.Plan `json:"-"`
@@ -1504,17 +1504,17 @@ field types.AgentRunRequest.RegisteredTools []string `json:"registered_tools,omi
 field types.AgentRunRequest.ResolveSourceDataInRust *bool `json:"resolve_source_data_in_rust,omitzero"`
 field types.AgentRunRequest.ResumeCheckpoint bool `json:"resume_checkpoint,omitzero"`
 field types.AgentRunRequest.Sandbox core.Sandbox `json:"-"`
-field types.AgentRunRequest.SanitizeLiteralArguments bool `json:"sanitize_literal_arguments,omitzero"`
+field types.AgentRunRequest.SanitizeLiteralArguments *bool `json:"sanitize_literal_arguments,omitzero"`
 field types.AgentRunRequest.SecretMasker core.SecretMasker `json:"-"`
 field types.AgentRunRequest.SessionID *string `json:"session_id,omitzero"`
 field types.AgentRunRequest.SkillPaths []string `json:"skill_paths,omitzero"`
 field types.AgentRunRequest.SkillPrompt string `json:"skill_prompt,omitzero"`
 field types.AgentRunRequest.Skills core.Skills `json:"-"`
-field types.AgentRunRequest.SkipRustDeref bool `json:"skip_rust_deref,omitzero"`
-field types.AgentRunRequest.Sovereign bool `json:"sovereign,omitzero"`
-field types.AgentRunRequest.SpeculativeDraftModel ModelConfig `json:"speculative_draft_model,omitzero"`
+field types.AgentRunRequest.SkipRustDeref *bool `json:"skip_rust_deref,omitzero"`
+field types.AgentRunRequest.Sovereign *bool `json:"sovereign,omitzero"`
+field types.AgentRunRequest.SpeculativeDraftModel *ModelConfig `json:"speculative_draft_model,omitzero"`
 field types.AgentRunRequest.SpeculativeGate *string `json:"speculative_gate,omitzero"`
-field types.AgentRunRequest.Spent RunSpent `json:"spent,omitzero"`
+field types.AgentRunRequest.Spent *RunSpent `json:"spent,omitzero"`
 field types.AgentRunRequest.StreamHandle string `json:"stream_handle,omitzero"`
 field types.AgentRunRequest.StructuredOutputRetries *int `json:"structured_output_retries,omitzero"`
 field types.AgentRunRequest.StructuredOutputSchema any `json:"structured_output_schema,omitzero"`
@@ -1522,12 +1522,12 @@ field types.AgentRunRequest.SubagentDefinitions []SubagentDefinition `json:"suba
 field types.AgentRunRequest.Subagents []Subagent `json:"-"`
 field types.AgentRunRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.AgentRunRequest.ToolErrors *ToolErrorPolicy `json:"tool_errors,omitzero"`
-field types.AgentRunRequest.ToolToggles ToolToggles `json:"tool_toggles,omitzero"`
+field types.AgentRunRequest.ToolToggles *ToolToggles `json:"tool_toggles,omitzero"`
 field types.AgentRunRequest.Tools []Tool `json:"-"`
 field types.AgentRunRequest.TraceContext TraceContext `json:"trace_context,omitzero"`
 field types.AgentRunRequest.TraceID string `json:"trace_id,omitzero"`
 field types.AgentRunRequest.UserPrompt string `json:"user_prompt,omitzero"`
-field types.AgentRunRequest.Web bool `json:"web,omitzero"`
+field types.AgentRunRequest.Web *bool `json:"web,omitzero"`
 field types.AgentRunRequest.WorkerID *int `json:"worker_id,omitzero"`
 field types.AgentRunRequest.Workflows []Tool `json:"-"`
 field types.AgentRunResponse.BackgroundJobs []Job `json:"background_jobs"`
@@ -2026,7 +2026,7 @@ field types.ConfigOption.Name string `json:"name"`
 field types.ConfigOption.Value any `json:"value"`
 field types.ConfigOption.ValueType ConfigValueType `json:"value_type"`
 field types.ContextAgentToolsRequest.AgentName string `json:"agent_name,omitzero"`
-field types.ContextAgentToolsRequest.BlackboardOnly bool `json:"blackboard_only,omitzero"`
+field types.ContextAgentToolsRequest.BlackboardOnly *bool `json:"blackboard_only,omitzero"`
 field types.ContextAgentToolsRequest.DefaultKey string `json:"default_key,omitzero"`
 field types.ContextAgentToolsRequest.SpecsOnlyWithArtifacts *bool `json:"specs_only_with_artifacts,omitzero"`
 field types.ContextAgentToolsRequest.StorageDir string `json:"storage_dir,omitzero"`
@@ -4129,11 +4129,11 @@ field types.SandboxEvalExpressionRequest.Code string `json:"code"`
 field types.SandboxEvalExpressionResponse.Output string `json:"output"`
 field types.SandboxExecuteRequest.Cancellation *core.Cancellation `json:"-"`
 field types.SandboxExecuteRequest.Command string `json:"command"`
-field types.SandboxExecuteRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
+field types.SandboxExecuteRequest.KernelIsolation *bool `json:"kernel_isolation,omitzero"`
 field types.SandboxExecuteRequest.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field types.SandboxExecuteRequest.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
-field types.SandboxExecuteRequest.Network bool `json:"network,omitzero"`
-field types.SandboxExecuteRequest.ProcessSandbox bool `json:"process_sandbox,omitzero"`
+field types.SandboxExecuteRequest.Network *bool `json:"network,omitzero"`
+field types.SandboxExecuteRequest.ProcessSandbox *bool `json:"process_sandbox,omitzero"`
 field types.SandboxExecuteRequest.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field types.SandboxExecuteRequest.StrictMemory *bool `json:"strict_memory,omitzero"`
 field types.SandboxExecuteRequest.Timeout *float64 `json:"timeout,omitzero"`
@@ -4151,9 +4151,9 @@ field types.SandboxProcessExecuteRequest.Command string `json:"command"`
 field types.SandboxProcessExecuteRequest.CpuTimeSeconds *int `json:"cpu_time_seconds,omitzero"`
 field types.SandboxProcessExecuteRequest.DisableCpuLimit bool `json:"disable_cpu_limit,omitzero"`
 field types.SandboxProcessExecuteRequest.DisableMemoryLimit bool `json:"disable_memory_limit,omitzero"`
-field types.SandboxProcessExecuteRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
+field types.SandboxProcessExecuteRequest.KernelIsolation *bool `json:"kernel_isolation,omitzero"`
 field types.SandboxProcessExecuteRequest.MemoryBytes *int `json:"memory_bytes,omitzero"`
-field types.SandboxProcessExecuteRequest.Network bool `json:"network,omitzero"`
+field types.SandboxProcessExecuteRequest.Network *bool `json:"network,omitzero"`
 field types.SandboxProcessExecuteRequest.ProcessSandbox bool `json:"process_sandbox,omitzero"`
 field types.SandboxProcessExecuteRequest.StrictCpu *bool `json:"strict_cpu,omitzero"`
 field types.SandboxProcessExecuteRequest.StrictMemory *bool `json:"strict_memory,omitzero"`
@@ -4918,7 +4918,7 @@ field types.SubagentDefinition.MaxDepth *int `json:"max_depth,omitzero"`
 field types.SubagentDefinition.MaxTurns *int `json:"max_turns,omitzero"`
 field types.SubagentDefinition.Model any `json:"model,omitzero"`
 field types.SubagentDefinition.Name string `json:"name"`
-field types.SubagentDefinition.PassByReference bool `json:"pass_by_reference,omitzero"`
+field types.SubagentDefinition.PassByReference *bool `json:"pass_by_reference,omitzero"`
 field types.SubagentDefinition.ReturnDirect bool `json:"return_direct,omitzero"`
 field types.SubagentDefinition.Subagents []any `json:"subagents,omitzero"`
 field types.SubagentDefinition.Tools []string `json:"tools,omitzero"`
@@ -5260,7 +5260,7 @@ field types.WorkflowGraphAddParallelRequest.Source string `json:"source"`
 field types.WorkflowGraphAddParallelRequest.Targets []string `json:"targets"`
 field types.WorkflowGraphBuildResponse.Graph WorkflowGraph `json:"graph"`
 field types.WorkflowGraphBuildResponse.Handlers []string `json:"handlers"`
-field types.WorkflowGraphConfigureRequest.CompensateOnFailure bool `json:"compensate_on_failure,omitzero"`
+field types.WorkflowGraphConfigureRequest.CompensateOnFailure *bool `json:"compensate_on_failure,omitzero"`
 field types.WorkflowGraphConfigureRequest.Entry *string `json:"entry,omitzero"`
 field types.WorkflowGraphConfigureRequest.MaxSteps *int `json:"max_steps,omitzero"`
 field types.WorkflowGraphCreateRequest.CompensateOnFailure bool `json:"compensate_on_failure,omitzero"`

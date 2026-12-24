@@ -1787,7 +1787,7 @@
                 },
                 "pass_by_reference": {
                   "type": "boolean",
-                  "default": false
+                  "description": "Omitted: as the agent that delegates has it."
                 },
                 "return_direct": {
                   "type": "boolean",
@@ -10737,7 +10737,7 @@
           },
           "blackboard_only": {
             "type": "boolean",
-            "default": false
+            "description": "Omitted: as the context was created (context.create)."
           },
           "storage_dir": {
             "type": "string",
@@ -31740,8 +31740,7 @@
           },
           "network": {
             "type": "boolean",
-            "description": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
-            "default": false
+            "description": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create)."
           },
           "max_cpu_seconds": {
             "type": [
@@ -31761,8 +31760,7 @@
           },
           "process_sandbox": {
             "type": "boolean",
-            "description": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create.",
-            "default": false
+            "description": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create."
           },
           "strict_cpu": {
             "type": [
@@ -31780,8 +31778,7 @@
           },
           "kernel_isolation": {
             "type": "boolean",
-            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
-            "default": false
+            "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true."
           }
         },
         "additionalProperties": false,
@@ -31976,12 +31973,10 @@
           },
           "kernel_isolation": {
             "type": "boolean",
-            "default": false,
             "description": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Omitted: as the sandbox was created (sandbox.create)."
           },
           "network": {
             "type": "boolean",
-            "default": false,
             "description": "Network access of a kernel-isolated command; omitted: the sandbox's network (sandbox.create)."
           },
           "strict_cpu": {
@@ -41914,7 +41909,7 @@
           },
           "compensate_on_failure": {
             "type": "boolean",
-            "default": false
+            "description": "Omitted: as the graph has it."
           }
         },
         "required": [
