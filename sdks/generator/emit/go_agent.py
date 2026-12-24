@@ -90,23 +90,30 @@ func (a Agent) compose(prompt string, run *types.AgentRunRequest) (json.RawMessa
 }
 
 // openHost opens the functions of the composed agent (`SESSIONS_ENTRY`) for the sessions of one call: the members that
-// carry the agent and its functions in the call's request, and the handle the call closes when it ends. Rust calls the functions until its closed notice.
-func (a Agent) openHost() (map[string]any, error) {
+// carry the agent and its functions are added to the call's request `top`, which holds the rest. Rust releases the handle when the call ends, and calls the
+// functions until its closed notice.
+func (a Agent) openHost(top map[string]any) error {
 	request, routes, mask, err := a.compose("", nil)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	top[SESSIONS_MEMBERS] = request
+	// a request that cannot be sent is refused before anything is opened for it
+	if _, err := core.Encode(top); err != nil {
+		return err
 	}
 	library, err := core.LoadedLibrary()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	session := core.NewSession(nil, routes, nil, true, []string{SESSIONS_NOTICE})
 	raw, err := core.OpenOn[core.Raw](library.SESSIONS_METHOD, map[string]any{"handlers": mask}, session)
 	id, err := core.Created(raw, err, nil, "handle")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return map[string]any{SESSIONS_MEMBERS: request, SESSIONS_HOST: id}, nil
+	top[SESSIONS_HOST] = id
+	return nil
 }
 
 // serve is the routes of the run once Rust chose the layer of each host member: a function or hook member is served under its callback name, a tool or a

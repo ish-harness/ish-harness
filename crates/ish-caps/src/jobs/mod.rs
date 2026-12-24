@@ -2193,6 +2193,10 @@ impl JobController {
         self.refresh().await;
         for (key, ids) in &signalled {
             self.mark_signalled(key, ids, 9);
+            // A job that survived is not being killed any more: an end of its own later keeps no signal.
+            if let Some(rec) = self.inner.calls.lock().get_mut(key) {
+                rec.killing.retain(|id| !ids.contains(id));
+            }
         }
         all_left
     }

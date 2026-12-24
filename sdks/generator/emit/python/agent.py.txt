@@ -241,6 +241,7 @@ def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: t
     reject_unknown(options, allowed)
     composed, routes, mask = compose_request(agent, own_request(agent), [], fields)
     request = {key: composed, **agent_rows(rows, nested)}
+    encode(request_of(operation, request))  # a request that cannot be sent is refused before anything is opened for it
     request[host_key] = open_agent_host(*host, routes, mask, loop)
     return take(decode(response, native_call(operation, encode(request_of(operation, request)))))
 

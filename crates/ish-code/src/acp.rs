@@ -311,6 +311,11 @@ impl SessionFactory for CodingSessionFactory {
         }
     }
 
+    /// Without `--models` the list is the model the server started with alone.
+    fn takes_file_model(&self) -> bool {
+        true
+    }
+
     fn given(&self, key: &str) -> bool {
         let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
         match key {

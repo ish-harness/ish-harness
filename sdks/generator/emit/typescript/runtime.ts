@@ -956,6 +956,11 @@ export async function callOpAsync(operation: string, request: unknown, cancellat
   return decodeShape(await core().callAsync(operation, encodeShape(request, asked), cancellation, session), answered);
 }
 
+/** Refuses, as the call would, a request that cannot be sent: before anything is opened for it. */
+export function requireSendable(operation: string, request: unknown): void {
+  encode(encodeShape(request, typesOf(operation)[0]));
+}
+
 export function callWithHandlers(operation: string, request: object, handlers: Handlers, cancellation: Cancellation | undefined): unknown {
   const [asked, answered] = typesOf(operation);
   return decodeShape(core().withHandlers(operation, encodeShape(request, asked) as object, handlers, cancellation), answered);

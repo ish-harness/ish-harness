@@ -29,6 +29,15 @@ struct Call {
     job: JobInfo,
     /// Since when its sandbox gives no answer, and how often it was asked since.
     silent: Option<(tokio::time::Instant, u32)>,
+    /// Recorded as ended because of that silence alone: it may still run, so it is still asked about and still ended.
+    lost: bool,
+}
+
+impl Call {
+    /// Whether it may run in its sandbox.
+    fn may_run(&self) -> bool {
+        self.job.state != JobState::Exited || self.lost
+    }
 }
 
 /// Told what happens to jobs; `false` when it wants to hear no more.
@@ -113,12 +122,9 @@ impl SeparateJobs {
             procs: Vec::new(),
         };
         let mut calls = self.shared.calls.lock();
-        let ended = calls
-            .iter()
-            .filter(|c| c.job.state == JobState::Exited)
-            .count();
+        let ended = calls.iter().filter(|c| !c.may_run()).count();
         if ended >= ENDED_KEPT {
-            if let Some(oldest) = calls.iter().position(|c| c.job.state == JobState::Exited) {
+            if let Some(oldest) = calls.iter().position(|c| !c.may_run()) {
                 calls.remove(oldest);
             }
         }
@@ -127,6 +133,7 @@ impl SeparateJobs {
             place,
             job: job.clone(),
             silent: None,
+            lost: false,
         });
         drop(calls);
         self.emit(JobEvent::Started(job.clone()));
@@ -146,6 +153,7 @@ impl SeparateJobs {
                 place,
                 job,
                 silent: None,
+                lost: false,
             });
         }
         drop(calls);
@@ -171,7 +179,7 @@ impl SeparateJobs {
 
     fn any_running(&self) -> bool {
         let calls = self.shared.calls.lock();
-        calls.iter().any(|call| call.job.state != JobState::Exited)
+        calls.iter().any(Call::may_run)
     }
 
     /// Looks after the running jobs until all ended: soon at first, then twice a minute.
@@ -208,12 +216,13 @@ impl SeparateJobs {
     /// The call `id` ended.
     fn ended(&self, id: &str, signal: Option<i32>) {
         let mut calls = self.shared.calls.lock();
-        let found = calls
-            .iter_mut()
-            .find(|call| call.id == id && call.job.state != JobState::Exited);
-        let Some(call) = found else {
+        let Some(call) = calls.iter_mut().find(|call| call.id == id) else {
             return;
         };
+        call.lost = false;
+        if call.job.state == JobState::Exited {
+            return;
+        }
         call.job.state = JobState::Exited;
         call.job.signal = signal;
         let event = JobEvent::Ended {
@@ -245,7 +254,7 @@ impl SeparateJobs {
     pub async fn refresh(&self) {
         let mut asked: Vec<(Arc<dyn SandboxBackend>, Vec<String>)> = Vec::new();
         for call in self.shared.calls.lock().iter() {
-            if call.job.state == JobState::Exited {
+            if !call.may_run() {
                 continue;
             }
             match asked
@@ -295,6 +304,7 @@ impl SeparateJobs {
                 }
             };
             self.answered(&ids);
+            self.found(&ids, &running);
             for id in ids.iter().filter(|id| !running.contains(id)) {
                 self.ended(id, None);
             }
@@ -315,8 +325,50 @@ impl SeparateJobs {
             }
         }
         for id in over {
-            self.ended(&id, None);
+            self.presumed_ended(&id);
         }
+    }
+
+    /// Records call `id` as ended without knowing that it did.
+    fn presumed_ended(&self, id: &str) {
+        let runs = |call: &Call| call.id == id && call.job.state != JobState::Exited;
+        if !self.shared.calls.lock().iter().any(runs) {
+            return;
+        }
+        self.ended(id, None);
+        if let Some(call) = self
+            .shared
+            .calls
+            .lock()
+            .iter_mut()
+            .find(|call| call.id == id)
+        {
+            call.lost = true;
+        }
+    }
+
+    /// The sandbox lists these of its jobs as running: one that was presumed ended runs after all.
+    fn found(&self, ids: &[String], running: &[String]) {
+        let mut back = Vec::new();
+        for call in self.shared.calls.lock().iter_mut() {
+            if !call.lost || !ids.contains(&call.id) {
+                continue;
+            }
+            call.lost = false;
+            if running.contains(&call.id) {
+                call.job.state = JobState::Running;
+                back.push(call.job.clone());
+            }
+        }
+        for job in back {
+            self.emit(JobEvent::Started(job));
+        }
+    }
+
+    /// Whether job `job_id` may still run in its sandbox, also one that is recorded as ended.
+    pub fn may_run(&self, job_id: &str) -> bool {
+        let calls = self.shared.calls.lock();
+        calls.iter().any(|c| c.job.id == job_id && c.may_run())
     }
 
     fn answered(&self, ids: &[String]) {
@@ -357,7 +409,7 @@ impl SeparateJobs {
         self.refresh().await;
         let known = self.jobs_now().into_iter().find(|job| job.id == job_id);
         let job = known.ok_or_else(|| JobError::NotFound(job_id.to_string()))?;
-        if job.state == JobState::Exited {
+        if !self.may_run(job_id) {
             return Ok(job);
         }
         let left = self.end_where(|job| job.id == job_id).await;
@@ -366,7 +418,7 @@ impl SeparateJobs {
             .into_iter()
             .find(|job| job.id == job_id)
             .unwrap_or(job);
-        if job.state == JobState::Exited {
+        if !self.may_run(job_id) {
             Ok(job)
         } else {
             Err(JobError::NotEnded(format!(
@@ -382,7 +434,7 @@ impl SeparateJobs {
             .calls
             .lock()
             .iter()
-            .filter(|c| c.job.state != JobState::Exited && pick(&c.job))
+            .filter(|c| c.may_run() && pick(&c.job))
             .map(|c| (c.id.clone(), c.place.clone(), c.job.pid))
             .collect();
         let mut survivors = Vec::new();
@@ -472,5 +524,90 @@ mod tests {
         jobs.silent(&ids, after(401));
         jobs.silent(&ids, after(402));
         assert!(!running());
+    }
+
+    /// A sandbox that is silent while `down`, and then says that call `1` still runs until it is told to end it.
+    #[derive(Debug, Default)]
+    struct Returns {
+        down: AtomicBool,
+        ends: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl SandboxBackend for Returns {
+        async fn execute(
+            &self,
+            asked: BackendCommand,
+        ) -> Result<super::super::BackendOutput, super::BackendError> {
+            if self.down.load(Ordering::SeqCst) {
+                return Err(BackendError::Unavailable("down".into()));
+            }
+            // the mark the script's own lines carry
+            let (head, _) = asked.command.split_once(" end\"").expect("an end line");
+            let (_, mark) = head.rsplit_once('"').expect("its opening quote");
+            let alive = if asked.command.contains(" alive $I") {
+                format!("{mark} alive 1 7\n")
+            } else {
+                self.ends.fetch_add(1, Ordering::SeqCst);
+                String::new()
+            };
+            Ok(super::super::BackendOutput {
+                output: format!("{alive}{mark} end\n"),
+                exit_code: 0,
+                truncated: false,
+            })
+        }
+
+        async fn upload_files(
+            &self,
+            _: Vec<super::super::Upload>,
+        ) -> Result<Vec<Result<(), super::super::FileError>>, super::BackendError> {
+            Err(BackendError::Unavailable("down".into()))
+        }
+
+        async fn download_files(
+            &self,
+            _: Vec<String>,
+        ) -> Result<Vec<Result<Vec<u8>, super::super::FileError>>, super::BackendError> {
+            Err(BackendError::Unavailable("down".into()))
+        }
+    }
+
+    fn silenced(jobs: &SeparateJobs) {
+        let ids = ["1".to_string()];
+        let start = tokio::time::Instant::now();
+        for seconds in [0, 100, 101, 102] {
+            jobs.silent(&ids, start + Duration::from_secs(seconds));
+        }
+        assert_eq!(jobs.jobs_now()[0].state, JobState::Exited);
+    }
+
+    #[tokio::test]
+    async fn a_job_recorded_as_ended_by_silence_is_still_reached() {
+        // a kill, and the end of its session, reach it also while it is recorded as ended
+        for owned in [false, true] {
+            let place = Arc::new(Returns::default());
+            let jobs = SeparateJobs::default();
+            let mut job = jobs.note(place.clone(), "1", 7, "sleep 9");
+            job.owner = Some("s".into());
+            jobs.shared.calls.lock()[0].job.owner = job.owner.clone();
+            place.down.store(true, Ordering::SeqCst);
+            silenced(&jobs);
+            place.down.store(false, Ordering::SeqCst);
+            if owned {
+                assert!(jobs.end_owned("s").await.is_empty());
+            } else {
+                assert!(jobs.end_where(|j| j.id == job.id).await.is_empty());
+            }
+            assert_eq!(place.ends.load(Ordering::SeqCst), 1);
+            assert!(!jobs.may_run(&job.id));
+        }
+        // and the next answer of its sandbox lists it as running again
+        let place = Arc::new(Returns::default());
+        let jobs = SeparateJobs::default();
+        jobs.note(place, "1", 7, "sleep 9");
+        silenced(&jobs);
+        jobs.refresh().await;
+        assert_eq!(jobs.jobs_now()[0].state, JobState::Running);
     }
 }
