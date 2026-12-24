@@ -338,36 +338,20 @@ func queuedToolAfterCancel() any {
 	return map[string]any{"started": len(started), "stop_reason": data["stop_reason"], "tool_calls_count": data["tool_calls_count"]}
 }
 
-// toolTimeoutCode: a tool misses the deadline of its request (callback_timeout_ms): the run that raises tool errors ends with handler_timeout, the
-// model of the other one reads the error and goes on.
+// toolTimeoutCode: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends with
+// handler_timeout, the model of the other one reads the error and goes on.
 func toolTimeoutCode() any {
 	outcome := func(toolErrors string) any {
-		script := make(chan map[string]any, 2)
-		for _, answer := range toolCallScript("slow") {
-			script <- answer
-		}
-		routes := map[string]core.Route{
-			"__ish_model": func(string, []byte, uint64, *core.Cancellation) core.Work { return core.Done(<-script, nil) },
-			"slow": func(string, []byte, uint64, *core.Cancellation) core.Work {
-				time.Sleep(3000 * time.Millisecond)
-				return core.Done("late", nil)
-			},
-		}
 		request := toolRequest("slow")
 		request["tool_errors"] = toolErrors
-		payload, err := core.Encode(request)
-		if err != nil {
-			return err.Error()
-		}
-		session := core.NewSession(nil, routes, nil, false, nil)
-		session.CallbackTimeoutMs = 2000
-		data, err := core.RunEntry(nil, "ish_ffi_agent_run_completion_v2", payload, session, 4)
+		data, err := newUProbe(toolCallScript("slow"), func(context.Context, any) (string, error) {
+			time.Sleep(3 * time.Second)
+			return "late", nil
+		}).runRaw(context.Background(), request)
 		if err != nil {
 			return map[string]any{"code": errorCode(err), "error_type": errorType(err), "content": nil}
 		}
-		var answer map[string]any
-		_ = json.Unmarshal(data, &answer)
-		return map[string]any{"code": nil, "error_type": nil, "content": answer["content"]}
+		return map[string]any{"code": nil, "error_type": nil, "content": asMap(data)["content"]}
 	}
 	return map[string]any{"raise": outcome("raise"), "report": outcome("report")}
 }

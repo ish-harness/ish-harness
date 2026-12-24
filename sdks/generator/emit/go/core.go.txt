@@ -615,8 +615,6 @@ type Session struct {
 	failures   map[uint64]error
 	onClosed   func()
 	callToken  uint64
-	// CallbackTimeoutMs is the deadline Rust gives each request of the call (0: none).
-	CallbackTimeoutMs uint32
 }
 
 func NewSession(cancellation *Cancellation, routes map[string]Route, fallback Route, allowAsync bool, closed []string) *Session {
@@ -851,7 +849,7 @@ func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, m
 		s.release()
 		return err
 	}
-	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), s.CallbackTimeoutMs, mask)
+	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), 0, mask)
 	if status != 0 {
 		s.release()
 		return HostError("spawn_failed", map[string]any{"status": int64(status)}, nil)

@@ -60,7 +60,7 @@ MACOS_SYSTEM = ("/usr/lib/", "/System/Library/")
 # aarch64-apple-darwin target.
 MACOS_MINIMUM = (11, 0)
 # Names of variables only a library built for tests reads (the last one starts the names of all the supervisor's switches).
-TEST_HOOKS = (b"ISH_ABI_MUTATE", b"ISH_ABI_FAULT_INJECT", b"ISH_SUPERVISOR_NO_CGROUP", b"ISH_SUPERVISOR_TEST_")
+TEST_HOOKS = (b"ISH_ABI_MUTATE", b"ISH_ABI_FAULT_INJECT", b"ISH_ABI_CALLBACK_TIMEOUT_MS", b"ISH_SUPERVISOR_NO_CGROUP", b"ISH_SUPERVISOR_TEST_")
 
 
 def macos_minimum() -> str:

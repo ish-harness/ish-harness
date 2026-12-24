@@ -39,7 +39,8 @@ final class Session implements Native.Sink {
 
   /** The answer of a function whose type allows any value: a stage (a future) is asynchronous work, never a value of its own. */
   static CompletableFuture<JsonNode> plain(Object value) {
-    return value instanceof CompletionStage<?> later ? forward(later.toCompletableFuture().thenCompose(Session::plain), new Running()) : CompletableFuture.completedFuture(Wire.fromPlain(value));
+    CompletionStage<?> later = Wire.later(value);
+    return later == null ? CompletableFuture.completedFuture(Wire.fromPlain(value)) : forward(later.toCompletableFuture().thenCompose(Session::plain), new Running());
   }
 
   /** The bit of the handlers argument that marks a blocking call: Rust then serves the call's handlers one at a time. */
@@ -176,7 +177,7 @@ final class Session implements Native.Sink {
   private void answer(long id, CompletableFuture<JsonNode> work, Cancellation cancel) throws Exception {
     if (Pending.class.isInstance(work) && !allowAsync) {
       Ish.library().callbackRejectAsync(id);
-      if (work instanceof Running) {
+      if (Running.class.isInstance(work)) {
         work.handle((value, error) -> null).get(); // for the request's __ish_cancel notice
       }
       cancel.release();

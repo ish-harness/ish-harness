@@ -354,14 +354,15 @@ def queued_tool_after_cancel() -> dict:
 
 
 def tool_timeout_code() -> dict:
-    """`tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
-    `handler_timeout`, the model of the other one reads the error and goes on."""
+    """`tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+    ends with `handler_timeout`, the model of the other one reads the error and goes on."""
+
+    def slow(_arguments: Any, _cancellation: Any) -> str:
+        time.sleep(3)
+        return "late"
 
     def outcome(tool_errors: str) -> dict:
-        script = _tool_call_script("slow")
-        routes = {"__ish_model": lambda _name, _arguments, _cancel, _id: script.pop(0), "slow": lambda _name, _arguments, _cancel, _id: time.sleep(3)}
-        request = {**_tool_request("slow"), "tool_errors": tool_errors}
-        out = host.envelope(lambda: _kernel.run_entry("ish_ffi_agent_run_completion_v2", json.dumps(request), _kernel.Session(routes, None, None), None, 2000, 4))
+        out = _probe_run(_Probe(_tool_call_script("slow"), slow), {**_tool_request("slow"), "tool_errors": tool_errors}, None)
         return {"code": out.get("code"), "error_type": error_type(out["code"]) if out.get("code") else None, "content": _get(out, "data", "content")}
 
     return {"raise": outcome("raise"), "report": outcome("report")}

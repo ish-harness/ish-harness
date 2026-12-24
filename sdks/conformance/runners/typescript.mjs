@@ -3780,19 +3780,12 @@ function hold_ms(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
- * `handler_timeout`, the model of the other one reads the error and goes on. */
+/** `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends
+ * with `handler_timeout`, the model of the other one reads the error and goes on. */
 function uerrors_tool_timeout_code() {
   const outcome = (tool_errors) => {
-    const script = uerrors_tool_call_script("slow");
-    const routes = {
-      __ish_model: model_handler(() => script.shift()),
-      slow: ToolHandler.blocking(() => { hold_ms(3000); return "late"; }),
-    };
-    const { tools, ...rest } = uerrors_tool_request("slow");
-    const request = { ...rest, tools: tools.map(({ parameters, ...tool }) => ({ ...tool, schema: parameters })), tool_errors };
-    const call = makeCall(core(), "ish_ffi_agent_run_completion_v2", request, routes, undefined, 4, false);
-    const env = envelope(() => core().runBlocking({ ...call, callbackTimeoutMs: 2000 }, undefined));
+    const probe = uerrors_Probe_new(uerrors_tool_call_script("slow"), () => { hold_ms(3000); return "late"; });
+    const env = uerrors_run(probe, { ...uerrors_tool_request("slow"), tool_errors });
     const code = at(env, "code");
     return { code, error_type: code === null ? null : uerrors_error_type(code), content: at(env, "data", "content") };
   };

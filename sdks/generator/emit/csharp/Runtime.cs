@@ -844,9 +844,6 @@ internal sealed unsafe class Session
     /// <summary>The Rust token the call runs under (0: none); the handlers' Cancellations read it.</summary>
     internal ulong CallToken { get; set; }
 
-    /// <summary>The deadline Rust gives each request of the call, in milliseconds (0: none).</summary>
-    internal uint CallbackTimeoutMs { get; init; }
-
     internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, bool allowAsync, params string[] closedNotices)
     {
         _routes = routes ?? NoRoutes;
@@ -878,7 +875,7 @@ internal sealed unsafe class Session
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
     {
-        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, session.CallbackTimeoutMs, mask);
+        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, 0, mask);
         if (status != 0) HostErrors.Fail("spawn_failed", null, ("status", status));
     }
 

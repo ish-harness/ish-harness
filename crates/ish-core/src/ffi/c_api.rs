@@ -4351,7 +4351,7 @@ impl SpawnedCall {
         // The entry point resolves the token through a handle of its own, released when it returns.
         let handle = self.token.as_ref().map_or(0, token_handle);
         let t = handle as usize as *const IshCancellationToken;
-        let d = self.callback_timeout_ms;
+        let d = super::abi_hooks::callback_timeout_ms(self.callback_timeout_ms);
         let response = match entry {
             "ish_ffi_agent_run_completion_v2" => {
                 ish_ffi_agent_run_completion_v2(p, n, u, t, d, self.handlers)

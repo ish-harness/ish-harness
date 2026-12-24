@@ -118,8 +118,6 @@ final class Raw {
     private final Set<Long> cancelledIds = ConcurrentHashMap.newKeySet();
     private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
     volatile Runnable onClosed = () -> {};
-    /** The deadline Rust gives each request of the call, in milliseconds (0: none). */
-    int callbackTimeoutMs;
     private volatile boolean released;
 
     Session(Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
@@ -230,15 +228,12 @@ final class Raw {
       });
       session.done.whenComplete((answer, error) -> lib.tokenRelease(created));
     }
-    lib.spawn(entry, Wire.text(payload), session, session.key, token, session.callbackTimeoutMs, mask | session.blockingMask());
+    lib.spawn(entry, Wire.text(payload), session, session.key, token, 0, mask | session.blockingMask());
   }
 
   /** Runs a completion entry point to its end: its data, or its error (with the failed handler's error as the cause). */
   static JsonNode run(String entry, JsonNode payload, Map<String, Route> routes, Route fallback, Cancellation cancel, boolean allowAsync, int mask) {
-    return run(entry, payload, new Session(routes, fallback, allowAsync, List.of()), cancel, mask);
-  }
-
-  static JsonNode run(String entry, JsonNode payload, Session session, Cancellation cancel, int mask) {
+    Session session = new Session(routes, fallback, allowAsync, List.of());
     try {
       spawn(entry, payload, session, cancel, mask);
       return Wire.readEnvelope(lib(), session.done.join());

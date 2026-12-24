@@ -1,9 +1,16 @@
 //! The hooks that make Rust fail an operation (`ISH_ABI_FAULT_INJECT`) or poison its answer (`ISH_ABI_MUTATE`), which the
-//! conformance sweeps use to prove that an SDK's results are Rust's. They exist only in a library built for those sweeps, with the
-//! cargo feature `abi-mutation-hook`; any other build reads neither variable and does not hold their names.
+//! conformance sweeps use to prove that an SDK's results are Rust's, and the one that gives the handler requests of a call a
+//! deadline (`ISH_ABI_CALLBACK_TIMEOUT_MS`), which no SDK sets. They exist only in a library built for conformance, with the
+//! cargo feature `abi-mutation-hook`; any other build reads none of the variables and does not hold their names.
 
 #[cfg(feature = "abi-mutation-hook")]
-pub(super) use enabled::{fault, poison_answer, poison_value};
+pub(super) use enabled::{callback_timeout_ms, fault, poison_answer, poison_value};
+
+/// The deadline of the handler requests of a spawned call: the one the host gave, unless the hook gives one.
+#[cfg(not(feature = "abi-mutation-hook"))]
+pub(super) fn callback_timeout_ms(given: u32) -> u32 {
+    given
+}
 
 /// The error of `op` when the fault hook names it.
 #[cfg(not(feature = "abi-mutation-hook"))]
@@ -47,6 +54,21 @@ mod enabled {
         static FAULTS: OnceLock<Vec<String>> = OnceLock::new();
         names(&FAULTS, "ISH_ABI_FAULT_INJECT", op)
             .then(|| format!("fault injected into operation '{op}' by ISH_ABI_FAULT_INJECT"))
+    }
+
+    /// `ISH_ABI_CALLBACK_TIMEOUT_MS=2000` is the deadline of the handler requests of every spawned call whose host gave none.
+    pub(in super::super) fn callback_timeout_ms(given: u32) -> u32 {
+        let hook = || {
+            std::env::var("ISH_ABI_CALLBACK_TIMEOUT_MS")
+                .ok()?
+                .parse()
+                .ok()
+        };
+        if given == 0 {
+            hook().unwrap_or(0)
+        } else {
+            given
+        }
     }
 
     /// `ISH_ABI_MUTATE=op1,op2` poisons the successful response of those operations. `check_wrapper_fault_injection.py --mutate` and
