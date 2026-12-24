@@ -149,6 +149,10 @@ jobs:
           pattern: ish-typescript-native-*
           path: sdks/typescript/native
           merge-multiple: true
+      - name: Stand in for the Mac library (this branch has no Mac runner)
+        run: |
+          mkdir -p sdks/typescript/native/macos-aarch64
+          cp sdks/typescript/native/linux-x86_64/libish_core.so sdks/typescript/native/macos-aarch64/libish_core.dylib
       - run: npm ci
         working-directory: sdks/typescript
       - run: npm run build
