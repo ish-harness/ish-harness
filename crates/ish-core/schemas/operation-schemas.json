@@ -43491,7 +43491,7 @@
           "after_sequence": {
             "type": "integer",
             "minimum": 0,
-            "description": "Replay the stored events after this sequence, then follow live ones; omitted: only live events."
+            "description": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events first."
           }
         },
         "required": [
