@@ -105,8 +105,17 @@ class TypesMixin:
         t = f["type"]
         if t["k"] == "list" and t["of"]["k"] == "bytes":
             return False
-        # A yes or no with no default is the caller's to give: left unset it is absent, and the core refuses it.
-        return not (t["k"] == "boolean" and struct["direction"] == "request" and f.get("default") is None)
+        return True
+
+    def has_no_default(self, struct: dict, f: dict) -> bool:
+        """A required member that no value may stand for, so the caller gives it to `new`: a union value has no default, and a request's yes or
+        no that the schema gives no default must not be sent as false because it was left unset."""
+        if not self.is_required_value(struct, f):
+            return False
+        t = f["type"]
+        if t["k"] == "type":
+            return self.T[t["name"]]["kind"] == "union"
+        return t["k"] == "boolean" and struct["direction"] == "request" and f.get("default") is None
 
     def shape(self, struct: dict, f: dict) -> dict:
         """How a member is declared: Rust type, serde attributes and the setter that sets it."""
@@ -296,7 +305,9 @@ class TypesMixin:
         for f in t["fields"]:
             s = self.shape(t, f)
             name = self.fident(f)
-            if self.is_required_value(t, f):
+            if s["host"]:
+                inits.append(f"{name}: Default::default()")  # an object the host keeps: unset it is absent, and the core refuses it
+            elif self.is_required_value(t, f):
                 k = f["type"]["k"]
                 if k == "string":
                     params.append(f"{name}: impl Into<String>")
@@ -304,8 +315,12 @@ class TypesMixin:
                 elif k == "type":
                     params.append(f"{name}: impl Into<{f['type']['name']}>")
                     inits.append(f"{name}: {'Box::new(' + name + '.into())' if s['boxed'] else name + '.into()'}")
+                elif k == "json":
+                    params.append(f"{name}: impl Into<Json>")
+                    inits.append(f"{name}: {name}.into()")
                 else:
-                    raise SystemExit(f"{t['name']}.{f['key']}: a required {k} member of a type with no default")
+                    params.append(f"{name}: {s['ty']}")
+                    inits.append(name if name.isidentifier() else f"{name}: {name}")
             elif s["optional"]:
                 inits.append(f"{name}: None")
             else:
@@ -320,9 +335,9 @@ class TypesMixin:
         n = t["name"]
         host = self.struct_has_host(t)
         derives = "Debug, Clone, Default" if host else "Debug, Clone, PartialEq, Default"
-        no_default = any(self.is_required_value(t, f) and f["type"]["k"] == "type" and self.T[f["type"]["name"]]["kind"] == "union" for f in t["fields"])
+        no_default = any(self.has_no_default(t, f) for f in t["fields"])
         if no_default:
-            derives = derives.replace(", Default", "")  # a union value has no default: its required members are the caller's
+            derives = derives.replace(", Default", "")  # (`has_no_default`): the required members are the caller's
         keeps = t["open"] and not t.get("union_member") and t.get("extra") == "keep"
         hidden = keeps or any(f.get("render") == "filled" or f.get("secret") for f in t["fields"])
         if hidden:

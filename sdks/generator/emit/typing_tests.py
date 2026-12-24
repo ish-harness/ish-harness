@@ -508,12 +508,22 @@ def rust(emitter, description: dict) -> str:
     def setter(f: dict) -> str:
         return ident(f["name"] + "_") if f["name"] in SETTER_RESERVED else ident(f["name"])
 
+    def built(struct: dict, f: dict, value: str) -> str:
+        """`struct` holding `value` in `f`: one that `new` asks for its required members gets them there."""
+        if not any(emitter.has_no_default(struct, g) for g in struct["fields"]):
+            return f"{struct['name']}::new().{setter(f)}({value})"
+        asked = [g for g in struct["fields"] if emitter.is_required_value(struct, g) and not (g.get("host") or g.get("handle"))]
+        unused = {"string": '""'}  # `impl Into<String>` names no type to take the default of
+        args = ", ".join(value if g["key"] == f["key"] else unused.get(g["type"]["k"], "Default::default()") for g in asked)
+        rest = "" if any(g["key"] == f["key"] for g in asked) else f".{setter(f)}({value})"
+        return f"{struct['name']}::new({args}){rest}"
+
     def build_expr(chain: list[Hop], leaf: str) -> str:
         expr = leaf
         for index in range(len(chain) - 1, -1, -1):
             struct, f, container = chain[index]
             value = {"one": expr, "list": f"[{expr}]", "map": f'[("k", {expr})]'}[container]
-            expr = f"{struct}::new().{setter(f)}({value})"
+            expr = built(description["types"][struct], f, value)
         return expr
 
     def reader(chain: list[Hop], enum: str) -> list[str]:

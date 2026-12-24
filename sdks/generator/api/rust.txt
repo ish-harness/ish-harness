@@ -5471,7 +5471,7 @@ field ish.types.SubagentTaskNormalizeResponse.context: Option<String>
 field ish.types.SubagentTaskNormalizeResponse.prompt: String
 field ish.types.SubagentTaskNormalizeResponse.subagent_name: String
 field ish.types.SubagentTaskPrepareRequest.context: String
-field ish.types.SubagentTaskPrepareRequest.executor: ExecutorSupport
+field ish.types.SubagentTaskPrepareRequest.executor: Option<ExecutorSupport>
 field ish.types.SubagentTaskPrepareRequest.pass_by_reference: bool
 field ish.types.SubagentTaskPrepareRequest.prompt: String
 field ish.types.SubagentTaskPrepareRequest.source_data: Vec<ContextBinding>
@@ -7303,7 +7303,7 @@ fn ish.types.AgentRequestLayerResponse::new() -> types.AgentRequestLayerResponse
 fn ish.types.AgentRequestLayerResponse::request(mut self, value: impl Into<Json>) -> types.AgentRequestLayerResponse
 fn ish.types.AgentResumePlanRequest::approved(mut self, value: impl Into<bool>) -> types.AgentResumePlanRequest
 fn ish.types.AgentResumePlanRequest::feedback(mut self, value: impl Into<String>) -> types.AgentResumePlanRequest
-fn ish.types.AgentResumePlanRequest::new() -> types.AgentResumePlanRequest
+fn ish.types.AgentResumePlanRequest::new(snapshot: impl Into<Json>, approved: bool) -> types.AgentResumePlanRequest
 fn ish.types.AgentResumePlanRequest::snapshot(mut self, value: impl Into<Json>) -> types.AgentResumePlanRequest
 fn ish.types.AgentResumePlanResponse::actions(mut self, value: impl IntoIterator<Item = impl Into<Json>>) -> types.AgentResumePlanResponse
 fn ish.types.AgentResumePlanResponse::approved(mut self, value: impl Into<bool>) -> types.AgentResumePlanResponse
@@ -7494,7 +7494,7 @@ fn ish.types.AgentStreamResultResponse::verification(mut self, value: impl Into<
 fn ish.types.AgentStreamResultResponse::warnings(mut self, value: impl IntoIterator<Item = impl Into<Warning>>) -> types.AgentStreamResultResponse
 fn ish.types.AgentSubagentRequireExecutorRequest::agent(mut self, value: impl Into<bool>) -> types.AgentSubagentRequireExecutorRequest
 fn ish.types.AgentSubagentRequireExecutorRequest::execute(mut self, value: impl Into<bool>) -> types.AgentSubagentRequireExecutorRequest
-fn ish.types.AgentSubagentRequireExecutorRequest::new() -> types.AgentSubagentRequireExecutorRequest
+fn ish.types.AgentSubagentRequireExecutorRequest::new(execute: bool, agent: bool) -> types.AgentSubagentRequireExecutorRequest
 fn ish.types.AgentSubagentRequireExecutorResponse::agent(mut self, value: impl Into<bool>) -> types.AgentSubagentRequireExecutorResponse
 fn ish.types.AgentSubagentRequireExecutorResponse::execute(mut self, value: impl Into<bool>) -> types.AgentSubagentRequireExecutorResponse
 fn ish.types.AgentSubagentRequireExecutorResponse::new() -> types.AgentSubagentRequireExecutorResponse
@@ -7577,7 +7577,7 @@ fn ish.types.ApprovalRequest::snapshot_id(mut self, value: impl Into<String>) ->
 fn ish.types.ApprovalResumeBeginRequest::approved(mut self, value: impl Into<bool>) -> types.ApprovalResumeBeginRequest
 fn ish.types.ApprovalResumeBeginRequest::expected_revision(mut self, value: impl Into<i64>) -> types.ApprovalResumeBeginRequest
 fn ish.types.ApprovalResumeBeginRequest::feedback(mut self, value: impl Into<String>) -> types.ApprovalResumeBeginRequest
-fn ish.types.ApprovalResumeBeginRequest::new() -> types.ApprovalResumeBeginRequest
+fn ish.types.ApprovalResumeBeginRequest::new(snapshot_id: impl Into<String>, approved: bool) -> types.ApprovalResumeBeginRequest
 fn ish.types.ApprovalResumeBeginRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeBeginRequest
 fn ish.types.ApprovalResumeBeginResponse::claim_token(mut self, value: impl Into<String>) -> types.ApprovalResumeBeginResponse
 fn ish.types.ApprovalResumeBeginResponse::new() -> types.ApprovalResumeBeginResponse
@@ -7625,7 +7625,7 @@ fn ish.types.ApprovalResumeSaveProgressRequest::approved(mut self, value: impl I
 fn ish.types.ApprovalResumeSaveProgressRequest::claim_token(mut self, value: impl Into<String>) -> types.ApprovalResumeSaveProgressRequest
 fn ish.types.ApprovalResumeSaveProgressRequest::expected_revision(mut self, value: impl Into<i64>) -> types.ApprovalResumeSaveProgressRequest
 fn ish.types.ApprovalResumeSaveProgressRequest::history(mut self, value: impl IntoIterator<Item = impl Into<ChatMessage>>) -> types.ApprovalResumeSaveProgressRequest
-fn ish.types.ApprovalResumeSaveProgressRequest::new() -> types.ApprovalResumeSaveProgressRequest
+fn ish.types.ApprovalResumeSaveProgressRequest::new(snapshot_id: impl Into<String>, expected_revision: i64, claim_token: impl Into<String>, approved: bool, history: Vec<ChatMessage>) -> types.ApprovalResumeSaveProgressRequest
 fn ish.types.ApprovalResumeSaveProgressRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSaveProgressRequest
 fn ish.types.ApprovalResumeSaveProgressResponse::new() -> types.ApprovalResumeSaveProgressResponse
 fn ish.types.ApprovalResumeSaveProgressResponse::revision(mut self, value: impl Into<i64>) -> types.ApprovalResumeSaveProgressResponse
@@ -7634,7 +7634,7 @@ fn ish.types.ApprovalResumeSaveProgressResponse::snapshot(mut self, value: impl 
 fn ish.types.ApprovalResumeSessionBeginRequest::approved(mut self, value: impl Into<bool>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::expected_revision(mut self, value: impl Into<i64>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::feedback(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginRequest
-fn ish.types.ApprovalResumeSessionBeginRequest::new() -> types.ApprovalResumeSessionBeginRequest
+fn ish.types.ApprovalResumeSessionBeginRequest::new(snapshot_id: impl Into<String>, approved: bool) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::persistence(mut self, value: impl Into<Persistence>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginResponse::claim_token(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginResponse
@@ -9149,7 +9149,7 @@ fn ish.types.ExecutionClaim::workflow_id(mut self, value: impl Into<String>) -> 
 fn ish.types.ExecutorSupport::accepts_context(mut self, value: impl Into<bool>) -> types.ExecutorSupport
 fn ish.types.ExecutorSupport::agent(mut self, value: impl Into<bool>) -> types.ExecutorSupport
 fn ish.types.ExecutorSupport::execute(mut self, value: impl Into<bool>) -> types.ExecutorSupport
-fn ish.types.ExecutorSupport::new() -> types.ExecutorSupport
+fn ish.types.ExecutorSupport::new(execute: bool, agent: bool) -> types.ExecutorSupport
 fn ish.types.FileChange::attribution(mut self, value: impl Into<ChangeAttribution>) -> types.FileChange
 fn ish.types.FileChange::new() -> types.FileChange
 fn ish.types.FileChange::path(mut self, value: impl Into<String>) -> types.FileChange
@@ -9300,7 +9300,7 @@ fn ish.types.HostMemberChoice::new() -> types.HostMemberChoice
 fn ish.types.HostModelArgument::config(mut self, value: impl Into<bool>) -> types.HostModelArgument
 fn ish.types.HostModelArgument::field(mut self, value: impl Into<String>) -> types.HostModelArgument
 fn ish.types.HostModelArgument::host_provider(mut self, value: impl Into<bool>) -> types.HostModelArgument
-fn ish.types.HostModelArgument::new() -> types.HostModelArgument
+fn ish.types.HostModelArgument::new(field: impl Into<String>, host_provider: bool, config: bool) -> types.HostModelArgument
 fn ish.types.HostModelRequest::messages(mut self, value: impl IntoIterator<Item = impl Into<ChatMessage>>) -> types.HostModelRequest
 fn ish.types.HostModelRequest::new() -> types.HostModelRequest
 fn ish.types.HostModelRequest::options(mut self, value: impl Into<Json>) -> types.HostModelRequest
@@ -9680,7 +9680,7 @@ fn ish.types.McpServerHandleResponse::response(mut self, value: impl Into<Json>)
 fn ish.types.McpServerRegisterRequest::descriptor(mut self, value: impl Into<Json>) -> types.McpServerRegisterRequest
 fn ish.types.McpServerRegisterRequest::has_handler(mut self, value: impl Into<bool>) -> types.McpServerRegisterRequest
 fn ish.types.McpServerRegisterRequest::kind(mut self, value: impl Into<String>) -> types.McpServerRegisterRequest
-fn ish.types.McpServerRegisterRequest::new() -> types.McpServerRegisterRequest
+fn ish.types.McpServerRegisterRequest::new(kind: impl Into<String>, descriptor: impl Into<Json>, has_handler: bool) -> types.McpServerRegisterRequest
 fn ish.types.McpServerRegisterResponse::added(mut self, value: impl Into<bool>) -> types.McpServerRegisterResponse
 fn ish.types.McpServerRegisterResponse::handler(mut self, value: impl Into<String>) -> types.McpServerRegisterResponse
 fn ish.types.McpServerRegisterResponse::new() -> types.McpServerRegisterResponse
@@ -9854,7 +9854,7 @@ fn ish.types.ModeReason::as_str(&self) -> &str
 fn ish.types.ModelArgumentCheckRequest::config(mut self, value: impl Into<bool>) -> types.ModelArgumentCheckRequest
 fn ish.types.ModelArgumentCheckRequest::field(mut self, value: impl Into<ModelArgumentField>) -> types.ModelArgumentCheckRequest
 fn ish.types.ModelArgumentCheckRequest::host_provider(mut self, value: impl Into<bool>) -> types.ModelArgumentCheckRequest
-fn ish.types.ModelArgumentCheckRequest::new() -> types.ModelArgumentCheckRequest
+fn ish.types.ModelArgumentCheckRequest::new(field: impl Into<ModelArgumentField>, host_provider: bool, config: bool) -> types.ModelArgumentCheckRequest
 fn ish.types.ModelArgumentCheckResponse::field(mut self, value: impl Into<String>) -> types.ModelArgumentCheckResponse
 fn ish.types.ModelArgumentCheckResponse::new() -> types.ModelArgumentCheckResponse
 fn ish.types.ModelArgumentField::as_str(&self) -> &str
@@ -10500,7 +10500,7 @@ fn ish.types.PersistenceSnapshotGetResumeClaimRequest::new() -> types.Persistenc
 fn ish.types.PersistenceSnapshotGetResumeClaimRequest::snapshot_id(mut self, value: impl Into<String>) -> types.PersistenceSnapshotGetResumeClaimRequest
 fn ish.types.PersistenceSnapshotGetResumeClaimResponse::claim(mut self, value: impl Into<ResumeClaim>) -> types.PersistenceSnapshotGetResumeClaimResponse
 fn ish.types.PersistenceSnapshotGetResumeClaimResponse::new() -> types.PersistenceSnapshotGetResumeClaimResponse
-fn ish.types.PersistenceSnapshotReconcileResumeRequest::new() -> types.PersistenceSnapshotReconcileResumeRequest
+fn ish.types.PersistenceSnapshotReconcileResumeRequest::new(snapshot_id: impl Into<String>, resolution: impl Into<ResumeResolution>, process_stopped: bool) -> types.PersistenceSnapshotReconcileResumeRequest
 fn ish.types.PersistenceSnapshotReconcileResumeRequest::process_stopped(mut self, value: impl Into<bool>) -> types.PersistenceSnapshotReconcileResumeRequest
 fn ish.types.PersistenceSnapshotReconcileResumeRequest::resolution(mut self, value: impl Into<ResumeResolution>) -> types.PersistenceSnapshotReconcileResumeRequest
 fn ish.types.PersistenceSnapshotReconcileResumeRequest::safe_to_retry(mut self, value: impl Into<bool>) -> types.PersistenceSnapshotReconcileResumeRequest
@@ -12785,7 +12785,6 @@ impl ish.types.AgentRequestComposeRequest: Default
 impl ish.types.AgentRequestComposeResponse: Default
 impl ish.types.AgentRequestLayerRequest: Default
 impl ish.types.AgentRequestLayerResponse: Default
-impl ish.types.AgentResumePlanRequest: Default
 impl ish.types.AgentResumePlanResponse: Default
 impl ish.types.AgentRunRequest: Default
 impl ish.types.AgentRunResponse: Default
@@ -12802,7 +12801,6 @@ impl ish.types.AgentStreamOpenRequest: Default
 impl ish.types.AgentStreamOpenResponse: Default
 impl ish.types.AgentStreamResultRequest: Default
 impl ish.types.AgentStreamResultResponse: Default
-impl ish.types.AgentSubagentRequireExecutorRequest: Default
 impl ish.types.AgentSubagentRequireExecutorResponse: Default
 impl ish.types.AgentsMdAppendPitfallRequest: Default
 impl ish.types.AgentsMdAppendPitfallResponse: Default
@@ -12833,7 +12831,6 @@ impl ish.types.ApprovalActionsIndexResponse: Default
 impl ish.types.ApprovalActionsValidateRequest: Default
 impl ish.types.ApprovalActionsValidateResponse: Default
 impl ish.types.ApprovalRequest: Default
-impl ish.types.ApprovalResumeBeginRequest: Default
 impl ish.types.ApprovalResumeBeginResponse: Default
 impl ish.types.ApprovalResumeFinishRequest: Default
 impl ish.types.ApprovalResumeFinishResponse: Default
@@ -12843,9 +12840,7 @@ impl ish.types.ApprovalResumeInspectRequest: Default
 impl ish.types.ApprovalResumeInspectResponse: Default
 impl ish.types.ApprovalResumePersistReapprovalRequest: Default
 impl ish.types.ApprovalResumePersistReapprovalResponse: Default
-impl ish.types.ApprovalResumeSaveProgressRequest: Default
 impl ish.types.ApprovalResumeSaveProgressResponse: Default
-impl ish.types.ApprovalResumeSessionBeginRequest: Default
 impl ish.types.ApprovalResumeSessionBeginResponse: Default
 impl ish.types.ApprovalResumeSessionFinishRequest: Default
 impl ish.types.ApprovalResumeSessionFinishResponse: Default
@@ -13278,7 +13273,6 @@ impl ish.types.EventsToolActionResponse: Default
 impl ish.types.EventsUnsubscribeRequest: Default
 impl ish.types.EventsUnsubscribeResponse: Default
 impl ish.types.ExecutionClaim: Default
-impl ish.types.ExecutorSupport: Default
 impl ish.types.FileChange: Default
 impl ish.types.FileDiff: Default
 impl ish.types.FileEdit: Default
@@ -13328,7 +13322,6 @@ impl ish.types.HostHandlersAddResponse: Default
 impl ish.types.HostLayer: Default
 impl ish.types.HostMember: Default
 impl ish.types.HostMemberChoice: Default
-impl ish.types.HostModelArgument: Default
 impl ish.types.HostModelRequest: Default
 impl ish.types.HostOptionKind: Default
 impl ish.types.HostOptionsValidateRequest: Default
@@ -13415,7 +13408,6 @@ impl ish.types.McpServerErrorRequest: Default
 impl ish.types.McpServerErrorResponse: Default
 impl ish.types.McpServerHandleRequest: Default
 impl ish.types.McpServerHandleResponse: Default
-impl ish.types.McpServerRegisterRequest: Default
 impl ish.types.McpServerRegisterResponse: Default
 impl ish.types.McpServerServeStdioRequest: Default
 impl ish.types.McpServerServeStdioResponse: Default
@@ -13483,7 +13475,6 @@ impl ish.types.MetricsSnapshotRequest: Default
 impl ish.types.MetricsSnapshotResponse: Default
 impl ish.types.ModeChanged: Default
 impl ish.types.ModeReason: Default
-impl ish.types.ModelArgumentCheckRequest: Default
 impl ish.types.ModelArgumentCheckResponse: Default
 impl ish.types.ModelArgumentField: Default
 impl ish.types.ModelCacheableTextRequest: Default
@@ -13614,7 +13605,6 @@ impl ish.types.PersistenceSnapshotGetRequest: Default
 impl ish.types.PersistenceSnapshotGetResponse: Default
 impl ish.types.PersistenceSnapshotGetResumeClaimRequest: Default
 impl ish.types.PersistenceSnapshotGetResumeClaimResponse: Default
-impl ish.types.PersistenceSnapshotReconcileResumeRequest: Default
 impl ish.types.PersistenceSnapshotReconcileResumeResponse: Default
 impl ish.types.PersistenceSnapshotSaveClaimedRequest: Default
 impl ish.types.PersistenceSnapshotSaveClaimedResponse: Default

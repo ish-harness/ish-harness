@@ -3167,7 +3167,7 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 73692,
+    "api_item_count": 73682,
     "public_type_count": 10183,
     "public_member_count": 36801
   },
@@ -3177,14 +3177,14 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21465,
-    "mapped_item_count": 21465,
+    "public_item_count": 21474,
+    "mapped_item_count": 21474,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "4b7e190728a22d9008323db4baddbaa2d571e270a8d515df0482168d84feaf41",
+    "surface_fingerprint": "cef18f22acb0e508649d60097b3bb9a6e8f5514ddb49ecf8c24ccf4c778a3b1c",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20084,
+    "portable_item_count": 20093,
     "rust_specific_item_count": 1381,
     "classification_by_crate": {
       "ish_caps": {
@@ -3204,10 +3204,10 @@
       },
       "ish_data_plane": {
         "rust-specific": 262,
-        "portable": 1877
+        "portable": 1878
       },
       "ish_engine": {
-        "portable": 1540,
+        "portable": 1547,
         "rust-specific": 215
       },
       "ish_eval": {
@@ -3215,7 +3215,7 @@
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 14327,
+        "portable": 14328,
         "rust-specific": 160
       },
       "ish_models": {
@@ -3241,10 +3241,10 @@
     "portable_link_kind_counts": {
       "class": 144,
       "error": 812,
-      "member": 8343,
+      "member": 8344,
       "namespace": 554,
       "operation": 1010,
-      "operation_group": 6134,
+      "operation_group": 6142,
       "runtime": 8,
       "type": 3079
     },
