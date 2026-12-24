@@ -1935,7 +1935,14 @@ impl pause::PauseObserver for RequestLog {
         };
         // In one write: the session is never in the new mode without the approval, nor the
         // other way round.
+        let (mut late, cancelled) = (false, Settled::Cancelled);
         let stored = session.commit::<_, UiError>(|state, events| {
+            // The mode was changed just now: that is what holds, and the plan is not approved.
+            late = approved.is_some() && Mode::parse(&state.mode) != Some(Mode::Plan);
+            let (how, approved) = match late {
+                true => (&cancelled, None),
+                false => (how, approved),
+            };
             if let Some(plan) = state.plan.as_mut().filter(|p| p.request_id == request.id) {
                 plan::decided(plan, how);
             }
@@ -1951,11 +1958,11 @@ impl pause::PauseObserver for RequestLog {
             }
             Ok(())
         });
-        if stored.is_ok() && approved.is_some() {
+        if stored.is_ok() && approved.is_some() && !late {
             session.sandbox_changed();
             session.rebuild_turn();
         }
-        stored.is_ok()
+        stored.is_ok() && !late
     }
 
     fn mask(&self, text: &str) -> String {
@@ -3052,6 +3059,21 @@ impl Session {
         })?;
         #[cfg(test)]
         self.control_at("checked");
+        // Who chooses a mode while a plan waits has decided on the plan.
+        let decision = match parsed {
+            Mode::Auto => PlanDecision::Approved {
+                mode: pause::StartMode::Auto,
+            },
+            Mode::Ask => PlanDecision::Approved {
+                mode: pause::StartMode::Ask,
+            },
+            Mode::Plan | Mode::Readonly => PlanDecision::Rejected { text: None },
+        };
+        let approves = matches!(decision, PlanDecision::Approved { .. });
+        let decided = self.pauses.decide_plan(decision);
+        if decided.map_err(|_| self.unstored_error())? && approves {
+            return Ok(());
+        }
         self.commit(|state, events| {
             state.mode = parsed.as_str().to_string();
             events.push((

@@ -306,6 +306,57 @@ async fn a_rejected_plan_ends_the_turn_in_plan_mode() {
     assert_eq!(resolved["text"], "never mind");
 }
 
+/// Who switches the mode while a plan waits has decided on it: no later answer undoes the switch.
+#[tokio::test]
+async fn a_switch_of_the_mode_settles_the_plan_that_waits() {
+    for (mode, state) in [
+        ("readonly", PlanState::Rejected),
+        ("plan", PlanState::Rejected),
+        ("ask", PlanState::Approved),
+        ("auto", PlanState::Approved),
+    ] {
+        let model = Script::play(vec![presents("1", "1. look"), says("done")]);
+        let world = World::new(&model, RunnerConfig::default());
+        let session = asking(&world, "plan").await;
+        let turn = session.prompt(text("go")).await.unwrap();
+        let asked = event(&world, &session, "plan_presented", 0).await;
+        session.set_mode(mode).unwrap();
+        assert!(session.open_requests().is_empty(), "{mode}");
+        let late = decides(PlanDecision::Approved, Some(Mode::Auto), None);
+        let error = session.answer_plan(&id(&asked), late).unwrap_err();
+        assert_eq!(error.code, UiErrorCode::ItemNotFound, "{mode}");
+        world.quiet(&session, 1).await;
+        drop(turn);
+        assert_eq!(session.mode().as_str(), mode);
+        assert_eq!(plan_of(&session).state, state, "{mode}");
+        let changes = world.events(&session);
+        let changes: Vec<_> = (changes.iter().filter(|e| e.kind == "mode_changed"))
+            .map(|e| e.payload["mode"].clone())
+            .collect();
+        assert_eq!(changes, [mode]);
+        // An approval goes on with the turn, a rejection ends it.
+        let requests = 1 + usize::from(state == PlanState::Approved);
+        assert_eq!(model.seen.lock().len(), requests, "{mode}");
+    }
+}
+
+/// The mode changes between the look at the plan and its approval: the approval is not taken.
+#[tokio::test]
+async fn an_approval_after_the_mode_was_changed_is_refused() {
+    let model = Script::play(vec![presents("1", "1. look"), says("done")]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = asking(&world, "plan").await;
+    let turn = session.prompt(text("go")).await.unwrap();
+    let asked = event(&world, &session, "plan_presented", 0).await;
+    session.state.lock().mode = "readonly".into();
+    let late = decides(PlanDecision::Approved, Some(Mode::Auto), None);
+    session.answer_plan(&id(&asked), late).unwrap_err();
+    world.quiet(&session, 1).await;
+    drop(turn);
+    assert_eq!(session.mode(), Mode::Readonly);
+    assert_eq!(plan_of(&session).state, PlanState::Undecided);
+}
+
 #[tokio::test]
 async fn a_plan_that_waits_is_undecided_after_a_cancel_a_close_and_a_crash() {
     for how in ["cancel", "close", "crash"] {

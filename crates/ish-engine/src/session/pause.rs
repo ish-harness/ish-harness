@@ -789,6 +789,21 @@ impl Pauses {
         })
     }
 
+    /// Decide on the plan that waits, if one does.
+    pub(crate) fn decide_plan(&self, decision: PlanDecision) -> Result<bool, PauseError> {
+        let open = self.pending();
+        let Some(plan) = open.iter().find(|r| matches!(r.ask, Ask::Plan(_))) else {
+            return Ok(false);
+        };
+        let decided = Settled::Answered(Answer::Plan(decision));
+        match self.settle_with(&plan.id, true, |_| Ok(decided)) {
+            Ok(()) => Ok(true),
+            // Settled just now by someone else.
+            Err(PauseError::Unknown(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// The user does not want to answer the question `id`.
     pub(crate) fn decline(&self, id: &str) -> Result<(), PauseError> {
         self.settle_with(id, true, |ask| match ask {
