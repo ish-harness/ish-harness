@@ -1742,7 +1742,7 @@ impl SessionHost {
         let known = Redactor::new(self.factory().secrets());
         let live: Vec<_> = self.inner.live.lock().values().cloned().collect();
         for session in live {
-            known.learn(session.redactor.known());
+            known.join(session.redactor());
         }
         move |text| known.mask(text)
     }

@@ -4,6 +4,7 @@
 use super::decide::{decide, Answer, Decision, Policy, Reason, Refused, Scope, Situation};
 use super::hooks::{GatedCall, Refusal};
 use super::in_subagent;
+use crate::batch::mask_texts;
 use crate::session::in_force::InForce;
 use crate::session::pause::{no_answer, Ask, PauseError, PauseRequest, Settled};
 use crate::session::rules::{Call, Effect, Place, Rule, RuleSource, Target, ToolOwner};
@@ -16,7 +17,7 @@ use ish_data_plane::events::{
     PermissionOption, RefusedBy, RuleChange, RuleEffect, RulesChanged, ToolKind, UiError,
     UnconfinedAsk, Warning,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 /// The most rules kept for one session.
@@ -51,8 +52,15 @@ impl Session {
         Ok(rules)
     }
 
+    fn holds_secret(&self, value: &Value) -> bool {
+        let mut masked = value.clone();
+        // (As text a value has escapes, in which a known secret is not found.)
+        mask_texts(&mut masked, &|text| self.redactor.mask(text));
+        masked != *value || self.redactor.finds(&value.to_string())
+    }
+
     fn call_of(&self, call: &GatedCall<'_>) -> Call {
-        let secret = self.redactor.finds(&call.arguments.to_string());
+        let secret = self.holds_secret(call.arguments);
         Call::new(call.tool, call.declared, call.owner.clone(), secret)
             .taken_for(call.rule.read_only)
     }
@@ -196,7 +204,7 @@ impl Session {
         };
         let offers = self.offers(answers);
         let (diff, diff_omitted) = change.map_or((None, None), diff_of);
-        let hidden = self.redactor.finds(&json!([given, diff]).to_string());
+        let hidden = self.holds_secret(&json!([given, diff]));
         let limit = self.answer_limit();
         let ask = Ask::Permission(Box::new(PermissionAsk {
             tool: tool.to_string(),

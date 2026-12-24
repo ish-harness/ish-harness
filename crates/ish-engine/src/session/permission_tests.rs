@@ -20,6 +20,8 @@ struct Factory {
     rewrites: bool,
     /// The agent whose sessions its host has.
     agent: &'static str,
+    /// The secrets the agent was given.
+    masker: Option<ish_data_plane::masking::SecretMasker>,
 }
 
 struct Rewrites;
@@ -83,6 +85,7 @@ impl SessionFactory for Factory {
         }
         tools.extend(self.apps.iter().cloned());
         let mut config = crate::config::RunnerConfig::default();
+        config.secret_masker = self.masker.clone();
         if self.rewrites {
             config.sanitize_literal_arguments = true;
             config.async_data_plane_access_control = Some(Arc::new(Rewrites));
@@ -112,6 +115,7 @@ fn work_with(apps: Vec<Arc<dyn ToolBackend>>, options: Vec<ConfigOption>) -> Wor
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
     let factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps,
         options,
@@ -423,6 +427,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
     session.close().await;
     let app = FixedTool::new("bash", false, "of the application");
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: vec![app.clone()],
         options: Vec::new(),
@@ -452,6 +457,7 @@ async fn an_apps_function_gets_no_decision_about_the_built_in_tool_of_its_name()
     assert_eq!(app.calls.load(Ordering::SeqCst), 3);
     session.close().await;
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: Vec::new(),
@@ -477,6 +483,7 @@ async fn no_other_tool_is_covered_by_the_rule_of_an_apps_function() {
         .map(|name| FixedTool::new(name, false, "ran"))
         .collect();
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: apps
             .iter()
@@ -516,6 +523,7 @@ async fn an_allowing_rule_about_a_tool_of_ish_does_not_allow_the_app_function_of
     let mut work = work();
     let app = FixedTool::new("deploy", false, "ran");
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: vec![app.clone()],
         options: Vec::new(),
@@ -551,6 +559,7 @@ async fn a_rejecting_rule_about_a_tool_says_nothing_of_the_app_function_of_its_n
         );
         for app_runs in [false, true] {
             work.factory = Arc::new(Factory {
+                masker: None,
                 model: Mutex::new(ScriptModel::new(vec![])),
                 apps: if app_runs { vec![app.clone()] } else { vec![] },
                 options: Vec::new(),
@@ -1229,6 +1238,7 @@ async fn a_close_ends_a_hook_for_the_end_of_a_turn() {
 async fn a_hook_looks_again_at_arguments_the_policy_handler_changed() {
     let mut work = work();
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: Vec::new(),
@@ -1593,6 +1603,7 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
         &json!({"default_mode": "readonly", "effort": "low"}),
     );
     let given = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: options(),
@@ -1807,6 +1818,7 @@ async fn servers_of_the_files_start_once_the_user_answers_for_them() {
 fn work_with_helper() -> Work {
     let mut work = work();
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: Vec::new(),
@@ -1882,18 +1894,6 @@ fn end_of<'a>(turn: &'a Turn, id: &str) -> &'a Value {
     ends[0]
 }
 
-/// A yes to `task` is not one to all that the subagent then does.
-#[tokio::test]
-async fn a_subagents_own_calls_go_through_the_same_decision() {
-    let work = work_with_helper();
-    std::fs::write(work.root.join("main/a.txt"), "x").unwrap();
-    let session = work.start(Some("ask"), false).await;
-    let read = ("read", json!({"path": "a.txt"}));
-    let touch = ("bash", json!({"command": "touch made"}));
-    let turn = helped(&work, &session, &[read, touch.clone()], "reject_once").await;
-    let asked = turn.of("permission_requested");
-    let tools: Vec<_> = asked.iter().map(|r| r["tool"].clone()).collect();
-    assert_eq!(
 /// A subagent has a provider too: what a tool gives it has no secret of the session.
 #[tokio::test]
 async fn a_subagents_model_reads_no_secret_in_a_result() {
@@ -1910,6 +1910,18 @@ async fn a_subagents_model_reads_no_secret_in_a_result() {
     assert!(seen.iter().all(|request| !request.history.contains(SECRET)));
 }
 
+/// A yes to `task` is not one to all that the subagent then does.
+#[tokio::test]
+async fn a_subagents_own_calls_go_through_the_same_decision() {
+    let work = work_with_helper();
+    std::fs::write(work.root.join("main/a.txt"), "x").unwrap();
+    let session = work.start(Some("ask"), false).await;
+    let read = ("read", json!({"path": "a.txt"}));
+    let touch = ("bash", json!({"command": "touch made"}));
+    let turn = helped(&work, &session, &[read, touch.clone()], "reject_once").await;
+    let asked = turn.of("permission_requested");
+    let tools: Vec<_> = asked.iter().map(|r| r["tool"].clone()).collect();
+    assert_eq!(
         tools,
         ["task", "bash"],
         "a call that only reads is not asked about"
@@ -2027,6 +2039,7 @@ async fn a_background_subagent_asks_nobody_once_its_turn_has_ended() {
     let fleet = Arc::new(crate::async_delegation::AsyncDelegationFleet::new(None).unwrap());
     fleet.register_subagent(Arc::new(worker)).unwrap();
     work.factory = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: fleet.tools(),
         options: Vec::new(),
@@ -2443,6 +2456,62 @@ async fn a_delete_of_a_stored_session_starts_no_server_and_runs_no_hook() {
     assert_eq!((log("data/started"), log("data/ran")), before);
 }
 
+/// What only the run's masker knows, because it is short or was registered while the turn runs: no hook reads it, no
+/// event shows it, and a call that holds it is allowed for once only.
+#[tokio::test]
+async fn a_secret_the_agent_was_given_reaches_no_hook_and_no_rule() {
+    use ish_data_plane::masking::SecretMasker;
+    const SHORT: &str = "s3cr3t!";
+    const LATE: &str = "l4te-one-of-an-app";
+    let mut work = work();
+    let masker = SecretMasker::new(vec![SHORT.into()]);
+    work.factory = Arc::new(Factory {
+        masker: Some(masker.clone()),
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: Vec::new(),
+        helper: false,
+        given: &[],
+        rewrites: false,
+        agent: "ish",
+    });
+    work.host = host(&work.root, work.factory.clone());
+    let log = work.path("data/told");
+    let note = |event: &str| json!({"event": event, "command": ["sh", "-c", format!("cat >> {log}; echo >> {log}")]});
+    work.write(
+        "data/settings.json",
+        &json!({"hooks": [note("prompt_submit"), note("before_tool"), note("after_tool")]}),
+    );
+    std::fs::write(work.root.join("main/late.txt"), LATE).unwrap();
+    let session = work.start(Some("ask"), true).await;
+    let command = format!("echo {}; cat late.txt", masker.register(SHORT));
+    *work.factory.model.lock() = ScriptModel::new(vec![
+        response(None, vec![call("c1", "bash", json!({"command": command}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let mut turn = session.prompt(text(&format!("use {SHORT}"))).await.unwrap();
+    let mut events = Vec::new();
+    while let Some(event) = turn.next().await {
+        if event.kind == "permission_requested" {
+            masker.register(LATE);
+            let id = event.payload_str("request_id").unwrap();
+            session.answer_permission(id, "allow_once").unwrap();
+        }
+        events.push(event);
+    }
+    let turn = Turn(events);
+    assert_eq!(turn.status(), "completed", "{:?}", turn.0);
+    assert_eq!(turn.options(), ["allow_once", "reject_once"]);
+    assert_eq!(turn.of("permission_requested")[0]["masked"], true);
+    let told = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(told.lines().filter(|line| !line.is_empty()).count(), 3);
+    let shown = format!("{:?}", turn.0);
+    for secret in [SHORT, LATE] {
+        assert!(!told.contains(secret), "{told}");
+        assert!(!shown.contains(secret), "{shown}");
+    }
+}
+
 /// What confines the next command of a turn that runs, after `change` was made while its first command waited.
 async fn confinement_after<F: std::future::Future>(
     work: &Work,
@@ -2799,6 +2868,7 @@ async fn another_agents_session_has_no_rules_folders_or_trust_to_be_asked_about(
     use crate::http_api::{ApiPolicy, ApiRequest, ClientLimits, SessionApi};
     let work = work();
     let other = Arc::new(Factory {
+        masker: None,
         model: Mutex::new(ScriptModel::new(vec![])),
         apps: Vec::new(),
         options: Vec::new(),
@@ -3236,6 +3306,7 @@ async fn an_apps_function_named_like_a_tool_that_changes_things_is_asked_each_ti
         let mut work = work();
         let app = FixedTool::new(name, false, "ran");
         work.factory = Arc::new(Factory {
+            masker: None,
             model: Mutex::new(ScriptModel::new(vec![])),
             apps: vec![app.clone()],
             options: Vec::new(),

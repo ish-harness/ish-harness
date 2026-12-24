@@ -821,6 +821,13 @@ impl CoreRunner {
             BudgetLimits::of(&self.config),
             self.config.usage_scope.as_deref(),
         );
+        // What a subagent was given is no less secret in the session it works for.
+        if let (Some(redactor), Some(masker)) = (
+            ish_caps::jobs::session_redactor(),
+            &self.config.secret_masker,
+        ) {
+            redactor.follow(masker);
+        }
         let result = RUN_USAGE
             .scope(
                 run_usage.clone(),
@@ -830,7 +837,10 @@ impl CoreRunner {
                     Some(crate::subagents::starting_delegation(&self.config)),
                     // What its calls leave in files is masked as their results are.
                     ish_caps::jobs::with_output_masker(
-                        self.config.secret_masker.as_ref().map(|m| Arc::new(m.into())),
+                        self.config
+                            .secret_masker
+                            .as_ref()
+                            .map(|m| Arc::new(m.into())),
                         // Boxed: a run's state is large, and every nesting would copy it.
                         Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
                             trace_id: trace_id.clone(),
@@ -3882,16 +3892,16 @@ impl CoreRunner {
         source_data: &mut HashMap<String, String>,
     ) -> String {
         use ish_data_plane::tool_backend::ResultLimit;
-        let limit = match tool.result_limit() {
-            ResultLimit::Own => return text,
-            ResultLimit::Run => self.config.max_tool_result_chars,
-            ResultLimit::Chars(limit) => limit,
-        };
         // A session hides its secrets from every model, that of a subagent too, and before the cut, which could
         // divide one.
         let text = match ish_caps::jobs::session_redactor() {
             Some(redactor) => redactor.mask(&text),
             None => text,
+        };
+        let limit = match tool.result_limit() {
+            ResultLimit::Own => return text,
+            ResultLimit::Run => self.config.max_tool_result_chars,
+            ResultLimit::Chars(limit) => limit,
         };
         let reader_taken = self
             .tools
