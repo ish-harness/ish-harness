@@ -1905,6 +1905,29 @@ async fn a_store_locked_for_good_holds_up_neither_a_write_nor_a_close_for_long()
     }
 }
 
+/// All that a close writes waits for a locked store within one limit, and the sessions of a store that
+/// close together wait at the same time.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_writes_of_sessions_that_close_together_share_one_wait() {
+    let (_dir, host, first, other) = lockable().await;
+    let mut sessions = vec![first];
+    for _ in 1..64 {
+        sessions.push(host.start_session(SessionOptions::default()).await.unwrap());
+    }
+    let last = Duration::from_millis(200);
+    for session in &sessions {
+        session.close_waits.set_limits([last / 2, last]);
+    }
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    host.shutdown().await;
+    let waited = started.elapsed();
+    other.execute_batch("COMMIT").unwrap();
+    eprintln!("64 sessions closed in {waited:?} with {last:?} each");
+    // one after another they would take 64 times as long, and a release alone 10 s
+    assert!(waited < last * 32, "{waited:?}");
+}
+
 /// Poll `future` once, so that it starts its task, wait until that task has sent its answer,
 /// then drop the future with the answer unread. For a test on a
 /// one-thread runtime, where the task cannot answer within that first poll.

@@ -5,7 +5,7 @@
 use super::reasons::{Fault, Why};
 use super::scan::{Entry, View};
 use super::{paths, Source, State};
-use crate::session::store::SessionStore;
+use crate::session::store::{CloseWaits, SessionStore};
 use ish_data_plane::events::{ContentPart, RecordReason, RestoreScope};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,8 @@ pub(crate) struct Journal {
     pub(crate) folders: Vec<Vec<u8>>,
     /// What is written is on the disk when the write returns.
     flushed: bool,
+    /// The limit of the session it is the journal of, once that closes.
+    pub(crate) waits: Option<Arc<CloseWaits>>,
 }
 
 /// One recorded change.
@@ -495,13 +497,20 @@ impl Journal {
             session: session.to_string(),
             folders: Vec::new(),
             flushed: false,
+            waits: None,
         }
     }
 
     /// Every write goes through here: `work` as a whole, or nothing of it. It may run again when
     /// another process writes.
     fn write<T>(&self, work: impl FnMut(&Connection) -> rusqlite::Result<T>) -> Result<T, Fault> {
-        self.store.write(self.flushed, work).map_err(failed)
+        let written = match &self.waits {
+            Some(waits) => {
+                waits.limited(|hurry| self.store.write_unless(self.flushed, hurry, work))
+            }
+            None => self.store.write(self.flushed, work),
+        };
+        written.map_err(failed)
     }
 
     fn read<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, Fault> {

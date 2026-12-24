@@ -170,7 +170,7 @@ pub async fn run_prefetch(
         .values()
         .filter(|tool| {
             tool.exposed_to_model()
-                && crate::access::offered(&***tool)
+                && crate::access::offered(tool)
                 // the draft runs tools nobody has asked for yet: only what is declared harmless
                 && tool.declared_read_only()
         })

@@ -6,13 +6,22 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.Agent;
 import io.github.ishharness.AgentSession;
+import io.github.ishharness.AgentStream;
+import io.github.ishharness.Persistence;
+import io.github.ishharness.PersistenceOptions;
 import io.github.ishharness.Sandbox;
 import io.github.ishharness.SandboxBackend;
 import io.github.ishharness.SandboxBackendOptions;
 import io.github.ishharness.SandboxOptions;
 import io.github.ishharness.errors.*;
 import io.github.ishharness.types.*;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -37,9 +46,12 @@ final class SandboxCases {
    * carry the id of the call). */
   private static final class AppSandbox {
     private static final Pattern MARK = Pattern.compile("#ISH-[0-9A-Za-z_-]+");
+    private static final Pattern MOVE = Pattern.compile("p='([^']*)'; t='([^']*)'");
     final Map<String, byte[]> files = new ConcurrentHashMap<>();
     final List<SandboxCommand> asked = new CopyOnWriteArrayList<>();
     final List<String> closed = new CopyOnWriteArrayList<>();
+    final List<String> uploadedFor = new CopyOnWriteArrayList<>();
+    final List<String> downloadedFor = new CopyOnWriteArrayList<>();
     final CountDownLatch second = new CountDownLatch(1);
 
     SandboxCommandResult execute(SandboxCommand request) {
@@ -68,11 +80,26 @@ final class SandboxCases {
       if (!mark.find()) {
         throw new IllegalStateException("no mark");
       }
+      String word = written(command);
+      if (word != null) {
+        return new SandboxCommandResult().withExitCode(0).withOutput("\n" + mark.group() + " " + word + "\n" + mark.group() + " end\n");
+      }
       return new SandboxCommandResult().withExitCode(0)
           .withOutput("\n" + mark.group() + " done 0 " + said.length() + "\n" + mark.group() + " end\n" + said);
     }
 
+    /** The answer to the two scripts around the upload of a file that is written: nothing is at its path yet, and it is put there under its name. */
+    private String written(String command) {
+      Matcher moved = MOVE.matcher(command);
+      if (command.contains("say ok") && moved.find()) {
+        files.put(moved.group(1), files.remove(moved.group(2)));
+        return "ok";
+      }
+      return command.contains("say missing") ? "missing" : null;
+    }
+
     List<SandboxFile> upload(SandboxUpload request) {
+      uploadedFor.add(request.getSessionId());
       List<SandboxFile> failed = new ArrayList<>();
       for (SandboxFile file : request.getFiles()) {
         if (file.getPath().startsWith("/locked/")) {
@@ -85,6 +112,7 @@ final class SandboxCases {
     }
 
     List<SandboxFile> download(SandboxDownload request) {
+      downloadedFor.add(request.getSessionId());
       List<SandboxFile> found = new ArrayList<>();
       for (String path : request.getPaths()) {
         byte[] content = files.get(path);
@@ -158,6 +186,171 @@ final class SandboxCases {
     sandbox.close();
     ArrayNode closed = out.putArray("closed_sessions");
     app.closed.forEach(id -> closed.add("null".equals(id) ? null : id));
+    return out;
+  }
+
+  /** An agent whose sandbox is an application's functions, asked in sessions over one store. The text of a prompt is the command (`write` and a path: the
+   * file) its model calls a tool with; the model then answers with what it was told of the call. */
+  private static final class SandboxSessions {
+    final AppSandbox app = new AppSandbox();
+    final Sandbox sandbox;
+    final Agent agent;
+    private final SandboxBackend backend;
+    private final Persistence store;
+    private final Path mark; // a command that ran on this machine would leave this file
+    private final Map<String, String> names = new ConcurrentHashMap<>();
+
+    SandboxSessions(Path folder, SandboxBackendOptions options) {
+      mark = folder.resolve("ran-here");
+      backend = new SandboxBackend(options.withExecute(app::execute).withUploadFiles(app::upload).withDownloadFiles(app::download).withWorkingDir("/work")
+          .withClose(session -> app.closed.add(session.getSessionId())));
+      sandbox = new Sandbox(new SandboxOptions().withBackend(backend));
+      store = new Persistence(new PersistenceOptions().withPath(folder.resolve("sessions.db").toString()));
+      agent = new Agent().withSandbox(sandbox).withPersistence(store).withModelHandler((request, chunks) -> answer(request));
+    }
+
+    private ModelResponse answer(HostModelRequest request) {
+      ChatMessage last = request.getMessages().get(request.getMessages().size() - 1);
+      StringBuilder said = new StringBuilder();
+      for (ContentPart part : last.getContent() == null ? List.<ContentPart>of() : last.getContent()) {
+        said.append(part instanceof TextPart words ? words.getText() : "");
+      }
+      String text = said.toString();
+      if (last.getRole().equals("tool")) {
+        return new ModelResponse().withContent(text);
+      }
+      boolean writes = text.startsWith("write ");
+      ObjectNode arguments = writes
+          ? obj().put("path", text.substring(6)).put("content", "kept")
+          : obj().put("command", text + "; echo x > '" + mark.toString().replace('\\', '/') + "'");
+      return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call-1").withName(writes ? "write" : "bash").withArguments(arguments)));
+    }
+
+    AgentSession start(String name) {
+      AgentSession session = agent.startSession(new SessionStartRequest().withOptions(new AgentSessionOptions().withMode(SessionMode.AUTO)));
+      names.put(session.id(), name);
+      return session;
+    }
+
+    /** What the model said of the call it made for this prompt. */
+    String ask(AgentSession session, String text) {
+      AgentStream stream = session.prompt(text);
+      stream.forEach(event -> {});
+      return stream.result().getContent();
+    }
+
+    /** The ids the functions were given, under the names of the sessions here. */
+    ArrayNode who(List<String> ids) {
+      ArrayNode out = JsonNodeFactory.instance.arrayNode();
+      ids.forEach(id -> out.add(id == null ? null : names.getOrDefault(id, "unknown")));
+      return out;
+    }
+
+    /** For whom the commands with this text ran, each once. */
+    ArrayNode ranFor(String text) {
+      List<String> ids = new ArrayList<>();
+      app.asked.stream().filter(command -> command.getCommand().contains(text)).forEach(command -> ids.add(command.getSessionId()));
+      return who(eachOnce(ids));
+    }
+
+    ObjectNode ranForEach(String... texts) {
+      ObjectNode out = obj();
+      for (String text : texts) {
+        out.set(text, ranFor(text));
+      }
+      return out;
+    }
+
+    boolean ranHere() {
+      return Files.exists(mark);
+    }
+
+    void close() {
+      sandbox.close();
+      backend.close();
+      store.close();
+    }
+  }
+
+  private static List<String> eachOnce(List<String> items) {
+    return new ArrayList<>(new LinkedHashSet<>(items));
+  }
+
+  /** `scope: "session"`, the default: each session is told apart by its id, and is closed with it. */
+  private static ObjectNode sessionsOfTheirOwn(Path folder) {
+    SandboxSessions here = new SandboxSessions(folder, new SandboxBackendOptions());
+    AppSandbox app = here.app;
+    AgentSession one = here.start("one");
+    AgentSession two = here.start("two");
+    String oneId = one.id();
+    ObjectNode out = obj().put("ids_differ", !oneId.equals(two.id()));
+    SandboxState state = one.info().getSandbox();
+    out.set("state", obj().put("mode", state.getMode().value()).put("backend", state.getBackend().value()).put("files", state.getFiles().value())
+        .put("network", state.getNetwork().value()));
+    out.putArray("told").add(here.ask(one, "first step")).add(here.ask(one, "next step")).add(here.ask(two, "other step"));
+    out.set("ran_for", here.ranForEach("first step", "next step", "other step"));
+    here.ask(two, "write /work/two.txt");
+    out.set("uploaded_for", here.who(eachOnce(app.uploadedFor)));
+    out.put("written", new String(app.files.getOrDefault("/work/two.txt", new byte[0]), StandardCharsets.UTF_8));
+    app.downloadedFor.clear();
+    here.sandbox.downloadFiles(List.of("/work/two.txt"), new SandboxDownloadFilesRequest().withSessionId(oneId));
+    here.sandbox.execute("asked directly", new SandboxExecuteRequest().withSessionId(two.id()));
+    here.sandbox.execute("outside a session");
+    ObjectNode direct = out.putObject("direct");
+    direct.set("download", here.who(app.downloadedFor));
+    direct.set("execute", here.ranFor("asked directly"));
+    direct.set("outside", here.ranFor("outside a session"));
+    out.put("refused", here.ask(one, "refuse this"));
+    out.put("gone", here.ask(one, "lost the box"));
+    out.set("unavailable", failure(() -> here.ask(one, "no box today")));
+    out.put("after_the_errors", here.ask(one, "step after"));
+    out.set("closed_before", here.who(app.closed));
+    one.close();
+    out.set("closed_with_one", here.who(app.closed));
+    out.set("closed_session", failure(() -> here.sandbox.execute("too late", new SandboxExecuteRequest().withSessionId(oneId))).get("code"));
+    AgentSession again = here.agent.loadSession(oneId);
+    out.put("loaded", here.ask(again, "loaded step"));
+    out.set("loaded_for", here.ranFor("loaded step"));
+    again.close();
+    two.close();
+    out.set("closed_with_both", here.who(app.closed));
+    here.close();
+    out.set("closed_at_the_end", here.who(app.closed));
+    return out.put("ran_on_this_machine", here.ranHere());
+  }
+
+  /** `scope: "shared"`: no session is told of, and none closes it. */
+  private static ObjectNode sandboxSharedBySessions(Path folder) {
+    SandboxSessions here = new SandboxSessions(folder, new SandboxBackendOptions().withScope(SandboxScope.SHARED));
+    AgentSession one = here.start("one");
+    AgentSession two = here.start("two");
+    here.ask(one, "first step");
+    here.ask(two, "other step");
+    here.ask(two, "write /work/two.txt");
+    ObjectNode out = obj();
+    out.set("ran_for", here.ranForEach("first step", "other step"));
+    out.set("uploaded_for", here.who(eachOnce(here.app.uploadedFor)));
+    one.close();
+    two.close();
+    out.set("closed_with_the_sessions", here.who(here.app.closed));
+    here.close();
+    out.set("closed_at_the_end", here.who(here.app.closed));
+    return out.put("ran_on_this_machine", here.ranHere());
+  }
+
+  private static Path folderOf(JsonNode testCase, String scope) {
+    try {
+      return Files.createDirectories(Path.of(testCase.get("storage_path").asText(), scope));
+    } catch (IOException error) {
+      throw new UncheckedIOException(error);
+    }
+  }
+
+  /** An application's functions as the sandbox of sessions: whose sandbox each call means, when it is told that one is over, and what a failure becomes. */
+  static JsonNode backendSessions(JsonNode testCase) {
+    ObjectNode out = obj();
+    out.set("session", sessionsOfTheirOwn(folderOf(testCase, "session")));
+    out.set("shared", sandboxSharedBySessions(folderOf(testCase, "shared")));
     return out;
   }
 

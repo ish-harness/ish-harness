@@ -217,7 +217,7 @@ pub(crate) fn checkpoint_identity(
 ) -> String {
     let mut schemas: Vec<_> = tools
         .values()
-        .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
+        .filter(|tool| tool.exposed_to_model() && crate::access::offered(tool))
         .filter_map(|tool| tool.openai_schema_json())
         .collect();
     schemas.sort_by(|a, b| {

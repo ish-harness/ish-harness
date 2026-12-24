@@ -195,6 +195,7 @@ impl ToolBackend for McpTool {
             .map_err(|error| match error {
                 ToolCallError::Recoverable(message)
                 | ToolCallError::RecoverableObservation(message)
+                | ToolCallError::NotStarted(message)
                 | ToolCallError::Fatal(message) => message,
             })
     }

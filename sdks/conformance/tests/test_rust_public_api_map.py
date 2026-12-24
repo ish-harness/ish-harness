@@ -134,6 +134,12 @@ def test_rejects_portable_link_that_does_not_resolve(world):
         assert row["id"] in bad and problems, link
 
 
+def test_a_class_taken_by_a_constructor_as_an_open_object_is_reached_through_it(world):
+    api = world[0]
+    assert api.class_own_ops("SandboxBackend") == set()
+    assert api.class_ops("SandboxBackend") == api.class_ops("Sandbox") != set()
+
+
 def test_rejects_portable_entry_without_a_link(world):
     row = first_row(world, crate="ish_harness", kind="struct", name="A2aRouter")
     problems, *_ = evaluate(world, mutated(world, row, {"classification": "portable"}))

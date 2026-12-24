@@ -301,7 +301,7 @@ final class HandlerSteps {
   private static JsonNode asyncHandlerRefusal() {
     AtomicBoolean invoked = new AtomicBoolean();
     // Java has no blocking handler that returns an awaitable (the type of ToolHandler.blocking is a plain JSON value), so both steps register the
-    // handler as asynchronous; Rust refuses it through ish_ffi_callback_reject_async.
+    // handler as asynchronous; Rust refuses it when it is told (ish_ffi_callback_answers_later).
     ToolHandler handler = ToolHandler.asynchronous((name, arguments, cancel) -> {
       invoked.set(true);
       return CompletableFuture.completedFuture(arguments);

@@ -995,6 +995,14 @@
     },
     {
       "crate": "ish_engine",
+      "source": "workplace.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_engine",
       "source": "http_api/",
       "link": {
         "kind": "operation_group",
@@ -1412,6 +1420,22 @@
     {
       "crate": "ish_caps",
       "source": "jobs/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "backend/",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
+    {
+      "crate": "ish_caps",
+      "source": "own_program.rs",
       "link": {
         "kind": "operation_group",
         "id": "sandbox.|session."
