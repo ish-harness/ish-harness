@@ -1027,8 +1027,12 @@
     },
     "conflict": {
       "type": "Conflict",
-      "description": "The caller's view is out of date (set_trust with an old content_hash, enqueue with a message_id known with other content), or another host has the session open (load_session, set_title, delete_session).",
+      "description": "The caller's view is out of date (set_trust with an old content_hash, enqueue with a message_id known with other content), another host has the session open (load_session, set_title, delete_session), or a stored session is loaded with tools that work somewhere else (load_session).",
       "details": {
+        "reason": {
+          "type": "string",
+          "description": "'sandbox' when a stored session is loaded by an agent whose tools work somewhere else than the session's did (load_session); absent otherwise."
+        },
         "session_id": {
           "type": "string",
           "description": "The session another host has open."
