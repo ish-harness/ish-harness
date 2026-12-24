@@ -1609,7 +1609,7 @@ mod tests {
             let pid = child.id() as i64;
             let token = process_start_token(pid);
             child.kill().unwrap();
-            let ended = terminate(pid, token.as_deref(), KILL_WAIT);
+            let ended = terminate(pid, token.as_deref(), std::time::Duration::from_secs(5));
             assert!(ended.is_ok(), "{ended:?}");
             child.wait().unwrap();
         }
