@@ -482,7 +482,12 @@ pub async fn run_with_model_interruptible(
     let run_id = format!("ish-code-{run_key}");
     agent.set_run_id(&run_id);
     // A command may print the key: the run keeps, shows and sends as little of it as a session does.
-    let hides = Arc::new(Redactor::new([settings.api_key.to_string()]));
+    let hides = Arc::new(Redactor::new(crate::config::known_secrets(
+        &options.flags,
+        env,
+        &settings.base_url,
+        Some(&settings.api_key),
+    )));
     let run = agent.runner().run_with_history_events_typed(
         run_id.clone(),
         Some(agent.system_prompt().to_string()),
