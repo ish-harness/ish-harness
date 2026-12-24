@@ -298,15 +298,23 @@ fn a_log_kept_elsewhere_gets_a_place_in_the_copy() {
 
 // ----- a copy cut short by a crash -----
 
+/// The process that copied dies: nobody holds the notes. The lock belongs to the open file, which a child that another
+/// test starts at this moment shares until it runs its program, so closing the file alone would not give it back.
+fn dies(mut copying: ForkedOutputs) {
+    for folder in &mut copying.folders {
+        if let Some(held) = folder.held.take() {
+            held.unlock().unwrap();
+        }
+    }
+}
+
 /// What a process that died during a copy left: the folders with their notes, held by nobody.
 fn crashed(base: &Path, results: Option<&Path>, id: &str, new_id: &str, store: Option<&Path>) {
     let mut forked =
         ForkedOutputs::in_base(base, [None, results], id, new_id, store, Box::new(LINK)).unwrap();
     let named = named(&forked, &all_of(base, id));
     forked.take(&named).unwrap();
-    for folder in &mut forked.folders {
-        folder.held = None;
-    }
+    dies(forked);
 }
 
 #[test]
@@ -379,11 +387,7 @@ fn the_results_beside_the_store_are_looked_at_too() {
     .unwrap();
     let named = named(&forked, "/s.db.mcp/a/mcp-x.out");
     forked.take(&named).unwrap();
-    forked
-        .folders
-        .iter_mut()
-        .for_each(|folder| folder.held = None);
-    std::mem::forget(forked);
+    dies(forked);
     assert!(results.join("b/mcp-x.out").exists());
     sweep_in(&[&results], &store, |_| Some(false));
     assert!(!results.join("b").exists());

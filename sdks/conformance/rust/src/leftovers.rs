@@ -6,6 +6,8 @@
 
 use crate::host::{self, tool_handler, AgentHandlers, HostTool, ToolHandler};
 use ish_harness::errors::Error;
+use ish_harness::types::ModelResponse;
+use ish_harness::{Agent, AsyncSubagent, AsyncTool, Subagent, Tool};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, VecDeque};
@@ -568,10 +570,9 @@ pub fn agent_policy_forms() -> Value {
     })
 }
 
-/// `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a
-/// blocking and in an asynchronous call. One completion protocol in Rust for every kind: a pending
-/// answer in a blocking call is rejected and ends the call with
-/// async_handler_in_sync_call; otherwise the run completes.
+/// `host_handler_forms`: every kind of host function, plain and asynchronous, in `run` and in
+/// `run_async`: one run of an agent that calls it per cell. "done" only when the run answered and
+/// that function ran. `on_lifecycle` and `policy_handler` take a plain function only.
 pub fn host_handler_forms() -> Value {
     let kinds = [
         "tool",
@@ -582,18 +583,161 @@ pub fn host_handler_forms() -> Value {
         "policy",
         "persistence",
     ];
-    let completed = async_tool_run(false)["data"]["content"].clone();
-    let rejected = async_tool_run(true)["code"].clone();
     let mut out = json!({"kinds": kinds});
     for kind in kinds {
-        out[kind] = json!({
-            "sync_in_blocking": completed,
-            "sync_in_async": completed,
-            "async_in_async": completed,
-            "async_in_blocking": rejected,
-        });
+        for (asynchronous, blocking) in [(false, true), (false, false), (true, false), (true, true)]
+        {
+            let cell = format!(
+                "{}_in_{}",
+                if asynchronous { "async" } else { "sync" },
+                if blocking { "blocking" } else { "async" },
+            );
+            out[kind][cell] = if asynchronous && matches!(kind, "lifecycle" | "policy") {
+                json!("no_such_form")
+            } else {
+                json!(handler_form(kind, asynchronous, blocking))
+            };
+        }
     }
     out
+}
+
+/// The host function of one cell: counts its run and answers `answer`.
+fn form_tool(
+    ran: &Arc<std::sync::atomic::AtomicUsize>,
+    name: &str,
+    asynchronous: bool,
+    answer: Value,
+) -> Tool {
+    let ran = ran.clone();
+    let run = move || {
+        ran.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok::<_, Error>(answer.clone())
+    };
+    if asynchronous {
+        AsyncTool::new(name, "Echo", "value: string", move |_args, _cancel| {
+            let run = run.clone();
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                run()
+            }
+        })
+    } else {
+        Tool::new(name, "Echo", "value: string", move |_args, _cancel| run())
+    }
+}
+
+fn handler_form(kind: &str, asynchronous: bool, blocking: bool) -> String {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let ran = Arc::new(AtomicUsize::new(0));
+    let name = match kind {
+        "tool" | "policy" => Some("echo"),
+        "workflow" => Some("flow"),
+        "subagent" => Some("task"),
+        _ => None,
+    };
+    let arguments = if kind == "subagent" {
+        json!({"subagent_name": "helper", "prompt": "x"})
+    } else {
+        json!({"value": "x"})
+    };
+    let calls = Arc::new(AtomicUsize::new(0));
+    let model = move || -> Result<ModelResponse, Error> {
+        let first = calls.fetch_add(1, Ordering::SeqCst) == 0;
+        let answer = match name {
+            Some(name) if first => tool_call(name, arguments.clone()),
+            _ => json!({"content": "ok"}),
+        };
+        Ok(serde_json::from_value(answer).expect("a model response"))
+    };
+    let mut agent = Agent::new().model("openai:x");
+    let counted = ran.clone();
+    agent = match (kind, asynchronous) {
+        ("model", true) => agent.async_model_handler(move |_request, _chunks| {
+            let (model, counted) = (model.clone(), counted.clone());
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                counted.fetch_add(1, Ordering::SeqCst);
+                model()
+            }
+        }),
+        ("model", false) => agent.model_handler(move |_request, _chunks| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            model()
+        }),
+        _ => agent.model_handler(move |_request, _chunks| model()),
+    };
+    agent = match kind {
+        "tool" => agent.tools([form_tool(&ran, "echo", asynchronous, json!("v"))]),
+        "workflow" => agent.workflows([form_tool(&ran, "flow", asynchronous, json!("v"))]),
+        "subagent" => {
+            let ran = ran.clone();
+            let run = move || {
+                ran.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, Error>(json!("v"))
+            };
+            agent.subagents([if asynchronous {
+                AsyncSubagent::new("helper", "Help", move |_args, _cancel| {
+                    let run = run.clone();
+                    async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        run()
+                    }
+                })
+            } else {
+                Subagent::new("helper", "Help", move |_args, _cancel| run())
+            }])
+        }
+        "lifecycle" => {
+            let ran = ran.clone();
+            agent.on_lifecycle(move |_request| {
+                ran.fetch_add(1, Ordering::SeqCst);
+                Ok::<_, Error>(Value::Null)
+            })
+        }
+        "policy" => {
+            let ran = ran.clone();
+            agent
+                .tools([Tool::new(
+                    "echo",
+                    "Echo",
+                    "value: string",
+                    |_args, _cancel| Ok::<_, Error>(json!("v")),
+                )])
+                .sanitize_literal_arguments(true)
+                .policy_handler(move |_request| {
+                    ran.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, Error>(json!(true))
+                })
+        }
+        "persistence" => {
+            let hook = form_tool(&ran, "start_trace", asynchronous, Value::Null);
+            agent.persistence_hooks(hook.function().map(|run| ("start_trace", run.clone())))
+        }
+        _ => agent,
+    };
+    let outcome = if blocking {
+        agent.run("go")
+    } else {
+        tokio::runtime::Runtime::new()
+            .expect("a Tokio runtime")
+            .block_on(agent.run_async("go"))
+    };
+    match outcome {
+        Err(error) => error
+            .code()
+            .map_or_else(|| error.to_string(), str::to_string),
+        Ok(response) => {
+            let content = serde_json::to_value(&response).expect("a response")["content"].clone();
+            if content != "ok" {
+                format!("content {content}")
+            } else if ran.load(Ordering::SeqCst) == 0 {
+                "handler_not_run".to_string()
+            } else {
+                "done".to_string()
+            }
+        }
+    }
 }
 
 /// What the C-ABI host of [`refused_handler_notice`] saw: the refused request, the notices for it and the end of the call.

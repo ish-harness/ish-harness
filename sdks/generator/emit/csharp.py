@@ -356,6 +356,9 @@ class Emitter(ClassesMixin, AgentMixin):
                 finish = f"    private static async Task<string> Finish(Task<{ret}> task) => Codec.Encode(await task.ConfigureAwait(false));\n"
                 done = "Task.FromResult(Codec.Encode(task.Result))"
             task_ty = "Task" if ret is None else f"Task<{ret}>"
+            answering = "" if ret != "JsonElement" else (
+                f"    /// <summary>A handler from a function whose type allows any value: a task it answers with is asynchronous work.</summary>\n    internal static {n} Answering(Func<{types}, object?> run) =>\n"
+                + "        new(" + blocking.replace("Task.FromResult(run(" + args + "))", f"Codec.Answer(run({args}), cancel)") + ", false);\n\n")
             work = (f"    internal Task<string> Work({decl})\n    {{\n        {task_ty} task;\n        try\n        {{\n            task = _run({args});\n"
                     f"            return task.IsCompletedSuccessfully ? {done} : Finish(task);\n        }}\n        catch (Exception error)\n        {{\n            return Task.FromException<string>(error);\n        }}\n    }}\n")
             # how a request's arguments become the handler's parameters
@@ -371,6 +374,7 @@ class Emitter(ClassesMixin, AgentMixin):
                 route = f"(name, args, cancel, id) => new Pending(handler._isAsync, () => handler.Work(Codec.Decode<{self.cs_wire(h['params'][0]['type'])}>(args), cancel))"
             out.append(doc(h["doc"]) + f"internal sealed class {n}\n{{\n    private readonly {run_ty} _run;\n    internal readonly bool _isAsync;\n\n    private {n}({run_ty} run, bool isAsync)\n    {{\n        _run = run;\n        _isAsync = isAsync;\n    }}\n\n"
                        f"    /// <summary>A handler that runs to completion on the calling worker.</summary>\n    internal static {n} Blocking({fn_ty} run) =>\n        new({blocking}, false);\n\n"
+                       f"{answering}"
                        f"    /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>\n    internal static {n} Asynchronous({async_ty} run) => new(run, true);\n\n"
                        f"{work}\n{finish}\n"
                        f"    internal Route AsRoute()\n    {{\n        var handler = this;\n        return {route};\n    }}\n")

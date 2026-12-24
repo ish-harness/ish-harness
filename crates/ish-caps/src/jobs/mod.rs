@@ -642,8 +642,15 @@ const LOST_SUPERVISOR_MARGIN: Duration = Duration::from_secs(10);
 /// How long one wait for a call without a timeout lasts before its supervisor is asked whether it still answers.
 const UNTIMED_WAIT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
 
-/// One call snapshot for `end_all`: (call key, supervisor, (pid, start) pairs, ids of its running jobs).
-type EndAllCall = (String, Option<client::Server>, Vec<(u32, u64)>, Vec<String>);
+/// One call snapshot for `end_all`: (call key, supervisor, (pid, start) pairs, ids of its running jobs, what ends all
+/// of it).
+type EndAllCall = (
+    String,
+    Option<client::Server>,
+    Vec<(u32, u64)>,
+    Vec<String>,
+    WholeCall,
+);
 
 enum Backend {
     Supervisor {
@@ -697,6 +704,21 @@ struct CallRec {
     stop_bound: Duration,
     /// Masks the call's files once its last job has ended; taken then. None for a call of no session.
     masker: Option<OutputMasker>,
+    /// The call's Job Object. Its name is gone with its last handle, so ish holds one of its own.
+    #[cfg(windows)]
+    job: WholeCall,
+}
+
+/// What ends all of a call without its supervisor: its Job Object on Windows, nothing elsewhere.
+type WholeCall = Option<Arc<lost::Shell>>;
+
+impl CallRec {
+    fn whole(&self) -> WholeCall {
+        #[cfg(windows)]
+        return self.job.clone();
+        #[cfg(not(windows))]
+        None
+    }
 }
 
 impl CallRec {
@@ -1072,6 +1094,8 @@ impl JobController {
             abandoned: false,
             stop_bound: stop_bound(&req),
             masker: req.masker(),
+            #[cfg(windows)]
+            job: lost::job(&server).map(Arc::new),
         });
         if abandoned {
             let _ = send_stop(&server, Stop::Cancel);
@@ -1198,6 +1222,8 @@ impl JobController {
             abandoned: false,
             stop_bound: stop_bound(&req),
             masker: req.masker(),
+            #[cfg(windows)]
+            job: None,
         });
         if abandoned {
             cancel.store(1, Ordering::SeqCst);
@@ -1685,13 +1711,15 @@ impl JobController {
                 Some(server) => {
                     match reply {
                         Some(Ok(reply)) => Some(self.parse_reply(&key, &reply)),
-                        // A timeout on an established connection to a supervisor that is still there (busy):
-                        // nothing is known, nothing changes. A supervisor that cannot be reached (the connection
-                        // failed) or is gone leaves the recorded identities.
+                        // A supervisor that is there and did not answer (busy, its queue of connections full, a
+                        // connection that broke): nothing is known, nothing changes. Only one that is not there
+                        // leaves the recorded identities.
                         Some(Err(e))
-                            if client::timed_out(&e)
-                                && server.start != 0
-                                && procid::start_time(server.pid) == Some(server.start) =>
+                            if e.kind() != std::io::ErrorKind::NotFound
+                                && match server.start {
+                                    0 => client::timed_out(&e),
+                                    start => lost::running(server.pid, start),
+                                } =>
                         {
                             continue
                         }
@@ -1842,7 +1870,7 @@ impl JobController {
     /// warning instead).
     pub async fn end_job(&self, job_id: &str) -> Result<JobInfo, JobError> {
         self.refresh().await;
-        let (key, ep, ident, taken) = {
+        let (key, ep, ident, taken, whole) = {
             let calls = self.inner.calls.lock();
             let Some(rec) = calls
                 .values()
@@ -1859,6 +1887,11 @@ impl JobController {
                 rec.backend.server(),
                 job.procs.clone(),
                 job.clone(),
+                // Another job of the call goes on.
+                rec.whole().filter(|_| {
+                    let running = rec.jobs.iter().filter(|j| j.state != JobState::Exited);
+                    !rec.pending && running.count() == 1
+                }),
             )
         };
         let n = job_id.rsplit('-').next().unwrap_or("0").to_string();
@@ -1888,13 +1921,13 @@ impl JobController {
                     }
                     Err(_) => {
                         // Supervisor gone, unreachable or not answering: fall through to identity control.
-                        pids_left = kill_identity(ident).await;
+                        pids_left = kill_identity(ident, whole).await;
                         by_identity = true;
                     }
                 }
             }
             None => {
-                pids_left = kill_identity(ident).await;
+                pids_left = kill_identity(ident, whole).await;
                 by_identity = true;
             }
         }
@@ -2038,6 +2071,7 @@ impl JobController {
                         c.backend.server(),
                         running.clone().flat_map(|j| j.procs.clone()).collect(),
                         running.map(|j| j.id.clone()).collect(),
+                        c.whole(),
                     )
                 })
                 .collect()
@@ -2048,10 +2082,10 @@ impl JobController {
             client::request(server, "ENDALL", Some(Duration::from_secs(15)))
         })
         .await;
-        for ((key, _, procs, ids), reply) in calls.into_iter().zip(replies) {
+        for ((key, _, procs, ids, whole), reply) in calls.into_iter().zip(replies) {
             let left = match reply {
                 Some(Ok(lines)) => warn_pids(&lines),
-                _ => kill_identity(procs).await,
+                _ => kill_identity(procs, whole).await,
             };
             if !left.is_empty() {
                 all_left.extend(left.iter().copied());
@@ -2169,7 +2203,8 @@ impl JobController {
                 pid: p.supervisor_pid,
                 start: p.supervisor_start,
             };
-            let alive = tokio::task::spawn_blocking(move || client::answers(&server))
+            let asked = server.clone();
+            let alive = tokio::task::spawn_blocking(move || client::answers(&asked))
                 .await
                 .unwrap_or(false);
             let mut rec = CallRec {
@@ -2189,8 +2224,14 @@ impl JobController {
                 abandoned: false,
                 stop_bound: Duration::ZERO,
                 masker: output_masker(p.owner.as_deref(), None),
+                #[cfg(windows)]
+                job: None,
             };
             if alive {
+                #[cfg(windows)]
+                {
+                    rec.job = lost::job(&server).map(Arc::new);
+                }
                 rec.backend = Backend::Supervisor {
                     endpoint: p.endpoint.clone(),
                     pid: p.supervisor_pid,
@@ -2448,9 +2489,17 @@ fn is_new_child(procs: &[(u32, u64)], m: &procid::ProcInfo) -> bool {
 }
 
 /// Each recorded process is signalled only if its start time still matches (SIGKILL / TerminateProcess), with
-/// (Unix) the descendants it has now. Returns every targeted process that may still run after 2 s.
-async fn kill_identity(procs: Vec<(u32, u64)>) -> Vec<u32> {
-    kill_identity_with(procs, |_p, _s| {
+/// (Unix) the descendants it has now, or (Windows) all of the call by `whole`, which holds what was started since.
+/// Returns every targeted process that may still run after 2 s.
+async fn kill_identity(procs: Vec<(u32, u64)>, whole: WholeCall) -> Vec<u32> {
+    #[cfg(windows)]
+    let left = match whole {
+        Some(job) => tokio::task::spawn_blocking(move || lost::end_members(&job)).await,
+        None => Ok(Vec::new()),
+    };
+    #[cfg(not(windows))]
+    let _ = whole;
+    let mut ended = kill_identity_with(procs, |_p, _s| {
         #[cfg(unix)]
         {
             procid::signal_if_same(_p, _s, libc::SIGSTOP);
@@ -2459,7 +2508,12 @@ async fn kill_identity(procs: Vec<(u32, u64)>) -> Vec<u32> {
         #[cfg(windows)]
         procid::terminate_if_same(_p, _s);
     })
-    .await
+    .await;
+    #[cfg(windows)]
+    ended.extend(left.unwrap_or_default());
+    ended.sort_unstable();
+    ended.dedup();
+    ended
 }
 
 /// [`kill_identity`] with `end` ending each targeted process. The look at the process table and the wait for the
@@ -2744,7 +2798,7 @@ mod reuse_tests {
             assert!(std::time::Instant::now() < end, "the child started");
             std::thread::sleep(Duration::from_millis(10));
         };
-        let left = kill_identity(vec![(pid, start - 1)]).await;
+        let left = kill_identity(vec![(pid, start - 1)], None).await;
         let child_alive = procid::start_time(child.pid) == Some(child.start);
         let parent_alive = parent.try_wait().unwrap().is_none();
         unsafe { libc::kill(child.pid as i32, libc::SIGKILL) };
@@ -3072,6 +3126,8 @@ mod controller_tests {
             abandoned: false,
             stop_bound: Duration::ZERO,
             masker: None,
+            #[cfg(windows)]
+            job: None,
         }
     }
 
@@ -3095,6 +3151,32 @@ mod controller_tests {
             };
             assert_eq!(settled, !waits, "{owner:?}");
         }
+    }
+
+    /// A supervisor that runs and breaks off a request ended nothing: its job keeps its state. One that is not there
+    /// leaves the job to its recorded processes, which are gone.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_a_supervisor_that_is_not_there_ends_the_record_of_a_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = dir.path().join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&endpoint).unwrap();
+        std::thread::spawn(move || listener.incoming().for_each(drop));
+        let pid = std::process::id();
+        let start = procid::start_time(pid).unwrap();
+        let controller = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let mut rec = call("broken", job("broken", 1, vec![(pid, start + 1)]));
+        rec.backend = Backend::Supervisor {
+            endpoint: endpoint.to_string_lossy().into_owned(),
+            pid,
+            start,
+        };
+        controller.inner.calls.lock().insert("broken".into(), rec);
+        controller.refresh_now().await;
+        assert_eq!(controller.snapshot()[0].state, JobState::Running);
+        std::fs::remove_file(&endpoint).unwrap();
+        controller.refresh_now().await;
+        assert_eq!(controller.snapshot()[0].state, JobState::Exited);
     }
 
     /// A recorded pid that now belongs to another process is not read: the job does not take its command.

@@ -57,6 +57,12 @@ impl Calls {
                 let loaded = self.agent.load_session(text("session_id"))?;
                 return self.opened(loaded);
             }
+            "fork" => {
+                let (source, _events) = self.session.take().expect("a session was opened");
+                let copy = self.opened(source.fork()?)?;
+                source.close()?;
+                return Ok(copy);
+            }
             "turn_event" => {
                 return host::to_json(self.turn.as_ref().expect("a turn was started").next()?)
             }

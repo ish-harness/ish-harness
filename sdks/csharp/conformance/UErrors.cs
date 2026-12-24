@@ -317,6 +317,54 @@ internal static class UErrors
         return result;
     }
 
+    /// <summary>`queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts.</summary>
+    public static JsonNode QueuedToolAfterCancel()
+    {
+        var started = new JsonArray();
+        var token = new Cancellation();
+        static JsonNode Write(string path) => Js.Obj(("id", "call_" + path), ("name", "write"), ("arguments", Js.Obj(("path", path))));
+        // Declared parallel, so Rust asks for both calls at once.
+        var request = Js.Obj(("user_prompt", "go"), ("tools", Js.Arr(Js.Obj(("name", "write"), ("description", "Write a file."), ("parallel_safe", true),
+            ("parameters", Js.Obj(("type", "object"), ("properties", Js.Obj(("path", Js.Obj(("type", "string")))))))))));
+        var envelope = Run(new Probe([Js.Obj(("tool_calls", Js.Arr(Write("a"), Write("b")))), Js.Obj(("content", "done"))], (arguments, _) =>
+        {
+            lock (started) started.Add(Js.Str(Js.At(arguments, "path")));
+            Thread.Sleep(300); // the second call is asked for meanwhile
+            token.Cancel();
+            return "written";
+        }), request, token);
+        return Js.Obj(("started", started.Count), ("stop_reason", Js.Get(envelope, "data", "stop_reason")), ("tool_calls_count", Js.Get(envelope, "data", "tool_calls_count")));
+    }
+
+    /// <summary>`tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
+    /// `handler_timeout`, the model of the other one reads the error and goes on.</summary>
+    public static JsonNode ToolTimeoutCode()
+    {
+        static JsonNode Outcome(string toolErrors)
+        {
+            var script = new Queue<JsonNode?>(ToolCallScript("slow"));
+            var routes = new Dictionary<string, Route>
+            {
+                ["__ish_model"] = Host.ModelHandlerOf(_ => script.Dequeue()).AsRoute(),
+                ["slow"] = ToolHandler.Blocking((_, _, _) =>
+                {
+                    Thread.Sleep(3000);
+                    return Js.El(JsonValue.Create("late"));
+                }).AsRoute(),
+            };
+            var request = Js.Obj(("user_prompt", "go"), ("tool_errors", toolErrors), ("tools", Js.Arr(Js.Obj(("name", "slow"), ("description", "probe tool"),
+                ("schema", Js.Obj(("type", "object"), ("properties", Js.Obj(("value", Js.Obj(("type", "string")))))))))));
+            var envelope = Host.Envelope(() =>
+            {
+                var session = new Session(routes, null, false) { CallbackTimeoutMs = 2000 };
+                return Js.FromEl(Runtime.OpenEnvelope(Runtime.RunEntry("ish_ffi_agent_run_completion_v2", request.ToJsonString(), session, null, 4), session));
+            });
+            var code = EnvelopeCode(envelope);
+            return Js.Obj(("code", code), ("error_type", code is null ? null : ErrorType(code)), ("content", Js.Get(envelope, "data", "content")));
+        }
+        return Js.Obj(("raise", Outcome("raise")), ("report", Outcome("report")));
+    }
+
     /// <summary>`cancel_code`: a host tool blocks until its own cancellation fires; the caller cancels mid-run.</summary>
     public static JsonNode? CancelCode()
     {

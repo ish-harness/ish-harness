@@ -16480,6 +16480,38 @@
       "kind": "host_handler_forms",
       "level": "sdk",
       "temperature": null,
+      "no_form": {
+        "rust": {
+          "host_handler_forms_results/lifecycle/async_in_async": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
+          "host_handler_forms_results/policy/async_in_async": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
+          "host_handler_forms_results/policy/async_in_blocking": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function"
+        },
+        "go": {
+          "host_handler_forms_results/lifecycle/async_in_async": "Go declares no asynchronous lifecycle handler: OnLifecycle has no IsAsync twin",
+          "host_handler_forms_results/policy/async_in_async": "Go declares no asynchronous policy handler: PolicyHandler has no IsAsync twin",
+          "host_handler_forms_results/persistence/async_in_async": "Go declares no asynchronous persistence handler: PersistenceHooks has no IsAsync twin",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "Go declares no asynchronous lifecycle handler: OnLifecycle has no IsAsync twin",
+          "host_handler_forms_results/policy/async_in_blocking": "Go declares no asynchronous policy handler: PolicyHandler has no IsAsync twin",
+          "host_handler_forms_results/persistence/async_in_blocking": "Go declares no asynchronous persistence handler: PersistenceHooks has no IsAsync twin"
+        },
+        "csharp": {
+          "host_handler_forms_results/lifecycle/async_in_async": "C# declares no asynchronous lifecycle handler: OnLifecycle is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_async": "C# declares no asynchronous policy handler: PolicyHandler is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_async": "C# declares no asynchronous persistence handler: PersistenceHooks is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "C# declares no asynchronous lifecycle handler: OnLifecycle is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_blocking": "C# declares no asynchronous policy handler: PolicyHandler is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_blocking": "C# declares no asynchronous persistence handler: PersistenceHooks is a function typed to return object; what a returned Task does there is decided on another branch"
+        },
+        "java": {
+          "host_handler_forms_results/lifecycle/async_in_async": "Java declares no asynchronous lifecycle handler: withOnLifecycle is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_async": "Java declares no asynchronous policy handler: withPolicyHandler is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_async": "Java declares no asynchronous persistence handler: withPersistenceHooks is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "Java declares no asynchronous lifecycle handler: withOnLifecycle is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_blocking": "Java declares no asynchronous policy handler: withPolicyHandler is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_blocking": "Java declares no asynchronous persistence handler: withPersistenceHooks is a function typed to return object; what a returned CompletableFuture does there is decided on another branch"
+        }
+      },
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -23269,7 +23301,7 @@
       "kind": "agent_run_forms",
       "level": "sdk",
       "temperature": null,
-      "description": "A run option that is false, 0, an empty text of an optional member, an empty list or an empty object replaces what the agent has: Rust lays the run's members over the agent's by presence (agent.request.layer), so every SDK sends the option although it is the zero value of its type. The agent.run request built from the typed options equals, byte for byte, the one that holds the same members written out.",
+      "description": "A run option that is false, 0, an empty text of an optional member, an empty list or an empty object replaces what the agent has: Rust lays the run's members over the agent's by presence (agent.request.layer), so every SDK sends the option although it is the zero value of its type. The agent.run request built from the typed options equals, byte for byte, the one that holds the same members written out. The agent's own run, without the options, asks the model twice: its finish gate is on.",
       "agent_definition": {
         "name": "assistant",
         "instructions": "Answer in one word.",
@@ -23307,7 +23339,7 @@
       "expected": {
         "request_temperature": null,
         "content": "ok",
-        "model_calls": 1,
+        "model_calls": 2,
         "agent_run_forms_results": {
           "requests_equal_bytes": true,
           "content_equal": true,
@@ -24264,6 +24296,72 @@
           "asynchronous": {
             "content": "ok",
             "invoked": true
+          }
+        }
+      }
+    },
+    {
+      "id": "queued_tool_after_cancel_never_starts",
+      "kind": "queued_tool_after_cancel",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A blocking run serves one handler at a time. Its model asks for two calls of a tool that changes something and is declared parallel_safe; the first call cancels the run while the second waits for its turn. The second call never starts, and the run ends as cancelled with the one call that ran, in every SDK.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "queued_tool_after_cancel_results": {
+          "started": 1,
+          "stop_reason": "cancelled",
+          "tool_calls_count": 1
+        }
+      }
+    },
+    {
+      "id": "tool_timeout_keeps_its_code",
+      "kind": "tool_timeout_code",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A host tool misses the deadline of its request (the callback_timeout_ms of the C ABI). With tool_errors 'raise' the run ends with the code handler_timeout, not with the general code of a failed tool; with 'report' the model reads the error and the run goes on.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "tool_timeout_code_results": {
+          "raise": {
+            "code": "handler_timeout",
+            "error_type": "HandlerTimeout",
+            "content": null
+          },
+          "report": {
+            "code": null,
+            "error_type": null,
+            "content": "done"
+          }
+        }
+      }
+    },
+    {
+      "id": "function_that_answers_later",
+      "kind": "function_answers_later",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A plain Tool, not declared asynchronous, whose function returns asynchronous work as its value (a Task in C#, a CompletableFuture in Java, a Future in Go, a promise in TypeScript, a coroutine in Python). A blocking run refuses it with async_handler_in_sync_call; an asynchronous run awaits it and the model reads what the work gave, never the object itself. Rust cannot compile such a function, so its runner uses an AsyncTool.",
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "function_answers_later_results": {
+          "blocking": {
+            "code": "async_handler_in_sync_call",
+            "error_type": "AsyncHandlerInSyncCall"
+          },
+          "asynchronous": {
+            "content": "ok",
+            "model_saw_result": true
           }
         }
       }
@@ -33456,7 +33554,8 @@
               "context_handle": "$ref:context.handle"
             },
             "options": {
-              "commands": true
+              "commands": true,
+              "sandbox": "off"
             }
           },
           "record": false
@@ -34561,7 +34660,7 @@
             "event.data.command": "plan"
           },
           "plan_result": {
-            "content": "No plan yet.",
+            "content": "Mode: plan. The agent reads and plans; it changes nothing in this mode.\n\nNo plan yet.",
             "stop_reason": "end_turn"
           },
           "show_context_start": {
@@ -34579,7 +34678,7 @@
             "event.data.command": "status"
           },
           "status_result": {
-            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 0\nBackground jobs: 0",
+            "content": "Mode: plan\nModel: gpt-4.1\nSandbox: off\nMessages: 0\nBackground jobs: 0\nWaiting messages: 0\nCost: $0.0000",
             "stop_reason": "end_turn"
           },
           "show_skills_start": {
@@ -34623,7 +34722,7 @@
             "event.data.command": "status"
           },
           "status_after_a_load_result": {
-            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 4\nBackground jobs: 0",
+            "content": "Mode: plan\nModel: gpt-4.1\nSandbox: off\nMessages: 4\nBackground jobs: 0\nWaiting messages: 0\nCost: not known",
             "stop_reason": "end_turn"
           },
           "sandbox": {
@@ -38425,7 +38524,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "One command of sandbox.execute or sandbox.process.execute with network false has no network in a sandbox whose commands have it, and one with kernel_isolation false runs unconfined in a sandbox that confines its commands; a command that gives neither has what the sandbox has. The false is the zero value of its type, so what the command could do shows that it reached Rust. The command connects to the mock model server of the case. Windows has no kernel isolation: the calls are made there, and the command answers the same each time.",
+      "description": "One command of sandbox.execute or sandbox.process.execute with network false has no network in a sandbox whose commands have it, and one with kernel_isolation false runs unconfined in a sandbox that confines its commands; a command that gives neither has what the sandbox has. The false is the zero value of its type, so what the command could do shows that it reached Rust. The command connects to a local port: with a network the system answers, also when it says that nobody listens there; without one it does not let the command try. (Its environment is not the caller's, so it cannot be told the mock server's port.) Windows has no kernel isolation: the calls are made there, and the command answers the same each time.",
       "operation_sequence": [
         {
           "key": "open",
@@ -38462,7 +38561,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38478,7 +38577,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "network": false
           },
           "payload_on": {
@@ -38495,7 +38594,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38511,7 +38610,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "kernel_isolation": false
           },
           "payload_on": {
@@ -38528,7 +38627,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38544,7 +38643,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "network": false
           },
           "payload_on": {
@@ -38561,7 +38660,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38577,7 +38676,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "kernel_isolation": false
           },
           "payload_on": {
@@ -38594,10 +38693,10 @@
         "windows": {
           "operation_sequence_results/execute_with_network_off/output": "reached\n[exit_code: 0]",
           "operation_sequence_results/execute_as_the_closed_sandbox/output": "reached\n[exit_code: 0]",
-          "operation_sequence_results/process_as_the_open_sandbox/stdout": "reached\r\n",
-          "operation_sequence_results/process_with_network_off/stdout": "reached\r\n",
-          "operation_sequence_results/process_as_the_closed_sandbox/stdout": "reached\r\n",
-          "operation_sequence_results/process_with_isolation_off/stdout": "reached\r\n"
+          "operation_sequence_results/process_as_the_open_sandbox/stdout": "reached",
+          "operation_sequence_results/process_with_network_off/stdout": "reached",
+          "operation_sequence_results/process_as_the_closed_sandbox/stdout": "reached",
+          "operation_sequence_results/process_with_isolation_off/stdout": "reached"
         }
       },
       "expected": {
@@ -38609,25 +38708,25 @@
             "output": "reached\n[exit_code: 0]"
           },
           "execute_with_network_off": {
-            "output": "refused\n[exit_code: 0]"
+            "output": "blocked\n[exit_code: 0]"
           },
           "execute_as_the_closed_sandbox": {
-            "output": "refused\n[exit_code: 0]"
+            "output": "blocked\n[exit_code: 0]"
           },
           "execute_with_isolation_off": {
             "output": "reached\n[exit_code: 0]"
           },
           "process_as_the_open_sandbox": {
-            "stdout": "reached\n"
+            "stdout": "reached"
           },
           "process_with_network_off": {
-            "stdout": "refused\n"
+            "stdout": "blocked"
           },
           "process_as_the_closed_sandbox": {
-            "stdout": "refused\n"
+            "stdout": "blocked"
           },
           "process_with_isolation_off": {
-            "stdout": "reached\n"
+            "stdout": "reached"
           }
         }
       }
@@ -54742,12 +54841,7 @@
           ],
           "shows": [
             "session_forked"
-          ],
-          "entries": [
-            "http",
-            "acp"
-          ],
-          "why": "AgentSession.fork fails for a session of an SDK agent (invalid_argument: invalid agent host handle); add sdk here once ish-core's fork is fixed."
+          ]
         },
         {
           "row": "tool_update",
@@ -55888,6 +55982,13 @@
                       "category": "thought_level"
                     },
                     {
+                      "key": "planner",
+                      "name": "Planner",
+                      "description": "The agent keeps a task list",
+                      "value_type": "bool",
+                      "value": true
+                    },
+                    {
                       "key": "sandbox",
                       "name": "Sandbox",
                       "description": "workspace: commands write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
@@ -56584,8 +56685,9 @@
                     },
                     {
                       "name": "plan",
-                      "description": "Show the current plan",
-                      "kind": "builtin"
+                      "description": "Plan before anything is changed: enter plan mode and show the plan",
+                      "kind": "builtin",
+                      "input_hint": "task"
                     },
                     {
                       "name": "context",
@@ -56594,7 +56696,7 @@
                     },
                     {
                       "name": "status",
-                      "description": "Show the workspace, mode, model and size of the conversation",
+                      "description": "Show the workspace, mode, model, sandbox, trust, jobs, queue and cost",
                       "kind": "builtin"
                     },
                     {
@@ -57690,6 +57792,13 @@
                       "category": "thought_level"
                     },
                     {
+                      "key": "planner",
+                      "name": "Planner",
+                      "description": "The agent keeps a task list",
+                      "value_type": "bool",
+                      "value": true
+                    },
+                    {
                       "key": "sandbox",
                       "name": "Sandbox",
                       "description": "workspace: commands write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
@@ -58103,6 +58212,37 @@
             "tool_start",
             "tool_end",
             "token"
+          ]
+        },
+        {
+          "row": "a_fork_calls_the_functions_of_its_source",
+          "steps": [
+            [
+              "fork"
+            ],
+            [
+              "until",
+              "session_forked"
+            ],
+            [
+              "prompt",
+              "look up A1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_forked",
+            "tool_end"
           ]
         },
         {
@@ -58944,6 +59084,56 @@
                 {
                   "text": "done",
                   "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 2,
+            "calls": [
+              "lookup_order A1"
+            ],
+            "offered": [
+              "lookup_order",
+              "check_stock",
+              "ship_order",
+              "break_order",
+              "hold_order",
+              "hold_stock",
+              "list_orders",
+              "keep_order"
+            ]
+          },
+          "a_fork_calls_the_functions_of_its_source": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "session_forked",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_forked",
+                {
+                  "from_session_id": "<source>"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_lookup",
+                  "name": "lookup_order",
+                  "status": "completed",
+                  "kind": "other",
+                  "locations": [],
+                  "result": "lookup_order handled A1"
                 }
               ]
             ],

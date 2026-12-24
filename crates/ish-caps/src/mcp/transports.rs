@@ -24,9 +24,11 @@ pub(crate) const MCP_MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// error it reports carries the server's last words.
 const STDERR_SETTLE: Duration = Duration::from_millis(500);
 
-/// Most replies to the server's own requests (`ping` and the like) being written at once; further
-/// requests while that many are in flight go unanswered.
+/// Most replies to the server's own requests (`ping` and the like) being written at once; a further
+/// request meanwhile is refused with an error.
 const MAX_SERVER_REQUEST_REPLIES: usize = 4;
+/// Most of those errors being written at once: a server that only sends and never reads gets no more.
+const MAX_SERVER_REQUEST_REFUSALS: usize = 64;
 
 /// The reason a request fails when the client itself was closed.
 pub(crate) const CLIENT_CLOSED: &str = "MCP client is closed";
@@ -480,7 +482,7 @@ async fn read_server_output(
                     // The server may wait for the answer to its request before it goes on.
                     Begins::NotReply(Some(id)) => answer_server(
                         &shared,
-                        &json!({"jsonrpc": "2.0", "id": id, "error": {
+                        json!({"jsonrpc": "2.0", "id": id, "error": {
                             "code": -32600,
                             "message": "the request is longer than the client reads",
                         }}),
@@ -542,14 +544,18 @@ async fn read_server_output(
 }
 
 /// Answers a request of the server's own, beside the reading of what it sends next.
-fn answer_server(shared: &Arc<StdioShared>, reply: &Value, timeout: Duration) {
-    let Ok(mut bytes) = serde_json::to_vec(reply) else {
-        return;
-    };
-    bytes.push(b'\n');
+fn answer_server(shared: &Arc<StdioShared>, mut reply: Value, timeout: Duration) {
     let Ok(slot) = shared.reply_slots.clone().try_acquire_owned() else {
         return;
     };
+    if shared.reply_slots.available_permits() < MAX_SERVER_REQUEST_REFUSALS {
+        let error = json!({"code": -32000, "message": "Too many requests at once"});
+        reply = json!({"jsonrpc": "2.0", "id": reply["id"], "error": error});
+    }
+    let Ok(mut bytes) = serde_json::to_vec(&reply) else {
+        return;
+    };
+    bytes.push(b'\n');
     let shared = shared.clone();
     tokio::spawn(async move {
         let _ = shared
@@ -565,7 +571,7 @@ fn route_server_message(shared: &Arc<StdioShared>, message: Value, timeout: Dura
         let Some(reply) = server_request_reply(&message) else {
             return;
         };
-        answer_server(shared, &reply, timeout);
+        answer_server(shared, reply, timeout);
         return;
     }
     let Some(id) = message.get("id").and_then(Value::as_u64) else {
@@ -1050,7 +1056,9 @@ impl NativeMcpClient {
             pending: PendingRequests::default(),
             stderr: StderrTail::drain(stderr),
             closing: tokio::sync::watch::Sender::new(false),
-            reply_slots: Arc::new(tokio::sync::Semaphore::new(MAX_SERVER_REQUEST_REPLIES)),
+            reply_slots: Arc::new(tokio::sync::Semaphore::new(
+                MAX_SERVER_REQUEST_REPLIES + MAX_SERVER_REQUEST_REFUSALS,
+            )),
             withheld: withheld.clone(),
         });
         tokio::spawn(read_server_output(stdout, shared.clone(), timeouts.request));

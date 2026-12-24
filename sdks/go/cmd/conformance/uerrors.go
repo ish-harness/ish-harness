@@ -307,6 +307,71 @@ func cancelCode() any {
 	}
 }
 
+// queuedToolAfterCancel: a blocking run is cancelled while the first of two calls that change something runs; the second never starts.
+func queuedToolAfterCancel() any {
+	var mu sync.Mutex
+	started := []any{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := []any{}
+	for _, path := range []string{"a", "b"} {
+		calls = append(calls, map[string]any{"id": "call_" + path, "name": "write", "arguments": map[string]any{"path": path}})
+	}
+	// Declared parallel, so Rust asks for both calls at once.
+	request := map[string]any{"user_prompt": "go", "tools": []any{map[string]any{"name": "write", "description": "Write a file.", "parallel_safe": true,
+		"schema": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}}}}}
+	envelope := a_envelope(newUProbe([]map[string]any{{"tool_calls": calls}, {"content": "done"}}, func(own context.Context, arguments any) (string, error) {
+		mu.Lock()
+		started = append(started, asMap(arguments)["path"])
+		mu.Unlock()
+		time.Sleep(300 * time.Millisecond) // the second call is asked for meanwhile
+		cancel()
+		select {
+		case <-own.Done():
+		case <-time.After(10 * time.Second):
+		}
+		return "written", nil
+	}).runRaw(ctx, request))
+	mu.Lock()
+	defer mu.Unlock()
+	data := asMap(envelope["data"])
+	return map[string]any{"started": len(started), "stop_reason": data["stop_reason"], "tool_calls_count": data["tool_calls_count"]}
+}
+
+// toolTimeoutCode: a tool misses the deadline of its request (callback_timeout_ms): the run that raises tool errors ends with handler_timeout, the
+// model of the other one reads the error and goes on.
+func toolTimeoutCode() any {
+	outcome := func(toolErrors string) any {
+		script := make(chan map[string]any, 2)
+		for _, answer := range toolCallScript("slow") {
+			script <- answer
+		}
+		routes := map[string]core.Route{
+			"__ish_model": func(string, []byte, uint64, *core.Cancellation) core.Work { return core.Done(<-script, nil) },
+			"slow": func(string, []byte, uint64, *core.Cancellation) core.Work {
+				time.Sleep(3000 * time.Millisecond)
+				return core.Done("late", nil)
+			},
+		}
+		request := toolRequest("slow")
+		request["tool_errors"] = toolErrors
+		payload, err := core.Encode(request)
+		if err != nil {
+			return err.Error()
+		}
+		session := core.NewSession(nil, routes, nil, false, nil)
+		session.CallbackTimeoutMs = 2000
+		data, err := core.RunEntry(nil, "ish_ffi_agent_run_completion_v2", payload, session, 4)
+		if err != nil {
+			return map[string]any{"code": errorCode(err), "error_type": errorType(err), "content": nil}
+		}
+		var answer map[string]any
+		_ = json.Unmarshal(data, &answer)
+		return map[string]any{"code": nil, "error_type": nil, "content": answer["content"]}
+	}
+	return map[string]any{"raise": outcome("raise"), "report": outcome("report")}
+}
+
 // hostFailureCodes: one host callback fails and the run ends with the catalogue code Rust decides from the failure: a
 // coded error of a fatal tool code, a code the host reports from its model, a failing lifecycle hook or stream handler,
 // and the failure texts Rust itself classifies (HandlerTimeout:, a missing status lookup).
@@ -615,7 +680,7 @@ func wireContract() any {
 // uErrorResults runs the probe of a u-errors case kind (nil for every other kind).
 func uErrorResults(client *IshClient, kind string, testCase map[string]any) map[string]any {
 	probes := map[string]func() any{
-		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "host_failure_codes": hostFailureCodes,
+		"host_tool_approval": hostToolApproval, "stream_pull": streamPull, "cancel_code": cancelCode, "queued_tool_after_cancel": queuedToolAfterCancel, "tool_timeout_code": toolTimeoutCode, "host_failure_codes": hostFailureCodes,
 		"workflow_pending_raise": workflowPendingRaise, "event_bus_wait": eventBusWait, "json_numbers": func() any { return jsonNumbers(testCase) },
 		"cancellation_wait": func() any { return cancellationWait(testCase) }, "wire_contract": wireContract,
 	}

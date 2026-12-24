@@ -1544,6 +1544,40 @@ async fn cgroup_sticky_pid_makes_cleanup_return_after_the_deadline_with_cleanup_
     let _ = sticky.wait();
 }
 
+/// A shell that could not be placed in the call's cgroup (its files could not be opened) is ended with the rest: a kill
+/// of the cgroup alone would leave it running and say that it was ended.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn cgroup_end_all_ends_what_the_cgroup_does_not_hold() {
+    if !have_shell() || !need_cgroup() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_CGROUP_UNOPENED".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let log = events(&c);
+    let hb = e.dir.path().join("hb");
+    let out = c
+        .run_call(req(&e, "c1", &hb_server(&hb), 20.0))
+        .await
+        .unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    assert!(out.cgroup, "the call has a cgroup");
+    let pid = out.jobs[0].pid;
+    let held = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap();
+    assert!(
+        !held.contains("ish-call-"),
+        "its shell is outside it: {held}"
+    );
+    assert!(growing(&hb).await);
+    c.end_all().await;
+    assert!(stops_growing(&hb).await, "the job runs on");
+    assert!(warned_pids(&log).is_empty(), "{:?}", warned_pids(&log));
+}
+
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn cgroup_unavailable_still_controls_calls_exactly() {
@@ -3163,6 +3197,30 @@ async fn an_identity_end_reports_the_same_signal_in_its_result_and_its_event() {
         Some(ended.signal),
         "the event agrees with the result"
     );
+}
+
+/// The supervisor is gone, and the job starts one more process, which no look has seen: ending the job ends it too.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_end_without_the_supervisor_takes_what_was_started_since_the_last_look() {
+    if !have_shell() {
+        return;
+    }
+    let e = env(false);
+    let c = JobController::new(e.cfg.clone());
+    let (go, late) = (e.dir.path().join("go"), e.dir.path().join("late"));
+    let command = format!(
+        "(while [ ! -e {} ]; do sleep 0.1; done; {} wait) > /dev/null 2>&1 &",
+        bash_path(&go),
+        hb_server(&late)
+    );
+    let out = c.run_call(req(&e, "late1", &command, 20.0)).await.unwrap();
+    let _cleanup = KillOnDrop(call_procs(&out));
+    kill_all(&[c.persisted()[0].supervisor_pid]);
+    std::fs::write(&go, "").unwrap();
+    assert!(growing(&late).await);
+    let ended = c.end_job(&out.jobs[0].id).await;
+    assert!(stops_growing(&late).await, "{ended:?}");
+    ended.unwrap();
 }
 
 // ───────────────────────────── what the supervisor inherits, output, scans ─────────────────────────────

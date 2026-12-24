@@ -195,7 +195,6 @@ class ClassesMixin:
         else:
             lam = f"({lam_params}) => "
         returns = f["returns"]
-        conv = (lambda e: f"Codec.ToElement({e})") if returns and returns["k"] == "json" else (lambda e: e)
         if asynchronous:
             if returns is None:
                 body = f"async ({lam_params}) => await {call}.ConfigureAwait(false)"
@@ -204,10 +203,9 @@ class ClassesMixin:
             else:
                 body = f"async ({lam_params}) => await {call}.ConfigureAwait(false)"
             return f"{cls}.Asynchronous({body})"
-        if returns is None:
-            body = f"({lam_params}) => {call}"
-        else:
-            body = f"({lam_params}) => {conv(call)}"
+        if returns and returns["k"] == "json":
+            return f"{cls}.Answering(({lam_params}) => {call})"
+        body = f"({lam_params}) => {call}"
         return f"{cls}.Blocking({body})"
 
     # ------------------------------------------------------------------ classes

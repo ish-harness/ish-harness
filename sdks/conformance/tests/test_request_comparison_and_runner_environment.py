@@ -4,6 +4,8 @@ environment the conformance runner gives the SDK runners."""
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 
@@ -270,3 +272,25 @@ def test_linked_stores_are_links_to_files_of_their_own(tmp_path):
         assert (folder / "a.db").is_symlink()
         assert (folder / "a.db").resolve() == (folder / "a.db.target").resolve()
     run.link_stores({"id": "no storage"})
+
+
+FORMS = {
+    "id": "forms",
+    "expected": {"forms": {"tool": {"async": "done"}, "policy": {"async": "done"}}},
+    "no_form": {"go": {"forms/policy/async": "Go declares none"}},
+}
+
+
+def test_a_form_an_sdk_does_not_declare_is_expected_as_absent_there_only():
+    assert run.expected_for_sdk(FORMS, "python")["forms"]["policy"]["async"] == "done"
+    assert run.expected_for_sdk(FORMS, "go")["forms"] == {"tool": {"async": "done"}, "policy": {"async": run.NO_SUCH_FORM}}
+    python = run.form_independent({"forms": {"tool": {"async": "done"}, "policy": {"async": "done"}}}, FORMS, "python")
+    go = run.form_independent({"forms": {"tool": {"async": "done"}, "policy": {"async": run.NO_SUCH_FORM}}}, FORMS, "go")
+    assert python == go
+    for wrong, sdk in ((run.NO_SUCH_FORM, "python"), ("done", "go")):
+        assert run.form_independent({"forms": {"tool": {"async": "done"}, "policy": {"async": wrong}}}, FORMS, sdk) != go
+
+
+def test_an_absent_form_needs_its_reason():
+    with pytest.raises(AssertionError, match="gives no reason"):
+        run.expected_for_sdk({**FORMS, "no_form": {"go": {"forms/policy/async": " "}}}, "go")

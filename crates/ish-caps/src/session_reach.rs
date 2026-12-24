@@ -26,7 +26,7 @@ impl Reach {
         if self.folders.is_empty() || sandbox.isolated || sandbox.read_path(path).is_ok() {
             return None;
         }
-        let absolute = sandbox.root_dir.join(path).into_os_string();
+        let absolute = sandbox.working_dir().join(path).into_os_string();
         let absolute = absolute.into_string().ok()?;
         self.folders.iter().find_map(|folder| {
             let mut there = sandbox.clone();
@@ -192,6 +192,22 @@ mod tests {
         work.reach.write().folders.clear();
         let gone = json!({"path": work.path("added/a.txt")});
         assert!(work.call("read", gone).await.is_err());
+    }
+
+    /// A relative path starts from the working folder, also one that leads into an added folder.
+    #[test]
+    fn a_relative_path_into_an_added_folder_starts_from_the_working_folder() {
+        let work = work();
+        std::fs::create_dir(work.root.join("main/sub")).unwrap();
+        let sandbox = LocalSandbox::new(&work.path("main"))
+            .with_working_dir("sub")
+            .unwrap();
+        let found = work
+            .reach
+            .read()
+            .folder_of(&sandbox, "../../added/a.txt")
+            .map(|(folder, _)| folder);
+        assert_eq!(found, Some(work.root.join("added")));
     }
 
     /// ish's store can lie in a folder of the session. It has the text of every session.

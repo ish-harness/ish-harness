@@ -741,8 +741,10 @@ def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, ca
     is over, or that Rust refuses because a blocking operation holds the loop, is not started. A future runs already: it is served to its end, so
     that the request's `__ish_cancel` notice, still to come, finds its Cancellation, and Rust ignores the late answer. For one that is not started the request ends here,
     before that notice: what its function registered is told now."""
-    over = native_library().ish_ffi_callback_on_loop(rid, _loop_token(loop)) != 0
-    if not over or asyncio.isfuture(awaitable):
+    on_loop = native_library().ish_ffi_callback_on_loop
+    runs = asyncio.isfuture(awaitable)
+    over = not runs and on_loop(rid, 0) == 2  # its function is about to start: 2 also when a cancel keeps it from starting
+    if (on_loop(rid, _loop_token(loop)) == 0 and not over) or runs:
         return awaitable
     _close_awaitable(awaitable)
     off_notify(cancel.cancel)

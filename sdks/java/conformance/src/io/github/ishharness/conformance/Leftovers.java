@@ -16,6 +16,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /** The Java runner's probes of the leftover agent surface every SDK exposes the same way: the agent-callable
@@ -608,23 +609,94 @@ public final class Leftovers {
     return out;
   }
 
-  /** `host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
-   * asynchronous call. One completion protocol for every kind: a pending answer in a blocking call is rejected and ends
-   * the call with async_handler_in_sync_call; otherwise the run completes. */
+  /** `host_handler_forms`: every kind of host function, plain and asynchronous, in run and in runAsync: one run of an
+   * agent that calls it per cell. "done" only when the run answered and that function ran. onLifecycle, policyHandler
+   * and persistenceHooks have no asynchronous form. */
   public static JsonNode hostHandlerForms() {
     String[] kinds = {"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"};
-    JsonNode completed = at(asyncToolRun(false), "data", "content");
-    JsonNode rejected = at(asyncToolRun(true), "code");
+    boolean[][] cells = {{false, true}, {false, false}, {true, false}, {true, true}};
     ObjectNode out = obj();
     out.set("kinds", strings(kinds));
     for (String kind : kinds) {
       ObjectNode forms = out.putObject(kind);
-      forms.set("sync_in_blocking", completed);
-      forms.set("sync_in_async", completed);
-      forms.set("async_in_async", completed);
-      forms.set("async_in_blocking", rejected);
+      for (boolean[] cell : cells) {
+        boolean asynchronous = cell[0];
+        boolean blocking = cell[1];
+        boolean absent = asynchronous && List.of("lifecycle", "policy", "persistence").contains(kind);
+        forms.put((asynchronous ? "async" : "sync") + "_in_" + (blocking ? "blocking" : "async"),
+            absent ? "no_such_form" : handlerForm(kind, asynchronous, blocking));
+      }
     }
     return out;
+  }
+
+  private static String handlerForm(String kind, boolean asynchronous, boolean blocking) {
+    AtomicInteger ran = new AtomicInteger();
+    AtomicInteger calls = new AtomicInteger();
+    BiFunction<ObjectNode, Cancellation, Object> plain = (arguments, cancellation) -> {
+      ran.incrementAndGet();
+      return "v";
+    };
+    BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> later = (arguments, cancellation) ->
+        CompletableFuture.supplyAsync(() -> plain.apply(arguments, cancellation), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS));
+    String name = switch (kind) {
+      case "tool", "policy" -> "echo";
+      case "workflow" -> "flow";
+      case "subagent" -> "task";
+      default -> null;
+    };
+    BiFunction<HostModelRequest, io.github.ishharness.ModelChunks, ModelResponse> model = (request, chunks) -> {
+      if (calls.incrementAndGet() != 1 || name == null) return new ModelResponse().withContent("ok");
+      ObjectNode arguments = obj();
+      if (kind.equals("subagent")) arguments.put("subagent_name", "helper").put("prompt", "x");
+      else arguments.put("value", "x");
+      return new ModelResponse().withToolCalls(List.of(new ToolCall().withId("call_1").withName(name).withArguments(arguments)));
+    };
+    Function<String, Tool> tool = toolName -> asynchronous
+        ? new AsyncTool(toolName, "Echo", "value: string", later)
+        : new Tool(toolName, "Echo", "value: string", plain);
+
+    Agent agent = new Agent().withModel("openai:x");
+    BiFunction<HostModelRequest, io.github.ishharness.ModelChunks, ModelResponse> counted = (request, chunks) -> {
+      ran.incrementAndGet();
+      return model.apply(request, chunks);
+    };
+    if (!kind.equals("model")) agent = agent.withModelHandler(model);
+    else if (!asynchronous) agent = agent.withModelHandler(counted);
+    else agent = agent.withAsyncModelHandler((request, chunks) ->
+        CompletableFuture.supplyAsync(() -> counted.apply(request, chunks), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS)));
+    agent = switch (kind) {
+      case "tool" -> agent.withTools(List.of(tool.apply("echo")));
+      case "workflow" -> agent.withWorkflows(List.of(tool.apply("flow")));
+      case "subagent" -> agent.withSubagents(List.of(asynchronous
+          ? new AsyncSubagent("helper", "Help", later)
+          : new Subagent("helper", "Help", plain)));
+      case "lifecycle" -> agent.withOnLifecycle(request -> {
+        ran.incrementAndGet();
+        return null;
+      });
+      case "policy" -> agent.withTools(List.of(new Tool("echo", "Echo", "value: string", (arguments, cancellation) -> "v")))
+          .withSanitizeLiteralArguments(true).withPolicyHandler(request -> {
+            ran.incrementAndGet();
+            return true;
+          });
+      case "persistence" -> agent.withPersistenceHooks(Map.of("start_trace", (arguments, cancellation) -> {
+        ran.incrementAndGet();
+        return null;
+      }));
+      default -> agent;
+    };
+    try {
+      AgentRunResponse response = blocking ? agent.run("go") : agent.runAsync("go").get(30, TimeUnit.SECONDS);
+      if (!"ok".equals(String.valueOf(response.getContent()))) return "content " + response.getContent();
+    } catch (IshError error) {
+      return error.getCode();
+    } catch (ExecutionException error) {
+      return error.getCause() instanceof IshError cause ? cause.getCode() : error.getCause().toString();
+    } catch (Exception error) {
+      return error.toString();
+    }
+    return ran.get() == 0 ? "handler_not_run" : "done";
   }
 
   private static ObjectNode refused(String op, JsonNode payload) {

@@ -1398,6 +1398,36 @@ fn a_fork_keeps_the_functions_of_its_source_until_it_is_closed() {
     app.gone();
 }
 
+/// A source that is closed has given its functions up: a fork of it that needs them is refused by name, and one
+/// of an agent without functions is opened.
+#[test]
+fn a_fork_of_a_closed_session_is_refused_when_it_needs_the_apps_functions() {
+    let end = |session: &Value| {
+        let (_, entry) = super::sessions::session_handle(session).unwrap();
+        super::run_on_shared_ffi_runtime_no_enter(async move { entry.session.close().await })
+            .unwrap();
+    };
+    let app = App::new(0, Vec::new(), |_, _| Answer::Json(Value::Null));
+    let agent = Agent::new(json!({"tools": [lookup()], "registered_tools": ["lookup_order"]}));
+    let source = agent.start(&app, "auto");
+    app.release();
+    end(&source);
+    app.gone();
+    let refused = call("session.fork", json!({"handle": source["handle"]}));
+    assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    let error = refused["error"].as_str().unwrap();
+    assert!(error.contains("registered_tools"), "{error}");
+    close(&source["handle"]);
+
+    let plain = Agent::new(json!({}));
+    let source = data("session.start", json!({ "agent": plain.definition }));
+    end(&source);
+    let fork = data("session.fork", json!({"handle": source["handle"]}));
+    assert_ne!(fork["session_id"], source["session_id"]);
+    close(&source["handle"]);
+    close(&fork["handle"]);
+}
+
 /// What no session can serve is refused by name by every operation that opens one, and nothing is kept
 /// of the refused call.
 #[test]

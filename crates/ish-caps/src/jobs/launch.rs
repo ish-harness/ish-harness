@@ -489,7 +489,7 @@ fn is_executable(p: &Path) -> bool {
 }
 
 #[cfg(all(test, unix))]
-mod wait_ready_tests {
+pub(super) mod wait_ready_tests {
     use super::*;
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -499,12 +499,12 @@ mod wait_ready_tests {
 
     /// Delivers SIGUSR1 to the calling thread every 5 ms (handler installed without SA_RESTART, so a blocked
     /// poll returns EINTR) until dropped.
-    struct Interrupter {
+    pub(in crate::jobs) struct Interrupter {
         stop: Arc<AtomicBool>,
         h: Option<std::thread::JoinHandle<()>>,
     }
     impl Interrupter {
-        fn new() -> Self {
+        pub(in crate::jobs) fn new() -> Self {
             unsafe {
                 let mut sa: libc::sigaction = std::mem::zeroed();
                 sa.sa_sigaction = noop as *const () as usize;

@@ -433,6 +433,19 @@ final class SimpleApi {
     return out;
   }
 
+  /** A plain `Tool` whose function answers with a future. */
+  private static JsonNode functionAnswersLater(JsonNode testCase) {
+    java.util.function.Function<Scripted, Agent> agent = model -> new Agent().withName("assistant").withModelHandler(model).withTools(List.of(
+        new Tool("get_weather", "Current weather for a city.", "city: string", (arguments, cancellation) -> java.util.concurrent.CompletableFuture.supplyAsync(() -> "Sunny in x"))));
+    ObjectNode out = obj();
+    out.set("blocking", code(() -> agent.apply(new Scripted("get_weather")).run(promptOf(testCase))));
+    Scripted model = new Scripted("get_weather");
+    AgentRunResponse response = agent.apply(model).runAsync(promptOf(testCase)).join();
+    out.putObject("asynchronous").put("content", response.getContent())
+        .put("model_saw_result", model.messages.get(model.messages.size() - 1).toString().contains("Sunny in x"));
+    return out;
+  }
+
   private static JsonNode agentBorrowsContext(JsonNode testCase) {
     List<Context> held = new ArrayList<>();
     Scripted model = new Scripted(null);
@@ -973,6 +986,7 @@ final class SimpleApi {
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),
       Map.entry("async_tool_blocking_run", SimpleApi::asyncToolBlockingRun),
+      Map.entry("function_answers_later", SimpleApi::functionAnswersLater),
       Map.entry("agent_borrows_context", SimpleApi::agentBorrowsContext),
       Map.entry("agent_skill_paths", SimpleApi::agentSkillPaths),
       Map.entry("facade_required_positional", SimpleApi::facadeRequiredPositional),

@@ -372,6 +372,61 @@ public final class UErrors {
     return out;
   }
 
+  /** `queued_tool_after_cancel`: a blocking run is cancelled while the first of two calls that change something runs; the second never starts. */
+  public static JsonNode queuedToolAfterCancel() {
+    ObjectNode out = obj();
+    ArrayNode started = Host.F.arrayNode();
+    Cancellation token = new Cancellation();
+    ObjectNode first = obj();
+    ArrayNode calls = first.putArray("tool_calls");
+    for (String path : List.of("a", "b")) {
+      calls.addObject().put("id", "call_" + path).put("name", "write").putObject("arguments").put("path", path);
+    }
+    ObjectNode request = obj().put("user_prompt", "go");
+    // Declared parallel, so Rust asks for both calls at once.
+    ObjectNode tool = request.putArray("tools").addObject().put("name", "write").put("description", "Write a file.").put("parallel_safe", true);
+    tool.putObject("parameters").put("type", "object").putObject("properties").putObject("path").put("type", "string");
+    ObjectNode envelope = run(new Probe(List.of(first, obj().put("content", "done")), (arguments, cancel) -> {
+      synchronized (started) {
+        started.add(arguments.path("path").asText());
+      }
+      Thread.sleep(300); // the second call is asked for meanwhile
+      token.cancel();
+      return "written";
+    }), request, token);
+    out.put("started", started.size());
+    out.set("stop_reason", at(envelope, "data", "stop_reason"));
+    out.set("tool_calls_count", at(envelope, "data", "tool_calls_count"));
+    return out;
+  }
+
+  /** `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
+   * `handler_timeout`, the model of the other one reads the error and goes on. */
+  public static JsonNode toolTimeoutCode() {
+    ObjectNode out = obj();
+    for (String toolErrors : List.of("raise", "report")) {
+      Deque<JsonNode> script = new ArrayDeque<>(toolCallScript("slow"));
+      java.util.Map<String, Raw.Route> routes = java.util.Map.of(
+          "__ish_model", (name, arguments, cancel, id) -> script.pollFirst(),
+          "slow", (name, arguments, cancel, id) -> {
+            Thread.sleep(3000);
+            return Host.F.textNode("late");
+          });
+      ObjectNode request = toolRequest("slow").put("tool_errors", toolErrors);
+      ObjectNode tool = (ObjectNode) request.path("tools").get(0);
+      tool.set("schema", tool.remove("parameters"));
+      ObjectNode envelope = Host.envelope(() -> {
+        Raw.Session session = new Raw.Session(routes, null, false, List.of());
+        session.callbackTimeoutMs = 2000;
+        return Raw.run(Raw.RUN_ENTRY, request, session, null, 4);
+      });
+      String code = envelope.path("code").asText(null);
+      ObjectNode outcome = out.putObject(toolErrors).put("code", code).put("error_type", code == null ? null : errorType(code));
+      outcome.set("content", at(envelope, "data", "content"));
+    }
+    return out;
+  }
+
   /** `cancel_code`: a host tool blocks until its own cancellation fires; the caller cancels mid-run. */
   public static JsonNode cancelCode() {
     AtomicBoolean sawCancel = new AtomicBoolean(false);

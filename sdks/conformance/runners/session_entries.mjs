@@ -40,6 +40,12 @@ function sdk_calls(agent, on) {
     set_trust: (call) => on(session, "setTrust", call.path, call.decision, call.content_hash),
     jobs: () => on(session, "jobs"),
     end_job: (call) => on(session, "endJob", call.job_id),
+    fork: async () => {
+      const source = session;
+      const copy = await opened(on(source, "fork"));
+      await on(source, "close");
+      return copy;
+    },
     close: () => on(session, "close"),
   };
 }

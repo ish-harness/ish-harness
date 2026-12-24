@@ -168,6 +168,15 @@ fn is_missing(program: &Path) -> bool {
     std::fs::symlink_metadata(program).is_err()
 }
 
+/// Whether `path` (resolved) is `own` or lies in it. On macOS and Windows a folder that is not there is meant by its
+/// name in any case, too: made under another one, it is the same folder.
+pub(crate) fn lies_in_own(path: &Path, own: &Path) -> bool {
+    strip_canonical_prefix(path, own).is_some()
+        || cfg!(any(target_os = "macos", windows))
+            && is_missing(own)
+            && in_letters(path).starts_with(in_letters(own))
+}
+
 /// The path without what a file system may ignore in a name.
 fn in_letters(path: &Path) -> PathBuf {
     path.components()
@@ -322,9 +331,7 @@ impl FolderSet {
 
     /// Whether `path` (resolved) is excluded.
     pub fn excludes(&self, path: &Path) -> bool {
-        self.excluded
-            .iter()
-            .any(|own| strip_canonical_prefix(path, own).is_some())
+        self.excluded.iter().any(|own| lies_in_own(path, own))
     }
 
     /// The session's working folder.
@@ -692,6 +699,21 @@ mod tests {
             std::os::unix::fs::symlink(tree.root.join("main/data"), link).unwrap();
             assert!(set.locate("link/ish/x").is_err());
         }
+    }
+
+    /// `.ISH` makes the missing `.ish` where case is ignored. Linux tells the two apart.
+    #[test]
+    fn an_own_folder_that_is_missing_is_closed_under_other_letters() {
+        let tree = tree();
+        let mut set = FolderSet::new(&tree.root.join("main")).unwrap();
+        set.exclude(&tree.root.join("main/.own"));
+        assert!(set.locate(".own/x").is_err());
+        let closed = cfg!(any(target_os = "macos", windows));
+        assert_eq!(set.locate(".OWN/x").is_err(), closed);
+        assert!(set.locate(".OWNER/x").is_ok());
+        let sandbox = crate::LocalSandbox::new(tree.root.join("main").to_str().unwrap())
+            .with_own_folders(vec![tree.root.join("main/.own")]);
+        assert_eq!(sandbox.tool_write(".OWN/x", "x").is_err(), closed);
     }
 
     #[test]

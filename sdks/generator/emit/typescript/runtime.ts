@@ -1044,7 +1044,8 @@ export async function withHandleAsync<T>(handle: string, work: () => Promise<T>)
 }
 
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
-export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
+/** `callbackTimeoutMs`: the deadline Rust gives each request of a blocking call (none when it is left out). */
+export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean; callbackTimeoutMs?: number }
 
 function spawnFailed(core: Core, session: Session, status: number): never {
   core.host.unroute(session);
@@ -1103,7 +1104,7 @@ export function* pump(core: Core, call: Call, tokenId: Id): Generator<string, st
 
 function spawnPump(core: Core, call: Call, id: unknown, tokenId: Id): void {
   const native = core.native;
-  const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
+  const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, call.callbackTimeoutMs ?? 0, BLOCKING_CALL_MASK | call.mask) as number;
   if (status !== 0) spawnFailed(core, call.session, status);
 }
 

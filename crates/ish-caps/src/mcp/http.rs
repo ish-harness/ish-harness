@@ -517,9 +517,13 @@ impl HttpTransport {
                 .await
                 .map_err(|error| self.failure("HTTP response stream failed", &error))?;
             let Some(chunk) = chunk else {
-                return Err(RequestError::Transport(
-                    "MCP server closed the event stream without answering the request".to_string(),
-                ));
+                let ran = match outgoing.method {
+                    "tools/call" => "; the tool call may have run",
+                    _ => "",
+                };
+                return Err(RequestError::Transport(format!(
+                    "MCP server closed the event stream without answering the request{ran}"
+                )));
             };
             for event in parser.push(&chunk).map_err(event_stream_error)? {
                 let Ok(message) = serde_json::from_str::<Value>(&event.data) else {

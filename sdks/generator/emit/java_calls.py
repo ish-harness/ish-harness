@@ -104,7 +104,7 @@ class CallsMixin:
             + "final class Routes {\n  private Routes() {}\n\n"
             "  /** The route of a function over a JSON arguments object (a tool, subagent, graph node, side effect, engine, fallback or status lookup). */\n"
             "  static Session.Route function(BiFunction<ObjectNode, Cancellation, Object> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(Wire.fromPlain(function.apply(Wire.asObjectNode(arguments), cancel))), false);\n  }\n\n"
+            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> Session.plain(function.apply(Wire.asObjectNode(arguments), cancel)), false);\n  }\n\n"
             "  /** The route of an asynchronous function over a JSON arguments object. */\n"
             "  static Session.Route asyncFunction(BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> function.apply(Wire.asObjectNode(arguments), cancel).thenApply(Wire::fromPlain), true);\n  }\n\n"
@@ -115,15 +115,15 @@ class CallsMixin:
             "  /** The route of `Agent.on_event`. */\n  static Session.Route event(Consumer<StreamEvent> function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> {\n      function.accept(" + self.dec_call({"k": "type", "name": "StreamEvent"}, "arguments") + ");\n      return CompletableFuture.completedFuture(NullNode.getInstance());\n    }, false);\n  }\n\n"
             "  /** The route of `Agent.on_lifecycle`. */\n  static Session.Route lifecycle(Function<LifecycleRequest, Object> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(Wire.fromPlain(function.apply(" + self.dec_call({"k": "type", "name": "LifecycleRequest"}, "arguments") + "))), false);\n  }\n\n"
+            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> Session.plain(function.apply(" + self.dec_call({"k": "type", "name": "LifecycleRequest"}, "arguments") + ")), false);\n  }\n\n"
             "  /** The route of `Agent.policy_handler`. */\n  static Session.Route policy(Function<Object, Object> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(Wire.fromPlain(function.apply(Wire.toPlain(arguments)))), false);\n  }\n\n"
+            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> Session.plain(function.apply(Wire.toPlain(arguments))), false);\n  }\n\n"
             "  /** The route of a host model: blocking. */\n  static Session.Route model(BiFunction<HostModelRequest, ModelChunks, ModelResponse> function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(" + self.encode_call({"k": "type", "name": "ModelResponse"}, "function.apply(" + self.dec_call({"k": "type", "name": "HostModelRequest"}, "arguments") + ", new ModelChunks(Ish.library(), id))") + "), false);\n  }\n\n"
             "  /** The route of a host model: asynchronous. */\n  static Session.Route asyncModel(BiFunction<HostModelRequest, ModelChunks, CompletableFuture<ModelResponse>> function) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> function.apply(" + self.dec_call({"k": "type", "name": "HostModelRequest"}, "arguments") + ", new ModelChunks(Ish.library(), id)).thenApply(response -> " + self.encode_call({"k": "type", "name": "ModelResponse"}, "response") + "), true);\n  }\n\n"
             "  /** The route of a storage connector. */\n  static Session.Route storage(Function<StorageRequest, Object> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> CompletableFuture.completedFuture(Wire.fromPlain(function.apply(" + storage + "))), false);\n  }\n\n"
+            "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> Session.plain(function.apply(" + storage + ")), false);\n  }\n\n"
             "  /** The route of a function whose request and answer have types of their own (a sandbox backend's). */\n"
             "  static <A, R> Session.Route typed(Function<A, R> function, Function<JsonNode, A> read, Function<R, JsonNode> write) {\n"
             "    return (name, arguments, cancel, id) -> Session.work(cancel, () -> {\n      R answer = function.apply(read.apply(arguments));\n"
@@ -163,7 +163,7 @@ class CallsMixin:
         res = nxt["result"]
         evt = self.jty(res["type"])
         decode_event = self.dec_call(res["type"], "node")
-        return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
+        return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
                 + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
@@ -174,7 +174,7 @@ class CallsMixin:
                 "  /** A pull failed: the local handle is released and the pull's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return new StreamLoop<>(this::pull, stream);\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull, stream));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     def stream_java(self) -> str:
@@ -184,7 +184,7 @@ class CallsMixin:
         demand_call = 'Ish.call("agent.stream.demand", body)'
         if demand not in self.T:
             raise SystemExit("the description has no AgentStreamDemandResponse type")
-        return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
+        return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
                 + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final Session session;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
@@ -204,7 +204,7 @@ class CallsMixin:
                 "  /** Rust's close failed: the local handle is released all the same and Rust's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return new StreamLoop<>(this::pull, stream);\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull, stream));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     # ---- the agent: Host (what serves a run) and compose ----

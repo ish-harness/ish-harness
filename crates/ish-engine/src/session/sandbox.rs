@@ -22,7 +22,8 @@ use std::sync::Arc;
 /// Where an agent's commands work, as far as its [`SessionFactory`] knows.
 #[derive(Clone, Debug)]
 pub struct CommandPlaces {
-    /// The folders they work in beside the session's own.
+    /// The folders they work in beside the session's own. None may be on `PATH`: hooks and MCP servers are looked for
+    /// there, and only the session's own folders are left out of the search.
     pub folders: Vec<PathBuf>,
     /// Folders and files of ish's own beside the usual ones, closed to commands.
     pub own: Vec<PathBuf>,
