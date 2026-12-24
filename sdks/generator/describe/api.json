@@ -65944,7 +65944,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "What a confined command can still do.",
+     "doc": "What a confined command can still do. file_metadata_writable is here on Linux when commands have no mount namespace: they can then also change or read the files in the workspace folders that the other limits name, and allowing unprivileged user namespaces helps (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0).",
      "plain": false,
      "render": "required"
     },
