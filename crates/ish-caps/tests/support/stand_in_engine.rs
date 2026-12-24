@@ -322,8 +322,9 @@ fn exec(home: &Path, arguments: &[String]) {
 }
 
 pub fn main() {
+    // Not `Path::canonicalize`: on Windows that names `\\?\C:\...`, which `sh` cannot open.
     let home = std::env::current_exe()
-        .and_then(|own| own.canonicalize())
+        .and_then(ish_data_plane::paths::canonicalize)
         .unwrap()
         .parent()
         .unwrap()
