@@ -582,6 +582,7 @@ words! {
         IoUringReachable = "io_uring_reachable",
         FileMetadataWritable = "file_metadata_writable",
         ProcessesReachable = "processes_reachable",
+        SelinuxLabelsOff = "selinux_labels_off",
     }
 }
 

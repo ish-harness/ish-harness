@@ -28,6 +28,10 @@ pub(crate) fn limit(until: Option<Instant>) -> Duration {
 pub(crate) const NESTED_REPOSITORY: &str = "160000";
 
 /// Git, where no session's command can have put or changed it.
+///
+/// A filter of the repository's configuration (`filter.*.clean`, `.process`) is not switched off here: what keeps it from
+/// running is that ish calls only commands that read no content of the work tree, and `diff-files` with
+/// [`without_filters`]. A new call of `status`, `diff`, `add` or another command that reads files there needs that too.
 pub(super) fn command(dir: &Path, args: &[&str]) -> Result<Command, NoProgram> {
     let mut command = Command::new(own_program("git")?);
     command

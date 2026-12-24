@@ -5,7 +5,7 @@
 //! of this machine. A job is ended by a command inside its own sandbox.
 
 use super::script;
-use super::{BackendCommand, SandboxBackend};
+use super::{BackendCommand, BackendError, SandboxBackend};
 use crate::file_tools::short_id;
 use crate::jobs::{JobError, JobEvent, JobInfo, JobState, RunEnd, Tracking};
 use parking_lot::Mutex;
@@ -15,6 +15,9 @@ use std::time::Duration;
 
 /// How long a question about jobs, or ending one, may take.
 const ASK: Duration = Duration::from_secs(30);
+/// The jobs of a sandbox that gave no answer this often in a row, over at least this long, count as ended.
+const SILENT_TIMES: u32 = 4;
+const SILENT_FOR: Duration = Duration::from_secs(90);
 /// Calls whose jobs all ended are forgotten beyond this many.
 const ENDED_KEPT: usize = 256;
 
@@ -24,6 +27,8 @@ struct Call {
     id: String,
     place: Arc<dyn SandboxBackend>,
     job: JobInfo,
+    /// Since when its sandbox gives no answer, and how often it was asked since.
+    silent: Option<(tokio::time::Instant, u32)>,
 }
 
 /// Told what happens to jobs; `false` when it wants to hear no more.
@@ -52,13 +57,14 @@ pub struct SeparateJobs {
 }
 
 /// Ends what call `id` runs in `place`; the numbers (inside the sandbox) of the processes that survived.
-pub(super) async fn end_call(place: &dyn SandboxBackend, id: &str) -> Result<Vec<u32>, String> {
+pub(super) async fn end_call(
+    place: &dyn SandboxBackend,
+    id: &str,
+) -> Result<Vec<u32>, BackendError> {
     let mark = short_id();
-    let done = place
-        .execute(command(script::end(&mark, id)))
-        .await
-        .map_err(|error| error.to_string())?;
-    let answer = script::answer(&mark, &done.output).ok_or("the sandbox gave no answer")?;
+    let done = place.execute(command(script::end(&mark, id))).await?;
+    let answer = script::answer(&mark, &done.output)
+        .ok_or_else(|| BackendError::Failed("the sandbox gave no answer".into()))?;
     Ok(answer
         .lines
         .iter()
@@ -120,6 +126,7 @@ impl SeparateJobs {
             id: id.to_string(),
             place,
             job: job.clone(),
+            silent: None,
         });
         drop(calls);
         self.emit(JobEvent::Started(job.clone()));
@@ -134,7 +141,12 @@ impl SeparateJobs {
         };
         let mut calls = self.shared.calls.lock();
         if calls.iter().all(|call| call.id != id) {
-            calls.push(Call { id, place, job });
+            calls.push(Call {
+                id,
+                place,
+                job,
+                silent: None,
+            });
         }
         drop(calls);
         self.watch();
@@ -251,7 +263,10 @@ impl SeparateJobs {
                     ids.iter().for_each(|id| self.ended(id, None));
                     continue;
                 }
-                Err(_) => continue,
+                Err(_) => {
+                    self.silent(&ids, tokio::time::Instant::now());
+                    continue;
+                }
             }
             let question = short_id();
             let answered = place
@@ -268,14 +283,46 @@ impl SeparateJobs {
                         .filter(|(_, pids)| !pids.trim().is_empty())
                         .map(|(id, _)| id.to_string())
                         .collect(),
-                    // No answer says nothing about the jobs.
-                    None => continue,
+                    None => {
+                        self.silent(&ids, tokio::time::Instant::now());
+                        continue;
+                    }
                 },
-                Err(super::BackendError::Gone(_)) => Vec::new(),
-                Err(_) => continue,
+                Err(BackendError::Gone(_)) => Vec::new(),
+                Err(_) => {
+                    self.silent(&ids, tokio::time::Instant::now());
+                    continue;
+                }
             };
+            self.answered(&ids);
             for id in ids.iter().filter(|id| !running.contains(id)) {
                 self.ended(id, None);
+            }
+        }
+    }
+
+    /// The sandbox of the jobs `ids` gave no answer. Once that says nothing about them; when it goes on, nothing is there
+    /// that runs them, as far as anybody can tell, and they count as ended.
+    fn silent(&self, ids: &[String], now: tokio::time::Instant) {
+        let mut over = Vec::new();
+        for call in self.shared.calls.lock().iter_mut() {
+            if ids.contains(&call.id) {
+                let (since, times) = call.silent.get_or_insert((now, 0));
+                *times += 1;
+                if *times >= SILENT_TIMES && now - *since >= SILENT_FOR {
+                    over.push(call.id.clone());
+                }
+            }
+        }
+        for id in over {
+            self.ended(&id, None);
+        }
+    }
+
+    fn answered(&self, ids: &[String]) {
+        for call in self.shared.calls.lock().iter_mut() {
+            if ids.contains(&call.id) {
+                call.silent = None;
             }
         }
     }
@@ -369,5 +416,61 @@ impl SeparateJobs {
             jobs: self.jobs_now().into_iter().filter(|j| mine(j)).collect(),
             left,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Nowhere;
+
+    #[async_trait::async_trait]
+    impl SandboxBackend for Nowhere {
+        async fn execute(
+            &self,
+            _: BackendCommand,
+        ) -> Result<super::super::BackendOutput, super::BackendError> {
+            Err(BackendError::Unavailable("down".into()))
+        }
+
+        async fn upload_files(
+            &self,
+            _: Vec<super::super::Upload>,
+        ) -> Result<Vec<Result<(), super::super::FileError>>, super::BackendError> {
+            Err(BackendError::Unavailable("down".into()))
+        }
+
+        async fn download_files(
+            &self,
+            _: Vec<String>,
+        ) -> Result<Vec<Result<Vec<u8>, super::super::FileError>>, super::BackendError> {
+            Err(BackendError::Unavailable("down".into()))
+        }
+    }
+
+    /// A job whose sandbox is silent is not running for ever, and one that answers again starts the count anew.
+    #[tokio::test]
+    async fn a_job_ends_when_its_sandbox_stays_silent() {
+        let jobs = SeparateJobs::default();
+        let running = || jobs.jobs_now()[0].state != JobState::Exited;
+        jobs.note(Arc::new(Nowhere), "1", 7, "sleep 9");
+        let ids = ["1".to_string()];
+        jobs.refresh().await;
+        assert!(running(), "one silence says nothing");
+        let start = tokio::time::Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        for _ in 0..SILENT_TIMES {
+            jobs.silent(&ids, after(1));
+        }
+        assert!(running(), "often, but not for long");
+        jobs.answered(&ids);
+        jobs.silent(&ids, after(200));
+        jobs.silent(&ids, after(400));
+        assert!(running(), "long, but not often");
+        jobs.silent(&ids, after(401));
+        jobs.silent(&ids, after(402));
+        assert!(!running());
     }
 }

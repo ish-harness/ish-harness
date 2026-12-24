@@ -23,6 +23,13 @@ enum Writers {
     Contained,
 }
 
+impl Writers {
+    /// Whether they can change `path`, which lies in their `folder`.
+    fn can_change(self, path: &Path, folder: &Path) -> bool {
+        self == Writers::Contained || this_user_can_change(path, folder)
+    }
+}
+
 /// Kept for as long as the process runs: what a command wrote stays when its session ends.
 static WRITTEN: parking_lot::RwLock<BTreeMap<PathBuf, Writers>> =
     parking_lot::RwLock::new(BTreeMap::new());
@@ -117,7 +124,7 @@ fn can_change(path: &Path, from: Writers) -> bool {
         written.iter().any(|(folder, by)| {
             *by >= from
                 && strip_canonical_prefix(path, folder).is_some()
-                && (*by == Writers::Contained || this_user_can_change(path, folder))
+                && by.can_change(path, folder)
         })
     };
     if canonicalize(path).map_or_else(|_| changeable(path), |real| changeable(&real)) {
@@ -133,11 +140,17 @@ fn can_change(path: &Path, from: Writers) -> bool {
 }
 
 /// Whether this process's user can put something else at `path`, which lies in `folder`: write to it, or replace it or
-/// a folder on the way. A session that works in `/` does not make the system's programs its own.
+/// a folder on the way. What the user owns counts whatever its mode says, since the owner can change that. A session that works in `/` does not make the system's programs its own.
 #[cfg(unix)]
 fn this_user_can_change(path: &Path, folder: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::fs::MetadataExt as _;
+    // SAFETY: the call cannot fail.
+    let user = unsafe { libc::geteuid() };
     let writable = |path: &Path| {
+        if std::fs::metadata(path).is_ok_and(|kept| kept.uid() == user) {
+            return true;
+        }
         let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
             return true;
         };
@@ -357,37 +370,49 @@ mod tests {
         );
     }
 
-    /// A session at the top of a file system, as an application in a container has it: what its user cannot write is
-    /// still the system's.
+    /// A session at the top of a file system, as an application in a container has it: what its user can neither write
+    /// nor own is still the system's. (Asked directly: the place is kept for every test of this process.)
     #[cfg(unix)]
     #[test]
-    fn what_the_user_cannot_write_is_not_the_commands() {
-        use std::os::unix::fs::PermissionsExt as _;
+    fn the_systems_programs_are_not_the_commands() {
         // SAFETY: the call cannot fail.
         if unsafe { libc::geteuid() } == 0 {
-            return; // Root writes everywhere.
+            println!("not run here: root writes everywhere");
+            return;
         }
+        let env = canonicalize(Path::new("/usr/bin/env")).unwrap();
+        for by in [Writers::Free, Writers::Confined] {
+            assert!(!by.can_change(&env, Path::new("/")), "{by:?}");
+        }
+        // A container may run as another user.
+        assert!(Writers::Contained.can_change(&env, Path::new("/")));
+    }
+
+    /// The owner of a folder or a program can give itself the right to write.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_user_owns_counts_whatever_its_mode_says() {
+        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
-        let root = canonicalize(dir.path()).unwrap().join("top");
-        let own = program(&root.join("system"), "tool");
+        let root = canonicalize(dir.path()).unwrap();
+        let (work, brew) = (root.join("work"), root.join("homebrew/bin"));
+        let theirs = program(&work.join("bin"), "tool");
+        let own = program(&brew, "tool");
         let mode = |path: &Path, mode| {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
         };
-        mode(&own, 0o555);
-        mode(&root.join("system"), 0o555);
-        mode(&root, 0o555);
-        commands_write_in(&root);
-        let entries = [root.join("system")];
-        assert_eq!(found("tool", &entries), Ok(own.clone()));
-        // The folder above can be written in: another `system` can be put there.
-        mode(&root, 0o755);
-        assert!(found("tool", &entries).is_err());
-        mode(&root, 0o555);
-        // A container may run as another user.
-        containers_write_in(&root);
-        assert!(found("tool", &entries).is_err());
-        mode(&root, 0o755);
-        mode(&root.join("system"), 0o755);
+        for path in [&theirs, &work.join("bin"), &work] {
+            mode(path, 0o555);
+        }
+        commands_write_in(&work);
+        let entries = [work.join("bin"), brew];
+        // A folder of the user's where no command writes, as that of Homebrew, is one like any other.
+        assert_eq!(found("tool", &entries), Ok(own));
+        let refused = found("tool", &entries[..1]);
+        for path in [&work, &work.join("bin")] {
+            mode(path, 0o755);
+        }
+        assert!(matches!(refused, Err(NoProgram::Changeable { .. })));
     }
 
     #[test]
