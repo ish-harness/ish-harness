@@ -371,6 +371,7 @@ async fn a_wait_before_a_retry_is_told() {
     assert!(seen.notes.contains(told), "{}", seen.notes);
 }
 
+#[cfg(unix)]
 impl Folder {
     /// A hook that writes down each start of a session.
     fn hook_starts(&self) {
