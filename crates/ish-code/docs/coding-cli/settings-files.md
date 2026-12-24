@@ -60,7 +60,8 @@ time limit of a hook and of an MCP server is `timeout_seconds`.
 
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,
 `cargo test && rm -r x` is asked. What cannot be read for certain (a substitution, a wrapper that runs another command,
-an interpreter given its program) is asked too.
+an interpreter given its program) is asked too. So is a program ish does not know that is given a command a `reject` or
+an `ask` rule names: with `git push` rejected, `some-wrapper git push` is asked.
 
 A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
 may have one name and are different tools: neither rule says anything about the other. A rule about a function that
@@ -80,7 +81,8 @@ holds and has not saved is not in it.
 ## Trust
 
 A project's file comes with the repository, so until you trust the folder it can only make a session stricter: its
-`reject` and `ask` rules hold, and its servers, `allow` rules and hooks wait. The client is told with a
+`reject` and `ask` rules hold, a stricter mode or sandbox and a feature it switches off count, and its servers, `allow`
+rules and hooks wait. The client is told with a
 `trust_changed` event what the file asks for, and answers with the hash of what it showed. Trust holds for that
 content: when the file, or a file in the folder that one of its hooks or servers names, changes, the folder asks again.
 Trust is kept with your data, never in the project. To take trust back, decline the folder: that counts at once, in
@@ -119,8 +121,13 @@ It gets one JSON object on standard input:
 | `result`: `status` (`completed` or `failed`), `text` | `after_tool` |
 | `stop_reason` | `turn_end` |
 
-A prompt or a result is cut after 256 KiB. Known secrets in the input are replaced, as they are for a client. The
-environment of a hook has no provider key and no declared secret.
+A prompt or a result is cut after 256 KiB. Known secrets in the input are replaced, as they are for a client: provider
+keys and the credentials of MCP servers from 8 bytes on, the secrets the agent was given, and what has the form of a key.
+One in another encoding (base64, percent-encoded) is not found. The environment of a hook has no provider key and no
+declared secret.
+
+The files that hold the whole output of a command are masked in the same way, once nothing writes them any more: while
+a command or a background job runs, its file holds what it printed.
 
 A `before_tool` hook that ends with status 2 blocks the call, and what it wrote to standard error (else to standard
 output) is what the model is told. A hook that ends with another status, cannot start or takes too long blocks as well,

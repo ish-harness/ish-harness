@@ -1522,14 +1522,23 @@ mod tests {
             ]
         }));
         let layers = setup.read().unwrap();
-        for (protects_files, stopped) in [(true, 0), (false, 2)] {
+        for (protects_files, stopped, servers) in [(true, 0, 2), (false, 2, 1)] {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
             let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
             let mut wanted = vec![HookStart::Never(UNPROTECTED); stopped];
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
-            assert_eq!(effective.mcp_servers.len(), 2);
+            // Each server is looked at as it is started: the one in the workspace is refused then.
+            let path = |name: &str| (name == "PATH").then(|| "/usr/bin:/bin".to_string());
+            let start = |server: &Server| server.start(&path, &setup.folders).map(drop);
+            let started = effective.mcp_servers.iter().map(start);
+            let (started, refused): (Vec<_>, Vec<_>) = started.partition(Result::is_ok);
+            assert_eq!((started.len(), refused.len()), (servers, 2 - servers));
+            for why in refused {
+                let why = why.unwrap_err();
+                assert!(why.contains("'in'") && why.contains("check.sh"), "{why}");
+            }
             assert_eq!(effective.limits.is_empty(), protects_files);
             assert_eq!(effective.programs, [at("main/check.sh")]);
         }
