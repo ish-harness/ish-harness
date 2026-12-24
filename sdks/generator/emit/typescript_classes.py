@@ -477,8 +477,9 @@ class ClassesMixin(AgentMixin):
         stored = ", ".join(f"{prop(m['name'])}: {self.ident(m['name'])}" for m in pos)
         if rest:
             iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}{'' if m['required'] else '?'}: {self.member_ty(m)};\n" for m in rest) + "}\n\n")
-            # A class with required named members cannot be written without its options.
-            plist += f"{', ' if pos else ''}options{'' if any(m['required'] for m in rest) else '?'}: {self.init_name(n)}"
+            # Optional for every class; a class with required named members (`SandboxBackend`) keeps them required in the options type, and Rust refuses it
+            # without them, as in the other SDKs.
+            plist += f"{', ' if pos else ''}options?: {self.init_name(n)}"
             stored = ", ".join([x for x in [stored] if x] + [f"{prop(m['name'])}: options?.[{lit(m['name'])}]" for m in rest])
         return iface, plist, "{ " + stored + " }" if stored else "{}"
 

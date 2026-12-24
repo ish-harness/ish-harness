@@ -14422,7 +14422,6 @@ SandboxAssessResponse: public boolean equals(Object other)
 SandboxAssessResponse: public final class SandboxAssessResponse
 SandboxAssessResponse: public int hashCode()
 SandboxBackend: public CompletableFuture<Void> closeAsync()
-SandboxBackend: public Consumer<SandboxSession> getClose()
 SandboxBackend: public Function<SandboxCommand, SandboxCommandResult> getExecute()
 SandboxBackend: public Function<SandboxDownload, List<SandboxFile>> getDownloadFiles()
 SandboxBackend: public Function<SandboxUpload, List<SandboxFile>> getUploadFiles()

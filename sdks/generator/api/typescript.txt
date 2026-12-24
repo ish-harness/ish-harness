@@ -7700,13 +7700,13 @@ index: SandboxBackend.[Symbol.asyncDispose](): Promise<void>
 index: SandboxBackend.[Symbol.dispose](): void
 index: SandboxBackend.close(): void
 index: SandboxBackend.closeAsync(): Promise<void>
-index: SandboxBackend.constructor(options: SandboxBackendOptions)
+index: SandboxBackend.constructor(options?: SandboxBackendOptions)
 index: SandboxBackend.readonly [CELL]: HandleCell
-index: SandboxBackendOptions.close?: (request: SandboxSession) => void | Promise<void>
-index: SandboxBackendOptions.download_files: (request: SandboxDownload) => SandboxFile[] | Promise<SandboxFile[]>
-index: SandboxBackendOptions.execute: (request: SandboxCommand) => SandboxCommandResult | Promise<SandboxCommandResult>
+index: SandboxBackendOptions.close?: (request: SandboxSession) => (void | Promise<void>)
+index: SandboxBackendOptions.download_files: (request: SandboxDownload) => (SandboxFile[] | Promise<SandboxFile[]>)
+index: SandboxBackendOptions.execute: (request: SandboxCommand) => (SandboxCommandResult | Promise<SandboxCommandResult>)
 index: SandboxBackendOptions.scope?: SandboxScope
-index: SandboxBackendOptions.upload_files: (request: SandboxUpload) => SandboxFile[] | Promise<SandboxFile[]>
+index: SandboxBackendOptions.upload_files: (request: SandboxUpload) => (SandboxFile[] | Promise<SandboxFile[]>)
 index: SandboxBackendOptions.working_dir?: string
 index: SandboxOptions.backend?: SandboxBackend
 index: SandboxOptions.container?: ContainerOptions
