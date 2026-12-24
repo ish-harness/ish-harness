@@ -84,8 +84,10 @@ impl SessionFactory for Factory {
             tools.extend(helper.unwrap());
         }
         tools.extend(self.apps.iter().cloned());
-        let mut config = crate::config::RunnerConfig::default();
-        config.secret_masker = self.masker.clone();
+        let mut config = crate::config::RunnerConfig {
+            secret_masker: self.masker.clone(),
+            ..Default::default()
+        };
         if self.rewrites {
             config.sanitize_literal_arguments = true;
             config.async_data_plane_access_control = Some(Arc::new(Rewrites));
