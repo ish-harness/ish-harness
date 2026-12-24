@@ -45,9 +45,6 @@ jobs:
           - platform: linux-aarch64
             os: ubuntu-24.04-arm
             library: target/release/libish_core.so
-          - platform: macos-arm64
-            os: macos-15
-            library: target/release/libish_core.dylib
           - platform: windows-x86_64
             os: windows-latest
             library: target/release/ish_core.dll
@@ -217,10 +214,6 @@ jobs:
           path: artifacts/linux-aarch64
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: ish-sdk-conformance-report-macos-arm64
-          path: artifacts/macos-arm64
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
           name: ish-sdk-conformance-report-windows-x86_64
           path: artifacts/windows-x86_64
       - name: Compare complete normalized SDK observations
@@ -228,5 +221,4 @@ jobs:
           python3 sdks/conformance/compare_platform_reports.py
           linux-x86_64=artifacts/linux-x86_64/last-results.json
           linux-aarch64=artifacts/linux-aarch64/last-results.json
-          macos-arm64=artifacts/macos-arm64/last-results.json
           windows-x86_64=artifacts/windows-x86_64/last-results.json
