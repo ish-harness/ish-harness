@@ -9,6 +9,20 @@ use ish_caps::backend::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Puts a copy of a program where a test runs it. On Unix another process writes it: a program this one holds
+/// open for writing, or that a test starting beside this one inherited, cannot be run ("Text file busy").
+fn install(from: impl AsRef<std::path::Path>, to: impl AsRef<std::path::Path>) {
+    #[cfg(unix)]
+    assert!(std::process::Command::new("cp")
+        .arg(from.as_ref())
+        .arg(to.as_ref())
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(not(unix))]
+    std::fs::copy(from, to).unwrap();
+}
+
 struct Engine {
     home: tempfile::TempDir,
     program: PathBuf,
@@ -23,7 +37,7 @@ impl Engine {
         } else {
             "docker"
         });
-        std::fs::copy(built, &program).unwrap();
+        install(built, &program);
         Engine { home, program }
     }
 
@@ -768,7 +782,7 @@ mod inside {
         make("theirs", &label);
         // A second process: the same engine under another path, as the first use is once per process and engine.
         let other = engine.home.path().join("docker2");
-        std::fs::copy(&engine.program, &other).unwrap();
+        install(&engine.program, &other);
         let places = ContainerPlaces::new(ContainerOptions::new("img:1"), &[])
             .unwrap()
             .with_engine(
@@ -840,7 +854,7 @@ mod inside {
         for (process, order) in [[0, 1], [1, 0]].into_iter().enumerate() {
             // Another path of the engine: what a process does once with an engine happens again.
             let program = engine.home.path().join(format!("docker{process}"));
-            std::fs::copy(&engine.program, &program).unwrap();
+            install(&engine.program, &program);
             let sandboxes = ["img:a", "img:b"]
                 .map(|image| engine.sandbox_of(program.clone(), |o| o.image = image.into()));
             for at in order {
