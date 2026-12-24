@@ -12,6 +12,8 @@ import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** The case kind `session_entries`: one agent whose sessions are driven through one entry point (`entry`: sdk, http or acp).
  * run.py is the client of all three (see session_entries.py). `http` prints the port of `Agent.serveHttp` and serves until standard input
@@ -83,6 +85,11 @@ final class SessionEntries {
         }
         if (call.has("settings_files")) {
           options = options.withSettingsFiles(call.get("settings_files").asBoolean());
+        }
+        if (call.has("additional_folders")) {
+          List<String> folders = new ArrayList<>();
+          call.get("additional_folders").forEach(folder -> folders.add(folder.asText()));
+          options = options.withAdditionalFolders(folders);
         }
         return opened(agent.startSession(new SessionStartRequest().withOptions(options)));
       case "load":
