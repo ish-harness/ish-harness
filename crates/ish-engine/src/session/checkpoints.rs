@@ -1202,7 +1202,9 @@ impl Session {
             step.began = open.any(|mark| mark.to == row.id);
             let mut add = |row: NewCheckpoint| {
                 let seq = row.seq;
-                let first = self.add_restore(row, &recording, until).map_err(Fault::Session)?;
+                let first = self
+                    .add_restore(row, &recording, until)
+                    .map_err(Fault::Session)?;
                 undo = Some((seq, first));
                 step.began = true;
                 Ok(())
