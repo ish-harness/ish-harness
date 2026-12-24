@@ -33554,7 +33554,8 @@
               "context_handle": "$ref:context.handle"
             },
             "options": {
-              "commands": true
+              "commands": true,
+              "sandbox": "off"
             }
           },
           "record": false
@@ -34659,7 +34660,7 @@
             "event.data.command": "plan"
           },
           "plan_result": {
-            "content": "No plan yet.",
+            "content": "Mode: plan. The agent reads and plans; it changes nothing in this mode.\n\nNo plan yet.",
             "stop_reason": "end_turn"
           },
           "show_context_start": {
@@ -34677,7 +34678,7 @@
             "event.data.command": "status"
           },
           "status_result": {
-            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 0\nBackground jobs: 0",
+            "content": "Mode: plan\nModel: gpt-4.1\nSandbox: off\nMessages: 0\nBackground jobs: 0\nWaiting messages: 0\nCost: $0.0000",
             "stop_reason": "end_turn"
           },
           "show_skills_start": {
@@ -34721,7 +34722,7 @@
             "event.data.command": "status"
           },
           "status_after_a_load_result": {
-            "content": "Mode: auto\nModel: gpt-4.1\nMessages: 4\nBackground jobs: 0",
+            "content": "Mode: plan\nModel: gpt-4.1\nSandbox: off\nMessages: 4\nBackground jobs: 0\nWaiting messages: 0\nCost: not known",
             "stop_reason": "end_turn"
           },
           "sandbox": {
@@ -55981,6 +55982,13 @@
                       "category": "thought_level"
                     },
                     {
+                      "key": "planner",
+                      "name": "Planner",
+                      "description": "The agent keeps a task list",
+                      "value_type": "bool",
+                      "value": true
+                    },
+                    {
                       "key": "sandbox",
                       "name": "Sandbox",
                       "description": "workspace: commands write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
@@ -56677,8 +56685,9 @@
                     },
                     {
                       "name": "plan",
-                      "description": "Show the current plan",
-                      "kind": "builtin"
+                      "description": "Plan before anything is changed: enter plan mode and show the plan",
+                      "kind": "builtin",
+                      "input_hint": "task"
                     },
                     {
                       "name": "context",
@@ -56687,7 +56696,7 @@
                     },
                     {
                       "name": "status",
-                      "description": "Show the workspace, mode, model and size of the conversation",
+                      "description": "Show the workspace, mode, model, sandbox, trust, jobs, queue and cost",
                       "kind": "builtin"
                     },
                     {
@@ -57781,6 +57790,13 @@
                         "max"
                       ],
                       "category": "thought_level"
+                    },
+                    {
+                      "key": "planner",
+                      "name": "Planner",
+                      "description": "The agent keeps a task list",
+                      "value_type": "bool",
+                      "value": true
                     },
                     {
                       "key": "sandbox",
