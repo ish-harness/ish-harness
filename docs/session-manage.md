@@ -110,7 +110,8 @@ curl -X POST $URL/api/sessions/$ID/compact -H 'Content-Type: application/json' \
 `job_output` reads from a `position` in bytes; a negative one counts from the end. Go on with `next_position` until
 `end` is true: the job has ended and everything was read. `first_available` is above 0 when the beginning of a long
 output was dropped. An answer has at most `max_bytes` (64 KiB unless given, 1 KiB to 1 MiB). Secrets are masked, and a
-line that is still being written is held back until it is complete.
+line that is still being written is held back until it is complete. The job's log file itself holds what the job printed
+until it ends; then it is masked too.
 
 ```python
 part = session.job_output("j1", position=0)

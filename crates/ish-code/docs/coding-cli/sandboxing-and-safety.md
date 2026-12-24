@@ -218,6 +218,23 @@ Linux through `/proc`. Remove other secrets from the environment before you star
   registered with `register`.
 - They do not discover secrets automatically.
 
+A session and a headless run of `ish code` hide more: the provider keys in the environment and the key in use, the
+credentials of MCP servers, the secrets the agent was given, and text with the form of a key, such as the value in
+`password = "..."`. They hide it in what is stored and shown and in what the model reads.
+
+**`[redacted]` in what the model reads stands for text that is still in the file.** `write` and `edit` refuse to put
+more `[redacted]` into a file than it, or the text an edit replaces, has now: the value would be lost. The model is told
+to change the lines around it, or the value itself with a command. A command is not checked for this. A file that
+really holds the text `[redacted]` can be changed like any other.
+
+The files that hold the whole output of a command or a background job are masked in place:
+
+- While the command or the job runs, its file holds what it printed. Only the user of the system can read it, and ish
+  masks what it reads from it.
+- The files of a copied session, and those a crash left, are masked with the secrets the host knows. One that only the
+  session's own agent knows is looked for once that session is opened and its agent is made.
+- A file is not looked at again for a secret that became known after the file was masked.
+
 ### `web.fetch_page`
 
 The Rust-managed `web.fetch_page` operation is a separate HTTP path:

@@ -102,7 +102,10 @@ subagents too. In an `interactive` session the model presents its plan with the 
 
 A plan nobody decided on is `undecided`: it stays in `info().plan`, and its request can no longer be answered. Its
 `reason` is `cancelled` (the turn was cancelled), `interrupted` (the session was closed, or the process ended) or
-`timed_out` (`answer_timeout_seconds` passed). Prompt again to go on with it.
+`timed_out` (`answer_timeout_seconds` passed; that ends the turn too). Prompt again to go on with it.
+
+A switch of the mode decides on a plan that waits: `auto` and `ask` approve it, `plan` and `readonly` reject it. An
+approval that comes after the mode was changed is refused with `conflict`.
 
 ```python
 session.answer_plan(request_id, "approved", mode="auto")
