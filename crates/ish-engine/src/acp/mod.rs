@@ -498,7 +498,9 @@ fn additional_folders(params: &Value, files: &SessionFiles) -> Result<Vec<String
         .iter()
         .map(|path| {
             let path = path.as_str().ok_or_else(wrong)?;
-            let path = files.client_folder(path);
+            let path = files
+                .client_folder(path)
+                .map_err(RpcError::invalid_params)?;
             files.is_absolute(&path).then_some(path).ok_or_else(wrong)
         })
         .collect()
@@ -534,7 +536,9 @@ fn lost_to_close(session: &Session, error: UiError) -> UiError {
 /// `cwd` of `session/new` and `session/load`: ACP requires an absolute path. Whether it is a folder can be seen here
 /// only when the session works on this machine; the session's own rule decides about one inside a sandbox.
 fn cwd_param(params: &Value, files: &SessionFiles) -> Result<String, RpcError> {
-    let cwd = &files.client_folder(string_param(params, "cwd")?);
+    let cwd = &files
+        .client_folder(string_param(params, "cwd")?)
+        .map_err(RpcError::invalid_params)?;
     if !files.is_absolute(cwd) {
         Err(RpcError::invalid_params(format!(
             "'cwd' must be an absolute path, not '{cwd}'"
@@ -987,7 +991,8 @@ impl Server {
         };
         let files = self.host.factory().files();
         let request = ListRequest {
-            cwd: text("cwd")?.map(|cwd| files.client_folder(&cwd)),
+            // No session is in a folder the sandbox does not have.
+            cwd: text("cwd")?.map(|cwd| files.client_folder(&cwd).unwrap_or(cwd)),
             cursor: text("cursor")?,
             limit: None,
         };

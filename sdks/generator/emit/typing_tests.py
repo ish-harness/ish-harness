@@ -513,7 +513,8 @@ def rust(emitter, description: dict) -> str:
         if not any(emitter.has_no_default(struct, g) for g in struct["fields"]):
             return f"{struct['name']}::new().{setter(f)}({value})"
         asked = [g for g in struct["fields"] if emitter.is_required_value(struct, g) and not (g.get("host") or g.get("handle"))]
-        args = ", ".join(value if g["key"] == f["key"] else "Default::default()" for g in asked)
+        unused = {"string": '""'}  # `impl Into<String>` names no type to take the default of
+        args = ", ".join(value if g["key"] == f["key"] else unused.get(g["type"]["k"], "Default::default()") for g in asked)
         rest = "" if any(g["key"] == f["key"] for g in asked) else f".{setter(f)}({value})"
         return f"{struct['name']}::new({args}){rest}"
 

@@ -1059,6 +1059,7 @@ const ish.types.SandboxLimit::HOOK_PROGRAMS_WRITABLE: SandboxLimit
 const ish.types.SandboxLimit::IO_URING_REACHABLE: SandboxLimit
 const ish.types.SandboxLimit::KEYS_READABLE: SandboxLimit
 const ish.types.SandboxLimit::PROCESSES_REACHABLE: SandboxLimit
+const ish.types.SandboxLimit::SELINUX_LABELS_OFF: SandboxLimit
 const ish.types.SandboxLimit::UNIX_SOCKETS_REACHABLE: SandboxLimit
 const ish.types.SandboxMode::APP: SandboxMode
 const ish.types.SandboxMode::CONTAINER: SandboxMode

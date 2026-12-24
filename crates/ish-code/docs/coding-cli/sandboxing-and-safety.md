@@ -80,6 +80,14 @@ download once. An image that already has your project's tools saves installing t
   asks or rejects, every other call that changes something is asked about, because rules cannot judge a path inside a
   container.
 - With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
+- ish keeps the output and the process numbers of commands in `/tmp/.ish` of the container. A command that deletes it
+  loses its own output and is not ended with its call; the container's end still ends it. A command could also make up its
+  own exit code; it cannot answer for another call.
+- On a host with SELinux the labels are off for the container, so that your files keep theirs; the session's `sandbox.limits`
+  says `selinux_labels_off`.
+- A session goes on where it was started: one whose commands ran on this machine is refused with a container, and one of a
+  container is refused without. Nothing stored changes. Go on as it was started, or start a new session.
+  `container` and `container_network` go on with each other; the network is what you ask for now.
 - Put no secret into a container: a command in it can read it and, with `container_network`, send it.
 
 The boundary is the container engine's; `ish` does not test attempts to break out of it. Containers are tested with real
@@ -122,8 +130,12 @@ for them by name on `PATH` and passes over relative entries and every place a co
 the folders of the sessions, the temporary folder of their commands and the folders mounted into a container, also
 through a link. So `.venv/bin/git` in the workspace is not started, and the next `git` on `PATH` is. When there is no
 other one, ish says so: a container does not start, and checkpoints of a repository say why files were not recorded.
+These places are kept as long as the process of ish runs, for all its sessions: a program in the folder of one session is
+passed over for the others too, also after that session ended. A new process does not know them, so keep no folder of a
+project an agent worked in on `PATH`.
 The same holds for an MCP server that a client or an application names by a plain name (`npx`) while commands are confined or run in a container: name
-it by its absolute path to start one of the workspace. `ISH_BASH` with a path is taken as it is.
+it by its absolute path to start one of the workspace. The program is looked up at each start of the server, so an
+application that has both makes its `Sandbox` before the `McpClient`: before that, ish does not know which commands are confined. `ISH_BASH`, read only from the environment ish was started with, is taken as it is when it holds a path.
 
 `git` itself is told to start nothing that the repository's settings name: no hooks, file system monitor, filters,
 external diff or pager, and it fetches nothing, so no transport and no credential helper either.

@@ -9,6 +9,20 @@ use ish_caps::backend::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// Puts a copy of a program where a test runs it. On Unix another process writes it: a program this one holds
+/// open for writing, or that a test starting beside this one inherited, cannot be run ("Text file busy").
+fn install(from: impl AsRef<std::path::Path>, to: impl AsRef<std::path::Path>) {
+    #[cfg(unix)]
+    assert!(std::process::Command::new("cp")
+        .arg(from.as_ref())
+        .arg(to.as_ref())
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(not(unix))]
+    std::fs::copy(from, to).unwrap();
+}
+
 struct Engine {
     home: tempfile::TempDir,
     program: PathBuf,
@@ -23,7 +37,7 @@ impl Engine {
         } else {
             "docker"
         });
-        std::fs::copy(built, &program).unwrap();
+        install(built, &program);
         Engine { home, program }
     }
 
@@ -517,6 +531,172 @@ mod inside {
         sandbox.close().await;
     }
 
+    /// Another sandbox of the session made the container and is about to start it: it is waited for and never removed.
+    #[tokio::test]
+    async fn a_container_another_sandbox_is_starting_is_waited_for() {
+        let engine = Engine::new();
+        engine.set("other-run", "");
+        let sandbox = engine.sandbox(|_| {});
+        let start = async {
+            until("the other one makes it", || engine.containers().len() == 1).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let name = engine.containers().remove(0);
+            let started = std::process::Command::new(&engine.program)
+                .args(["start", &name])
+                .status();
+            assert!(started.unwrap().success());
+        };
+        let (read, ()) = tokio::join!(owned("s", sandbox.tool_bash("echo in", None, None)), start);
+        assert_eq!(read.unwrap(), "in\n");
+        assert_eq!(engine.count("rm"), 0);
+
+        engine.set("other-run", "");
+        let (command, file) = telltale(engine.home.path());
+        let error = owned("t", sandbox.tool_bash(&command, None, None))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), Some(SANDBOX_UNAVAILABLE), "{error}");
+        assert!(!file.exists());
+        assert_eq!((engine.count("rm"), engine.containers().len()), (0, 2));
+        sandbox.close().await;
+    }
+
+    /// A start that is cut short before the container was made ready: the next use makes it ready first.
+    #[tokio::test]
+    async fn a_start_that_was_cut_short_is_finished_by_the_next_use() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        engine.set("slow-exec", "20000");
+        let cut = tokio::select! {
+            _ = owned("s", sandbox.tool_bash("echo in", None, None)) => false,
+            () = until("it is made", || engine.count("exec") == 1) => true,
+        };
+        assert!(cut);
+        engine.unset("slow-exec");
+        engine.set("shell", "false");
+        let ask = || owned("s", sandbox.tool_bash("echo in", None, None));
+        let error = ask().await.unwrap_err();
+        assert!(error.to_string().contains("has no shell"), "{error}");
+        engine.unset("shell");
+        assert_eq!(ask().await.unwrap(), "in\n");
+        assert_eq!((engine.count("run"), engine.count("rm")), (1, 0));
+        sandbox.close().await;
+    }
+
+    /// The user of an image may make no folder at its top: the engine puts the working folder there, once, for that user,
+    /// and no process runs as root for it.
+    #[tokio::test]
+    async fn a_working_folder_the_user_cannot_make_is_put_by_the_engine() {
+        // SAFETY: the call cannot fail.
+        if unsafe { libc::geteuid() } == 0 {
+            println!("not run here: root may write everywhere");
+            return;
+        }
+        let engine = Engine::new();
+        engine.set("closed-root", "");
+        let sandbox = engine.sandbox(|_| {});
+        sandbox.tool_write("a", "kept").await.unwrap();
+        sandbox.rest_session("none").await;
+        let read = sandbox.tool_bash("cat a", None, None).await.unwrap();
+        assert_eq!(read, "kept");
+        assert_eq!(engine.count("cp"), 1);
+        for call in engine.calls().iter().filter(|call| call[0] == "exec") {
+            assert!(!call.contains(&"--user".to_string()), "{call:?}");
+        }
+        let run = engine.calls().into_iter().find(|call| call[0] == "run");
+        let run = run.unwrap().join(" ");
+        assert!(run.contains("--workdir / "), "{run}");
+        sandbox.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_session_that_never_used_its_sandbox_closes_without_the_engine() {
+        let engine = Engine::new();
+        engine.set("down", "");
+        let sandbox = engine.sandbox(|_| {});
+        assert!(sandbox.close_session("s").await.is_empty());
+        assert_eq!(engine.count("rm"), 0);
+    }
+
+    /// Labels of SELinux are off for a container with mounts, and a client is told.
+    #[tokio::test]
+    async fn labels_that_are_off_are_named_as_a_limit() {
+        use ish_data_plane::events::SandboxLimit;
+        for (info, off) in [("name=selinux", true), ("name=seccomp", false)] {
+            let engine = Engine::new();
+            engine.set("info", &format!("8 [\"{info}\"]"));
+            let project = tempfile::tempdir().unwrap();
+            let sandbox = engine.sandbox(|o| {
+                o.mounts = vec![Mount {
+                    source: project.path().into(),
+                    target: "/project".into(),
+                    writable: false,
+                }];
+            });
+            sandbox.tool_bash("echo", None, None).await.unwrap();
+            let limits = sandbox.confinement(None).limits;
+            assert_eq!(
+                limits,
+                vec![SandboxLimit::SelinuxLabelsOff; usize::from(off)]
+            );
+            sandbox.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_is_not_there_is_named_as_in_a_local_folder() {
+        let engine = Engine::new();
+        let sandbox = engine.sandbox(|_| {});
+        let missing = "Error: File 'none' not found.";
+        assert_eq!(sandbox.read_file("none", 1, 10).await.unwrap(), missing);
+        assert_eq!(sandbox.edit_file("none", "a", "b").await.unwrap(), missing);
+        sandbox.close().await;
+    }
+
+    /// An edit replaces the file and keeps its mode; one made while a command writes the file loses nothing of it.
+    #[tokio::test]
+    async fn an_edit_keeps_the_mode_and_what_others_wrote() {
+        use std::os::unix::fs::PermissionsExt;
+        let engine = Engine::new();
+        let project = tempfile::tempdir().unwrap();
+        let sandbox = engine.sandbox(|o| {
+            o.mounts = vec![Mount {
+                source: project.path().into(),
+                target: "/project".into(),
+                writable: true,
+            }];
+            o.working_dir = "/project".into();
+        });
+        let run = project.path().join("run");
+        std::fs::write(&run, "one\n").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o751)).unwrap();
+        let edit = |old: &str, new: &str| {
+            [EditSpec {
+                old_string: old.into(),
+                new_string: new.into(),
+            }]
+        };
+        sandbox.tool_edit("run", &edit("one", "two")).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&run).unwrap(), "two\n");
+        let mode = std::fs::metadata(&run).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o751);
+        sandbox
+            .tool_bash(
+                "while :; do echo more >>run; sleep 0.01; done & :",
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        let error = sandbox.tool_edit("run", &edit("two", "three")).await;
+        let error = error.unwrap_err().to_string();
+        assert!(error.contains("was changed by something else"), "{error}");
+        assert!(std::fs::read_to_string(&run)
+            .unwrap()
+            .starts_with("two\nmore\n"));
+        sandbox.close().await;
+    }
+
     #[tokio::test]
     async fn an_idle_container_stops_and_comes_back_with_its_files() {
         let engine = Engine::new();
@@ -602,7 +782,7 @@ mod inside {
         make("theirs", &label);
         // A second process: the same engine under another path, as the first use is once per process and engine.
         let other = engine.home.path().join("docker2");
-        std::fs::copy(&engine.program, &other).unwrap();
+        install(&engine.program, &other);
         let places = ContainerPlaces::new(ContainerOptions::new("img:1"), &[])
             .unwrap()
             .with_engine(
@@ -674,7 +854,7 @@ mod inside {
         for (process, order) in [[0, 1], [1, 0]].into_iter().enumerate() {
             // Another path of the engine: what a process does once with an engine happens again.
             let program = engine.home.path().join(format!("docker{process}"));
-            std::fs::copy(&engine.program, &program).unwrap();
+            install(&engine.program, &program);
             let sandboxes = ["img:a", "img:b"]
                 .map(|image| engine.sandbox_of(program.clone(), |o| o.image = image.into()));
             for at in order {

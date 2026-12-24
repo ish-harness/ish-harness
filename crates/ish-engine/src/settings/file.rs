@@ -39,7 +39,8 @@
 //! hooks outside the workspace.
 //!
 //! Only the file of the session's working folder sets a model, the effort, the mode, a feature or the sandbox; the
-//! files of extra folders bring rules, hooks and servers. A project cannot turn the sandbox off, nor say `on_failure`:
+//! files of extra folders bring rules, hooks and servers. The sandbox is one value, or one for `auto` and one for `ask`
+//! ([`ByMode`]). A project cannot turn the sandbox off, nor say `on_failure`:
 //! a `before_tool` hook of the user's with `continue` lets a call through when the hook itself fails.
 
 use super::{ContentHash, PROJECT_FILE};
@@ -155,6 +156,37 @@ impl Sandbox {
     }
 }
 
+/// A value for each mode in which commands change things. The modes that change nothing have the one of `ask`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ByMode<T> {
+    pub auto: T,
+    pub ask: T,
+}
+
+impl<T: Copy> ByMode<T> {
+    pub fn every(value: T) -> Self {
+        Self {
+            auto: value,
+            ask: value,
+        }
+    }
+
+    pub fn of(&self, mode: Mode) -> T {
+        match mode {
+            Mode::Auto => self.auto,
+            Mode::Ask | Mode::Readonly | Mode::Plan => self.ask,
+        }
+    }
+
+    /// `change` of the two values of each mode.
+    pub fn with<U: Copy, V>(self, other: ByMode<U>, change: impl Fn(T, U) -> V) -> ByMode<V> {
+        ByMode {
+            auto: change(self.auto, other.auto),
+            ask: change(self.ask, other.ask),
+        }
+    }
+}
+
 /// `sandbox: container` or `container_network`, and `sandbox_image`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContainerWanted {
@@ -170,7 +202,8 @@ pub struct SettingsFile {
     /// One of [`ish_models::effort::ACCEPTED`].
     pub effort: Option<String>,
     pub mode: Option<Mode>,
-    pub sandbox: Option<Sandbox>,
+    /// `None`: the file has no value for that mode.
+    pub sandbox: ByMode<Option<Sandbox>>,
     /// The container the user wants commands to run in; then `sandbox` is `None`. No project's file has one.
     pub container: Option<ContainerWanted>,
     pub planner: Option<bool>,
@@ -937,18 +970,50 @@ pub fn parse(bytes: &[u8], origin: &Origin, file: &Path) -> Result<SettingsFile,
                     "must be workspace or workspace_network in a project's file",
                 ),
             };
-            settings.sandbox = known
-                .iter()
-                .copied()
-                .find(|sandbox| value.as_str() == Some(sandbox.as_str()));
-            let container = value.as_str().and_then(SandboxMode::parse);
-            let container = container.filter(|mode| {
+            let mut named = ByMode::every(Some(value));
+            if value.is_object() {
+                let modes = check.object("sandbox", value, &["auto", "ask"]);
+                let of = |mode: &str| modes.and_then(|modes| modes.get(mode));
+                named = ByMode {
+                    auto: of("auto"),
+                    ask: of("ask"),
+                };
+                if (named.auto, named.ask) == (None, None) {
+                    check.problem("sandbox", "names a sandbox for neither auto nor ask");
+                }
+            }
+            let container = |value: &Value| {
                 let known = [SandboxMode::Container, SandboxMode::ContainerNetwork];
-                *origin == Origin::User && known.contains(mode)
-            });
-            settings.container = container.map(|mode| ContainerWanted { mode, image: None });
-            if settings.sandbox.is_none() && settings.container.is_none() {
-                check.problem("sandbox", wanted);
+                let mode = SandboxMode::parse(value.as_str()?)?;
+                (*origin == Origin::User && known.contains(&mode)).then_some(mode)
+            };
+            let plain = |value: &Value| {
+                let mut known = known.iter().copied();
+                known.find(|sandbox| value.as_str() == Some(sandbox.as_str()))
+            };
+            let places = match value.is_object() {
+                true => [("sandbox.auto", named.auto), ("sandbox.ask", named.ask)].to_vec(),
+                false => vec![("sandbox", named.auto)],
+            };
+            for (place, value) in places {
+                if value.is_some_and(|value| plain(value).is_none() && container(value).is_none()) {
+                    check.problem(place, wanted);
+                }
+            }
+            settings.sandbox = ByMode {
+                auto: named.auto.and_then(plain),
+                ask: named.ask.and_then(plain),
+            };
+            // A session works in one place, whatever its mode.
+            match (named.auto.and_then(container), named.ask.and_then(container)) {
+                (None, None) => {}
+                (Some(mode), Some(other)) if mode == other => {
+                    settings.container = Some(ContainerWanted { mode, image: None });
+                }
+                _ => check.problem(
+                    "sandbox",
+                    "a session has one container for all its modes: name the same one for auto and ask",
+                ),
             }
         }
         if let Some(value) = map.get("sandbox_image") {
@@ -1187,7 +1252,7 @@ mod tests {
         .unwrap();
         assert_eq!(settings.model.as_deref(), Some("model-a"));
         assert_eq!(settings.effort.as_deref(), Some("high"));
-        assert_eq!(settings.sandbox, Some(Sandbox::Off));
+        assert_eq!(settings.sandbox, ByMode::every(Some(Sandbox::Off)));
         assert!(!settings.hooks[0].continues_on_failure && settings.hooks[1].continues_on_failure);
         assert_eq!(settings.models.as_ref().unwrap().len(), 2);
         assert_eq!(settings.mode, Some(Mode::Ask));
@@ -1216,7 +1281,7 @@ mod tests {
     fn only_the_users_file_asks_for_a_container() {
         let asked = json!({"sandbox": "container_network", "sandbox_image": "node:22"});
         let settings = user(asked.clone()).unwrap();
-        assert_eq!(settings.sandbox, None);
+        assert_eq!(settings.sandbox, ByMode::default());
         let wanted = settings.container.unwrap();
         assert_eq!(wanted.mode, SandboxMode::ContainerNetwork);
         assert_eq!(wanted.image.as_deref(), Some("node:22"));
@@ -1241,6 +1306,39 @@ mod tests {
         assert!(read.is_err());
     }
 
+    #[test]
+    fn the_sandbox_is_one_value_or_one_for_each_mode() {
+        let read = |sandbox: Value| user(json!({ "sandbox": sandbox })).unwrap();
+        let named = |auto, ask| ByMode { auto, ask };
+        let (off, confined) = (Some(Sandbox::Off), Some(Sandbox::Workspace));
+        assert_eq!(read(json!("workspace")).sandbox, ByMode::every(confined));
+        let both = read(json!({"auto": "workspace", "ask": "off"}));
+        assert_eq!(both.sandbox, named(confined, off));
+        assert_eq!(read(json!({"ask": "off"})).sandbox, named(None, off));
+        let modes = [Mode::Auto, Mode::Ask, Mode::Plan, Mode::Readonly];
+        assert_eq!(
+            modes.map(|mode| both.sandbox.of(mode)),
+            [confined, off, off, off]
+        );
+        // One container for the whole session, or none.
+        let apart = read(json!({"auto": "container", "ask": "container"}));
+        assert_eq!(apart.container.unwrap().mode, SandboxMode::Container);
+        for (wrong, place) in [
+            (json!({}), "sandbox: names"),
+            (json!({"auto": "loose"}), "sandbox.auto: must be"),
+            (json!({"ask": null}), "sandbox.ask: must be"),
+            (json!({"plan": "off", "ask": "off"}), "unknown key"),
+            (json!({"auto": "container"}), "one container"),
+            (
+                json!({"auto": "container", "ask": "container_network"}),
+                "one container",
+            ),
+        ] {
+            let error = user(json!({ "sandbox": wrong })).unwrap_err().to_string();
+            assert!(error.contains(place), "{wrong}: {error}");
+        }
+    }
+
     /// A repository that turns the sandbox off, or lets calls past its user's checks.
     #[test]
     fn a_project_cannot_turn_the_sandbox_off_nor_a_failing_hook() {
@@ -1252,9 +1350,17 @@ mod tests {
                 Some(Sandbox::WorkspaceNetwork),
             ),
             (json!({"sandbox": "off"}), None),
+            (
+                json!({"sandbox": {"ask": "workspace"}}),
+                Some(Sandbox::Workspace),
+            ),
+            (
+                json!({"sandbox": {"auto": "off", "ask": "workspace"}}),
+                None,
+            ),
         ] {
             let read = read_as(&text.to_string(), project());
-            assert_eq!(read.ok().and_then(|s| s.sandbox), wanted, "{text}");
+            assert_eq!(read.ok().and_then(|s| s.sandbox.ask), wanted, "{text}");
         }
         let hook = |event: &str, on_failure: &str| {
             json!({"hooks": [{"event": event, "command": ["x"], "on_failure": on_failure}]})

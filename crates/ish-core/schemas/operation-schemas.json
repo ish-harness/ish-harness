@@ -31626,7 +31626,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The user commands and file tools run as. Default: the image's user when it is not root, else `1000:1000`; with a writable mount the user that owns it."
+                "description": "The user commands and file tools run as. Default: the image's user when it is not root, else `1000:1000`; with a writable mount the user that owns it. With `root` and an engine that runs as root, files a command makes in a writable mount belong to root on this machine."
               },
               "environment": {
                 "type": [
@@ -44216,7 +44216,7 @@
                 "pid": {
                   "type": "integer",
                   "minimum": 0,
-                  "description": "The process id."
+                  "description": "The process id. In a sandbox apart from this machine (container or an application's own) it is the number there, which means another process here."
                 },
                 "command": {
                   "type": "string",
@@ -48783,10 +48783,11 @@
                     "unix_sockets_reachable",
                     "io_uring_reachable",
                     "file_metadata_writable",
-                    "processes_reachable"
+                    "processes_reachable",
+                    "selinux_labels_off"
                   ],
                   "title": "SandboxLimit",
-                  "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
+                  "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority; selinux_labels_off: use the mounts without the labels of SELinux, which ish switches off for a container so that the user's files keep theirs."
                 },
                 "description": "What a confined command can still do. file_metadata_writable is here on Linux when commands have no mount namespace: they can then also change or read the files in the workspace folders that the other limits name, and allowing unprivileged user namespaces helps (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)."
               },
@@ -49870,7 +49871,7 @@
                 "pid": {
                   "type": "integer",
                   "minimum": 0,
-                  "description": "The process id."
+                  "description": "The process id. In a sandbox apart from this machine (container or an application's own) it is the number there, which means another process here."
                 },
                 "command": {
                   "type": "string",
@@ -51281,7 +51282,7 @@
         "pid": {
           "type": "integer",
           "minimum": 0,
-          "description": "The process id."
+          "description": "The process id. In a sandbox apart from this machine (container or an application's own) it is the number there, which means another process here."
         },
         "command": {
           "type": "string",
@@ -52567,10 +52568,11 @@
               "unix_sockets_reachable",
               "io_uring_reachable",
               "file_metadata_writable",
-              "processes_reachable"
+              "processes_reachable",
+              "selinux_labels_off"
             ],
             "title": "SandboxLimit",
-            "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
+            "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority; selinux_labels_off: use the mounts without the labels of SELinux, which ish switches off for a container so that the user's files keep theirs."
           },
           "description": "What a confined command can still do. file_metadata_writable is here on Linux when commands have no mount namespace: they can then also change or read the files in the workspace folders that the other limits name, and allowing unprivileged user namespaces helps (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)."
         },

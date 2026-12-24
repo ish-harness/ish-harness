@@ -65,6 +65,16 @@ impl BackendError {
         }
     }
 
+    /// The same error with `before` in front of its text.
+    pub(crate) fn after(mut self, before: &str) -> Self {
+        let (BackendError::Unavailable(text)
+        | BackendError::Gone(text)
+        | BackendError::Late(text)
+        | BackendError::Failed(text)) = &mut self;
+        text.insert_str(0, before);
+        self
+    }
+
     pub fn message(&self) -> &str {
         match self {
             BackendError::Unavailable(text)

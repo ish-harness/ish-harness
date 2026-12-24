@@ -45,6 +45,9 @@ from pathlib import Path
 
 import acp_messages
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import own_home  # noqa: E402
+
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
 ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
