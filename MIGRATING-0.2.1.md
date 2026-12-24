@@ -114,9 +114,10 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **`timeout` of a model is one limit for the whole call**, its retries and the waits between them included, and has no default. In 0.2.0 it limited each attempt and
   was 120 s. Without it only the connect (30 s; 15 s in 0.2.0), headers (300 s) and idle (1,800 s) limits apply.
 - **Retries of a model call:** 429 and every 5xx status but 501 and 505 are retried (0.2.0: 429, 500, 502, 503 and 504), five times by default (three before). The
-  first wait is 1 s (0.5 s before), doubled each time, with up to 25% added. A `Retry-After` longer than `retry_backoff_max` (60 s) ends the call at once with an
-  error that names both; with a `timeout` that leaves enough time, the call waits as long as asked. In 0.2.0 such a wait was cut to the maximum. `Retry-After` may
-  also be a date.
+  first wait is 1 s (0.5 s before), doubled each time, with up to 25% added. When the provider asks for a wait with
+  `Retry-After` (seconds or a date), the call waits as long as asked, also above `retry_backoff_max` (60 s): up to 600 s, or with a `timeout` as long as that
+  leaves time. A longer one ends the call at once with an error that names the seconds. In 0.2.0 such a wait was cut to the maximum. A `stream_retry` event tells
+  each wait before it begins (`delay_ms`), and a cancel ends it. `model.decide`, which has no events, does not wait longer than `retry_backoff_max`.
 - **An optional field an endpoint refuses is left out and the request sent again**, and later requests of that model leave it out from the start: `stream_options`,
   `parallel_tool_calls`, `include` (encrypted reasoning) and `thinking.display`; `max_completion_tokens` becomes `max_tokens`. In 0.2.0 the call failed.
 - **`temperature` and Anthropic models:** models from Claude Opus 4.7 on, and a Claude name ish does not know, accept only temperature 1, so another value is not
@@ -133,6 +134,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   name, or `/mcp` to `/mcp/`) now fails with an error that names the status and says where the redirect goes ("the same URL with a trailing `/`",
   "the same URL over https", "another path on the same host", or the other host's `scheme://host:port`). Configure the URL it redirects to.
   An MCP server URL is sent exactly as given: a trailing `/` is no longer removed.
+- **Closing a stdio MCP server** (`McpClient.close`, the end of a run or session) closes its standard input, waits up to 0.25 s for it to exit, then on Linux and
+  macOS sends SIGTERM and waits up to 1 s, then kills it. So a close takes up to 1.25 s longer, and only with a server that ignores both.
 - **Gemini's API key is sent in the `x-goog-api-key` header** instead of the `?key=` query parameter. A proxy in front of Gemini must pass that header on.
 - **MCP server headers the transport sets itself are refused.** A server spec whose `headers` include `Accept`, `Content-Type`, `Content-Length`,
   `Transfer-Encoding`, `Mcp-Session-Id`, `MCP-Protocol-Version`, `Mcp-Method` or `Mcp-Name` (in any case) fails to start with an error naming the
@@ -488,7 +491,8 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Every call has one `tool_start` and one `tool_end`**, also one that did not run: `status` is then `failed` and `refused` says who or what refused it. `permission_resolved` has `outcome`, the option
   that was chosen or the reason, and names the call; it has a `request_id` only when someone was asked.
 - **ish deletes no stored session on its own:** a session stays until it is deleted, over ACP with `session/delete` or over HTTP with `DELETE /api/sessions/{id}?stored=true` where the server allows it, and the storage grows until then.
-  The one exception: an interactive `ish code` session in which no turn was started is not kept.
+  An interactive `ish code` starts its session at the first prompt, or at the first command that needs one (such as `/status`), so opening and leaving it stores
+  nothing; the `session_start` hooks and MCP servers of the settings files start then.
   A session closed for being idle can be loaded again.
 
 ## 1. Agent

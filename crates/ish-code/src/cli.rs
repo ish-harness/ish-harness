@@ -1,6 +1,6 @@
 //! `ish code`: argument parsing and the subcommands (`run`, `settings`, `eval`, `serve-acp`, `serve-mcp`, interactive).
 
-use crate::agent::{create_coding_agent, CodingAgent, CodingAgentOptions};
+use crate::agent::{create_coding_agent, visible, CodingAgent, CodingAgentOptions};
 use crate::config::{IsolatedFlag, RawFlags, RunSettings};
 use crate::headless;
 use ish_caps::confine::SandboxMode;
@@ -360,7 +360,11 @@ async fn run_prompt(agent: &CodingAgent, prompt: &str) -> Result<(), String> {
             Some(agent.system_prompt().to_string()),
             prompt.to_string(),
             None,
-            &mut |_| {},
+            &mut |event| {
+                if let Some(note) = retry_note(&event.event_type, &event.data) {
+                    eprintln!("{note}");
+                }
+            },
             CancellationToken::new(),
         )
         .await?;
@@ -369,6 +373,15 @@ async fn run_prompt(agent: &CodingAgent, prompt: &str) -> Result<(), String> {
         serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?
     );
     Ok(())
+}
+
+/// What an event says when a model call waits before it is tried again.
+pub(crate) fn retry_note(kind: &str, data: &Value) -> Option<String> {
+    let wait = data["delay_ms"].as_u64();
+    let wait = wait.filter(|ms| *ms > 0 && kind == "stream_retry")?;
+    let reason = visible(data["reason"].as_str().unwrap_or("the model call failed"));
+    let seconds = wait.div_ceil(1_000);
+    Some(format!("ish code: {reason}; trying again in {seconds} s"))
 }
 
 /// What Ctrl-C acts on in the interactive session: the running turn, if any (it is cancelled and

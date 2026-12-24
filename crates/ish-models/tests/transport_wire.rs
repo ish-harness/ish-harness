@@ -116,7 +116,7 @@ async fn retry_after_seconds_and_http_date_are_honoured() {
     let m = with_clock(model("openai_chat", "gpt-4.1", &server), &clock);
     run(&m, &[user("hi")], &[], &opts()).await.0.unwrap();
     assert_eq!(clock.recorded(), vec![3.0]);
-    // one above the 60 s maximum ends the call: provider_failures.rs
+    // one above the 60 s maximum: provider_failures.rs
     // HTTP date, 10 s after the injected clock's now
     let when = httpdate::fmt_http_date(FakeClock::new(0.0).now + Duration::from_secs(10));
     let server = StubServer::start(vec![
@@ -148,7 +148,7 @@ async fn a_retry_after_that_ends_the_call_is_a_member_of_the_error() {
         assert_eq!(server.request_count(), 1);
         error.retry_after_seconds()
     };
-    assert_eq!(asked(None, "120.5").await, Some(120.5));
+    assert_eq!(asked(None, "601.5").await, Some(601.5));
     assert_eq!(asked(Some(5.0), "30").await, Some(30.0));
 
     let server = StubServer::start(vec![Reply::text(401, "denied")]).await;

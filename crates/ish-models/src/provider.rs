@@ -12,6 +12,7 @@ use crate::sse::SseDecoder;
 use crate::transport::{
     error_text, is_retryable_status, parse_gateway_headers, read_body_bounded, request_headers,
     retry_delay_seconds, shared_http_client, RetryDelay, TransportOptions, MAX_ERROR_BODY_BYTES,
+    MAX_RETRY_AFTER_SECONDS,
 };
 use crate::types::{ChatMessage, CostRateProvenance, ModelResponse};
 use crate::wire::{self, WireMessage};
@@ -1238,7 +1239,7 @@ impl ProviderModel {
                     reason,
                 });
             }
-            let (reason, status, retry_after) = match next {
+            let (mut reason, status, retry_after) = match next {
                 Ok(retry) => retry,
                 Err(error) => return Err(error.after_billed_attempts(failed)),
             };
@@ -1251,15 +1252,19 @@ impl ProviderModel {
                 &self.transport,
             ) {
                 RetryDelay::After(delay) => delay,
-                // a `Retry-After` above the backoff maximum: a call with a deadline waits for it
-                // when the deadline leaves the time (checked below); a call without one ends
-                RetryDelay::TooLong { delay, .. } if deadline.is_some() => delay,
+                // a `Retry-After` above the backoff maximum is waited for: with a deadline when it
+                // leaves the time (checked below), without one up to a limit
+                RetryDelay::TooLong { asked, delay }
+                    if deadline.is_some() || asked <= MAX_RETRY_AFTER_SECONDS =>
+                {
+                    delay
+                }
                 RetryDelay::TooLong { asked, .. } => {
                     return Err(ModelError::ProviderResponse {
                         status,
                         message: format!(
-                            "{reason}: the provider asked to wait {asked:.0} s before a retry, longer than retry_backoff_max ({:.0} s)",
-                            self.transport.backoff_max()
+                            "{reason}: the provider asked to wait {asked:.0} s before a retry, longer than a call without a timeout waits ({:.0} s)",
+                            self.transport.backoff_max().max(MAX_RETRY_AFTER_SECONDS)
                         ),
                         retry_after_seconds: Some(asked),
                     }
@@ -1286,6 +1291,9 @@ impl ProviderModel {
                     };
                     return Err(error.after_billed_attempts(failed));
                 }
+            }
+            if let Some(asked) = asked {
+                reason = format!("{reason}: the provider asked to wait {asked:.0} s");
             }
             transport_retries += 1;
             let usage = failed

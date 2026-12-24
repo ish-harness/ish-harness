@@ -19,8 +19,10 @@ pub const DEFAULT_HEADERS_TIMEOUT_SECONDS: f64 = 300.0;
 pub const DEFAULT_IDLE_TIMEOUT_SECONDS: f64 = 1_800.0;
 /// First retry delay (doubled per attempt) when the provider sends no `Retry-After`.
 pub const DEFAULT_RETRY_BACKOFF_BASE_SECONDS: f64 = 1.0;
-/// Longest delay between two provider request attempts, and the cap of a `Retry-After`.
+/// Longest delay between two provider request attempts, unless a `Retry-After` asks for more.
 pub const DEFAULT_RETRY_BACKOFF_MAX_SECONDS: f64 = 60.0;
+/// Longest wait a provider may ask for with `Retry-After` of a model call that has no deadline.
+pub(crate) const MAX_RETRY_AFTER_SECONDS: f64 = 600.0;
 /// Retries after the first attempt of a model call when none are requested.
 pub const DEFAULT_RETRY_ATTEMPTS: u32 = 5;
 /// Backoff delays get up to this fraction added as jitter.
@@ -537,8 +539,8 @@ pub struct TransportOptions {
     pub idle_timeout: Option<f64>,
     /// First retry delay, in seconds, doubled per attempt.
     pub retry_backoff_base: Option<f64>,
-    /// Longest retry delay, in seconds. A `Retry-After` above it ends the call, unless the call
-    /// has a deadline (`timeout`) that leaves the time to wait for it.
+    /// Longest retry delay, in seconds, when the provider does not ask for more. A model call waits
+    /// as long as `Retry-After` asks: up to 600 s, or with a `timeout` as long as that leaves time.
     pub retry_backoff_max: Option<f64>,
     /// Longest server-sent-events line, in bytes.
     pub sse_max_line_bytes: Option<usize>,
@@ -728,8 +730,9 @@ pub(crate) enum RetryDelay {
     /// After this many seconds.
     After(f64),
     /// Not within the backoff maximum: the provider's `Retry-After` asks for longer (`asked`), so
-    /// a retry before then would be refused again. A model call with a deadline waits `delay`
-    /// (what was asked plus jitter) when the deadline leaves the time; any other call ends.
+    /// a retry before then would be refused again. A model call waits `delay` (what was asked plus
+    /// jitter): with a deadline when that leaves the time, without one when no more than
+    /// [`MAX_RETRY_AFTER_SECONDS`] were asked. A call that reports no events ends.
     TooLong { asked: f64, delay: f64 },
 }
 

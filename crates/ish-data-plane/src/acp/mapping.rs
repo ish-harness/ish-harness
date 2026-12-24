@@ -10,10 +10,11 @@
 //! `session/request_permission`; `session_info_changed` → `session_info_update`; `usage` with both
 //! numbers of the context → `usage_update`; `turn_end` → the `session/prompt` response. For a client
 //! that says it has them ([`ClientCaps`]): `compaction_started` / `compaction` → `compaction_update`,
-//! `warning` and an unenforced `sandbox_state` → `notice`, a subagent → a session of its own.
+//! `warning`, a wait before a retry and an unenforced `sandbox_state` → `notice`, a subagent → a session of its own.
 //!
 //! Every other core event travels in `_meta.ish` attached to a standard update during a turn, or as
-//! the `_ish/session_event` notification between turns. Every standard message also carries
+//! the `_ish/session_event` notification between turns (and for a wait before a retry, during which
+//! nothing else is sent). Every standard message also carries
 //! `_meta.ish.event` (id, sequence, kind and the payload members ACP cannot hold), so a client can
 //! rebuild the exact core event; a client that ignores `_meta` loses only that.
 
@@ -382,6 +383,7 @@ impl Mapper {
             }
         }
         let output = self.live_output(event);
+        let waits = (!self.replay).then(|| retry_wait(event)).flatten();
         let names = &self.names;
         let standard = match event.kind.as_str() {
             _ if child_update.is_some() => child_update,
@@ -448,6 +450,7 @@ impl Mapper {
                 let title = message.or(event.payload_str("code")).unwrap_or("warning");
                 Some(notice(title))
             }
+            kind::STREAM_RETRY if own && self.client.notices => waits.as_deref().map(notice),
             kind::SANDBOX_STATE if self.client.notices => {
                 sandbox_warning(&event.payload).map(|title| notice(&title))
             }
@@ -458,6 +461,13 @@ impl Mapper {
             None => {
                 if self.replay {
                     vec![extension(event)]
+                } else if waits.is_some() {
+                    // no update comes while the call waits: now, after the events that wait
+                    let session_id = &event.session_id;
+                    let before = self.take_pending().into_iter().map(|event| {
+                        Outbound::Extension(json!({"sessionId": session_id, "event": event}))
+                    });
+                    before.chain([extension(event)]).collect()
                 } else {
                     self.pending_ext.push(event.to_json());
                     Vec::new()
@@ -631,6 +641,7 @@ fn standard_extra(event: &CoreEvent) -> Value {
         | kind::COMPACTION_STARTED
         | kind::COMPACTION
         | kind::WARNING
+        | kind::STREAM_RETRY
         | kind::SANDBOX_STATE => whole(event),
         _ => Value::Null,
     }
@@ -675,6 +686,19 @@ fn compaction_update(event: &CoreEvent) -> Value {
         update["error"] = json!(error);
     }
     update
+}
+
+/// What a `stream_retry` that waits says; `None` when the next attempt starts at once.
+fn retry_wait(event: &CoreEvent) -> Option<String> {
+    let wait = event.payload["delay_ms"].as_u64();
+    let wait = wait.filter(|ms| *ms > 0 && event.kind == kind::STREAM_RETRY)?;
+    let reason = event
+        .payload_str("reason")
+        .unwrap_or("The model call failed");
+    Some(format!(
+        "{reason}. Trying again in {} s.",
+        wait.div_ceil(1_000)
+    ))
 }
 
 fn notice(title: &str) -> Value {
@@ -2189,7 +2213,10 @@ mod tests {
                        "archive_id": "a", "messages_before": 9, "messages_after": 3, "removed_messages": 7,
                        "kept_messages": 1, "summary_calls": 1, "context_used_before": 90, "context_used": 20}),
             ),
-            (kind::STREAM_RETRY, json!({"attempt": 2})),
+            (
+                kind::STREAM_RETRY,
+                json!({"attempt": 2, "reason": "HTTP 429", "status": 429, "delay_ms": 120_000}),
+            ),
             (
                 kind::WARNING,
                 json!({"code": "thinking_skipped", "message": "m"}),
@@ -2328,7 +2355,20 @@ mod tests {
                                 json!({"action": "accept", "content": {"choice": ["o1"], "text": "x"}}),
                             )
                         }
-                        Outbound::Extension(_) => unreachable!("live mode queues extensions"),
+                        // (sent at once: nothing else is while a call waits)
+                        Outbound::Extension(params) => {
+                            assert_eq!(event.kind, kind::STREAM_RETRY);
+                            validator
+                                .validate(
+                                    Direction::AgentToClient,
+                                    &crate::acp::jsonrpc::notification(
+                                        crate::acp::method::ISH_SESSION_EVENT,
+                                        params,
+                                    ),
+                                )
+                                .unwrap_or_else(|e| panic!("{name}: {e}"));
+                            continue;
+                        }
                     };
                     assert_eq!(update_to_core(&params), Some(event.clone()));
                     let id = json!(next_id);
@@ -2433,6 +2473,40 @@ mod tests {
             let sent = update_of(&mut Mapper::live().for_client(every_capability()), &event);
             assert_eq!(sent["sessionUpdate"], update);
         }
+    }
+
+    /// While a call waits before a retry no other update is sent: the client is told at once why nothing
+    /// happens, after the events that waited for the next update. A retry without a wait tells nothing.
+    #[test]
+    fn a_wait_before_a_retry_is_told_at_once() {
+        let retry = |delay: u64| {
+            let reason = "HTTP 429: the provider asked to wait 120 s";
+            event(
+                kind::STREAM_RETRY,
+                2,
+                json!({"attempt": 2, "reason": reason, "status": 429, "delay_ms": delay}),
+            )
+        };
+        let usage = event(kind::USAGE, 1, json!({"total_tokens": 3}));
+        let mut plain = Mapper::live();
+        assert!(plain.map(&usage).is_empty());
+        let told = [&usage, &retry(120_000)].map(extension);
+        assert_eq!(plain.map(&retry(120_000)), told);
+        assert!(plain.take_pending().is_empty());
+        assert!(plain.map(&retry(0)).is_empty());
+
+        let mut shows = Mapper::live().for_client(every_capability());
+        let sent = shows.map(&retry(120_000));
+        let [Outbound::Update(params)] = &sent[..] else {
+            panic!("{sent:?}")
+        };
+        assert_eq!(params["update"]["sessionUpdate"], "notice");
+        assert_eq!(
+            params["update"]["title"],
+            "HTTP 429: the provider asked to wait 120 s. Trying again in 120 s."
+        );
+        assert_eq!(update_to_core(params), Some(retry(120_000)));
+        assert!(shows.map(&retry(0)).is_empty());
     }
 
     #[test]
