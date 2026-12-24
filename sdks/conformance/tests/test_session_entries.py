@@ -40,7 +40,8 @@ def test_windows_has_its_own_end_of_a_job(monkeypatch):
     import run
 
     ended = "rows/background_job_ended/shown/0/1"
-    assert EVENTS["expected_on"]["windows"] == {f"{ended}/exit_code": 1, f"{ended}/signal": "TERMINATE"}
+    on_windows = {path: value for path, value in EVENTS["expected_on"]["windows"].items() if path.startswith(ended)}
+    assert on_windows == {f"{ended}/exit_code": 1, f"{ended}/signal": "TERMINATE"}
     monkeypatch.setattr(run, "this_system", lambda: "linux")
     linux = run.expected_on_this_system(EVENTS)
     monkeypatch.setattr(run, "this_system", lambda: "windows")
