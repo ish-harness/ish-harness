@@ -4,15 +4,15 @@
 //! calls it conflicts with. Results are stored by call index and committed to
 //! the history by the caller in the model's call order.
 //!
-//! * `Exclusive` calls (`bash`, any tool that is not declared parallel-safe)
-//!   wait for every earlier call and every later call waits for them, so they
-//!   run one after another in order.
+//! * `Exclusive` calls (`bash`, `write`, `edit`, `delete`, any tool that is not
+//!   declared parallel-safe) wait for every earlier call and every later call
+//!   waits for them, also while they wait for an answer of the user.
 //! * `Free` calls (parallel-safe, no path) run together, also several calls to
 //!   the same tool.
-//! * `Path` calls (`read`, `write`, `edit`, `delete`, search with a path) keep
-//!   their call order against another call on the same path when either of
-//!   them changes it; reads of a path with no change between them, and calls
-//!   on different paths, run together.
+//! * `Path` calls (`read`, a search with a path, an app's own tool that is
+//!   declared parallel-safe and has a `path`) keep their call order against
+//!   another call on the same path when either of them changes it; the others
+//!   run together.
 
 use futures::stream::{FuturesUnordered, StreamExt};
 use std::future::Future;
