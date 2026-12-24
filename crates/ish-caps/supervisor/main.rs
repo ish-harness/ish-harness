@@ -669,7 +669,11 @@ mod unix {
     pub fn snapshot() -> Vec<Proc> {
         let mut pids = vec![0 as c_int; 8192];
         loop {
-            let n = unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as c_int) };
+            // Tests only (`ISH_SUPERVISOR_TEST_TABLE_FAILS`): the look fails while the file it names is there.
+            let fails = test_switch!("ISH_SUPERVISOR_TEST_TABLE_FAILS").is_some_and(|file| Path::new(&file).exists());
+            let n = if fails { -1 } else { unsafe { proc_listallpids(pids.as_mut_ptr(), (pids.len() * 4) as c_int) } };
+            // A look that failed proves nothing gone.
+            SNAPSHOT_INCOMPLETE.store(n <= 0, std::sync::atomic::Ordering::SeqCst);
             if n <= 0 {
                 return Vec::new();
             }
@@ -1545,7 +1549,8 @@ mod unix {
                 }
                 let ex = decode_status(st);
                 let start = self.entries.get(&p).map(|e| e.start);
-                if p == self.bash {
+                // (its pid may have been given to another process since it was reaped)
+                if p == self.bash && self.bash_alive() {
                     self.bash_exit = Some(ex);
                 }
                 self.exits.insert(p, (start, ex));
@@ -2089,11 +2094,13 @@ mod unix {
             #[cfg(target_os = "linux")]
             if let Some(cg) = &self.cg {
                 left = if end_refused() { cg.procs() } else { cg.kill_all() };
+                self.refresh();
             }
-            if !self.cgroup_on {
-                let set: Vec<i32> = self.entries.keys().copied().collect();
-                left = self.stop_then_kill(set, true);
-            }
+            // Without a cgroup all of them; with one, those it does not hold (a shell that could not be placed in it).
+            let set: Vec<i32> = self.entries.keys().copied().collect();
+            left.extend(self.stop_then_kill(set, true));
+            left.sort_unstable();
+            left.dedup();
             // Only a job with nothing left was ended.
             let survivors: Vec<(i32, u64)> = self.entries.values().filter(|e| left.contains(&e.pid)).map(|e| e.root).collect();
             for j in self.jobs.iter_mut().filter(|j| !j.exited && !survivors.contains(&j.key)) {
@@ -3735,22 +3742,27 @@ mod win {
                 std::thread::spawn(move || {
                     let h = proc_h as Handle;
                     let wait = if timeout_ms == 0 { 0xFFFF_FFFF } else { timeout_ms.min(0xFFFF_FFFE) as u32 };
-                    let r = WaitForSingleObject(h, wait);
+                    let mut r = WaitForSingleObject(h, wait);
                     let mut s = st.lock().unwrap();
                     if r == 0x102 {
                         // Timeout: every process of the call ends, including its background ones.
                         s.timed_out = true;
                         stop_call(&mut s);
                         drop(s);
-                        WaitForSingleObject(h, 5000);
+                        r = WaitForSingleObject(h, 5000);
                         s = st.lock().unwrap();
                     } else if s.cancelled {
-                        WaitForSingleObject(h, 5000);
+                        r = WaitForSingleObject(h, 5000);
                     }
+                    // A shell that outlived its end has no exit code, and one that cannot be read is not a success.
                     let mut code = 0u32;
-                    GetExitCodeProcess(h, &mut code);
+                    let read = r == 0 && GetExitCodeProcess(h, &mut code) != 0;
                     CloseHandle(h);
-                    s.exit = Some(code as i32);
+                    s.exit = read.then_some(code as i32);
+                    if r != 0 {
+                        let left = format!("WARN cleanup_incomplete pids={}", s.bash_pid);
+                        s.warnings.push(left);
+                    }
                     s.exited = true;
                     drop(s);
                     // Tests only: the time between the shell's end and the call's lasts this long.

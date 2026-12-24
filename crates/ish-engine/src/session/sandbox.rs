@@ -292,6 +292,10 @@ impl Session {
         let mut announced = self.sandbox.announced.lock();
         let state = self.state.lock().clone();
         let wanted = self.wanted_sandbox(&state);
+        if wanted.mode != SandboxMode::Off && confine::status().files {
+            let factory = self.factory();
+            super::in_force::make_missing_files(&*factory, &self.host.store, &wanted.folders);
+        }
         let commands = &self.sandbox.commands;
         commands.set(
             wanted.mode,

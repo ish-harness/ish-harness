@@ -68,6 +68,37 @@ fn hook_copies(settings: &std::path::Path) -> PathBuf {
     settings.with_file_name("hook-files")
 }
 
+/// Makes the user's settings file and the folder of the hooks' copies where they are missing in one of the writable
+/// `folders`: hooks and servers start from them, and the sandbox cannot keep a command from making a file that is not
+/// there. One that cannot be made stays a limit the state names.
+pub(super) fn make_missing_files(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    folders: &[PathBuf],
+) {
+    let settings = settings_file(factory, store);
+    let copies = hook_copies(&settings);
+    let missing = |path: &std::path::Path| {
+        let at = ish_caps::confine::settled(path);
+        path.symlink_metadata().is_err() && folders.iter().any(|folder| at.starts_with(folder))
+    };
+    let mut folder = std::fs::DirBuilder::new();
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    }
+    if missing(&copies) {
+        let _ = folder.recursive(true).create(&copies);
+    }
+    if missing(&settings) {
+        let made = file.open(&settings);
+        let _ = made.and_then(|mut file| std::io::Write::write_all(&mut file, b"{}\n"));
+    }
+}
+
 /// An added folder by the path it is kept under, which is its own: `None` when it is not there, or a link now leads
 /// from there to another one, which nobody added.
 pub(super) fn added_folder(path: &str) -> Option<Folder> {

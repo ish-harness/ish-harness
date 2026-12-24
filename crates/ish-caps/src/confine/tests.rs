@@ -237,6 +237,7 @@ fn a_seatbelt_profile_ends_with_the_rules_that_decide() {
     let expected = r##"(allow file-read* file-write* (subpath "/work \"q\""))
 (deny file-write-create (literal "/work \"q\""))
 (deny file-write-unlink (literal "/work \"q\""))
+(deny file-read* file-write* (regex #"^/[sS][tT][aA][tT][eE](/|$)"))
 (deny file-read* file-write* (subpath "/state"))
 (allow file-read-metadata (literal "/state"))
 (allow file-read* (subpath "/state/a"))
