@@ -471,10 +471,7 @@ fn container(
     store: &SessionStore,
 ) -> Result<Option<Container>, String> {
     let root = std::path::Path::new("/");
-    // Without settings no turn runs.
-    let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) else {
-        return Ok(None);
-    };
+    let settings = RunSettings::resolve(&options.flags, &|name| env(name), root, false)?;
     let of_file = || {
         let folder = store.path().and_then(std::path::Path::parent)?;
         // One that cannot be read ends the start of every session, with the reason.

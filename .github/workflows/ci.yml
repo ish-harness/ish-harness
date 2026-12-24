@@ -69,6 +69,7 @@ jobs:
       - name: Build the workspace with the minimum version
         run: cargo build --workspace --locked
       - name: Test the workspace with the minimum version
+        timeout-minutes: 60
         run: cargo test --workspace --locked --no-fail-fast
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
@@ -378,9 +379,11 @@ jobs:
         if: matrix.platform == 'linux-x86_64'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --workspace --locked --no-fail-fast
+        timeout-minutes: 60
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
       - name: Store, list and remove a key in the system's own credential store
+        timeout-minutes: 20
         # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.
         if: matrix.platform == 'windows-x86_64' || matrix.platform == 'macos-arm64'
         shell: bash
@@ -392,6 +395,7 @@ jobs:
       # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
       # `cargo test` skips them. The count makes sure that they ran.
       - name: Test restores in folders of a group the user is not in
+        timeout-minutes: 20
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -399,6 +403,7 @@ jobs:
           cargo test -p ish-engine --locked --lib changes::tests::groups -- --ignored | tee "$RUNNER_TEMP/groups.log"
           grep -q "test result: ok. 3 passed" "$RUNNER_TEMP/groups.log"
       - name: Test the ABI test hooks, which only a build with their feature has
+        timeout-minutes: 30
         run: cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
       - run: cargo build --workspace --locked
       - name: Check README code blocks compile or run against the SDKs
@@ -407,6 +412,7 @@ jobs:
           npm ci --prefix sdks/typescript
           python3 sdks/conformance/check_readme_quickstarts.py
       - name: Build and test ish-core without the server feature (control_plane.* report feature_disabled)
+        timeout-minutes: 30
         # bash: PowerShell, Windows' default, would pass over a failed build when the test command after it passes.
         shell: bash
         run: |
@@ -1287,8 +1293,10 @@ jobs:
           echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
       - name: Build the ish-caps test binaries
+        timeout-minutes: 30
         run: cargo test -p ish-caps --locked --no-run
       - name: Run the cgroup cases inside a delegated scope
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/cgroup-scope.sh" <<'SCOPE'

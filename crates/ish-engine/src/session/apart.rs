@@ -4,7 +4,7 @@
 use super::in_force::InForce;
 use super::store::SessionState;
 use super::user_hooks::HookEntry;
-use super::{Session, SessionFiles, SessionHost};
+use super::{Session, SessionFiles};
 use crate::settings::file::SettingsFile;
 use crate::settings::resolve::Server;
 use ish_data_plane::events::{
@@ -69,6 +69,41 @@ impl SessionFiles {
                 asked.as_str()
             ))),
             None => Ok(()),
+        }
+    }
+
+    /// Whether a stored session whose tools worked in `before` (`None`: on this machine) can go on with this agent. Its
+    /// conversation is about the files there, so it goes on neither on this machine after a sandbox nor the other way
+    /// round, whatever the load asks for.
+    pub(super) fn check_place(&self, before: Option<SandboxMode>) -> Result<(), UiError> {
+        let kind = |mode: Option<SandboxMode>| match mode.filter(|mode| mode.is_apart()) {
+            None => ("on this machine", "that works on this machine"),
+            Some(SandboxMode::App) => ("in a sandbox of the application", "with that sandbox"),
+            Some(_) => ("in a container", "with a container"),
+        };
+        let ((was, with), (is, _)) = (kind(before), kind(self.fixed_mode()));
+        if was == is {
+            return Ok(());
+        }
+        Err(UiError::conflict(format!(
+            "the tools of this session worked {was}, and those of this agent work {is}; load the session with an agent \
+             {with}, or start a new session"
+        ))
+        .with_details(json!({"reason": "sandbox"})))
+    }
+
+    /// Gives `state`, which can go on here ([`Self::check_place`]), the sandbox this agent has now: whether a container has
+    /// the network is the agent's present setting, not what the session once asked for or had.
+    pub(super) fn take_place(&self, state: &mut SessionState) {
+        let Some(fixed) = self.fixed_mode() else {
+            return;
+        };
+        state.apart = Some(fixed);
+        if let Some(asked) = &mut state.sandbox {
+            *asked = fixed;
+        }
+        if let Some(option) = state.config.get_mut("sandbox") {
+            *option = json!(fixed);
         }
     }
 
@@ -236,13 +271,13 @@ impl SessionFiles {
 
 impl SessionFiles {
     /// The name inside of `folder`, a folder of this machine, when the sandbox has it under another one. A client of ACP
-    /// names its folders as this machine does.
-    pub(crate) fn client_folder(&self, folder: &str) -> String {
+    /// names its folders as this machine does. One of this machine that the sandbox does not have is an error.
+    pub(crate) fn client_folder(&self, folder: &str) -> Result<String, String> {
         let SessionFiles::Sandbox(sandbox) = self else {
-            return folder.to_string();
+            return Ok(folder.to_string());
         };
         if sandbox.mounts_workspace() {
-            return folder.to_string();
+            return Ok(folder.to_string());
         }
         let real = ish_data_plane::paths::canonicalize(Path::new(folder)).ok();
         let mounts = sandbox.mounts(None).into_iter();
@@ -254,11 +289,18 @@ impl SessionFiles {
             Some((mount.source.as_os_str().len(), inside))
         });
         let found = covering.max_by_key(|(length, _)| *length);
-        found.map_or(folder.to_string(), |(_, inside)| {
-            match inside.trim_end_matches('/') {
-                "" => "/".to_string(),
-                inside => inside.to_string(),
-            }
+        let Some((_, inside)) = found else {
+            // Else it is a name inside the sandbox.
+            return match real.is_some() && sandbox.session_folder(folder).is_err() {
+                true => Err(format!(
+                    "'{folder}' is a folder of this machine that the sandbox does not have"
+                )),
+                false => Ok(folder.to_string()),
+            };
+        };
+        Ok(match inside.trim_end_matches('/') {
+            "" => "/".to_string(),
+            inside => inside.to_string(),
         })
     }
 }
@@ -387,16 +429,6 @@ fn lines<'a>(
     servers.chain(hooks).collect()
 }
 
-impl SessionHost {
-    /// Whether `state`, stored before and now loaded, can go on with this agent: a session that asked for a sandbox apart
-    /// does not go on without one, nor in another kind.
-    pub(super) fn check_stored_mode(&self, state: &SessionState) -> Result<(), UiError> {
-        self.factory()
-            .files()
-            .check_mode(state.sandbox.filter(|mode| mode.is_apart()))
-    }
-}
-
 /// The choice of a `sandbox` value a client sends.
 pub(super) fn asked_mode(value: &Value) -> Option<SandboxMode> {
     value.as_str().and_then(SandboxMode::parse)
@@ -523,7 +555,7 @@ mod tests {
         // It asked for a container: an agent that works on this machine does not take it over.
         let here = host(&store, SessionFiles::Machine, &model);
         let error = here.load_session(&id, None).await.err().unwrap();
-        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+        assert_eq!(error.code, UiErrorCode::Conflict, "{error:?}");
         let error = here.start_session(start(SandboxMode::Container)).await;
         assert_eq!(error.err().unwrap().code, UiErrorCode::InvalidArgument);
         let open = here.start_session(start(SandboxMode::Off)).await.unwrap();
@@ -549,10 +581,13 @@ mod tests {
             }];
         }));
         let own = real.join("a").to_str().unwrap().to_string();
-        assert_eq!(files.client_folder(&own), "/src/a");
+        assert_eq!(files.client_folder(&own).unwrap(), "/src/a");
+        let other = tempfile::tempdir().unwrap();
+        let error = files.client_folder(other.path().to_str().unwrap());
+        assert!(error.unwrap_err().contains("does not have"));
         assert_eq!(files.to_client("/src/a"), own);
-        assert_eq!(files.client_folder("/workspace"), "/workspace");
-        assert_eq!(SessionFiles::Machine.client_folder(&own), own);
+        assert_eq!(files.client_folder("/workspace").unwrap(), "/workspace");
+        assert_eq!(SessionFiles::Machine.client_folder(&own).unwrap(), own);
         let shown = files.folder(None, "/src");
         assert_eq!(shown.host_path.as_deref(), real.to_str());
     }
@@ -567,6 +602,100 @@ mod tests {
         assert!(SessionFiles::Several(Vec::new())
             .confinement(None)
             .is_none());
+    }
+
+    /// A session goes on where its tools worked, or not at all; a refused load changes nothing that is stored.
+    #[tokio::test]
+    async fn a_session_goes_on_where_its_tools_worked_or_is_refused() {
+        let apart = || SessionFiles::Sandbox(sandbox(|_| {}));
+        let shared = || SessionFiles::Sandbox(sandbox(|options| options.per_session = false));
+        let network = || SessionFiles::Sandbox(sandbox(|options| options.network = true));
+        let here = || SessionFiles::Machine;
+        for (started, asked, refused, taken) in [
+            // The sandbox was never named, and is known all the same.
+            (apart(), None, here(), shared()),
+            (shared(), None, here(), network()),
+            (apart(), Some(SandboxMode::Container), here(), apart()),
+            (here(), None, apart(), here()),
+            (here(), Some(SandboxMode::Off), shared(), here()),
+        ] {
+            let store = store();
+            let model = ScriptModel::new(vec![response(Some("ok"), Vec::new())]);
+            let first = host(&store, started, &model);
+            let mut options = SessionOptions::default();
+            options.settings.sandbox = asked;
+            let session = first.start_session(options).await.unwrap();
+            collect(session.prompt(text("one")).await.unwrap()).await;
+            let id = session.id().to_string();
+            first.shutdown().await;
+            let kept = |store: &SessionStore| {
+                (
+                    serde_json::to_value(store.load_state(&id).unwrap().unwrap()).unwrap(),
+                    store.last_sequence(&id).unwrap(),
+                )
+            };
+            let before = kept(&store);
+            let other = host(&store, refused.clone(), &model);
+            // Naming the option of the agent it is loaded with does not change what the session is.
+            for named in [None, refused.fixed_mode()] {
+                let mut options = LoadOptions::default();
+                options.settings.sandbox = named;
+                let error = other.load_session_with(&id, options).await.err().unwrap();
+                assert_eq!(error.code, UiErrorCode::Conflict);
+                assert_eq!(error.details, json!({"reason": "sandbox"}));
+                assert!(error.message.contains("start a new session"), "{error:?}");
+                assert_eq!(kept(&store), before);
+            }
+            let again = host(&store, taken, &model);
+            again.load_session(&id, None).await.unwrap();
+        }
+    }
+
+    /// With and without the network a container is one kind of place. The network is what the agent of the load has, and
+    /// what the session says of itself is that too, also when it had asked for the other.
+    #[tokio::test]
+    async fn a_loaded_session_has_the_network_its_agent_has_now() {
+        let with = |network| SessionFiles::Sandbox(sandbox(|options| options.network = network));
+        let modes = [SandboxMode::Container, SandboxMode::ContainerNetwork];
+        for (before, now) in [(false, true), (true, false)] {
+            for asked in [None, Some(modes[usize::from(before)])] {
+                let (store, model) = (store(), ScriptModel::new(Vec::new()));
+                let first = host(&store, with(before), &model);
+                let mut options = SessionOptions::default();
+                options.settings.sandbox = asked;
+                let session = first.start_session(options).await.unwrap();
+                let id = session.id().to_string();
+                if let Some(asked) = asked {
+                    session.set_config("sandbox", json!(asked)).unwrap();
+                }
+                first.shutdown().await;
+                let other = host(&store, with(now), &model);
+                // The one it had is not to be had by asking for it.
+                let mut named = LoadOptions::default();
+                named.settings.sandbox = Some(modes[usize::from(before)]);
+                let refused = other.load_session_with(&id, named).await.err().unwrap();
+                assert_eq!(refused.code, UiErrorCode::InvalidArgument);
+                other.load_session(&id, None).await.unwrap();
+                let info = other.info(&id).unwrap();
+                let (mode, network) = match now {
+                    true => (modes[1], NetworkConfinement::Allowed),
+                    false => (modes[0], NetworkConfinement::Delegated),
+                };
+                assert_eq!((info.sandbox.mode, info.sandbox.network), (mode, network));
+                assert_eq!(info.options.sandbox, mode);
+                assert_eq!(info.config[0].value, json!(mode));
+                assert_eq!(store.load_state(&id).unwrap().unwrap().apart, Some(mode));
+            }
+        }
+    }
+
+    #[test]
+    fn a_container_and_a_sandbox_of_the_application_are_not_each_others() {
+        let container = SessionFiles::Sandbox(sandbox(|_| {}));
+        let network = Some(SandboxMode::ContainerNetwork);
+        assert!(container.check_place(network).is_ok());
+        let error = container.check_place(Some(SandboxMode::App)).unwrap_err();
+        assert!(error.message.contains("a sandbox of the application"));
     }
 
     /// The model of a copy hears once that the files are not there.

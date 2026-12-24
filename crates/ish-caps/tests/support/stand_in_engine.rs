@@ -4,7 +4,9 @@
 //!
 //! All it keeps lies in the folder it was copied to: `log` (one line of JSON for each call), `images/`, `containers/`.
 //! A test changes its behaviour with files there: `down` (the engine does not answer), `fail-SUBCOMMAND` (that call
-//! fails with the file's text), `warn-run` (the text `run` says beside starting), `info`, `image-user`, `shell` (the
+//! fails with the file's text), `other-run` (another caller's `run` was faster: it made the container and has not started
+//! it), `warn-run` (the text `run` says beside starting), `info`, `image-user`, `slow-exec`
+//! (milliseconds before an `exec` begins), `closed-root` (the container's user may make no folder at its top), `shell` (the
 //! shell that stands for `sh`).
 
 use std::fs;
@@ -184,14 +186,48 @@ fn shell_of(home: &Path) -> Command {
     command
 }
 
+/// Whether the user of the tests may make folders in `folder`.
+fn writable(folder: &Path, may: bool) {
+    let mut mode = fs::metadata(folder).unwrap().permissions();
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(&mut mode, if may { 0o755 } else { 0o555 });
+    #[cfg(not(unix))]
+    mode.set_readonly(!may);
+    fs::set_permissions(folder, mode).unwrap();
+}
+
+/// `cp - NAME:FOLDER` with an archive of one folder.
+fn copy(home: &Path, target: &str) {
+    let (name, folder) = target.split_once(':').expect("NAME:FOLDER");
+    let container = Container::there(home, name);
+    let mut archive = Vec::new();
+    std::io::stdin().read_to_end(&mut archive).unwrap();
+    let new = archive[..100].split(|byte| *byte == 0).next().unwrap();
+    let new = String::from_utf8(new.to_vec()).unwrap();
+    assert_eq!((archive[156], archive.len()), (b'5', 1536), "one folder");
+    let root = container.folder.join("root");
+    writable(&root, true);
+    let inside = format!(
+        "{}/{}",
+        folder.trim_end_matches('/'),
+        new.trim_end_matches('/')
+    );
+    fs::create_dir_all(root.join(inside.trim_start_matches('/'))).unwrap();
+    writable(&root, false);
+}
+
+fn taken(name: &str) -> ! {
+    die(
+        &format!("docker: Error response from daemon: Conflict. The container name \"/{name}\" is already in use by another container."),
+        125,
+    )
+}
+
 fn run(home: &Path, arguments: &[String]) {
     let name = values(arguments, "--name")[0].to_string();
     let container = Container::named(home, &name);
     if container.folder.exists() {
-        die(
-            &format!("docker: Error response from daemon: Conflict. The container name \"/{name}\" is already in use by another container."),
-            125,
-        );
+        taken(&name);
     }
     let entry = arguments
         .iter()
@@ -199,10 +235,9 @@ fn run(home: &Path, arguments: &[String]) {
         .expect("an entrypoint");
     // --entrypoint sh IMAGE -c TEXT
     let command = &arguments[entry + 4];
-    let work = values(arguments, "--workdir")[0];
+    let work = "/workspace";
     let root = container.folder.join("root");
     fs::create_dir_all(root.join("tmp")).unwrap();
-    fs::create_dir_all(root.join(work.trim_start_matches('/'))).unwrap();
     let mounts: String = values(arguments, "--mount")
         .iter()
         .map(|mount| {
@@ -219,7 +254,14 @@ fn run(home: &Path, arguments: &[String]) {
     write("mounts", &mounts);
     write("workdir", work);
     write("command", command);
+    if home.join("closed-root").exists() {
+        // As an image is for a user who is not root.
+        writable(&root, false);
+    }
     write("labels", &values(arguments, "--label").join("\n"));
+    if fs::remove_file(home.join("other-run")).is_ok() {
+        taken(&name);
+    }
     container.start();
     if let Ok(warning) = fs::read_to_string(home.join("warn-run")) {
         eprintln!("{}", warning.trim());
@@ -238,6 +280,11 @@ fn exec(home: &Path, arguments: &[String]) {
             ),
             1,
         );
+    }
+    if let Ok(wait) = fs::read_to_string(home.join("slow-exec")) {
+        std::thread::sleep(std::time::Duration::from_millis(
+            wait.trim().parse().unwrap(),
+        ));
     }
     let mut input = Vec::new();
     std::io::stdin().read_to_end(&mut input).unwrap();
@@ -310,6 +357,7 @@ pub fn main() {
         }
         "run" => run(&home, &arguments),
         "exec" => exec(&home, &arguments),
+        "cp" => copy(&home, &last),
         "container" => {
             let container = Container::there(&home, &last);
             println!(
@@ -332,6 +380,7 @@ pub fn main() {
             let container = Container::named(&home, &last);
             if container.folder.exists() {
                 container.stop();
+                writable(&container.folder.join("root"), true);
                 fs::remove_dir_all(&container.folder).unwrap();
             }
         }

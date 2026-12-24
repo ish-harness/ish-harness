@@ -62,6 +62,16 @@ to 1.25 s longer only with a server that ignores both.
 last two with `sandbox_image` for the image. A project's file with one of those is refused as a whole. See
 [commands in a container](./sandboxing-and-safety.md#commands-in-a-container).
 
+It can also be one value for each mode, and then changes with the mode of the session:
+
+```json
+{"sandbox": {"auto": "workspace", "ask": "workspace_network"}}
+```
+
+`plan` and `readonly` have the value of `ask`. A mode that is left out has the value it would have without this file. A
+value chosen for the session or with `--sandbox` holds in every mode, and so does a container: name the same one for both
+modes, or give it as the one value.
+
 ## Rules
 
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,

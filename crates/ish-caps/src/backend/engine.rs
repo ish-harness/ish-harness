@@ -2,11 +2,13 @@
 
 use super::container::EngineKind;
 use crate::own_program::{commands_can_change, own_program_on, NoProgram};
+use parking_lot::Mutex;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::oneshot;
 
 /// The largest file that is brought out of a container.
 pub(super) const FILE_MAX_BYTES: u64 = super::separate::READ_FILE_MAX_BYTES;
@@ -91,6 +93,125 @@ fn usual_folders() -> Vec<PathBuf> {
         folders.push(PathBuf::from(home).join(".docker").join("bin"));
     }
     folders
+}
+
+/// How long the output of a command of the engine is still read after its process has ended.
+const LEFT_OPEN: Duration = Duration::from_secs(2);
+
+#[cfg(unix)]
+type Owned = std::os::fd::OwnedFd;
+#[cfg(windows)]
+type Owned = std::os::windows::io::OwnedHandle;
+
+/// A pipe of a child process, to be used on a thread of its own: a read on one cannot be called off on Windows, and a
+/// runtime that ends waits for the reads on its threads.
+fn into_std<P: IntoOwned, S: From<Owned>>(pipe: P) -> std::io::Result<S> {
+    pipe.into_owned().map(S::from)
+}
+
+trait IntoOwned {
+    fn into_owned(self) -> std::io::Result<Owned>;
+}
+
+macro_rules! into_owned {
+    ($($pipe:ty),*) => {$(
+        impl IntoOwned for $pipe {
+            fn into_owned(self) -> std::io::Result<Owned> {
+                #[cfg(unix)]
+                return self.into_owned_fd();
+                #[cfg(windows)]
+                return self.into_owned_handle();
+            }
+        }
+    )*};
+}
+into_owned!(
+    tokio::process::ChildStdin,
+    tokio::process::ChildStdout,
+    tokio::process::ChildStderr
+);
+
+/// Writes `input` to the command, on a thread of its own.
+fn feed(mut stdin: std::process::ChildStdin, input: Vec<u8>) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("ish-engine-input".into())
+        // An engine that ends early closes its end: its status says why.
+        .spawn(move || {
+            let _ = std::io::Write::write_all(&mut stdin, &input);
+        })
+        .map(drop)
+}
+
+enum Unread {
+    TooMuch(u64),
+    Failed(String),
+}
+
+impl Unread {
+    fn said(self, name: &str) -> String {
+        match self {
+            Unread::TooMuch(most) => format!("{name} printed more than {most} bytes"),
+            Unread::Failed(why) => format!("{name} could not be read: {why}"),
+        }
+    }
+}
+
+/// What a command printed so far, read on a thread of its own.
+struct Collected {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    done: oneshot::Receiver<Result<(), Unread>>,
+    open: bool,
+}
+
+impl Collected {
+    /// Keeps the first `most` bytes. With `bounded`, more than that is an error at once; else the rest is read and
+    /// dropped, so the command never waits for room.
+    fn start(
+        mut stream: impl std::io::Read + Send + 'static,
+        most: u64,
+        bounded: bool,
+    ) -> std::io::Result<Collected> {
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let (tell, done) = oneshot::channel();
+        let kept = bytes.clone();
+        std::thread::Builder::new()
+            .name("ish-engine-output".into())
+            .spawn(move || {
+                let mut chunk = [0u8; 8192];
+                let ended = loop {
+                    match stream.read(&mut chunk) {
+                        Ok(0) => break Ok(()),
+                        Ok(n) => {
+                            let mut kept = kept.lock();
+                            let room = (most as usize).saturating_sub(kept.len());
+                            if n > room && bounded {
+                                break Err(Unread::TooMuch(most));
+                            }
+                            kept.extend_from_slice(&chunk[..n.min(room)]);
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(e) => break Err(Unread::Failed(e.to_string())),
+                    }
+                };
+                // Nobody listens once the command was given up.
+                let _ = tell.send(ended);
+            })?;
+        Ok(Collected {
+            bytes,
+            done,
+            open: true,
+        })
+    }
+
+    async fn ended(&mut self) -> Result<(), Unread> {
+        let ended = (&mut self.done).await;
+        self.open = false;
+        ended.unwrap_or_else(|_| Err(Unread::Failed("its reader ended".into())))
+    }
+
+    fn take(&self) -> Vec<u8> {
+        std::mem::take(&mut self.bytes.lock())
+    }
 }
 
 impl Engine {
@@ -199,56 +320,51 @@ impl Engine {
         let mut child = command
             .spawn()
             .map_err(|e| format!("{name} could not be started: {e}"))?;
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
         let fail = |e: std::io::Error| format!("{name} could not be read: {e}");
+        if let (Some(stdin), Some(input)) = (child.stdin.take(), input) {
+            feed(into_std(stdin).map_err(fail)?, input).map_err(fail)?;
+        }
+        let mut stdout = match child.stdout.take() {
+            Some(stream) => Collected::start(
+                into_std::<_, std::process::ChildStdout>(stream).map_err(fail)?,
+                OUTPUT_MAX_BYTES,
+                true,
+            ),
+            None => return Err(format!("{name} has no output")),
+        }
+        .map_err(fail)?;
+        let mut stderr = match child.stderr.take() {
+            Some(stream) => Collected::start(
+                into_std::<_, std::process::ChildStderr>(stream).map_err(fail)?,
+                ERROR_MAX_BYTES,
+                false,
+            ),
+            None => return Err(format!("{name} has no output")),
+        }
+        .map_err(fail)?;
+        // The command has ended when its process has. A program it left behind may keep its output open for as long as
+        // that runs (on Windows also one that was given no output of its own): what was written by then is its answer.
         let work = async {
-            let feed = async {
-                if let (Some(mut stdin), Some(input)) = (stdin, input) {
-                    // An engine that ends early closes its end: its status says why.
-                    let _ = stdin.write_all(&input).await;
-                    let _ = stdin.shutdown().await;
+            let mut status = None;
+            let mut left = None;
+            while status.is_none() || stdout.open || stderr.open {
+                let over = left.unwrap_or_else(tokio::time::Instant::now);
+                tokio::select! {
+                    ended = child.wait(), if status.is_none() => {
+                        status = Some(ended.map_err(fail)?);
+                        left = Some(tokio::time::Instant::now() + LEFT_OPEN);
+                    }
+                    read = stdout.ended(), if stdout.open => read.map_err(|why| why.said(name))?,
+                    read = stderr.ended(), if stderr.open => read.map_err(|why| why.said(name))?,
+                    () = tokio::time::sleep_until(over), if left.is_some() => break,
                 }
-                Ok(())
-            };
-            let read = |stream: Option<tokio::process::ChildStdout>| async move {
-                let mut bytes = Vec::new();
-                if let Some(stream) = stream {
-                    stream
-                        .take(OUTPUT_MAX_BYTES + 1)
-                        .read_to_end(&mut bytes)
-                        .await
-                        .map_err(fail)?;
-                }
-                // Not waited for any longer: it could not end while nobody reads.
-                if bytes.len() as u64 > OUTPUT_MAX_BYTES {
-                    return Err(format!("{name} printed more than {OUTPUT_MAX_BYTES} bytes"));
-                }
-                Ok(bytes)
-            };
-            let errors = async {
-                let mut bytes = Vec::new();
-                if let Some(mut stream) = stderr {
-                    (&mut stream)
-                        .take(ERROR_MAX_BYTES)
-                        .read_to_end(&mut bytes)
-                        .await
-                        .map_err(fail)?;
-                    // Read on, so the engine never waits for room.
-                    tokio::io::copy(&mut stream, &mut tokio::io::sink())
-                        .await
-                        .map_err(fail)?;
-                }
-                Ok(bytes)
-            };
-            let ((), stdout, stderr) = tokio::try_join!(feed, read(stdout), errors)?;
-            let status = child.wait().await.map_err(fail)?;
-            Ok::<_, String>((stdout, stderr, status))
+            }
+            status.ok_or_else(|| format!("{name} did not end"))
         };
-        let (stdout, stderr, status) = tokio::time::timeout(timeout, work)
+        let status = tokio::time::timeout(timeout, work)
             .await
             .map_err(|_| format!("{name} did not answer within {} s", timeout.as_secs_f64()))??;
+        let (stdout, stderr) = (stdout.take(), stderr.take());
         Ok(Done {
             status: status.code().unwrap_or(-1),
             stdout,
@@ -329,5 +445,32 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("it still runs");
+    }
+
+    /// A program the command left behind holds its output open: the command has ended all the same, and nothing waits.
+    #[tokio::test]
+    async fn a_program_left_behind_does_not_hold_up_the_answer() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("docker");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\nsleep 30 &\necho said\necho warned >&2\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Engine {
+            kind: EngineKind::Docker,
+            program,
+        };
+        let done = engine
+            .run(&[], None, Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert_eq!(
+            (done.text().as_str(), done.said().as_str()),
+            ("said", "warned")
+        );
+        assert!(done.ok());
     }
 }

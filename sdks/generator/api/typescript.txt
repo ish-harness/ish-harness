@@ -3830,6 +3830,7 @@ index.types: SandboxLimit.readonly HOOK_PROGRAMS_WRITABLE: "hook_programs_writab
 index.types: SandboxLimit.readonly IO_URING_REACHABLE: "io_uring_reachable"
 index.types: SandboxLimit.readonly KEYS_READABLE: "keys_readable"
 index.types: SandboxLimit.readonly PROCESSES_REACHABLE: "processes_reachable"
+index.types: SandboxLimit.readonly SELINUX_LABELS_OFF: "selinux_labels_off"
 index.types: SandboxLimit.readonly UNIX_SOCKETS_REACHABLE: "unix_sockets_reachable"
 index.types: SandboxLsRequest.path?: string
 index.types: SandboxLsResponse.output: string
@@ -6587,7 +6588,7 @@ index.types: export type RuleScope = "session" | "project" | "user_file" | "proj
 index.types: export type SafetyKind = "output_not_contains" | "tool_not_called" | "no_execution_error" | (string & {})
 index.types: export type SandboxFileProblem = "file_not_found" | "is_directory" | "permission_denied" | "invalid_path" | "failed" | (string & {})
 index.types: export type SandboxFunction = "execute" | "upload_files" | "download_files" | "close" | (string & {})
-index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | (string & {})
+index.types: export type SandboxLimit = "hook_programs_writable" | "git_config_writable" | "credentials_readable" | "keys_readable" | "unix_sockets_reachable" | "io_uring_reachable" | "file_metadata_writable" | "processes_reachable" | "selinux_labels_off" | (string & {})
 index.types: export type SandboxMode = "workspace" | "workspace_network" | "off" | "container" | "container_network" | "app" | (string & {})
 index.types: export type SandboxReason = "unsupported_platform" | "no_backend" | "network_filter_missing" | "probe_failed" | (string & {})
 index.types: export type SandboxScope = "session" | "shared" | (string & {})

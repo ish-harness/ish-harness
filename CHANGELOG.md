@@ -56,6 +56,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
 - The option `effort` of a session offers the values its current model takes, and changes with the option `model`. Where ish does not know what a model takes it offers all of them.
 - Settings files, for the user and for a project, set the models, mode, features, MCP servers, permission rules and hooks of a session (`settings_files`, also of `serve_acp` for the sessions of its clients; `ish code serve-acp` reads them). A project's file can only make a session stricter until its folder is trusted, and asks again when its content changes.
+- `sandbox` in a settings file is one value, or one for each mode (`{"auto": "workspace", "ask": "workspace_network"}`) that changes with the mode of the session.
 - "Always" in a permission request keeps a stated rule, such as a command prefix, for the session or the project; a compound command is covered only when each of its commands is. The request for an edit shows its diff. Rules can be listed and removed.
 - Hooks: commands of a settings file that run at session start, before a prompt, before and after a tool call and at turn end. A `before_tool` hook can block the call.
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
@@ -125,6 +126,16 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ish code --sandbox container` and `container_network`, with `--sandbox-image` (`ISH_SANDBOX_IMAGE`): the commands and file tools of every command of `ish code` run in a container that has the workspace and nothing else of the machine. A container that does not start ends the command with `sandbox_unavailable`. `sandbox` and `sandbox_image` in the user's settings file do the same for `ish code` and `serve-acp`.
 - `AgentBuilder::build` of `ish-engine` refuses a second sandbox.
 - ish starts no program of its own (`git`, `docker`, `podman`, `ps`, the shell) that a session's command can have put on `PATH`, such as `.venv/bin/git` in the workspace: entries that are relative or lie where commands write are passed over, and a program found nowhere else is not started, with the reason. The same holds for an MCP server named by a plain name while commands are confined or in a container; its absolute path starts it. ish's `git` calls start no pager and fetch over no protocol, whatever the repository configures.
+- In a container or an application's sandbox `write` and `edit` replace a file as a whole and keep its mode and owner, so
+  a full disk or a call that is cut short leaves the old one; where that cannot be done (a link, a file mounted by itself,
+  a folder that is not writable) the file is written in place and the result says so. `edit` refuses a file that
+  something else changed since it was read.
+- `info.sandbox.limits` has `selinux_labels_off` for a container with mounts on a host with SELinux.
+- A stored session is loaded only by an agent whose tools work where the session's did (this machine, a container, a sandbox
+  of the application), also when no option named the sandbox; another one is refused with `conflict` and
+  `details.reason` `sandbox`, and nothing stored changes.
+- `ish code serve-acp` ends at the start with exit code 1 and the reason on standard error when a flag or variable is not
+  valid; standard output stays empty. A missing key is still told to each session.
 - The application's own tools, MCP servers and hooks still act on the machine, not in the sandbox. A command in a sandbox can read and send whatever is in it: put no secret there.
 - `Sandbox.upload_files` and `Sandbox.download_files` carry files as bytes, also for a folder of this machine. `Sandbox.working_dir()` says where relative paths start. `Sandbox.execute` takes a `session_id`.
 - The model may set only the parameters a tool declares; any other is refused with a message that lists them. Host settings such as `allow_private_hosts` of `fetch_page` come only from the host.
