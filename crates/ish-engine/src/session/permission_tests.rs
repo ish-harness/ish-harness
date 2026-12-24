@@ -1704,6 +1704,51 @@ async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
     );
 }
 
+/// A file's `model` needs no list beside it; beside a list the program was started with it is not taken, and said.
+#[tokio::test]
+async fn the_model_of_a_file_is_offered_and_a_value_that_is_not_taken_is_said() {
+    let options = || {
+        let models = vec![json!("model-d")];
+        vec![ConfigOption::model("m", "model-d", models)]
+    };
+    let work = work_with(Vec::new(), options());
+    work.write("data/settings.json", &json!({"model": "model-u"}));
+    let session = work.start(None, true).await;
+    let config = session.config();
+    assert_eq!(config[0].value, "model-u");
+    let offered = json!(config[0].allowed_values);
+    assert_eq!(offered, json!(["model-d", "model-u"]));
+    session.set_config("model", json!("model-d")).unwrap();
+    session.set_config("model", json!("model-u")).unwrap();
+
+    let given = Arc::new(Factory {
+        masker: None,
+        model: Mutex::new(ScriptModel::new(vec![])),
+        apps: Vec::new(),
+        options: options(),
+        helper: false,
+        given: &["models"],
+        rewrites: false,
+        agent: "ish",
+    });
+    let own = host(&work.root, given);
+    let start = SessionOptions {
+        cwd: Some(work.path("main")),
+        settings: SettingsChange {
+            settings_files: Some(true),
+            ..asking()
+        },
+        ..SessionOptions::default()
+    };
+    let session = own.start_session(start).await.unwrap();
+    assert_eq!(session.config()[0].value, "model-d");
+    let log = own.stored_events(session.id(), 0).unwrap();
+    let told: Vec<_> = log.iter().filter(|e| e.kind == "warning").collect();
+    assert_eq!(told.len(), 1);
+    let message = told[0].payload["message"].as_str().unwrap();
+    assert!(message.contains("model-u"), "{message}");
+}
+
 /// What the program was started with counts before the files for the sandbox and the list of models too, and the
 /// option `sandbox` says what holds.
 #[tokio::test]
