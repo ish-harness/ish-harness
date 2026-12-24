@@ -20,7 +20,7 @@ use ish_data_plane::events::{
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -377,6 +377,17 @@ fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
 }
 
 /// The part of a session that [`InForce`] and what follows from it are kept in.
+/// What the client was told last.
+#[derive(Default)]
+struct Told {
+    /// Each folder's trust.
+    trust: BTreeMap<String, FolderTrust>,
+    /// Programs are not started.
+    not_started: bool,
+    /// What is wrong with the projects' files.
+    problems: BTreeSet<String>,
+}
+
 #[derive(Default)]
 pub(crate) struct Kept {
     latest: Mutex<Option<Arc<InForce>>>,
@@ -386,8 +397,7 @@ pub(crate) struct Kept {
     pub(super) turn_id: Mutex<Option<String>>,
     /// Held while the files are read, so that each reading starts from the one before.
     reading: Mutex<()>,
-    /// What the client was last told of each folder's trust, and that programs are not started.
-    told: Mutex<(BTreeMap<String, FolderTrust>, bool)>,
+    told: Mutex<Told>,
     /// The hooks that ran at the start of this open.
     pub(super) began: Mutex<HashSet<String>>,
     /// The MCP servers of the settings files that were started, or could not be.
@@ -464,7 +474,7 @@ impl Session {
     }
 
     /// Says what the client has not been told: a folder whose settings wait for an answer, or whose trust is another
-    /// one now, and that programs are not started.
+    /// one now, that programs are not started, and what is wrong with a project's file.
     pub(super) fn tell_trust(&self) {
         let Some(read) = self.settings.latest.lock().clone() else {
             return;
@@ -477,7 +487,7 @@ impl Session {
             .map(|view| (view.path.clone(), view));
         let now: BTreeMap<String, FolderTrust> = now.collect();
         for view in now.values() {
-            let new = match told.0.get(&view.path) {
+            let new = match told.trust.get(&view.path) {
                 Some(before) => before != view,
                 None => view.state == TrustState::Untrusted,
             };
@@ -485,10 +495,10 @@ impl Session {
                 news.push((kind::TRUST_CHANGED, payload(view)));
             }
         }
-        told.0 = now;
+        told.trust = now;
         let limits = read.effective.as_ref().map(|e| e.limits.as_slice());
         let limited = limits.is_some_and(|limits| limits.contains(&HOOK_PROGRAMS_WRITABLE));
-        if limited && !told.1 {
+        if limited && !told.not_started {
             let warning = Warning::new(
                 warning_code::PROGRAMS_NOT_STARTED,
                 "Hooks and MCP servers that a file in the workspace belongs to are not started: a command could \
@@ -496,7 +506,19 @@ impl Session {
             );
             news.push((kind::WARNING, payload(&warning)));
         }
-        told.1 = limited;
+        told.not_started = limited;
+        let problems = read.effective.as_ref().map(|e| e.problems.as_slice());
+        let problems: BTreeSet<String> = problems.unwrap_or_default().iter().cloned().collect();
+        for problem in problems.difference(&told.problems) {
+            let warning = Warning::new(
+                warning_code::SETTINGS_FILE_INVALID,
+                format!(
+                    "A project's settings file is not used, and changes are asked about: {problem}"
+                ),
+            );
+            news.push((kind::WARNING, payload(&warning)));
+        }
+        told.problems = problems;
         drop(told);
         for (kind, payload) in news {
             self.emit(kind, payload);
@@ -516,7 +538,7 @@ impl Session {
                 "the answer about the folder was not stored; give it again",
             ));
         }
-        told.0.insert(view.path.clone(), view);
+        told.trust.insert(view.path.clone(), view);
         Ok(())
     }
 
