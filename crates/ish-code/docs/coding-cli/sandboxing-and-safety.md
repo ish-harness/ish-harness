@@ -74,7 +74,7 @@ download once. An image that already has your project's tools saves installing t
 - A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
   read-only there.
 - Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
-  machine. Your own hooks and MCP servers are, and act on this machine. Your rules about
+  machine. Your own hooks and MCP servers are, and act on this machine; the start and `/status` name them. Your rules about
   a server, an application's tool or a tool by its name count as always. When you have a rule about commands or files that
   asks or rejects, every other call that changes something is asked about, because rules cannot judge a path inside a
   container.

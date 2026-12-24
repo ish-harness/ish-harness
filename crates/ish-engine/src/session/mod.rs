@@ -54,6 +54,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;

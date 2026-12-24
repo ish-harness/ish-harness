@@ -409,3 +409,31 @@ async fn a_rule_about_a_tool_by_its_name_counts() {
         }
     }
 }
+
+/// The user is told which of their programs the container does not hold.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_names_the_servers_and_hooks_of_this_machine() {
+    let sh = |script: &str| json!(["/bin/sh", "-c", script]);
+    let settings = json!({
+        "hooks": [
+            {"event": "before_tool", "command": sh("true")},
+            {"id": "tidy", "event": "turn_end", "command": sh("true")}
+        ],
+        "mcp_servers": [{"name": "deploy", "command": "/bin/sh", "args": ["-c", "exit 1"]}]
+    });
+    for form in FORMS {
+        let place = place(form, vec![], settings.clone());
+        let session = place.session("auto").await;
+        let here = [
+            "MCP server 'deploy' runs on this machine, not in the sandbox",
+            "hook '/bin/sh' (before_tool) runs on this machine, not in the sandbox",
+            "hook 'tidy' (turn_end) runs on this machine, not in the sandbox",
+        ];
+        assert_eq!(session.programs_here(), here);
+        let status = session.status_text();
+        for line in here {
+            assert!(status.contains(&format!("- {line}")), "{status}");
+        }
+    }
+}
