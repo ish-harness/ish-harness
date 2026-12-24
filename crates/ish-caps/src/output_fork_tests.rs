@@ -102,8 +102,8 @@ fn a_copy_has_the_files_and_neither_locks_nor_notes() {
         let mcp = base
             .path()
             .join(session_folder_name(&session_output_id("b")));
-        let expected =
-            [("mcp-x.out", "result")].map(|(name, text)| (name.to_string(), text.to_string()));
+        let expected = [(".ish-masked", "f 6 mcp-x.out\n"), ("mcp-x.out", "result")]
+            .map(|(name, text)| (name.to_string(), text.to_string()));
         assert_eq!(files(&mcp), expected);
     }
 }
