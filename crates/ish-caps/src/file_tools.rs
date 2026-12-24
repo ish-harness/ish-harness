@@ -738,6 +738,7 @@ impl LocalSandbox {
                     .message(path, "write"));
             }
         }
+        self.refuse_hidden(&resolved, path, content)?;
         self.create_parent_folders(&resolved)
             .map_err(|e| format!("could not create folders for '{path}': {e}"))?;
         // Opened for writing so a file the caller may not write stays refused, as before; the
@@ -760,6 +761,24 @@ impl LocalSandbox {
         file.read_to_end(&mut bytes)
             .map_err(|e| format!("could not read '{path}': {e}"))?;
         Ok(bytes)
+    }
+
+    /// Refuses a `write` that would replace what was hidden from the model ([`crate::hidden_text`]).
+    pub(crate) fn refuse_hidden(
+        &self,
+        resolved: &Path,
+        path: &str,
+        content: &str,
+    ) -> Result<(), String> {
+        if crate::hidden_text::marks(content) == 0 {
+            return Ok(());
+        }
+        // What cannot be read has no mark that is known of.
+        let held = self
+            .open_regular(resolved, Access::Read)
+            .ok()
+            .and_then(|file| crate::hidden_text::marks_in(file).ok());
+        crate::hidden_text::refuse_write(path, content, held.unwrap_or(0))
     }
 
     /// `edit`: all `edits` apply or none does. Each `old_string` is matched exactly; only when it
@@ -1124,6 +1143,10 @@ pub(crate) fn apply_edits(
             failures.push(format!("{label}: old_string is empty."));
             continue;
         }
+        if let Err(refusal) = crate::hidden_text::refuse_edit(&edit.old_string, &edit.new_string) {
+            failures.push(format!("{label}: {refusal}"));
+            continue;
+        }
         interrupt.check()?;
         let located = if crlf {
             match locate(&text, &to_crlf(&edit.old_string)) {
@@ -1151,8 +1174,9 @@ pub(crate) fn apply_edits(
                 "{label}: old_string matches {count} places; add surrounding lines so it matches one."
             )),
             Located::None => failures.push(format!(
-                "{label}: old_string not found. Closest lines:\n{}",
-                closest_lines(&text, &edit.old_string)
+                "{label}: old_string not found. Closest lines:\n{}{}",
+                closest_lines(&text, &edit.old_string),
+                crate::hidden_text::why_not_found(&edit.old_string)
             )),
         }
     }
@@ -3273,6 +3297,54 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "fn alpha() {}\nfn b() {}\nfn gamma() {}\n"
         );
+    }
+
+    /// A model that read `[redacted]` cannot put it in the place of what was hidden.
+    #[test]
+    fn what_was_hidden_from_the_model_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let sb = sandbox(&dir);
+        let file = dir.path().join("config.py");
+        let own = "password = \"development-pw\"\nport = 1\n";
+        std::fs::write(&file, own).unwrap();
+        let read = ish_data_plane::redact::Redactor::default().mask(own);
+        assert!(read.contains("[redacted]"), "{read}");
+        let edit = |old: &str, new: &str| {
+            let (old_string, new_string) = (old.to_string(), new.to_string());
+            let spec = EditSpec {
+                old_string,
+                new_string,
+            };
+            sb.tool_edit("config.py", &[spec])
+        };
+        let masked = "password = \"[redacted]\"";
+        for refused in [
+            sb.tool_write("config.py", &read.replace("port = 1", "port = 2")),
+            sb.tool_write("new/config.py", &read),
+            edit("port = 1", &format!("{masked}\nport = 2")),
+            edit(masked, "password = \"x\""),
+        ] {
+            let why = refused.unwrap_err();
+            assert!(
+                why.contains("hidden from you and is still in the file"),
+                "{why}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), own);
+        assert!(!dir.path().join("new").exists());
+        // The lines around it can be changed.
+        edit("port = 1", "port = 2").unwrap();
+
+        // A file that holds the words themselves is one like any other.
+        let literal = "a [redacted] b\nend\n";
+        std::fs::write(&file, literal).unwrap();
+        sb.tool_write("config.py", &literal.replace("end", "END"))
+            .unwrap();
+        edit("a [redacted] b", "[redacted]").unwrap();
+        sb.tool_write("config.py", "[redacted] [redacted]")
+            .unwrap_err();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[redacted]\nEND\n");
+        sb.tool_write("config.py", "none").unwrap();
     }
 
     #[test]

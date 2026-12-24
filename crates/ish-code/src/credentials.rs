@@ -352,6 +352,15 @@ impl Credentials {
     }
 
     fn drop_from_file(&self, account: &str) -> Result<bool, String> {
+        self.drop_from_file_after(account, remove_unfinished)
+    }
+
+    /// [`Self::drop_from_file`] with the removal of the leftovers as a parameter, which a test makes fail.
+    fn drop_from_file_after(
+        &self,
+        account: &str,
+        remove_leftovers: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<bool, String> {
         let Some(path) = self.file() else {
             return Ok(false);
         };
@@ -362,10 +371,12 @@ impl Credentials {
             return Ok(false);
         }
         let _lock = lock(&path)?;
-        remove_unfinished(&path)?;
+        // A leftover that cannot be removed (a scanner may still hold it) does not keep the key in the file: it
+        // is reported once the key is out.
+        let left = remove_leftovers(&path);
         let mut keys = read_file(&path, Others::Read)?;
         if keys.remove(account).is_none() {
-            return Ok(false);
+            return left.map(|()| false);
         }
         if keys.is_empty() {
             std::fs::remove_file(&path)
@@ -373,7 +384,7 @@ impl Credentials {
         } else {
             write_file(&path, &keys)?;
         }
-        Ok(true)
+        left.map(|()| true)
     }
 
     /// The providers and addresses the key file holds a key for, with the file. Never a key: a
@@ -1376,6 +1387,23 @@ mod tests {
         unsafe { system::wipe(&mut credential) };
         assert!(key[..key.len() - 1].iter().all(|byte| *byte == 0));
         assert_eq!(key.last(), KEY.as_bytes().last());
+    }
+
+    #[test]
+    fn a_leftover_that_cannot_be_removed_does_not_keep_the_key_in_the_file() {
+        let folder = Folder::new("leftover-held");
+        let store = folder.store();
+        store.store("openai", OPENAI, KEY).unwrap();
+        store.store("anthropic", ANTHROPIC, KEY).unwrap();
+        let account = account("openai", OPENAI).unwrap();
+        let held = |_: &Path| Err("could not remove the leftover".to_string());
+        let said = store.drop_from_file_after(&account, held).unwrap_err();
+        assert_eq!(said, "could not remove the leftover");
+        let (_, left) = store.in_file().unwrap().unwrap();
+        assert!(!left.contains(&account) && left.len() == 1, "{left:?}");
+        // With no key to take out, the leftover is still reported.
+        let said = store.drop_from_file_after(&account, held).unwrap_err();
+        assert_eq!(said, "could not remove the leftover");
     }
 
     #[test]

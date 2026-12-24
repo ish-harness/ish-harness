@@ -1780,6 +1780,39 @@ async fn client_fs_and_terminal_capabilities_take_over_read_write_edit_and_bash(
     assert!(result("b").contains("exit code 3"));
 }
 
+/// The user's editor is not given the mark of a hidden value to write either.
+#[tokio::test]
+async fn what_was_hidden_from_the_model_is_not_overwritten_in_the_clients_files() {
+    let client = Arc::new(RecordingClient {
+        fs: true,
+        terminal: false,
+        log: Mutex::new(vec![]),
+        fail_writes: false,
+    });
+    let edits = json!([{"old_string": "alpha", "new_string": "[redacted]"}]);
+    let (events, _) = run_with_client(
+        Some(client.clone()),
+        vec![
+            call(
+                "w",
+                "write",
+                json!({"path": "/w/a.txt", "content": "[redacted]\nbeta\n"}),
+            ),
+            call("e", "edit", json!({"path": "/w/a.txt", "edits": edits})),
+        ],
+    )
+    .await;
+    let ends: Vec<_> = events.iter().filter(|e| e.kind == "tool_end").collect();
+    assert_eq!(ends.len(), 2);
+    for end in ends {
+        assert_eq!(end.payload["status"], "failed");
+        let why = end.payload["result"].as_str().unwrap();
+        assert!(why.contains("is still in the file"), "{why}");
+    }
+    let log = client.log.lock().clone();
+    assert!(!log.iter().any(|line| line.starts_with("write")), "{log:?}");
+}
+
 #[tokio::test]
 async fn a_client_error_becomes_the_tools_error_result_and_no_capability_means_local() {
     let failing = Arc::new(RecordingClient {

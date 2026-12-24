@@ -94,6 +94,9 @@ impl LocalSandbox {
             return Ok(None);
         };
         let (resolved, current) = self.before_change(path, PREVIEW_MAX_FILE_BYTES)?;
+        if let MutatingCall::Write { content, .. } = &call {
+            self.refuse_hidden(&resolved, path, content)?;
+        }
         preview(&call, resolved, current).map(Some)
     }
 
@@ -113,6 +116,10 @@ impl LocalSandbox {
             return Ok(None);
         };
         let resolved = self.tool_path(path)?;
+        if let MutatingCall::Write { content, .. } = &call {
+            let held = current.map_or(0, crate::hidden_text::marks);
+            crate::hidden_text::refuse_write(path, content, held)?;
+        }
         let current = match current {
             None => Current::Missing,
             Some(text) if text.len() as u64 > PREVIEW_MAX_FILE_BYTES => {
@@ -510,6 +517,22 @@ mod tests {
         work.sandbox.tool_edit("a.txt", &edits).unwrap();
         assert_eq!(file(), after);
         assert!(!shown.is_current(&work.sandbox, "a.txt"));
+    }
+
+    #[test]
+    fn a_change_that_would_overwrite_what_was_hidden_has_no_preview() {
+        let work = work();
+        let hidden = "is still in the file";
+        let refused = work.write("a.txt", "one\n[redacted]\n").unwrap_err();
+        assert!(refused.contains(hidden), "{refused}");
+        let refused = work.edit("a.txt", "two", "[redacted]").unwrap_err();
+        assert!(refused.contains(hidden), "{refused}");
+        let of = |held| {
+            let call = json!({"path": "a.txt", "content": "[redacted]"});
+            work.sandbox.preview_change_of("write", &call, held)
+        };
+        assert!(of(Some("two")).is_err() && of(None).is_err());
+        assert!(of(Some("[redacted]\ntwo")).is_ok());
     }
 
     #[test]

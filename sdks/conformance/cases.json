@@ -27554,7 +27554,7 @@
             "error_type": "SessionNotFound"
           },
           "loaded_last_sequence": {
-            "last_sequence": 11
+            "last_sequence": 12
           },
           "e_title": {
             "event.event_type": "session_info_changed",
@@ -28273,6 +28273,15 @@
           "record": false
         },
         {
+          "key": "both_drain_6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:both.stream",
+            "after": "$ref:both_drain_5.sequence"
+          },
+          "record": false
+        },
+        {
           "key": "both_result",
           "operation": "agent.stream.result",
           "payload": {
@@ -28554,6 +28563,15 @@
           "payload": {
             "stream": "$ref:next.stream",
             "after": "$ref:next_drain_4.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "next_drain_6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:next.stream",
+            "after": "$ref:next_drain_5.sequence"
           },
           "record": false
         },
@@ -33453,10 +33471,22 @@
           "record": false
         },
         {
-          "key": "offered",
+          "key": "sandbox",
           "operation": "session.events.advance",
           "payload": {
             "stream": "$ref:log.stream"
+          },
+          "fields": [
+            "event.sequence",
+            "event.kind"
+          ]
+        },
+        {
+          "key": "offered",
+          "operation": "session.events.advance",
+          "payload": {
+            "stream": "$ref:log.stream",
+            "after": "$ref:sandbox.sequence"
           },
           "fields": [
             "event.kind",
@@ -34595,6 +34625,10 @@
           "status_after_a_load_result": {
             "content": "Mode: auto\nModel: gpt-4.1\nMessages: 4\nBackground jobs: 0",
             "stop_reason": "end_turn"
+          },
+          "sandbox": {
+            "event.sequence": 1,
+            "event.kind": "sandbox_state"
           }
         },
         "last_request_lacks": [
@@ -44920,6 +44954,15 @@
           "record": false
         },
         {
+          "key": "advance_6",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:turn.stream",
+            "after": "$ref:advance_5.sequence"
+          },
+          "record": false
+        },
+        {
           "key": "turn_result",
           "operation": "agent.stream.result",
           "payload": {
@@ -45430,7 +45473,7 @@
           },
           "info": {
             "mode": "ask",
-            "last_sequence": 7,
+            "last_sequence": 8,
             "turn_running": false,
             "queue_held": false,
             "folders": [],
@@ -45448,7 +45491,7 @@
             "sessions.0.last_sequence": 10,
             "sessions.0.closed_reason": "closed",
             "sessions.0.folders": [],
-            "sessions.1.last_sequence": 7,
+            "sessions.1.last_sequence": 8,
             "sessions.1.folders": [],
             "sessions.0.title": "hello (fork)",
             "sessions.1.title": "hello"
@@ -45460,7 +45503,7 @@
             "sessions.0.title": "hello (fork)"
           },
           "second_page": {
-            "sessions.0.last_sequence": 7,
+            "sessions.0.last_sequence": 8,
             "sessions.0.folders": [],
             "sessions.0.title": "hello"
           },
@@ -46128,7 +46171,7 @@
             "conversation.hidden": [
               [
                 2,
-                10
+                11
               ]
             ],
             "notes": []
@@ -46146,8 +46189,8 @@
             ],
             "conversation.hidden": [
               [
-                11,
-                12
+                12,
+                13
               ]
             ]
           },
@@ -46180,23 +46223,25 @@
             "event.event_type": "session_info_changed"
           },
           "shown_after_restore": {
-            "events.0.kind": "checkpoint_created",
-            "events.1.kind": "checkpoint_restored",
+            "events.0.kind": "sandbox_state",
+            "events.1.kind": "checkpoint_created",
+            "events.2.kind": "checkpoint_restored",
             "has_more": false
           },
           "shown_after_undo": {
-            "events.0.kind": "turn_start",
-            "events.1.kind": "checkpoint_created",
-            "events.2.kind": "session_info_changed",
-            "events.3.kind": "usage",
-            "events.4.kind": "tool_start",
-            "events.5.kind": "tool_end",
-            "events.6.kind": "token",
-            "events.7.kind": "usage",
-            "events.8.kind": "files_changed",
-            "events.9.kind": "turn_end",
-            "events.10.kind": "checkpoint_created",
-            "events.11.kind": "checkpoint_restored",
+            "events.0.kind": "sandbox_state",
+            "events.1.kind": "turn_start",
+            "events.2.kind": "checkpoint_created",
+            "events.3.kind": "session_info_changed",
+            "events.4.kind": "usage",
+            "events.5.kind": "tool_start",
+            "events.6.kind": "tool_end",
+            "events.7.kind": "token",
+            "events.8.kind": "usage",
+            "events.9.kind": "files_changed",
+            "events.10.kind": "turn_end",
+            "events.11.kind": "checkpoint_created",
+            "events.12.kind": "checkpoint_restored",
             "has_more": false
           }
         }
@@ -46385,6 +46430,15 @@
           "payload": {
             "stream": "$ref:first.stream",
             "after": "$ref:first_10.sequence"
+          },
+          "record": false
+        },
+        {
+          "key": "first_12",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:first.stream",
+            "after": "$ref:first_11.sequence"
           },
           "record": false
         },
@@ -46662,7 +46716,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 32
+            "after_sequence": 33
           },
           "record": false
         },
@@ -46826,7 +46880,7 @@
           "operation": "session.events",
           "payload": {
             "handle": "$ref:started.handle",
-            "after_sequence": 38
+            "after_sequence": 39
           },
           "record": false
         },
@@ -47159,32 +47213,32 @@
           "conversation": {
             "undo_checkpoint_id": "cp-8",
             "conversation.turns": 1,
-            "conversation.from_sequence": 19,
+            "conversation.from_sequence": 20,
             "conversation.hidden": [
               [
-                19,
-                31
+                20,
+                32
               ]
             ],
             "conversation.prompt.0.text": "copy the note"
           },
           "restored_event": {
-            "event.sequence": 33,
+            "event.sequence": 34,
             "event.kind": "checkpoint_restored",
             "event.payload.checkpoint_id": "cp-5",
             "event.payload.undo_checkpoint_id": "cp-8",
             "event.payload.conversation.hidden": [
               [
-                19,
-                31
+                20,
+                32
               ]
             ]
           },
           "info": {
             "hidden": [
               [
-                19,
-                31
+                20,
+                32
               ]
             ]
           },
@@ -50568,13 +50622,15 @@
           "payload": {
             "handle": "$ref:session.handle",
             "limit": 100,
-            "before": 3
+            "before": 4
           },
           "fields": [
             "events.0.sequence",
             "events.0.kind",
             "events.1.sequence",
             "events.1.kind",
+            "events.2.sequence",
+            "events.2.kind",
             "events.2.kind",
             "first_sequence",
             "has_more"
@@ -50805,13 +50861,14 @@
           "payload": {
             "handle": "$ref:copy.handle",
             "limit": 100,
-            "before": 9
+            "before": 10
           },
           "fields": [
             "events.0.kind",
             "events.1.kind",
-            "events.7.kind",
-            "events.7.payload.parent_session_id"
+            "events.2.kind",
+            "events.8.kind",
+            "events.8.payload.parent_session_id"
           ]
         },
         {
@@ -50947,7 +51004,7 @@
           "titled": {
             "title": "Find the zebra",
             "title_source": "auto",
-            "last_sequence": 6
+            "last_sequence": 7
           },
           "renamed": {
             "title": "The zebra file"
@@ -50958,26 +51015,28 @@
             "error_type": "InvalidArgument"
           },
           "last_page": {
-            "events.0.sequence": 6,
+            "events.0.sequence": 7,
             "events.0.kind": "turn_end",
-            "events.1.sequence": 7,
+            "events.1.sequence": 8,
             "events.1.kind": "session_info_changed",
-            "first_sequence": 6,
+            "first_sequence": 7,
             "has_more": true
           },
           "page_before": {
-            "events.0.sequence": 4,
+            "events.0.sequence": 5,
             "events.0.kind": "token",
-            "events.1.sequence": 5,
+            "events.1.sequence": 6,
             "events.1.kind": "usage",
-            "first_sequence": 4,
+            "first_sequence": 5,
             "has_more": true
           },
           "first_page": {
             "events.0.sequence": 1,
-            "events.0.kind": "turn_start",
+            "events.0.kind": "sandbox_state",
             "events.1.sequence": 2,
-            "events.1.kind": "checkpoint_created",
+            "events.1.kind": "turn_start",
+            "events.2.sequence": 3,
+            "events.2.kind": "checkpoint_created",
             "first_sequence": 1,
             "has_more": false
           },
@@ -50999,7 +51058,7 @@
           "found_other": {
             "results.0.title": "Something else",
             "results.0.matches.0.kind": "reply",
-            "results.0.matches.0.sequence": 4,
+            "results.0.matches.0.sequence": 5,
             "results.0.matches.0.snippet.text": "a horse",
             "indexing": false
           },
@@ -51014,7 +51073,7 @@
           "copy": {
             "title": "The zebra file (fork)",
             "files": "unchanged",
-            "last_sequence": 8
+            "last_sequence": 9
           },
           "copy_at_unknown": {
             "error": "no checkpoint 'checkpoint_missing'",
@@ -51034,9 +51093,10 @@
             "results.0.matches.0.kind": "title"
           },
           "copied_history": {
-            "events.0.kind": "turn_start",
-            "events.1.kind": "checkpoint_created",
-            "events.7.kind": "session_forked"
+            "events.0.kind": "sandbox_state",
+            "events.1.kind": "turn_start",
+            "events.2.kind": "checkpoint_created",
+            "events.8.kind": "session_forked"
           },
           "info_after_load": {
             "title": "The zebra file",
@@ -53061,7 +53121,8 @@
                   "transport": "http",
                   "url": "$env:ISH_CONFORMANCE_MOCK_URL/mcp-read-only"
                 }
-              ]
+              ],
+              "interactive": true
             }
           },
           "record": false
@@ -53086,11 +53147,33 @@
           ]
         },
         {
-          "key": "host_1",
+          "key": "host_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:host_turn.stream",
             "after": "$ref:host_0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_titled",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_checkpoint.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "host_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:host_turn.stream",
+            "after": "$ref:host_titled.sequence"
           },
           "fields": [
             "event.event_type"
@@ -53274,11 +53357,22 @@
           ]
         },
         {
-          "key": "client_1",
+          "key": "client_checkpoint",
           "operation": "agent.stream.advance",
           "payload": {
             "stream": "$ref:client_turn.stream",
             "after": "$ref:client_0.sequence"
+          },
+          "fields": [
+            "event.event_type"
+          ]
+        },
+        {
+          "key": "client_1",
+          "operation": "agent.stream.advance",
+          "payload": {
+            "stream": "$ref:client_turn.stream",
+            "after": "$ref:client_checkpoint.sequence"
           },
           "fields": [
             "event.event_type"
@@ -53374,7 +53468,7 @@
             "event.event_type": "turn_end"
           },
           "host_end": {
-            "sequence": 7
+            "sequence": 9
           },
           "host_result": {
             "content": "done",
@@ -53396,6 +53490,15 @@
           },
           "client_3": {
             "event.event_type": "permission_requested"
+          },
+          "host_checkpoint": {
+            "event.event_type": "checkpoint_created"
+          },
+          "host_titled": {
+            "event.event_type": "session_info_changed"
+          },
+          "client_checkpoint": {
+            "event.event_type": "checkpoint_created"
           }
         }
       }
@@ -53587,7 +53690,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row.",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row. With settings files, Linux says the sandbox's state again once they are read: Landlock cannot keep a file there that does not exist yet. macOS can, and Windows confines nothing, so there the state does not change.",
       "rows": [
         {
           "row": "turn_start",
@@ -55289,10 +55392,81 @@
       "expected_on": {
         "windows": {
           "rows/background_job_ended/shown/0/1/exit_code": 1,
-          "rows/background_job_ended/shown/0/1/signal": "TERMINATE"
+          "rows/background_job_ended/shown/0/1/signal": "TERMINATE",
+          "rows/trust_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/hook_run/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "hook_run",
+            "hook_run",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "session_closed"
+          ]
         },
         "macos": {
-          "rows/background_job_ended/shown/0/1/exit_code": null
+          "rows/trust_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/hook_run/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "hook_run",
+            "hook_run",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "session_closed"
+          ]
         }
       },
       "expected": {
@@ -57238,9 +57412,6 @@
         "windows": {
           "rows/end_job/shown/0/1/exit_code": 1,
           "rows/end_job/shown/0/1/signal": "TERMINATE"
-        },
-        "macos": {
-          "rows/end_job/shown/0/1/exit_code": null
         }
       },
       "expected": {

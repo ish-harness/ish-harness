@@ -6,6 +6,7 @@ pub mod coding_tools;
 pub mod command_rule;
 pub mod confine;
 pub mod file_tools;
+pub mod hidden_text;
 pub mod hook_command;
 pub mod jobs;
 pub mod live_output;
