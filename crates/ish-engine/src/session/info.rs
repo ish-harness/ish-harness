@@ -5,8 +5,8 @@ use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionFiles, SessionHost};
 use ish_data_plane::events::{
-    rfc3339, CommandRules, FolderTrust, FoldersView, ListRequest, ListedSession, Mode,
-    OptionsInForce, PendingRequests, SandboxState, SessionInfo, SessionPage, SessionUsage, UiError,
+    rfc3339, CommandRules, FolderTrust, FoldersView, ListRequest, ListedSession, OptionsInForce,
+    PendingRequests, SandboxState, SessionInfo, SessionPage, SessionUsage, UiError,
 };
 use std::sync::Arc;
 
@@ -114,7 +114,7 @@ impl SessionHost {
             None,
         )
         .ok()?;
-        read.sandbox_mode(state.unconfined_allowed)
+        read.sandbox_mode(state.unconfined_allowed, super::mode_of(state))
     }
 
     /// `session.info` of a session, open here or only stored.
@@ -233,7 +233,7 @@ fn described(
     SessionInfo {
         title: state.title.clone(),
         title_source: state.title_source,
-        mode: Mode::parse(&state.mode).unwrap_or(Mode::Auto),
+        mode: super::mode_of(state),
         config,
         cwd: state.cwd.clone(),
         folders,
