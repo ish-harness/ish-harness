@@ -8,6 +8,7 @@ use crate::host::{self, InvokeError};
 use crate::session_functions::Observed;
 use ish_harness::errors::Error;
 use ish_harness::types::{
+    SessionAnswerPlanRequest, SessionAnswerQuestionRequest, SessionEnqueueRequest, TextPart,
     AgentSessionOptions, SessionEventsRequest, SessionHttpServerOptions, SessionServeHttpRequest,
     SessionStartRequest,
 };
@@ -41,6 +42,12 @@ impl Calls {
                 if let Some(interactive) = call["interactive"].as_bool() {
                     options = options.interactive(interactive);
                 }
+                if let Some(commands) = call["commands"].as_bool() {
+                    options = options.commands(commands);
+                }
+                if let Some(read) = call["settings_files"].as_bool() {
+                    options = options.settings_files(read);
+                }
                 let started = self
                     .agent
                     .start_session_with(SessionStartRequest::new().options(options))?;
@@ -68,6 +75,29 @@ impl Calls {
                 .map(|()| Value::Null),
             "set_mode" => host::to_json(session.set_mode(text("mode"))?),
             "set_config" => host::to_json(session.set_config(text("key"), text("value"))?),
+            "answer_question" => {
+                let selected = call["selected"].as_array().into_iter().flatten();
+                let selected = selected.filter_map(Value::as_str).map(str::to_string);
+                let answer = SessionAnswerQuestionRequest::new().selected(selected.collect::<Vec<_>>());
+                host::to_json(session.answer_question_with(text("request_id"), answer)?)
+            }
+            "answer_plan" => {
+                let answer = SessionAnswerPlanRequest::new().mode(text("mode"));
+                host::to_json(session.answer_plan_with(text("request_id"), text("decision"), answer)?)
+            }
+            "restore_checkpoint" => host::to_json(
+                session.restore_checkpoint(text("checkpoint_id"), text("restore"))?,
+            ),
+            "clear_checkpoint_files" => host::to_json(session.clear_checkpoint_files()?),
+            "enqueue" => {
+                let part = TextPart::new().r#type("text").text(text("text"));
+                let options = SessionEnqueueRequest::new()
+                    .delivery(text("delivery"))
+                    .message_id(text("message_id"));
+                host::to_json(session.enqueue_with([part], options)?)
+            }
+            "add_folder" => host::to_json(session.register_folder(text("path"))?),
+            "set_trust" => host::to_json(session.set_trust(text("path"), ish_harness::types::TrustDecision::from(text("decision")), text("content_hash"))?),
             "jobs" => host::to_json(session.jobs()?),
             "end_job" => host::to_json(session.end_job(text("job_id"))?),
             "close" => session.close().map(|()| Value::Null),
@@ -111,6 +141,7 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         Some("http") => {
             let options = SessionHttpServerOptions::new()
                 .allow_session_cwd(true)
+                .allow_stdio_mcp_servers(true)
                 .auth_token("conformance");
             let server = agent.serve_http_with(SessionServeHttpRequest::new().options(options))?;
             println!("{}", json!({"port": server.address()?.port}));

@@ -31,6 +31,13 @@ function sdk_calls(agent, on) {
     answer_permission: (call) => on(session, "answerPermission", call.request_id, call.option_id),
     set_mode: (call) => on(session, "setMode", call.mode),
     set_config: (call) => on(session, "setConfig", call.key, call.value),
+    answer_question: (call) => on(session, "answerQuestion", call.request_id, { selected: call.selected }),
+    answer_plan: (call) => on(session, "answerPlan", call.request_id, call.decision, { mode: call.mode }),
+    restore_checkpoint: (call) => on(session, "restoreCheckpoint", call.checkpoint_id, call.restore),
+    clear_checkpoint_files: () => on(session, "clearCheckpointFiles"),
+    enqueue: (call) => on(session, "enqueue", [{ type: "text", text: call.text }], { delivery: call.delivery, message_id: call.message_id }),
+    add_folder: (call) => on(session, "registerFolder", call.path),
+    set_trust: (call) => on(session, "setTrust", call.path, call.decision, call.content_hash),
     jobs: () => on(session, "jobs"),
     end_job: (call) => on(session, "endJob", call.job_id),
     close: () => on(session, "close"),
@@ -87,7 +94,7 @@ export async function run_session_entries(test_case) {
   }
   const lines = asynchronous ? createInterface({ input: process.stdin }) : read_lines();
   if (test_case.entry === "http") {
-    const server = await on(agent, "serveHttp", { allow_session_cwd: true, auth_token: "conformance" });
+    const server = await on(agent, "serveHttp", { allow_session_cwd: true, allow_stdio_mcp_servers: true, auth_token: "conformance" });
     say({ port: server.address().port });
     for await (const _line of lines);
     await on(server, "close");

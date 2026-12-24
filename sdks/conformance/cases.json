@@ -53119,7 +53119,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Two kinds are in no row, for no session of an SDK agent emits them: available_commands (such an agent has no commands) and tool_update (its tools do not run in an ACP client's terminal).",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row.",
       "rows": [
         {
           "row": "turn_start",
@@ -53640,9 +53640,745 @@
           "shows": [
             "session_closed"
           ]
+        },
+        {
+          "row": "checkpoint_restored",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "restore_checkpoint",
+              "files"
+            ],
+            [
+              "until",
+              "checkpoint_restored"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "checkpoint_restored"
+          ]
+        },
+        {
+          "row": "checkpoints_changed",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "clear_checkpoint_files"
+            ],
+            [
+              "until",
+              "checkpoints_changed"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "checkpoints_changed"
+          ]
+        },
+        {
+          "row": "question_requested",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "ask me something"
+            ],
+            [
+              "until",
+              "question_requested"
+            ],
+            [
+              "answer_question",
+              "o1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "question_requested"
+          ]
+        },
+        {
+          "row": "question_resolved",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "ask me something"
+            ],
+            [
+              "until",
+              "question_requested"
+            ],
+            [
+              "answer_question",
+              "o1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "question_resolved"
+          ]
+        },
+        {
+          "row": "plan_presented",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "plan"
+            ],
+            [
+              "prompt",
+              "plan the work"
+            ],
+            [
+              "until",
+              "plan_presented"
+            ],
+            [
+              "answer_plan",
+              "approved",
+              "auto"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan_presented"
+          ]
+        },
+        {
+          "row": "plan_resolved",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "plan"
+            ],
+            [
+              "prompt",
+              "plan the work"
+            ],
+            [
+              "until",
+              "plan_presented"
+            ],
+            [
+              "answer_plan",
+              "approved",
+              "auto"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan_resolved"
+          ]
+        },
+        {
+          "row": "queue_changed",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "ask me something"
+            ],
+            [
+              "until",
+              "question_requested"
+            ],
+            [
+              "steer",
+              "and make it shine"
+            ],
+            [
+              "answer_question",
+              "o1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "queue_changed"
+          ]
+        },
+        {
+          "row": "compaction_started",
+          "steps": [
+            [
+              "prompt",
+              "fill the window"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "compaction_started"
+          ]
+        },
+        {
+          "row": "available_commands",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "available_commands"
+          ]
+        },
+        {
+          "row": "session_info_changed",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_info_changed"
+          ]
+        },
+        {
+          "row": "sandbox_state",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "sandbox_state"
+          ]
+        },
+        {
+          "row": "rules_changed",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "touch a file"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_session"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "rules_changed"
+          ]
+        },
+        {
+          "row": "trust_changed",
+          "steps": [
+            [
+              "settings_file",
+              {
+                "rules": [
+                  {
+                    "kind": "command_prefix",
+                    "words": [
+                      "ls"
+                    ],
+                    "effect": "allow"
+                  }
+                ]
+              }
+            ],
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "trust_changed"
+          ],
+          "options": {
+            "settings_files": true
+          },
+          "entries": [
+            "sdk",
+            "http"
+          ],
+          "why": "An ACP client of an SDK agent cannot turn settings_files on, so such a session reads no folder's settings."
+        },
+        {
+          "row": "folders_changed",
+          "steps": [
+            [
+              "add_folder"
+            ],
+            [
+              "until",
+              "folders_changed"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "folders_changed"
+          ]
+        },
+        {
+          "row": "hook_run",
+          "steps": [
+            [
+              "settings_file",
+              {
+                "hooks": [
+                  {
+                    "id": "look",
+                    "event": "before_tool",
+                    "tools": [
+                      "write"
+                    ],
+                    "command": [
+                      "true"
+                    ],
+                    "timeout_seconds": 10
+                  }
+                ]
+              }
+            ],
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "trust_folder"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "hook_run"
+          ],
+          "options": {
+            "settings_files": true
+          },
+          "entries": [
+            "sdk",
+            "http"
+          ],
+          "why": "An ACP client of an SDK agent cannot turn settings_files on, so such a session reads no folder's settings."
+        },
+        {
+          "row": "session_forked",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "fork"
+            ],
+            [
+              "until",
+              "session_forked"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_forked"
+          ],
+          "entries": [
+            "http",
+            "acp"
+          ],
+          "why": "AgentSession.fork fails for a session of an SDK agent (invalid_argument: invalid agent host handle); add sdk here once ish-core's fork is fixed."
+        },
+        {
+          "row": "tool_update",
+          "steps": [
+            [
+              "prompt",
+              "talk while working"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_update"
+          ]
         }
       ],
       "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_talk\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"talk while working\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_talk",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo ready; sleep 2\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_touch\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"touch a file\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_touch",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch made.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"q1\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"p1\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "ask me something",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "q1",
+                      "type": "function",
+                      "function": {
+                        "name": "ask_user",
+                        "arguments": "{\"question\": \"Which colour?\", \"options\": [{\"label\": \"red\"}, {\"label\": \"blue\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "plan the work",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p1",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. think\\n2. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
         {
           "match": "\"tool_call_id\": \"call_write\"",
           "body": {
@@ -54095,8 +54831,11 @@
         "rows": {
           "turn_start": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -54120,8 +54859,11 @@
           },
           "token": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -54140,8 +54882,11 @@
           },
           "thought": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "thought",
               "token",
               "usage",
@@ -54161,8 +54906,11 @@
           },
           "tool_start": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54196,8 +54944,11 @@
           },
           "tool_end": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54233,8 +54984,11 @@
           },
           "plan": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54267,8 +55021,11 @@
           },
           "usage": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -54295,9 +55052,12 @@
           },
           "permission_requested": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -54332,11 +55092,63 @@
                       "kind": "allow_once"
                     },
                     {
+                      "option_id": "allow_session",
+                      "name": "Always allow edits of files in <storage>/workspace, for this session",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "session",
+                          "kind": "edit",
+                          "folder": "<storage>/workspace",
+                          "text": "Allow edits of files in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "allow_project",
+                      "name": "Always allow edits of files in <storage>/workspace, for this project",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "project",
+                          "kind": "edit",
+                          "folder": "<storage>/workspace",
+                          "text": "Allow edits of files in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
                       "option_id": "reject_once",
                       "name": "Reject once",
                       "kind": "reject_once"
+                    },
+                    {
+                      "option_id": "reject_session",
+                      "name": "Always reject edits of files in <storage>/workspace, for this session",
+                      "kind": "reject_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "reject",
+                          "scope": "session",
+                          "kind": "edit",
+                          "folder": "<storage>/workspace",
+                          "text": "Reject edits of files in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
                     }
                   ],
+                  "diff": {
+                    "path": "<storage>/workspace/note.txt",
+                    "new_text": "a note\n"
+                  },
                   "request_id": "<request>",
                   "tool_call_id": "call_write"
                 }
@@ -54346,9 +55158,12 @@
           },
           "permission_resolved": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -54373,6 +55188,8 @@
           },
           "mode_changed": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "session_closed"
             ],
@@ -54389,6 +55206,8 @@
           },
           "config_changed": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "config_changed",
               "session_closed"
             ],
@@ -54425,6 +55244,18 @@
                         "max"
                       ],
                       "category": "thought_level"
+                    },
+                    {
+                      "key": "sandbox",
+                      "name": "Sandbox",
+                      "description": "workspace: commands write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
+                      "value_type": "enum",
+                      "value": "workspace",
+                      "allowed_values": [
+                        "workspace",
+                        "workspace_network",
+                        "off"
+                      ]
                     }
                   ]
                 }
@@ -54434,8 +55265,11 @@
           },
           "background_job_started": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54462,8 +55296,11 @@
           },
           "background_job_ended": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54489,8 +55326,11 @@
           },
           "compaction": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54500,6 +55340,7 @@
               "usage",
               "tool_start",
               "tool_end",
+              "compaction_started",
               "usage",
               "compaction",
               "token",
@@ -54530,8 +55371,11 @@
           },
           "stream_retry": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "token",
               "stream_retry",
@@ -54555,8 +55399,11 @@
           },
           "warning": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54585,8 +55432,11 @@
           },
           "error": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "error",
               "turn_end",
               "session_closed"
@@ -54608,8 +55458,11 @@
           },
           "turn_end": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -54665,8 +55518,11 @@
           },
           "session_closed": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -54684,8 +55540,11 @@
           },
           "checkpoint_created": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54711,8 +55570,11 @@
           },
           "files_changed": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -54734,6 +55596,633 @@
                     }
                   ],
                   "truncated": false
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "checkpoint_restored": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "checkpoint_created",
+              "checkpoint_restored",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "checkpoint_restored",
+                {
+                  "checkpoint_id": "cp-1",
+                  "restore": "files",
+                  "undo_checkpoint_id": "cp-2",
+                  "files": {
+                    "restored": [],
+                    "deleted": [
+                      "<storage>/workspace/note.txt"
+                    ],
+                    "left": [],
+                    "failed": [],
+                    "counts": {
+                      "restored": 0,
+                      "deleted": 1,
+                      "left": 0,
+                      "failed": 0
+                    },
+                    "truncated": false
+                  },
+                  "head_moved": false,
+                  "notes": []
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "checkpoints_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "checkpoints_changed",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "checkpoints_changed",
+                {
+                  "cleared_through": 1,
+                  "freed_bytes": 7
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "question_requested": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "question_requested",
+              "question_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "question_requested",
+                {
+                  "question": "Which colour?",
+                  "options": [
+                    {
+                      "id": "o1",
+                      "label": "red"
+                    },
+                    {
+                      "id": "o2",
+                      "label": "blue"
+                    }
+                  ],
+                  "multiple": false,
+                  "allow_text": true,
+                  "request_id": "<request>",
+                  "tool_call_id": "q1"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "question_resolved": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "question_requested",
+              "question_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "question_resolved",
+                {
+                  "request_id": "<request>",
+                  "outcome": "answered",
+                  "selected": [
+                    "o1"
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "plan_presented": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "plan_presented",
+              "plan_resolved",
+              "mode_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan_presented",
+                {
+                  "revision": 1,
+                  "text": "1. think\n2. write",
+                  "options": [
+                    {
+                      "option_id": "approve_ask",
+                      "name": "Approve, and ask before changes"
+                    },
+                    {
+                      "option_id": "approve_auto",
+                      "name": "Approve, and run without asking"
+                    },
+                    {
+                      "option_id": "reject",
+                      "name": "Reject"
+                    }
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "p1"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "plan_resolved": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "plan_presented",
+              "plan_resolved",
+              "mode_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan_resolved",
+                {
+                  "request_id": "<request>",
+                  "outcome": "approved",
+                  "mode": "auto"
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "queue_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "question_requested",
+              "queue_changed",
+              "question_resolved",
+              "tool_end",
+              "queue_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "queue_changed",
+                {
+                  "change": "added",
+                  "message": {
+                    "message_id": "m1",
+                    "position": 0,
+                    "delivery": "steer",
+                    "parts": [
+                      {
+                        "type": "text",
+                        "text": "and make it shine"
+                      }
+                    ],
+                    "created_at": "<time>"
+                  },
+                  "message_id": "m1",
+                  "held": false
+                }
+              ],
+              [
+                "queue_changed",
+                {
+                  "change": "delivered",
+                  "message_id": "m1",
+                  "delivered_as": "steer",
+                  "held": false
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "compaction_started": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "compaction_started",
+              "usage",
+              "compaction",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "compaction_started",
+                {
+                  "compaction_id": "<compaction>",
+                  "trigger": "automatic"
+                }
+              ]
+            ],
+            "model_requests": 5
+          },
+          "available_commands": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "available_commands",
+                {
+                  "commands": [
+                    {
+                      "name": "undo",
+                      "description": "Put the files back as they were before the latest turn",
+                      "kind": "builtin"
+                    },
+                    {
+                      "name": "compact",
+                      "description": "Replace the older conversation with a summary",
+                      "kind": "builtin",
+                      "input_hint": "what the summary must keep"
+                    },
+                    {
+                      "name": "plan",
+                      "description": "Show the current plan",
+                      "kind": "builtin"
+                    },
+                    {
+                      "name": "context",
+                      "description": "Show the entries of the context store",
+                      "kind": "builtin"
+                    },
+                    {
+                      "name": "status",
+                      "description": "Show the workspace, mode, model and size of the conversation",
+                      "kind": "builtin"
+                    },
+                    {
+                      "name": "skills",
+                      "description": "List the workspace's skills",
+                      "kind": "builtin"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "session_info_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_info_changed",
+                {
+                  "title": "hello",
+                  "title_source": "auto"
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "sandbox_state": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "sandbox_state",
+                {
+                  "mode": "workspace",
+                  "files": "<system>",
+                  "network": "<system>",
+                  "backend": "<system>",
+                  "write_roots": [
+                    "<storage>/workspace"
+                  ],
+                  "limits": "<system>"
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "rules_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "rules_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "rules_changed",
+                {
+                  "change": "added",
+                  "rule": {
+                    "rule_id": "<rule>",
+                    "effect": "allow",
+                    "scope": "session",
+                    "kind": "command_exact",
+                    "command": "touch made.txt",
+                    "cwd": "<storage>/workspace",
+                    "text": "Allow exactly the command `touch made.txt` in <storage>/workspace",
+                    "created_at": "<time>"
+                  }
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "trust_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "trust_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "sandbox_state",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "trust_changed",
+                {
+                  "path": "<storage>/workspace",
+                  "settings_path": "<storage>/workspace/.ish/settings.json",
+                  "state": "untrusted",
+                  "content_hash": "0a1e0c9845b6baada7bd5545e0a88bde712bfeeda4b42afc15d181da35202e08",
+                  "asks": {
+                    "mcp_servers": [],
+                    "allow_rules": [
+                      "Allow commands that start with `ls`"
+                    ],
+                    "hooks": [],
+                    "files": []
+                  }
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "folders_changed": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "folders_changed",
+              "sandbox_state",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "folders_changed",
+                {
+                  "cwd": "<storage>/workspace",
+                  "folders": [
+                    {
+                      "path": "<storage>/other",
+                      "state": "present"
+                    }
+                  ],
+                  "excluded": []
+                }
+              ]
+            ],
+            "model_requests": 0
+          },
+          "hook_run": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "trust_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "sandbox_state",
+              "token",
+              "usage",
+              "turn_end",
+              "trust_changed",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "look",
+                  "source": "project",
+                  "event": "before_tool",
+                  "tool_call_id": "call_write",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "look",
+                  "source": "project",
+                  "event": "before_tool",
+                  "tool_call_id": "call_write",
+                  "state": "finished",
+                  "outcome": "ok",
+                  "exit_code": 0,
+                  "duration_ms": "<time>"
+                }
+              ]
+            ],
+            "model_requests": 3
+          },
+          "session_forked": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_forked",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_forked",
+                {
+                  "from_session_id": "<source>"
+                }
+              ]
+            ],
+            "model_requests": 1
+          },
+          "tool_update": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_update",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_update",
+                {
+                  "id": "call_talk",
+                  "status": "in_progress",
+                  "output": {
+                    "offset": 0,
+                    "text": "ready\n",
+                    "truncated": false
+                  }
                 }
               ]
             ],
@@ -54988,11 +56477,6 @@
           "beside": [
             "background_job_started"
           ],
-          "entries": [
-            "sdk",
-            "http"
-          ],
-          "why": "ACP has no request that ends a job",
           "steps": [
             [
               "prompt",
@@ -55295,8 +56779,11 @@
         "rows": {
           "cancel": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "turn_end",
               "turn_start",
               "checkpoint_created",
@@ -55386,9 +56873,12 @@
           },
           "allow_once": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -55434,9 +56924,12 @@
           },
           "reject_once": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -55477,9 +56970,12 @@
           },
           "set_mode": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_resolved",
@@ -55509,9 +57005,12 @@
           },
           "set_config": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "config_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "token",
               "usage",
               "turn_end",
@@ -55550,6 +57049,18 @@
                         "max"
                       ],
                       "category": "thought_level"
+                    },
+                    {
+                      "key": "sandbox",
+                      "name": "Sandbox",
+                      "description": "workspace: commands write only in the workspace folders and have no network; workspace_network: the same with the network; off: they are not confined.",
+                      "value_type": "enum",
+                      "value": "workspace",
+                      "allowed_values": [
+                        "workspace",
+                        "workspace_network",
+                        "off"
+                      ]
                     }
                   ]
                 }
@@ -55566,8 +57077,11 @@
           },
           "load": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -55777,8 +57291,11 @@
           },
           "end_job": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -55813,8 +57330,11 @@
           },
           "close": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "turn_end",
               "session_closed"
             ],
@@ -56354,6 +57874,34 @@
             "token",
             "turn_end"
           ]
+        },
+        {
+          "row": "readonly_mode_refuses_the_rest",
+          "steps": [
+            [
+              "set_mode",
+              "readonly"
+            ],
+            [
+              "prompt",
+              "look up A1"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_start",
+            "tool_end"
+          ]
         }
       ],
       "mock_script": [
@@ -56714,8 +58262,11 @@
         "rows": {
           "own_function": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -56774,9 +58325,12 @@
           },
           "asked_and_allowed": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -56805,9 +58359,57 @@
                       "kind": "allow_once"
                     },
                     {
+                      "option_id": "allow_session",
+                      "name": "Always allow the app's tool `lookup_order`, for this session",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "session",
+                          "kind": "app_tool",
+                          "tool": "lookup_order",
+                          "text": "Allow the app's tool `lookup_order`",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "allow_project",
+                      "name": "Always allow the app's tool `lookup_order`, for this project",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "project",
+                          "kind": "app_tool",
+                          "tool": "lookup_order",
+                          "text": "Allow the app's tool `lookup_order`",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
                       "option_id": "reject_once",
                       "name": "Reject once",
                       "kind": "reject_once"
+                    },
+                    {
+                      "option_id": "reject_session",
+                      "name": "Always reject the app's tool `lookup_order`, for this session",
+                      "kind": "reject_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "reject",
+                          "scope": "session",
+                          "kind": "app_tool",
+                          "tool": "lookup_order",
+                          "text": "Reject the app's tool `lookup_order`",
+                          "created_at": "<time>"
+                        }
+                      ]
                     }
                   ],
                   "request_id": "<request>",
@@ -56851,9 +58453,12 @@
           },
           "asked_and_refused": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -56901,9 +58506,12 @@
           },
           "declared_read_only_is_not_asked": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -56942,9 +58550,12 @@
           },
           "readonly_mode_runs_what_is_declared": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -56978,8 +58589,11 @@
           },
           "requires_approval_asks_in_auto_mode": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_requested",
@@ -57046,9 +58660,12 @@
           },
           "nobody_to_ask": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "mode_changed",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_resolved",
@@ -57087,8 +58704,11 @@
           },
           "nobody_to_approve": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "permission_resolved",
@@ -57127,8 +58747,11 @@
           },
           "a_function_that_fails": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -57167,8 +58790,11 @@
           },
           "the_late_result_of_a_changing_call": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -57305,8 +58931,11 @@
           },
           "a_read_only_call_is_given_up_at_once": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -57451,8 +59080,11 @@
           },
           "a_large_result": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -57491,8 +59123,11 @@
           },
           "the_late_result_of_an_undeclared_call": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -57626,6 +59261,58 @@
               "list_orders",
               "keep_order"
             ]
+          },
+          "readonly_mode_refuses_the_rest": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_start",
+                {
+                  "id": "call_lookup",
+                  "name": "lookup_order",
+                  "kind": "other",
+                  "title": "lookup_order",
+                  "arguments": {
+                    "order": "A1"
+                  },
+                  "locations": []
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_lookup",
+                  "name": "lookup_order",
+                  "status": "failed",
+                  "kind": "other",
+                  "locations": [],
+                  "result": "Tool 'lookup_order' is not available in read-only mode.",
+                  "refused": "mode"
+                }
+              ]
+            ],
+            "model_requests": 2,
+            "calls": [],
+            "offered": [
+              "check_stock",
+              "hold_stock",
+              "list_orders"
+            ]
           }
         }
       }
@@ -57699,8 +59386,11 @@
         "rows": {
           "the_model_is_a_function": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -58064,8 +59754,11 @@
         "rows": {
           "the_function_that_takes_it": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -58147,8 +59840,11 @@
           },
           "a_function_that_does_not": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "usage",
               "tool_start",
               "tool_end",
@@ -58263,8 +59959,11 @@
         "rows": {
           "error": {
             "kinds": [
+              "sandbox_state",
+              "available_commands",
               "turn_start",
               "checkpoint_created",
+              "session_info_changed",
               "error",
               "turn_end",
               "session_closed"
