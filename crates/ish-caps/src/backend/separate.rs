@@ -41,7 +41,9 @@ const FILE_WORK: Duration = Duration::from_secs(120);
 /// How long past its timeout a command's end is waited for.
 const END_GRACE: Duration = Duration::from_secs(10);
 /// How long the ending of a command may take before the sandbox is started again.
-const END_WORK: Duration = Duration::from_secs(5);
+/// The script that ends a command waits two seconds after it asked and up to another two around that; a
+/// provider's sandbox takes its own time to start it.
+const END_WORK: Duration = Duration::from_secs(15);
 /// A longer command is uploaded instead of being passed on as an argument.
 const COMMAND_ARGUMENT_MAX: usize = 64 * 1024;
 
@@ -553,15 +555,20 @@ else say missing; fi"#,
                 "'{path}' is a special file, not a regular file; only regular files can be read."
             )),
             Kind::Denied => fail(format!("could not read '{path}': permission denied")),
-            Kind::Missing => fail(format!("'{path}' not found.")),
+            Kind::Missing => fail(missing(path)),
         }
     }
 
-    /// Writes `content` to `path` in place, so an existing file keeps its mode and owner. Parent folders are made.
-    async fn put(&self, path: &str, content: &[u8]) -> Result<()> {
+    /// Writes `content` to `path`, whose parent folders are made. It is written beside and takes the place of the
+    /// file at once, with the mode and owner that had, so a full disk or a call that is cut short leaves the file as it
+    /// was. Where that cannot be done (a link, a file mounted by itself or with a second name, a folder the user cannot
+    /// write in) it is written in place. `read`: what the content was made from; a file that is another one by now is
+    /// left alone.
+    async fn put(&self, path: &str, content: &[u8], read: Option<&[u8]>) -> Result<Written> {
         let resolved = self.resolve(path)?;
         let place = self.place();
-        let sent = format!("{STATE_DIR}/up-{}", short_id());
+        let id = short_id();
+        let sent = format!("{STATE_DIR}/up-{id}");
         let uploaded = place
             .upload_files(vec![Upload {
                 path: sent.clone(),
@@ -571,32 +578,38 @@ else say missing; fi"#,
         if let Some(Err(error)) = uploaded.first() {
             return fail(format!("could not write '{path}': {error}"));
         }
+        let folder = split(&resolved).0;
+        let beside = format!("{}/.ish-{id}", folder.trim_end_matches('/'));
         let said = Self::ask(
             place.as_ref(),
-            &format!(
-                r#"p={}; t={}; d={}
-if [ -d "$p" ]; then say dir
-elif [ -e "$p" ] && [ ! -f "$p" ]; then say special
-elif e=$( {{ mkdir -p "$d" && cat <"$t" >"$p"; }} 2>&1 ); then say ok
-else say failed "$(printf %s "$e" | tr '\n' ' ')"; fi
-rm -f "$t" 2>/dev/null
-find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
-                quote(&resolved),
-                quote(&sent),
-                quote(split(&resolved).0),
+            &script::put(
+                &resolved,
+                &sent,
+                folder,
+                &beside,
+                read.map(script::checksum),
             ),
         )
         .await?;
         match said.first().map(String::as_str).unwrap_or_default() {
-            "ok" => Ok(()),
+            "ok" => Ok(Written::Whole),
+            "inplace" => Ok(Written::InPlace),
+            "changed" => fail(format!(
+                "'{path}' was changed by something else since it was read, so nothing was written. Read it again."
+            )),
             "dir" => fail(format!("'{path}' is a directory.")),
             "special" => fail(format!(
                 "'{path}' is a special file, not a regular file; only regular files can be written."
             )),
-            other => fail(format!(
-                "could not write '{path}': {}",
-                other.strip_prefix("failed ").unwrap_or(other)
-            )),
+            other => match other.strip_prefix("lost ") {
+                Some(why) => fail(format!(
+                    "could not write '{path}': {why}. The file is damaged, and what it held is in {sent}.old in the sandbox."
+                )),
+                None => fail(format!(
+                    "could not write '{path}': {}",
+                    other.strip_prefix("failed ").unwrap_or(other)
+                )),
+            },
         }
     }
 
@@ -729,9 +742,9 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
                 let ended = end_or_restart(place.as_ref(), &id).await;
                 // Tried once, whatever came of it.
                 guard.disarm();
-                (left, restarted) = ended.map_err(|e| BackendError::Failed(format!(
-                        "the command ran past its timeout and could not be ended: {e}"
-                    )))?;
+                (left, restarted) = ended.map_err(|e| {
+                    e.after("the command ran past its timeout and could not be ended: ")
+                })?;
                 if restarted {
                     None
                 } else {
@@ -855,7 +868,7 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
             });
         }
         let path = format!("{STATE_DIR}/{tool}-{}.out", short_id());
-        self.put(&path, text.as_bytes()).await?;
+        self.put(&path, text.as_bytes(), None).await?;
         Ok(self.told(text.as_bytes(), &path))
     }
 
@@ -901,14 +914,15 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
             Some(_) => self.text_before(path).await?,
             None => None,
         };
-        self.put(path, content.as_bytes()).await?;
+        let written = self.put(path, content.as_bytes(), None).await?;
         if let Some(old_text) = before {
             self.note_change(path, old_text, content);
         }
         Ok(format!(
-            "Wrote {} bytes ({} lines) to {path}.",
+            "Wrote {} bytes ({} lines) to {path}.{}",
             content.len(),
-            content.lines().count()
+            content.lines().count(),
+            written.note()
         ))
     }
 
@@ -961,9 +975,10 @@ find {STATE_DIR} -name 'up-*' -mmin +60 -exec rm -f '{{}}' + 2>/dev/null"#,
             ))
         })?;
         let (text, shown) = apply_edits(path, &original, edits, &Interrupt::default())?;
-        self.put(path, text.as_bytes()).await?;
+        let read = Some(original.as_bytes());
+        let written = self.put(path, text.as_bytes(), read).await?;
         self.note_change(path, Some(original), &text);
-        Ok(edit_summary(path, edits.len(), &shown))
+        Ok(edit_summary(path, edits.len(), &shown) + written.note())
     }
 
     pub async fn delete(&self, path: &str, recursive: bool) -> Result<String> {
@@ -1044,7 +1059,7 @@ else say missing; fi"#,
 
     /// `read_file`: numbered lines, as the local sandbox gives them.
     pub async fn read_file(&self, path: &str, offset: usize, limit: usize) -> Result<String> {
-        let missing = format!("could not read '{path}': no such file");
+        let missing = missing(path);
         let bytes = match self
             .file(path, READ_FILE_MAX_BYTES, |size| {
                 format!("Error: '{path}' is larger than {READ_FILE_MAX_BYTES} bytes ({size}).")
@@ -1087,10 +1102,11 @@ else say missing; fi"#,
     }
 
     pub async fn write_file(&self, path: &str, content: &str) -> Result<String> {
-        match self.put(path, content.as_bytes()).await {
-            Ok(()) => Ok(format!(
-                "Successfully wrote {} characters to '{path}'.",
-                content.chars().count()
+        match self.put(path, content.as_bytes(), None).await {
+            Ok(written) => Ok(format!(
+                "Successfully wrote {} characters to '{path}'.{}",
+                content.chars().count(),
+                written.note()
             )),
             Err(SeparateError::Call(text)) => Ok(format!("Error writing file '{path}': {text}")),
             Err(error) => Err(error),
@@ -1099,7 +1115,7 @@ else say missing; fi"#,
 
     /// `edit_file`: replaces the one place `target` occurs in.
     pub async fn edit_file(&self, path: &str, target: &str, replacement: &str) -> Result<String> {
-        let missing = format!("could not read '{path}': no such file");
+        let missing = missing(path);
         let bytes = match self
             .file(path, EDIT_MAX_BYTES, |_| {
                 format!("'{path}' is larger than {EDIT_MAX_BYTES} bytes, the most an edit changes.")
@@ -1112,17 +1128,17 @@ else say missing; fi"#,
             Err(SeparateError::Call(text)) => return Ok(format!("Error: {text}")),
             other => other?,
         };
-        let Ok(text) = String::from_utf8(bytes) else {
+        let Ok(text) = std::str::from_utf8(&bytes) else {
             return Ok(format!(
                 "Error: '{path}' is not valid UTF-8; edit works on text files."
             ));
         };
-        let (updated, done) = match crate::os_sandbox::edit_once(path, &text, target, replacement) {
+        let (updated, done) = match crate::os_sandbox::edit_once(path, text, target, replacement) {
             Ok(edited) => edited,
             Err(refused) => return Ok(refused),
         };
-        match self.put(path, updated.as_bytes()).await {
-            Ok(()) => Ok(done),
+        match self.put(path, updated.as_bytes(), Some(&bytes)).await {
+            Ok(written) => Ok(done + written.note()),
             Err(SeparateError::Call(text)) => Ok(format!("Error editing file '{path}': {text}")),
             Err(error) => Err(error),
         }
@@ -1217,10 +1233,31 @@ async fn end_or_restart(
     }
     match ended {
         Ok(Ok(left)) => Ok((left, false)),
-        Ok(Err(why)) => Err(BackendError::Failed(why)),
-        Err(_) => Err(BackendError::Failed(
+        Ok(Err(why)) => Err(why),
+        Err(_) => Err(BackendError::Late(
             "the sandbox did not answer in time".into(),
         )),
+    }
+}
+
+/// What a tool says about a file that is not there.
+fn missing(path: &str) -> String {
+    format!("'{path}' not found.")
+}
+
+/// How [`SeparateSandbox::put`] wrote a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Written {
+    Whole,
+    InPlace,
+}
+
+impl Written {
+    fn note(self) -> &'static str {
+        match self {
+            Self::Whole => "",
+            Self::InPlace => " (It could not be replaced as a whole, so it was written in place.)",
+        }
     }
 }
 

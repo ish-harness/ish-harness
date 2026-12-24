@@ -45,7 +45,7 @@ fn the_plain_container_is_closed_and_limited() {
         shown(&options, &start(EngineKind::Docker, FACTS, "1000:1000")),
         "run --detach --init --name ish-0a1b2c3d-r-1 --label io.github.ish-harness.installation=0a1b2c3d \
          --network none --memory 2147483648 --memory-swap 2147483648 --cpus 2 --pids-limit 512 --cap-drop ALL \
-         --security-opt no-new-privileges --user 1000:1000 --workdir /workspace --entrypoint sh python:3.12 -c"
+         --security-opt no-new-privileges --user 1000:1000 --workdir / --entrypoint sh python:3.12 -c"
     );
     let one = Facts { cpus: 1, ..FACTS };
     assert!(shown(&options, &start(EngineKind::Docker, one, "1")).contains(" --cpus 1 "));
@@ -87,7 +87,7 @@ fn every_option_reaches_the_engine() {
         format!(
             "run --detach --name ish-0a1b2c3d-r-1 --label io.github.ish-harness.installation=0a1b2c3d \
              --label io.github.ish-harness.session=s1 --network bridge --cpus 0.5 --pids-limit -1 --cap-drop ALL \
-             --security-opt no-new-privileges --security-opt label=disable --userns keep-id --user 501:20 --workdir /src \
+             --security-opt no-new-privileges --security-opt label=disable --userns keep-id --user 501:20 --workdir / \
              --mount type=bind,\"source={}\",target=/src --mount type=bind,{},target=/src/.git/config,readonly \
              --mount type=bind,{},target=/src/.git/hooks,readonly --entrypoint sh img@sha256:00 -c",
             real.display(),
@@ -280,4 +280,36 @@ fn an_engine_found_before_a_session_mounted_its_folder_is_let_go() {
     if let Ok(engine) = places.shared.engine() {
         assert_ne!(engine.program, program);
     }
+}
+
+#[test]
+fn the_folders_an_engine_puts_are_those_that_are_missing() {
+    let put = |there, folder| folders_to_put(there, folder);
+    assert_eq!(put("/", "/workspace"), [("/", "workspace")]);
+    assert_eq!(put("/srv", "/srv/a/b"), [("/srv", "a"), ("/srv/a", "b")]);
+    // It is there and another user's.
+    assert_eq!(put("/srv/a", "/srv/a"), [("/srv", "a")]);
+    assert!(put("/", "/").is_empty());
+}
+
+/// The archive is read by the `tar` of this machine as one folder with that mode and those numbers.
+#[cfg(unix)]
+#[test]
+fn an_archive_of_a_folder_names_its_user() {
+    use std::io::Write as _;
+    let mut tar = std::process::Command::new("tar")
+        .args(["-t", "-v", "-n", "-f", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let archive = folder_archive("work space", 1000, 2_000_000).unwrap();
+    tar.stdin.take().unwrap().write_all(&archive).unwrap();
+    let done = tar.wait_with_output().unwrap();
+    let said = String::from_utf8(done.stdout).unwrap();
+    assert!(done.status.success());
+    assert!(said.starts_with("drwxr-xr-x"), "{said}");
+    assert!(said.contains("1000") && said.contains("2000000"), "{said}");
+    assert!(said.trim_end().ends_with("work space/"), "{said}");
+    assert!(folder_archive(&"x".repeat(100), 1, 1).is_none());
 }

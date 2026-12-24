@@ -129,6 +129,16 @@ async fn plain(bench: &Bench) {
     assert_eq!(bench.containers(), Vec::<String>::new());
 }
 
+/// A working folder the image does not have, some levels deep, and one it has for root alone: the user's own afterwards.
+async fn folders(bench: &Bench) {
+    for folder in ["/srv/of ours/deep", "/usr"] {
+        let sandbox = bench.sandbox(|options| options.working_dir = folder.into());
+        let text = "echo x >made && pwd && [ \"$(id -u)\" = \"$(ls -ldn . | tr -s ' ' | cut -d ' ' -f 3)\" ] && echo own";
+        assert_eq!(bash(&sandbox, text).await, format!("{folder}\nown\n"));
+        sandbox.close().await;
+    }
+}
+
 async fn limits(bench: &Bench) {
     let sandbox = bench.sandbox(|options| {
         options.memory_bytes = 256 << 20;
@@ -310,6 +320,8 @@ async fn on(kind: EngineKind) {
         };
         plain(&bench).await;
         println!("{engine} {image}: tools inside, no capability, no network, own user, no host variable, no process left unreaped");
+        folders(&bench).await;
+        println!("{engine} {image}: a working folder the image does not have, or has for root, is the user's");
         limits(&bench).await;
         println!("{engine} {image}: memory, processor and process limits as asked");
         mounts(&bench).await;

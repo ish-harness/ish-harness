@@ -14,7 +14,7 @@ use super::{
 };
 use crate::file_tools::short_id;
 use async_trait::async_trait;
-use ish_data_plane::events::{ConfinementBackend, SandboxMode, SandboxState};
+use ish_data_plane::events::{ConfinementBackend, SandboxLimit, SandboxMode, SandboxState};
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -27,6 +27,8 @@ use tokio::sync::Notify;
 const LABEL: &str = "io.github.ish-harness.installation";
 /// The label that names the session a container belongs to.
 const SESSION_LABEL: &str = "io.github.ish-harness.session";
+/// How long another sandbox of the session has to start the container it just made.
+const THEIR_START: Duration = Duration::from_secs(10);
 /// How long a question to the engine may take.
 const ENGINE_ANSWER: Duration = Duration::from_secs(60);
 /// How long moving one file may take.
@@ -297,6 +299,8 @@ fn refused_sources(private: &[PathBuf]) -> Vec<Refused> {
             let socket = profile.path().join("docker.sock");
             add(socket, "the container engine's socket", true);
         }
+        let machine = home.join(".local/share/containers/podman/machine");
+        add(machine, "the container engine's socket", true);
         add(home.clone(), "your whole home folder", false);
     }
     let mut sockets: Vec<PathBuf> = [
@@ -430,7 +434,9 @@ fn run_arguments(options: &ContainerOptions, start: &Start<'_>) -> Vec<String> {
         add("--userns", "keep-id".into());
     }
     add("--user", start.user.into());
-    add("--workdir", options.working_dir.clone());
+    // Each command goes to its own folder. Podman starts no container in a folder that is not there, and Docker would make
+    // it as root's, in a writable mount too.
+    add("--workdir", "/".into());
     for name in PROXY_VARIABLES {
         add("--env", format!("{name}="));
         add("--env", format!("{}=", name.to_ascii_lowercase()));
@@ -446,12 +452,46 @@ fn run_arguments(options: &ContainerOptions, start: &Start<'_>) -> Vec<String> {
     arguments
 }
 
-/// The arguments that run a shell text, which comes on the standard input, in container `name`.
-fn exec_arguments(name: &str, user: Option<&str>) -> Vec<String> {
-    let mut arguments: Vec<String> = ["exec", "--interactive"].map(String::from).to_vec();
-    if let Some(user) = user {
-        arguments.extend(["--user", user].map(String::from));
+/// What the engine has to put so that `folder` is there and the user's, when `there` is the first folder on its way that
+/// exists: the parent and the name of each. `folder` itself when it exists.
+fn folders_to_put<'a>(there: &str, folder: &'a str) -> Vec<(&'a str, &'a str)> {
+    let mut found = Vec::new();
+    let mut at = folder;
+    while at != "/" && (at != there || found.is_empty()) {
+        let (parent, name) = super::path::split(at);
+        found.push((parent, name));
+        at = parent;
     }
+    found.reverse();
+    found
+}
+
+/// A tar archive that holds the folder `name` of `user` and nothing else. `None` when the name does not fit in one.
+fn folder_archive(name: &str, user: u32, group: u32) -> Option<Vec<u8>> {
+    let mut header = vec![0u8; 512];
+    let mut put = |at: usize, text: String, room: usize| {
+        (text.len() <= room).then(|| header[at..at + text.len()].copy_from_slice(text.as_bytes()))
+    };
+    put(0, format!("{name}/"), 100)?;
+    put(100, "0000755".into(), 7)?;
+    put(108, format!("{user:07o}"), 7)?;
+    put(116, format!("{group:07o}"), 7)?;
+    put(124, "00000000000".into(), 11)?;
+    put(136, "00000000000".into(), 11)?;
+    put(148, "        ".into(), 8)?;
+    put(156, "5".into(), 1)?;
+    put(257, "ustar".into(), 5)?;
+    put(263, "00".into(), 2)?;
+    let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    // Two empty blocks end an archive.
+    header.resize(3 * 512, 0);
+    Some(header)
+}
+
+/// The arguments that run a shell text, which comes on the standard input, in container `name`.
+fn exec_arguments(name: &str) -> Vec<String> {
+    let mut arguments: Vec<String> = ["exec", "--interactive"].map(String::from).to_vec();
     // Read whole before it runs, so no command of the text takes the rest of it as its input.
     arguments.extend(["--workdir", "/", name, "sh", "-c", "eval \"$(cat)\""].map(String::from));
     arguments
@@ -514,6 +554,8 @@ struct Shared {
     given: OnceLock<Engine>,
     /// Where ish keeps what it knows about containers; the user's own unless a test names another.
     records: OnceLock<Records>,
+    /// Whether the engine labels files for SELinux, which ish switches off for a container with mounts.
+    labels: OnceLock<bool>,
     closed: AtomicBool,
 }
 
@@ -592,6 +634,7 @@ impl ContainerPlaces {
                 #[cfg(any(test, feature = "test-hooks"))]
                 given: OnceLock::new(),
                 records: OnceLock::new(),
+                labels: OnceLock::new(),
                 closed: AtomicBool::new(false),
             }),
             places: Mutex::default(),
@@ -831,7 +874,16 @@ impl SandboxPlaces for ContainerPlaces {
         };
         let written = self.mounts(session).into_iter().filter(|m| m.writable);
         let roots = written.map(|mount| mount.source.to_string_lossy().into_owned());
-        SandboxState::apart(mode, backend, roots.collect())
+        let mut state = SandboxState::apart(mode, backend, roots.collect());
+        // As the engine said at the last start; before one, a system with SELinux counts as one whose engine uses it.
+        let labels = || match self.shared.labels.get() {
+            Some(labels) => *labels,
+            None => Path::new("/sys/fs/selinux/enforce").exists(),
+        };
+        if !self.mounts(session).is_empty() && labels() {
+            state.limits.push(SandboxLimit::SelinuxLabelsOff);
+        }
+        state
     }
 
     fn mounts(&self, session: Option<&str>) -> Vec<Mount> {
@@ -900,9 +952,7 @@ impl SandboxPlaces for ContainerPlaces {
         });
         let mut left = Vec::new();
         if let Some(place) = &place {
-            if place.has_record() || place.name.get().is_some() {
-                left = place.close().await;
-            }
+            left = place.close().await;
         }
         if let (Ok(records), Ok(engine)) = (self.shared.records(), self.shared.engine()) {
             let name = place.as_ref().and_then(|place| place.name.get());
@@ -1146,6 +1196,7 @@ impl Container {
                 engine.kind.name()
             ))
         })?;
+        let _ = self.shared.labels.set(facts.selinux);
         sweep(&engine, records, &installation).await;
         let was_stopped = matches!(*state, State::Stopped(_));
         if let (Some(session), State::None) = (&self.session, &*state) {
@@ -1162,7 +1213,17 @@ impl Container {
         if known || self.asked.load(Ordering::SeqCst) {
             match self.status(name).await? {
                 Some(status) => {
-                    if let Err(error) = self.bring_back(name, &status).await {
+                    let mut ready = self.bring_back(name, &status).await;
+                    if ready.is_ok() && !held.made() {
+                        // Its start was cut short before it was made ready. It is not removed: another sandbox of
+                        // the session may be using it.
+                        ready = match self.settle(name).await {
+                            Ok(None) => Ok(()),
+                            Ok(Some(trouble)) => Err(self.not_ready(&trouble)),
+                            Err(error) => Err(error),
+                        };
+                    }
+                    if let Err(error) = ready {
                         *state = State::Stopped(held);
                         return Err(error);
                     }
@@ -1198,14 +1259,16 @@ impl Container {
             .run(&arguments, None, options.start_timeout)
             .await
             .map_err(BackendError::Unavailable)?;
-        let trouble = if !made.ok() {
-            // Another sandbox of the same session was a moment faster.
-            let there = made.stderr.contains("already in use");
-            if there && self.status(name).await?.as_deref() == Some("running") {
-                None
-            } else {
-                Some(format!("could not start: {}", made.said()))
-            }
+        let theirs = !made.ok() && made.stderr.contains("already in use");
+        if theirs {
+            // Another sandbox of the same session was a moment faster: its container is this one's too, and never
+            // removed here.
+            self.wait_for_theirs(name, &made).await?;
+        }
+        let trouble = if theirs {
+            None
+        } else if !made.ok() {
+            Some(format!("could not start: {}", made.said()))
         } else {
             // The engine starts it all the same when the system cannot keep a limit.
             made.stderr
@@ -1223,19 +1286,41 @@ impl Container {
             None => self.settle(name).await?,
         };
         if let Some(trouble) = trouble {
+            if theirs {
+                return Err(self.not_ready(&trouble));
+            }
             // The engine keeps a container that was made and could not start.
             let _ = self
                 .ask(&["rm", "--force", "--volumes", name], ENGINE_ANSWER)
                 .await;
             self.asked.store(false, Ordering::SeqCst);
-            return Err(unavailable(format!(
-                "the container of image '{}' {trouble}. Nothing was run.",
-                options.image
-            )));
+            return Err(self.not_ready(&trouble));
         }
         held.set_made(true);
         *state = State::Running(held);
         Ok(())
+    }
+
+    fn not_ready(&self, trouble: &str) -> BackendError {
+        unavailable(format!(
+            "the container of image '{}' {trouble}. Nothing was run.",
+            self.made.options.image
+        ))
+    }
+
+    /// Waits until the container another sandbox of the session is just starting runs. The engine makes a container
+    /// first and starts it then.
+    async fn wait_for_theirs(&self, name: &str, made: &Done) -> Result<(), BackendError> {
+        let until = tokio::time::Instant::now() + THEIR_START;
+        loop {
+            match self.status(name).await?.as_deref() {
+                Some("running") => return Ok(()),
+                Some(_) if tokio::time::Instant::now() < until => {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                _ => return Err(self.not_ready(&format!("could not start: {}", made.said()))),
+            }
+        }
     }
 
     /// Starts the container again that `status` says is there.
@@ -1298,7 +1383,7 @@ impl Container {
         for last in [false, true] {
             let id = short_id();
             let done = self
-                .send(name, None, script::settle(&id, folder), ENGINE_ANSWER)
+                .send(name, script::settle(&id, folder), ENGINE_ANSWER)
                 .await?;
             let output = String::from_utf8_lossy(&done.stdout);
             let Some(answer) = script::answer(&id, &output) else {
@@ -1307,11 +1392,11 @@ impl Container {
                     done.said()
                 )));
             };
-            if let Some(names) = answer
-                .lines
-                .iter()
-                .find_map(|line| line.strip_prefix("missing "))
-            {
+            let said = |word: &str| {
+                let mut lines = answer.lines.iter();
+                lines.find_map(|line| line.strip_prefix(word))
+            };
+            if let Some(names) = said("missing ") {
                 return Ok(Some(format!("lacks programs ish needs: {names}")));
             }
             if answer.lines.contains(&"nostore") {
@@ -1320,15 +1405,36 @@ impl Container {
                     script::STATE_DIR
                 )));
             }
-            if !answer.lines.contains(&"closed") {
+            let Some(closed) = said("closed ") else {
                 return Ok(None);
-            }
+            };
             if last || self.mounted(folder) {
                 break;
             }
-            // The engine made it, as root.
-            let open = format!("mkdir -p {0} && chmod 0777 {0}", quote(folder));
-            self.send(name, Some("0"), open, ENGINE_ANSWER).await?;
+            // Its user may not make it, and no process of root runs inside: the engine puts it there, for that user.
+            let mut words = closed.splitn(3, ' ');
+            let mut number = || words.next().and_then(|word| word.parse::<u32>().ok());
+            let (Some(user), Some(group)) = (number(), number()) else {
+                break;
+            };
+            let there = words.next().unwrap_or("/");
+            for (parent, new) in folders_to_put(there, folder) {
+                let Some(archive) = folder_archive(new, user, group) else {
+                    break;
+                };
+                let arguments = ["cp", "-", &format!("{name}:{parent}")].map(String::from);
+                let put = self
+                    .engine()?
+                    .run(&arguments, Some(archive), ENGINE_ANSWER)
+                    .await
+                    .map_err(BackendError::Failed)?;
+                if !put.ok() {
+                    return Ok(Some(format!(
+                        "has no working folder '{folder}', and it could not be made: {}",
+                        put.said()
+                    )));
+                }
+            }
         }
         // A folder mounted read-only is the application's choice.
         Ok((!self.mounted(folder))
@@ -1346,16 +1452,11 @@ impl Container {
     async fn send(
         &self,
         name: &str,
-        user: Option<&str>,
         text: String,
         timeout: Duration,
     ) -> Result<Done, BackendError> {
         self.engine()?
-            .run(
-                &exec_arguments(name, user),
-                Some(text.into_bytes()),
-                timeout,
-            )
+            .run(&exec_arguments(name), Some(text.into_bytes()), timeout)
             .await
             .map_err(BackendError::Failed)
     }
@@ -1442,9 +1543,10 @@ impl Container {
             return Ok(Err(FileError::InvalidPath));
         };
         let text = format!(
-            r#"{}if [ -d "$2" ]; then echo directory; exit 0; fi
+            r#"{}{}if [ -d "$2" ]; then echo directory; exit 0; fi
 if e=$( {{ mkdir -p "$1" && cat >"$2"; }} 2>&1 ); then echo ok; else echo "failed $e"; fi"#,
-            script::used(&short_id())
+            script::used(&short_id()),
+            script::busy(&short_id())
         );
         let make = |name: &str| {
             let folder = super::path::split(&path).0;
@@ -1489,7 +1591,7 @@ if e=$( {{ mkdir -p "$1" && cat >"$2"; }} 2>&1 ); then echo ok; else echo "faile
         };
         // One line that says what is there, then the bytes.
         let text = format!(
-            r#"{}p={}
+            r#"{}{}p={}
 if [ -d "$p" ]; then echo directory
 elif [ -f "$p" ] && [ -r "$p" ]; then
   if [ "$(wc -c <"$p")" -gt {FILE_MAX_BYTES} ]; then echo large; else echo file; cat "$p"; fi
@@ -1497,9 +1599,10 @@ elif [ -f "$p" ]; then echo denied
 elif [ -e "$p" ]; then echo special
 else echo missing; fi"#,
             script::used(&short_id()),
+            script::busy(&short_id()),
             quote(&path)
         );
-        let make = |name: &str| exec_arguments(name, None);
+        let make = |name: &str| exec_arguments(name);
         let done = self
             .with_container(make, text.into_bytes(), FILE_WORK)
             .await?;
@@ -1542,7 +1645,10 @@ else echo missing; fi"#,
             State::Running(held) | State::Stopped(held) => Some(held),
             State::None => None,
         };
-        let made = held.is_some() || self.asked.load(Ordering::SeqCst) || self.session.is_some();
+        // One that an earlier process of the session made is on record.
+        let made = held.is_some()
+            || self.asked.load(Ordering::SeqCst)
+            || (self.session.is_some() && self.has_record());
         let Some(name) = self.name.get().filter(|_| made) else {
             return Vec::new();
         };
@@ -1710,7 +1816,7 @@ impl SandboxBackend for Container {
             environment(&self.made.options),
             command.command
         );
-        let make = |name: &str| exec_arguments(name, None);
+        let make = |name: &str| exec_arguments(name);
         let done = self
             .with_container(make, text.into_bytes(), command.timeout)
             .await?;
