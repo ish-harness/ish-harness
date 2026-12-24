@@ -187,6 +187,18 @@ async fn a_confined_session_says_so_and_cleans_up() {
         notice.contains("without network") && notice.contains("--sandbox"),
         "{notice}"
     );
+    // What a command can change in the workspace all the same, and what helps, only where that is so.
+    for part in [
+        "git's settings and hooks",
+        "ish's settings",
+        "unprivileged user namespaces",
+    ] {
+        assert_eq!(
+            notice.contains(part),
+            !confine::keeps_files(),
+            "{part}: {notice}"
+        );
+    }
     std::fs::create_dir_all(output.join("tmp/left")).unwrap();
     std::fs::write(output.join("bash-1.out"), "x").unwrap();
     agent.remove_temp_dir();

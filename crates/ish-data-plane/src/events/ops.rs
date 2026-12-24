@@ -585,6 +585,34 @@ words! {
     }
 }
 
+impl SandboxLimit {
+    /// What the user must hear without asking: which files in the workspace folders `limits` leave open because this
+    /// Linux gives commands no mount namespace, and what helps. `None` where commands have one, and where nothing of
+    /// that kind is open.
+    pub fn open_files(limits: &[Self]) -> Option<String> {
+        // This one is open for that reason alone, and always then; the others also have reasons of their own.
+        if !limits.contains(&Self::FileMetadataWritable) {
+            return None;
+        }
+        let named = limits.iter().filter_map(|limit| match limit {
+            Self::GitConfigWritable => Some("git's settings and hooks"),
+            Self::HookProgramsWritable => Some("ish's settings and the programs its hooks run"),
+            Self::CredentialsReadable => {
+                Some("ish's own files such as its database (and read them)")
+            }
+            Self::KeysReadable => Some("your keys and logins (and read them)"),
+            _ => None,
+        });
+        let named: Vec<&str> = named.collect();
+        (!named.is_empty()).then(|| {
+            format!(
+                "this Linux gives commands no mount namespace, so in the workspace folders they can also change {}; to prevent it, allow unprivileged user namespaces (on Ubuntu: `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0`)",
+                named.join(", ")
+            )
+        })
+    }
+}
+
 /// What confines a session's commands (`info.sandbox`, `sandbox_state`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxState {
@@ -1420,6 +1448,32 @@ impl UiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_open_for_want_of_a_mount_namespace_are_named_with_what_helps() {
+        use SandboxLimit::*;
+        let all = SandboxLimit::ALL;
+        let said = SandboxLimit::open_files(all).unwrap();
+        for part in [
+            "git's",
+            "ish's settings",
+            "database",
+            "keys",
+            "unprivileged_userns=0",
+        ] {
+            assert!(said.contains(part), "{part}: {said}");
+        }
+        let said = SandboxLimit::open_files(&[GitConfigWritable, FileMetadataWritable]).unwrap();
+        assert!(said.contains("git's") && !said.contains("keys"), "{said}");
+        // Open for another reason (a link, a new repository), which a namespace does not change; or nothing named.
+        let others: Vec<_> = all
+            .iter()
+            .copied()
+            .filter(|l| *l != FileMetadataWritable)
+            .collect();
+        assert_eq!(SandboxLimit::open_files(&others), None);
+        assert_eq!(SandboxLimit::open_files(&[FileMetadataWritable]), None);
+    }
 
     #[test]
     fn words_are_written_and_read_as_they_are_listed() {

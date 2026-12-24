@@ -48780,7 +48780,7 @@
                   "title": "SandboxLimit",
                   "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
                 },
-                "description": "What a confined command can still do."
+                "description": "What a confined command can still do. file_metadata_writable is here on Linux when commands have no mount namespace: they can then also change or read the files in the workspace folders that the other limits name, and allowing unprivileged user namespaces helps (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)."
               },
               "reason": {
                 "type": "string",
@@ -52564,7 +52564,7 @@
             "title": "SandboxLimit",
             "description": "Something a confined command can still do. hook_programs_writable: change .ish or a program that a hook or MCP server of the settings starts; git_config_writable: change git's settings or hooks of a workspace folder, or have git use others there; credentials_readable: read ish's own folders; keys_readable: read the user's key folders, such as ~/.ssh; unix_sockets_reachable: connect to a Unix socket outside the write roots; io_uring_reachable: create sockets through io_uring; file_metadata_writable: change mode, owner or times of files outside the write roots; processes_reachable: signal the user's other processes, or change their priority."
           },
-          "description": "What a confined command can still do."
+          "description": "What a confined command can still do. file_metadata_writable is here on Linux when commands have no mount namespace: they can then also change or read the files in the workspace folders that the other limits name, and allowing unprivileged user namespaces helps (on Ubuntu: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0)."
         },
         "reason": {
           "type": "string",

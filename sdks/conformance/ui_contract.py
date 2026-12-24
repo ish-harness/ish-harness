@@ -204,7 +204,8 @@ CAPABILITIES = {
     ),
     "/session/compaction": ("A compaction is a `compaction_update`.", "It is an extension event."),
     "/session/notices": (
-        "A warning, and commands that run without a sandbox, are a `notice`.",
+        "A warning, commands that run without a sandbox, and files of the workspace that the sandbox cannot keep "
+        "(Linux without a mount namespace; the text says what helps) are a `notice`.",
         "They are extension events.",
     ),
     "/subagents": (

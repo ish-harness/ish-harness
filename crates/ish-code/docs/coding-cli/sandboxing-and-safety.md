@@ -37,6 +37,20 @@ one line that says what held it and which option changes that.
   folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
 - MCP servers and hooks are not confined, so the sandbox looks at what they are started from (below).
 
+### Linux without a mount namespace
+
+Many Linux systems, Ubuntu among them, do not let a program make a mount namespace without privileges. The sandbox then
+still keeps commands from writing outside the workspace, but not from single files in it. The line at the start, `/status`
+and the notice an ACP client gets then say so, naming what is open in this session:
+
+> this Linux gives commands no mount namespace, so in the workspace folders they can also change git's settings and hooks,
+> ish's settings and the programs its hooks run, ish's own files such as its database (and read them), your keys and
+> logins (and read them); to prevent it, allow unprivileged user namespaces (on Ubuntu: `sudo sysctl
+> kernel.apparmor_restrict_unprivileged_userns=0`)
+
+The setting holds for every program on the machine, until the next start. Over HTTP and in the SDKs, `limits` of
+`sandbox_state` and `session.info` holds `file_metadata_writable` on Linux exactly when there is no mount namespace.
+
 ### Commands in a container
 
 ```bash

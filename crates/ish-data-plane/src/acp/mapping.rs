@@ -20,7 +20,7 @@
 use super::client::{plan_params, plan_text_update, question_params, ClientCaps};
 use crate::events::{
     kind, rfc3339, ConfigOption, ContentPart, CoreEvent, McpServerSpec, Mode, NameValue,
-    StopReason, UiError, UiErrorCode,
+    SandboxLimit, StopReason, UiError, UiErrorCode,
 };
 use serde_json::{json, Map, Value};
 
@@ -681,19 +681,24 @@ fn notice(title: &str) -> Value {
     json!({"sessionUpdate": "notice", "severity": "warning", "title": title})
 }
 
-/// What a user must know of a sandbox state in which something asked for is not enforced.
+/// What a user must know of a sandbox state in which something asked for is not enforced, or files of the workspace
+/// are open that the sandbox keeps elsewhere.
 fn sandbox_warning(state: &Value) -> Option<String> {
     let open = |member: &str| state[member] == "not_enforced";
+    let limits: Vec<SandboxLimit> =
+        serde_json::from_value(state["limits"].clone()).unwrap_or_default();
+    let files = SandboxLimit::open_files(&limits);
     let what = match (open("files"), open("network")) {
         (true, true) => "Commands are not confined: they can write outside the workspace folders and use the network",
         (true, false) => "Commands can write outside the workspace folders",
         (false, true) => "Commands can use the network",
-        (false, false) => return None,
+        (false, false) => return files.map(|files| format!("Commands are confined, but {files}.")),
     };
     let reason = state["reason"].as_str().map_or_else(String::new, |reason| {
         format!(" ({})", reason.replace('_', " "))
     });
-    Some(format!("{what}{reason}."))
+    let files = files.map_or_else(String::new, |files| format!("; {files}"));
+    Some(format!("{what}{reason}{files}."))
 }
 
 /// `extra` plus the paths of a tool call as the event has them, where the message carries them
@@ -2428,6 +2433,24 @@ mod tests {
             let sent = update_of(&mut Mapper::live().for_client(every_capability()), &event);
             assert_eq!(sent["sessionUpdate"], update);
         }
+    }
+
+    #[test]
+    fn a_sandbox_that_leaves_files_open_is_a_notice_that_says_what_helps() {
+        let said = |network: &str, limits: Value| {
+            let state = json!({"files": "enforced", "network": network, "limits": limits});
+            sandbox_warning(&state)
+        };
+        let open = json!(["git_config_writable", "file_metadata_writable"]);
+        let both = said("not_enforced", open.clone()).unwrap();
+        assert!(
+            both.starts_with("Commands can use the network; this Linux"),
+            "{both}"
+        );
+        let files = said("enforced", open).unwrap();
+        assert!(files.contains("git's settings and hooks"), "{files}");
+        assert!(files.contains("unprivileged user namespaces"), "{files}");
+        assert_eq!(said("enforced", json!(["git_config_writable"])), None);
     }
 
     #[test]

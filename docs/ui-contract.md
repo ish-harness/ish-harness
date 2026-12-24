@@ -268,7 +268,7 @@ They are members of `clientCapabilities` in `initialize`.
 | `elicitation.form` | `ask_user` is offered to the model and a question is an `elicitation/create` request. | While only such clients are attached, the model is not offered `ask_user`. A question that is open anyway is an extension event, and HTTP or an SDK can answer it. |
 | `plan` | The text of a presented plan is also a `plan_update`. | The text of the plan is in its `session/request_permission` request only. |
 | `session.compaction` | A compaction is a `compaction_update`. | It is an extension event. |
-| `session.notices` | A warning, and commands that run without a sandbox, are a `notice`. | They are extension events. |
+| `session.notices` | A warning, commands that run without a sandbox, and files of the workspace that the sandbox cannot keep (Linux without a mount namespace; the text says what helps) are a `notice`. | They are extension events. |
 | `subagents` | A subagent is a session of its own with `subagent_update`s. | What a subagent says is content of the tool call that runs it. |
 | `session.configOptions.boolean` | An option that is on or off is a boolean option. | It is a choice of two values. |
 | `fs.readTextFile` | With `writeTextFile`: files are read and written through the client. | ish reads and writes the files itself. |

@@ -11,7 +11,7 @@ use crate::model::build_model;
 use crate::terminal::Shared;
 use ish_caps::confine::SandboxMode;
 use ish_data_plane::events::{
-    ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
+    ConfigOption, McpServerSpec, Mode, SandboxLimit, SessionSettings, UiError, UiErrorCode,
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
@@ -567,16 +567,25 @@ fn sandbox_at_start(options: &Options, env: &EnvFn) -> Option<String> {
         None => "the client or a settings file chooses",
     };
     let setting = crate::agent::SANDBOX_SETTING;
-    sandbox_line(mode, &format!("{setting}, unless {others} another"))
+    let limits = ish_caps::confine::limits_in(&[], &[]);
+    sandbox_line(
+        mode,
+        &format!("{setting}, unless {others} another"),
+        &limits,
+    )
 }
 
 /// How commands under `mode` are confined on this machine, or that they run without the sandbox they were to have;
-/// `setting` is what changes it. `None`: they are not to be confined.
-pub(crate) fn sandbox_line(mode: SandboxMode, setting: &str) -> Option<String> {
+/// `setting` is what changes it, `limits` what stays open. `None`: they are not to be confined.
+pub(crate) fn sandbox_line(
+    mode: SandboxMode,
+    setting: &str,
+    limits: &[SandboxLimit],
+) -> Option<String> {
     let (_, warning) = ish_caps::confine::for_mode(mode, "");
     warning
         .map(|warning| format!("warning: {warning}"))
-        .or_else(|| ish_caps::confine::notice(mode, setting))
+        .or_else(|| ish_caps::confine::notice(mode, setting, limits))
 }
 
 pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {

@@ -683,6 +683,21 @@ fn what_of_the_sandbox_does_not_hold_is_said() {
         let text = format!("{name} (commands and file tools run in {place})");
         assert_eq!(sandbox_text(&state), text);
     }
+    use ish_data_plane::events::SandboxLimit::{FileMetadataWritable, KeysReadable};
+    let (mode, files) = (SandboxMode::Workspace, FilesConfinement::Enforced);
+    let limits = vec![KeysReadable, FileMetadataWritable];
+    let state = SandboxState {
+        mode,
+        files,
+        network: NetworkConfinement::Enforced,
+        limits,
+        ..off
+    };
+    let said = sandbox_text(&state);
+    assert!(
+        said.starts_with("workspace; this Linux") && said.contains("your keys"),
+        "{said}"
+    );
 }
 
 #[tokio::test]

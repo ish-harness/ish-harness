@@ -256,8 +256,9 @@ pub fn for_mode(mode: SandboxMode, setting: &str) -> (Option<ConfinementSettings
     (Some(settings), None)
 }
 
-/// The line a program shows as it starts when its commands are confined, `setting` being what changes that.
-pub fn notice(mode: SandboxMode, setting: &str) -> Option<String> {
+/// The line a program shows as it starts when its commands are confined, `setting` being what changes that and
+/// `limits` what stays open.
+pub fn notice(mode: SandboxMode, setting: &str, limits: &[SandboxLimit]) -> Option<String> {
     let network = match mode {
         SandboxMode::Off => return None,
         // Their own notice says where they run.
@@ -265,9 +266,27 @@ pub fn notice(mode: SandboxMode, setting: &str) -> Option<String> {
         SandboxMode::Workspace => "without network",
         SandboxMode::WorkspaceNetwork => "with network",
     };
+    let open =
+        SandboxLimit::open_files(limits).map_or_else(String::new, |open| format!("; {open}"));
     status().files.then(|| {
-        format!("sandbox: {}: commands write only in the workspace folders and run {network}; set by {setting}", mode.as_str())
+        format!("sandbox: {}: commands write only in the workspace folders and run {network}{open}; set by {setting}", mode.as_str())
     })
+}
+
+/// What stays open to commands that write in `folders`, `own` being as for [`describe`]. Without folders: in any.
+pub fn limits_in(folders: &[PathBuf], own: &[PathBuf]) -> Vec<SandboxLimit> {
+    let settings = ConfinementSettings {
+        folders: folders.to_vec(),
+        ..ConfinementSettings::default()
+    };
+    let (_, status) = describe(&settings, own);
+    let mut limits: Vec<SandboxLimit> = status.limits.into_iter().map(Into::into).collect();
+    if status.files && !keeps_files() {
+        limits.push(SandboxLimit::HookProgramsWritable);
+    }
+    limits.sort();
+    limits.dedup();
+    limits
 }
 
 /// Whether a command can be kept from changing single files of its writable folders: files that are there, and on
