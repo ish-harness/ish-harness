@@ -164,7 +164,7 @@ class CallsMixin:
         evt = self.jty(res["type"])
         decode_event = self.dec_call(res["type"], "node")
         return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
-                + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
+                + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early. Open it in a try-with-resources statement, `try (var stream = ...)`: a loop left early (`break`, an exception) does not tell the stream, which then stays open until it is garbage-collected.")
                 + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
                 f"  private {n}(HandleCell stream) {{\n    this.stream = stream;\n    this.pulls = new PullQueue<>({lit(op)}, stream, data -> Wire.field(data, {lit(nxt['result']['field'])}).map(node -> {decode_event}));\n  }}\n\n"
@@ -185,7 +185,7 @@ class CallsMixin:
         if demand not in self.T:
             raise SystemExit("the description has no AgentStreamDemandResponse type")
         return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
-                + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
+                + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early. Open it in a try-with-resources statement, `try (var stream = ...)`: a loop left early (`break`, an exception) does not tell the stream, which then stays open until it is garbage-collected.")
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final Session session;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
                 f"  AgentStream(HandleCell stream, Session session) {{\n    this.stream = stream;\n    this.session = session;\n    this.pulls = new PullQueue<>(\"agent.stream.advance\", stream, data -> Wire.field(data, \"event\").map(node -> {decode_event}));\n  }}\n\n"
