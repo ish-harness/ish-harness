@@ -1450,6 +1450,52 @@ async fn consecutive_requests_keep_the_prefix_byte_identical_between_compactions
     }
 }
 
+/// Each reply's reasoning is in every later request of the run, in its own place; and when a summary takes the place
+/// of the first turns, the turns kept word for word keep theirs.
+#[tokio::test]
+async fn the_reasoning_of_every_earlier_call_of_a_run_is_in_the_later_requests() {
+    let thought = |n: usize| {
+        chat_chunks(
+            vec![
+                json!({"reasoning_content": format!("thought {n}")}),
+                json!({"tool_calls":[{"index":0,"id":format!("c{n}"),
+                    "function":{"name":"read","arguments":"{}"}}]}),
+            ],
+            "tool_calls",
+            None,
+        )
+    };
+    let mut replies: Vec<Reply> = (0..4).map(thought).collect();
+    replies.push(chat_stop("after the compaction"));
+    let server = StubServer::start(replies).await;
+    let m = model("openai_chat", "any-model", &server);
+    let tools = [tool_def("read")];
+    let mut history = vec![user("go")];
+    for n in 0..4 {
+        let reply = run(&m, &history, &tools, &opts()).await.0.unwrap();
+        history.push(assistant_of(&reply));
+        history.push(ChatMessage::tool("result", format!("c{n}"), None));
+    }
+    // The task, a summary of the first two calls, and the last two calls as they were.
+    history.splice(1..5, [user("a summary of the first two calls")]);
+    run(&m, &history, &tools, &opts()).await.0.unwrap();
+
+    let reasoning = |request: usize| -> Vec<String> {
+        server.requests()[request].json()["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "assistant")
+            .map(|message| message["reasoning_content"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for n in 0..4 {
+        let earlier: Vec<String> = (0..n).map(|n| format!("thought {n}")).collect();
+        assert_eq!(reasoning(n), earlier, "request {n}");
+    }
+    assert_eq!(reasoning(4), ["thought 2", "thought 3"]);
+}
+
 fn png_b64() -> String {
     use base64::Engine as _;
     let mut out = Vec::new();

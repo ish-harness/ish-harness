@@ -582,7 +582,7 @@ fn stored_output(db: &std::path::Path, id: &str) -> std::path::PathBuf {
 }
 
 /// Copy the store at `from` to `to`, its owners being of a process that is gone.
-fn copy_as_crashed(from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn copy_as_crashed(from: &std::path::Path, to: &std::path::Path) {
     let open = |path| rusqlite::Connection::open(path).unwrap();
     open(from)
         .execute("VACUUM INTO ?1", [to.to_str().unwrap()])

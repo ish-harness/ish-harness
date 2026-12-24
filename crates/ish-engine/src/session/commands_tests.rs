@@ -433,6 +433,49 @@ async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_lo
 }
 
 #[tokio::test]
+async fn an_undo_cancelled_before_it_begins_changes_nothing() {
+    let (host, _) = bench_host(vec![response(Some("first"), vec![])], Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    let before = session.history();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let undo = session.undo_turn(&cancel).await;
+    assert_eq!(undo, "Not undone, nothing was changed: it was cancelled");
+    assert_eq!(session.history(), before);
+    let restored = |session: &Session| {
+        let log = log(&host, session);
+        log.iter().any(|event| event.kind == "checkpoint_restored")
+    };
+    assert!(!restored(&session));
+    say(&session, "/undo").await;
+    assert!(restored(&session) && session.history() != before);
+}
+
+#[tokio::test]
+async fn a_compaction_and_a_command_are_of_their_session_only() {
+    let long = "a long answer ".repeat(4_000);
+    let script = [&*long, "second", "of the other", "the summary"];
+    let script = script.map(|answer| response(Some(answer), vec![]));
+    let (host, _) = bench_host(script.to_vec(), Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let other = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    turn(&session, text("two")).await;
+    turn(&other, text("hi")).await;
+    let before = other.history();
+    let (compact, status) = tokio::join!(say(&session, "/compact"), say(&other, "/status"));
+    assert!(compact.starts_with("Compacted"), "{compact}");
+    assert!(status.contains("Messages: 2\n"), "{status}");
+    assert_eq!(other.history(), before);
+    let compactions = log(&host, &other)
+        .iter()
+        .filter(|event| event.kind.starts_with("compaction"))
+        .count();
+    assert_eq!(compactions, 0);
+}
+
+#[tokio::test]
 async fn a_command_needs_no_agent_and_an_empty_workspace_says_so() {
     let (host, _) = host_with(Arc::new(NoAgent));
     let session = host.start_session(commands_are(true)).await.unwrap();

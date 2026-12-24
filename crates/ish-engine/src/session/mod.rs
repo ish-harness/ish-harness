@@ -4121,6 +4121,8 @@ mod store_wait_tests;
 pub(crate) mod tests;
 #[cfg(test)]
 mod turn_order_tests;
+#[cfg(all(test, unix))]
+mod wire_tests;
 
 /// Tests only: holds a session's first save between taking its state and writing it, until another save of that
 /// session has been written (or a second has passed), so a test can tell which of two saves lands last.

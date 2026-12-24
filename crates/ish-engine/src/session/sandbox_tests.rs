@@ -391,6 +391,48 @@ async fn a_command_runs_outside_only_when_its_call_was_let_out() {
     assert!(!session.sandbox_lets_out("c9", &outside));
 }
 
+/// A cancel while the user is asked whether a command may run outside: it does not run, nothing stays let out, and the
+/// next turn asks again.
+#[tokio::test]
+async fn a_cancel_while_a_command_asks_to_run_outside_lets_nothing_out() {
+    if !confined_here("a_cancel_while_a_command_asks_to_run_outside_lets_nothing_out") {
+        return;
+    }
+    let world = World::new();
+    let mut outside = world.touch("beside/out");
+    outside["unconfined"] = json!(true);
+    outside["reason"] = json!("it writes beside the workspace");
+    let host = world.host(vec![outside.clone(); 2], SandboxMode::Workspace);
+    let options = SessionOptions {
+        mode: Some("ask".into()),
+        settings: may_run_outside(),
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    // The turn between them gets the answer that the model has for the end of the first.
+    for expected in ["cancelled", "end_turn", "cancelled"] {
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        let (mut asked, mut stop) = (None, Value::Null);
+        while let Some(event) = turn.next().await {
+            if event.kind == "permission_requested" {
+                asked = event.payload_str("tool_call_id").map(str::to_owned);
+                session.cancel();
+            }
+            if event.kind == "turn_end" {
+                stop = event.payload["stop_reason"].clone();
+            }
+        }
+        assert_eq!(stop, expected);
+        assert_eq!(asked.is_some(), expected == "cancelled");
+        if let Some(call) = asked {
+            assert!(!session.sandbox_lets_out(&call, &outside));
+        }
+        assert!(!wrote(&world.at("beside/out")));
+    }
+    let pending = host.info(session.id()).unwrap().pending;
+    assert!(pending.permissions.is_empty());
+}
+
 /// A change while a call waits holds for the next call: this one runs as its `tool_start` said.
 #[tokio::test]
 async fn a_change_between_the_start_of_a_call_and_its_command_does_not_reach_it() {

@@ -375,6 +375,21 @@ fn exit_3_for_a_provider_failure() {
 }
 
 #[test]
+fn exit_4_when_the_task_does_not_fit_the_context_window() {
+    let refused = json!({"error": {"code": "context_length_exceeded", "type": "invalid_request_error",
+        "message": "This model's maximum context length is 8192 tokens. Your messages resulted in 9000 tokens."}});
+    let stub = Stub::start(vec![Reply::Status(400, refused.to_string()); 4]);
+    let dir = Scratch::new("overflow");
+    let mut args = base_args(&stub, &dir);
+    args.extend(["--output-format".into(), "json".into()]);
+    let output = ish(&dir.0).args(args).output().unwrap();
+    assert_eq!(status(&output), 4, "{}", text(&output.stderr));
+    let result: Value = serde_json::from_str(text(&output.stdout).trim()).unwrap();
+    assert_eq!(result["error"]["code"], "context_overflow");
+    assert_eq!(result["exit_status"], 4);
+}
+
+#[test]
 fn exit_130_when_interrupted_and_the_trajectory_stays_parseable() {
     let stub = Stub::start(vec![
         Reply::Tool {

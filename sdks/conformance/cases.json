@@ -26122,7 +26122,7 @@
       "items": [
         "B.1"
       ],
-      "description": "Shell: environment and credential removal (by name and by value), exit notes and working directory, git identity fallback, timeouts that stop the call's own background commands and spare earlier jobs, background output split at the return of the call, rotated background logs, a server started with a redirect returns at once, the 30 s note.",
+      "description": "Shell: environment and credential removal (by name, and by value for values of 16 and more characters), exit notes and working directory, git identity fallback, timeouts that stop the call's own background commands and spare earlier jobs, background output split at the return of the call, rotated background logs, a server started with a redirect returns at once, the 30 s note.",
       "suites": [
         {
           "package": "ish-caps",
@@ -60230,6 +60230,221 @@
         "error": true,
         "error_contains": "the provider asked to wait 3600 s before a retry, longer than retry_backoff_max (60 s)",
         "model_calls": 1
+      }
+    },
+    {
+      "id": "the_resolved_defaults_with_read_only_and_isolated_are_the_same_in_every_sdk",
+      "kind": "public_runs",
+      "level": "sdk",
+      "items": [
+        "D"
+      ],
+      "description": "Agent.configuration() of the generic agent and the coding preset with a sandbox that is read-only, isolated (a container confines the commands), or both: the same golden in every SDK.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "runs": [
+        {
+          "key": "generic_isolated",
+          "call": "configuration",
+          "sandbox": {
+            "root_dir": "$workspace",
+            "isolated": true
+          },
+          "agent": {
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "some-unlisted-model",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "conformance-test-key"
+            }
+          },
+          "fields": [
+            "preset",
+            "tools",
+            "read_only",
+            "isolated",
+            "max_turns",
+            "shell",
+            "output_cap"
+          ]
+        },
+        {
+          "key": "coding_isolated",
+          "call": "configuration",
+          "sandbox": {
+            "root_dir": "$workspace",
+            "isolated": true
+          },
+          "agent": {
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "some-unlisted-model",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "conformance-test-key"
+            },
+            "preset": "coding"
+          },
+          "fields": [
+            "preset",
+            "tools",
+            "read_only",
+            "isolated",
+            "max_turns",
+            "shell",
+            "output_cap"
+          ]
+        },
+        {
+          "key": "coding_read_only",
+          "call": "configuration",
+          "sandbox": {
+            "root_dir": "$workspace",
+            "read_only": true
+          },
+          "agent": {
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "some-unlisted-model",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "conformance-test-key"
+            },
+            "preset": "coding"
+          },
+          "fields": [
+            "preset",
+            "tools",
+            "read_only",
+            "isolated",
+            "max_turns",
+            "shell",
+            "output_cap"
+          ]
+        },
+        {
+          "key": "coding_read_only_isolated",
+          "call": "configuration",
+          "sandbox": {
+            "root_dir": "$workspace",
+            "read_only": true,
+            "isolated": true
+          },
+          "agent": {
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "some-unlisted-model",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "conformance-test-key"
+            },
+            "preset": "coding"
+          },
+          "fields": [
+            "preset",
+            "tools",
+            "read_only",
+            "isolated",
+            "max_turns",
+            "shell",
+            "output_cap"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_runs_results": {
+          "generic_isolated": {
+            "preset": "generic",
+            "tools": [
+              "bash",
+              "read",
+              "edit",
+              "write"
+            ],
+            "read_only": false,
+            "isolated": true,
+            "max_turns": 20,
+            "shell": {
+              "default_timeout_seconds": 300.0,
+              "environment": "inherit_minus_credentials",
+              "noninteractive": true,
+              "stdin": "/dev/null",
+              "git_fallback_identity": true
+            },
+            "output_cap": {
+              "inline_max_chars": 12000,
+              "head_chars": 4000,
+              "tail_chars": 8000,
+              "read_max_lines": 2000,
+              "read_max_bytes": 51200
+            }
+          },
+          "coding_isolated": {
+            "preset": "coding",
+            "tools": [
+              "bash",
+              "read",
+              "edit",
+              "write"
+            ],
+            "read_only": false,
+            "isolated": true,
+            "max_turns": null,
+            "shell": {
+              "default_timeout_seconds": 300.0,
+              "environment": "inherit_minus_credentials",
+              "noninteractive": true,
+              "stdin": "/dev/null",
+              "git_fallback_identity": true
+            },
+            "output_cap": {
+              "inline_max_chars": 12000,
+              "head_chars": 4000,
+              "tail_chars": 8000,
+              "read_max_lines": 2000,
+              "read_max_bytes": 51200
+            }
+          },
+          "coding_read_only": {
+            "preset": "coding",
+            "tools": [
+              "read",
+              "grep",
+              "glob"
+            ],
+            "read_only": true,
+            "isolated": false,
+            "max_turns": null,
+            "shell": null,
+            "output_cap": {
+              "inline_max_chars": 12000,
+              "head_chars": 4000,
+              "tail_chars": 8000,
+              "read_max_lines": 2000,
+              "read_max_bytes": 51200
+            }
+          },
+          "coding_read_only_isolated": {
+            "preset": "coding",
+            "tools": [
+              "read",
+              "grep",
+              "glob"
+            ],
+            "read_only": true,
+            "isolated": true,
+            "max_turns": null,
+            "shell": null,
+            "output_cap": {
+              "inline_max_chars": 12000,
+              "head_chars": 4000,
+              "tail_chars": 8000,
+              "read_max_lines": 2000,
+              "read_max_bytes": 51200
+            }
+          }
+        }
       }
     }
   ]
