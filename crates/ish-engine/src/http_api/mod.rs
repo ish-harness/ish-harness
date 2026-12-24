@@ -1118,7 +1118,7 @@ impl SessionApi {
                 routes::may_delete(self.limits)?;
                 let mut deleted = json!(self.host.delete_session(id).await?);
                 hide_log_paths(&mut deleted["jobs_not_ended"]);
-                return Ok(ok(deleted));
+                Ok(ok(deleted))
             }
             // one that is stored but not open, as after a time of no use, is closed already
             None | Some("false") => match self.host.close_session(id).await {

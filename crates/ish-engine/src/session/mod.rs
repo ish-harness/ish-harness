@@ -2221,6 +2221,8 @@ pub struct Session {
     close_waits: Arc<store::CloseWaits>,
     /// What the close did not wait for to its end.
     cut_short: Mutex<Vec<String>>,
+    /// The warnings of the close, with the processes each names, until its last writes.
+    close_notices: Mutex<Vec<(String, Vec<u32>)>>,
     /// The log of this open has ended (its `session_closed` is stored, or an event could not be
     /// stored): it takes no more events and its state is saved no more. Set under the `log` lock.
     log_ended: AtomicBool,
@@ -2414,6 +2416,7 @@ impl Session {
             start_given_up: AtomicBool::new(false),
             close_waits: Arc::new(store::CloseWaits::new(closing.clone())),
             cut_short: Mutex::default(),
+            close_notices: Mutex::default(),
             closing,
             log_ended: AtomicBool::new(false),
             state_sealed: AtomicBool::new(false),
@@ -3414,29 +3417,21 @@ impl Session {
             .map(|turn| (turn.cancel.clone(), turn.done.clone()))
     }
 
+    /// Close the session (reason `closed`) and wait until it has closed, however long that takes: a
+    /// caller that ends its process next cuts nothing short.
     pub async fn close(&self) {
-        self.close_with("closed").await;
+        if let Some(close) = self.closing_task("closed") {
+            let _ = close.await;
+        }
     }
 
-    /// Close with `reason` as the `session_closed` reason. The close holds the load lock of the
-    /// session's id (a load or delete of the same id waits for it) and runs to its end on a task of
-    /// its own, so a caller that stops waiting does not leave the session half closed. A second
-    /// close waits for the first. No caller waits longer than [`CLOSE_LIMIT`]: returns what the close
-    /// could not wait for, or that it goes on.
+    /// Close with `reason` as the `session_closed` reason. A caller waits at most [`CLOSE_LIMIT`]:
+    /// returns what the close could not wait for, or that it goes on.
     pub(crate) async fn close_with(&self, reason: &str) -> Vec<String> {
         let until = tokio::time::Instant::now() + self.close_waits.limits().answer;
-        let Some(session) = self.weak.upgrade() else {
+        let Some(close) = self.closing_task(reason) else {
             return Vec::new();
         };
-        // Told first: an open that still holds the lock gives up starting its MCP servers.
-        session.closing.cancel();
-        let reason = reason.to_string();
-        let life = session.host.life.upgrade();
-        let close = detached(async move {
-            let _life = life;
-            let _load_guard = session.host.lock_session(&session.id).await;
-            session.close_locked(&reason).await;
-        });
         // A restore of files is not cut short, nor is an open or a delete that has the lock.
         if tokio::time::timeout_at(until, close).await.is_err() {
             let still = "the session was still closing when the time of its close was over: it \
@@ -3449,14 +3444,33 @@ impl Session {
         self.cut_short.lock().clone()
     }
 
+    /// Begin the close. It holds the load lock of the session's id (a load or delete of the same id
+    /// waits for it) and runs to its end on a task of its own, so a caller that stops waiting does
+    /// not leave the session half closed. A second close waits for the first.
+    fn closing_task(&self, reason: &str) -> Option<impl std::future::Future<Output = Option<()>>> {
+        let session = self.weak.upgrade()?;
+        // Told first: an open that still holds the lock gives up starting its MCP servers.
+        session.closing.cancel();
+        let reason = reason.to_string();
+        let life = session.host.life.upgrade();
+        Some(detached(async move {
+            let _life = life;
+            let _load_guard = session.host.lock_session(&session.id).await;
+            session.close_locked(&reason).await;
+        }))
+    }
+
     /// Say what the close did not wait for: in the log and in its answer.
     fn cut_short(&self, message: String, pids: &[u32]) {
+        self.cut_short.lock().push(message.clone());
+        self.close_notice(message, pids);
+    }
+
+    /// A warning of the close. Its event is stored with the last writes: one stored before would
+    /// wait for a locked store on their account, and end the log if it could not be stored.
+    fn close_notice(&self, message: String, pids: &[u32]) {
         report(format_args!("session {}: {message}", self.id));
-        self.emit(
-            kind::WARNING,
-            json!({"code": "cleanup_incomplete", "message": message, "pids": pids}),
-        );
-        self.cut_short.lock().push(message);
+        self.close_notices.lock().push((message, pids.to_vec()));
     }
 
     /// Close the session (reason `closed`) unless an owner outside the host holds it
@@ -3590,6 +3604,12 @@ impl Session {
             self.write_state(&save, &state);
             #[cfg(test)]
             self.control_at("closing");
+            for (message, pids) in std::mem::take(&mut *self.close_notices.lock()) {
+                self.emit(
+                    kind::WARNING,
+                    json!({"code": "cleanup_incomplete", "message": message, "pids": pids}),
+                );
+            }
             self.emit(kind::SESSION_CLOSED, json!({"reason": reason}));
             factory.session_closed(&self.id);
         }
@@ -3666,7 +3686,13 @@ impl Session {
             left.dedup();
         }
         if !left.is_empty() {
-            self.cut_short(format!("processes could not be ended: {left:?}"), &left);
+            let message = format!("processes could not be ended: {left:?}");
+            // a delete names the processes itself
+            if release {
+                self.cut_short(message, &left);
+            } else {
+                self.close_notice(message, &left);
+            }
         }
         left
     }
