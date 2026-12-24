@@ -1,6 +1,6 @@
 //! Windows: what a call says of its shell when that shell cannot be ended, or its exit code cannot be read. Neither is
 //! given a code: 259 (`STILL_ACTIVE`) and 0 would read as those of a command that ended. (Unix waits for its own child,
-//! which gives both.)
+//! which gives both.) And the end of a supervisor whose accept loop has to be woken for it.
 #![cfg(windows)]
 
 use ish_caps::jobs::{procid, CallOutcome, CallRequest, JobController, JobsConfig};
@@ -45,6 +45,26 @@ async fn a_shell_that_outlives_the_kill_has_no_exit_code_and_is_reported() {
         out.warnings
     );
     assert!(alive.is_some(), "{left:?} is not a running process");
+}
+
+/// The connection that wakes the accept loop finds no free instance of the pipe at first: the supervisor still exits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_supervisor_whose_wake_up_is_missed_once_still_exits() {
+    let dir = tempfile::tempdir().unwrap();
+    let switch = "ISH_SUPERVISOR_TEST_WAKE_MISSED";
+    let (controller, _) = call(dir.path(), switch, "sleep 300 > /dev/null 2>&1 &").await;
+    let supervisor = controller.persisted().remove(0);
+    let (pid, start) = (supervisor.supervisor_pid, supervisor.supervisor_start);
+    assert_eq!(procid::start_time(pid), Some(start));
+    controller.end_all().await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while procid::start_time(pid) == Some(start) {
+        if std::time::Instant::now() > deadline {
+            procid::terminate_if_same(pid, start);
+            panic!("the supervisor still runs");
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

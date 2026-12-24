@@ -3846,11 +3846,17 @@ mod win {
                             if ACTIVE.load(std::sync::atomic::Ordering::SeqCst) == 0 {
                                 QUIT.store(true, std::sync::atomic::Ordering::SeqCst);
                                 drop(_g);
-                                let h = CreateFileW(pipe_name.as_ptr(), 0xC000_0000, 0, std::ptr::null_mut(), 3, 0, std::ptr::null_mut());
-                                if h != INVALID {
-                                    CloseHandle(h);
+                                // Tests only: the first try finds no free instance.
+                                let mut missed = test_switch!("ISH_SUPERVISOR_TEST_WAKE_MISSED").is_some();
+                                // Between two instances none is free, and the loop would wait on the next for good.
+                                loop {
+                                    let h = if std::mem::take(&mut missed) { INVALID } else { CreateFileW(pipe_name.as_ptr(), 0xC000_0000, 0, std::ptr::null_mut(), 3, 0, std::ptr::null_mut()) };
+                                    if h != INVALID {
+                                        CloseHandle(h);
+                                        return;
+                                    }
+                                    std::thread::sleep(Duration::from_millis(10));
                                 }
-                                return;
                             }
                             idle_since = None;
                         }
