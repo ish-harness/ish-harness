@@ -888,6 +888,7 @@ impl SessionStore {
         let conn = Connection::open(path)?;
         let mut store = Self::init(conn, Some(path.to_path_buf()))?;
         store.warnings.extend(warning);
+        super::open_mark::remove_left(&store);
         Ok(store)
     }
 

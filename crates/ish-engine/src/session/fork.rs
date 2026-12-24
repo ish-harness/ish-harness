@@ -880,8 +880,8 @@ impl Drop for Unfinished<'_> {
         if tests::abandoned() {
             return;
         }
-        if !self.keep && self.store.delete_events(self.id).is_ok() {
-            super::open_mark::remove_mark(self.store, self.id);
+        if !self.keep {
+            let _ = self.store.delete_events(self.id);
         }
     }
 }
