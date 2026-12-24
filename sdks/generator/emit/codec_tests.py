@@ -1701,6 +1701,12 @@ fn a_number_no_float_can_hold_is_refused_by_rust() {{
 
 #[test]
 fn a_value_nested_deeper_than_rust_reads_is_refused_and_no_stack_overflows() {{
+    // Dropping such a value is serde_json's own recursion, which on Windows takes more than the 2 MiB of a test's thread.
+    let test = std::thread::Builder::new().stack_size(8 << 20).spawn(refuses_deep_values).unwrap();
+    test.join().unwrap();
+}}
+
+fn refuses_deep_values() {{
     let nested = |levels: usize, wrap: fn(serde_json::Value) -> serde_json::Value| (0..levels).fold(json!("[\\"".repeat(300)), |value, _| wrap(value)); // brackets in a text are no nesting
     let context = Context::new(ContextOptions::new()).unwrap();
     let wraps: [fn(serde_json::Value) -> serde_json::Value; 2] = [|value| vec![value].into(), |value| serde_json::Value::Object([("a".to_string(), value)].into_iter().collect())];
