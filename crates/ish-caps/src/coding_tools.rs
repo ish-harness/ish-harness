@@ -678,7 +678,19 @@ pub fn sandbox_written_file(
     if !matches!(operation, "sandbox.write" | "sandbox.edit") {
         return None;
     }
-    sandbox.tool_path(arguments.get("path")?.as_str()?).ok()
+    reached_path(sandbox, arguments.get("path")?.as_str()?).ok()
+}
+
+/// The file `path` names for a tool of `sandbox`, also in a folder the running session added.
+fn reached_path(sandbox: &LocalSandbox, path: &str) -> Result<std::path::PathBuf, String> {
+    match crate::session_reach::current().folder_of(sandbox, path) {
+        Some((folder, absolute)) => {
+            let mut sandbox = sandbox.clone();
+            sandbox.root_dir = folder;
+            sandbox.tool_path(&absolute)
+        }
+        None => sandbox.tool_path(path),
+    }
 }
 
 #[async_trait]
@@ -751,15 +763,7 @@ impl ToolBackend for CodingTool {
     fn delegable_path(&self, path: &str) -> Option<Result<std::path::PathBuf, String>> {
         match self.descriptor["operation"].as_str() {
             Some("sandbox.read" | "sandbox.write" | "sandbox.edit" | "sandbox.bash") => {
-                let reach = crate::session_reach::current();
-                Some(match reach.folder_of(&self.sandbox, path) {
-                    Some((folder, absolute)) => {
-                        let mut sandbox = (*self.sandbox).clone();
-                        sandbox.root_dir = folder;
-                        sandbox.tool_path(&absolute)
-                    }
-                    None => self.sandbox.tool_path(path),
-                })
+                Some(reached_path(&self.sandbox, path))
             }
             _ => None,
         }
