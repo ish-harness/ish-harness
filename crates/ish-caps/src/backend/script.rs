@@ -332,7 +332,7 @@ if [ -n "$H" ]; then
   elif ! same; then rm -f "$o"; say changed
   elif e=$( {{ cat <"$t" >"$p"; }} 2>&1 ); then rm -f "$o"; say inplace
   elif [ ! -e "$o" ]; then say failed "$(why)"
-  elif cat <"$o" 2>/dev/null >"$p"; then rm -f "$o"; say failed "$(why)"
+  elif [ "$(cksum <"$p" 2>/dev/null)" = "$(cksum <"$o")" ] || cat <"$o" 2>/dev/null >"$p"; then rm -f "$o"; say failed "$(why)"
   else say lost "$(why)"; fi
 fi
 rm -f "$t" 2>/dev/null

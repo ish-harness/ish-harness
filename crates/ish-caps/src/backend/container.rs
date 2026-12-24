@@ -457,9 +457,13 @@ fn run_arguments(options: &ContainerOptions, start: &Start<'_>) -> Vec<String> {
 fn folders_to_put<'a>(there: &str, folder: &'a str) -> Vec<(&'a str, &'a str)> {
     let mut found = Vec::new();
     let mut at = folder;
-    while at != "/" && (at != there || found.is_empty()) {
+    // (A folder that exists is put once, and nothing above it.)
+    while at != "/" && (at != there || (there == folder && found.is_empty())) {
         let (parent, name) = super::path::split(at);
         found.push((parent, name));
+        if there == folder {
+            break;
+        }
         at = parent;
     }
     found.reverse();
