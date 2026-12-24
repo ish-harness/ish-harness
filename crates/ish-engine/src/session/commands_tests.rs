@@ -607,7 +607,7 @@ async fn status_says_the_sandbox_the_trust_the_queue_and_the_cost() {
     let folder = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
     let folder = folder.join("project");
     std::fs::create_dir_all(folder.join(".ish")).unwrap();
-    let asks = r#"{"rules": [{"kind": "tool", "tool": "write", "effect": "allow"}]}"#;
+    let asks = r#"{"rules": [{"kind": "edit", "path": "src", "effect": "allow"}]}"#;
     std::fs::write(folder.join(".ish/settings.json"), asks).unwrap();
     let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
     let host = SessionHost::new(crate::session::SessionHostConfig {
@@ -625,13 +625,13 @@ async fn status_says_the_sandbox_the_trust_the_queue_and_the_cost() {
     };
     let session = host.start_session(options).await.unwrap();
     let held = session.commit::<_, UiError>(|state, _| {
+        state.queue.add(text("later"), Delivery::Queue).unwrap();
         state
             .queue
             .hold(crate::session::queue::HoldReason::Cancelled);
         Ok(())
     });
     held.unwrap();
-    enqueue(&session, "later", Delivery::Queue).await;
     let sandbox = session.sandbox_state();
     // (A prompt would let the queue go on.)
     let status = session.status_text();
@@ -799,7 +799,7 @@ async fn enqueue(session: &Arc<Session>, line: &str, delivery: Delivery) -> Enqu
     let request = EnqueueRequest {
         parts: text(line),
         delivery,
-        message_id: Some(line.trim_start_matches('/').to_string()),
+        message_id: Some(line.trim_start_matches('/').replace(' ', "-")),
     };
     session.enqueue(request).await.unwrap()
 }

@@ -386,6 +386,7 @@ async fn an_event_stream_open_during_a_close_ends_with_session_closed() {
         [
             "sandbox_state",
             "mode_changed",
+            "background_job_started",
             "background_job_ended",
             "session_closed"
         ]

@@ -1709,11 +1709,13 @@ async fn after_load_the_events_stream_replays_the_log_then_continues_live_on_the
         ("PUT", format!("{base}/mode"), Some(json!({"mode": "auto"}))),
         ("GET", format!("{base}/config"), None),
         ("GET", format!("{base}/jobs"), None),
-        ("DELETE", base.clone(), None),
     ] {
         assert_error(&api, request(method, &path, body), 404, "session_not_found").await;
     }
-    // but its log can be read: the stored events, then the stream ends
+    // it is closed already: to close it changes nothing
+    let closed = json(&api, request("DELETE", &base, None)).await;
+    assert_eq!(closed, (200, json!({})));
+    // and its log can be read: the stored events, then the stream ends
     let stored_stream =
         drain(sse(&api, request("GET", &format!("{base}/events"), None)).await).await;
     assert_range(&stored_stream, 1);
