@@ -9,8 +9,8 @@ use crate::session_functions::Observed;
 use ish_harness::errors::Error;
 use ish_harness::types::{
     AgentSessionOptions, SessionAnswerPlanRequest, SessionAnswerQuestionRequest,
-    SessionEnqueueRequest, SessionEventsRequest, SessionHttpServerOptions, SessionServeHttpRequest,
-    SessionStartRequest, TextPart,
+    SessionEnqueueRequest, SessionEventsRequest, SessionHttpServerOptions, SessionServeAcpRequest,
+    SessionServeHttpRequest, SessionStartRequest, TextPart,
 };
 use ish_harness::{
     Agent, AgentSession, AgentStream, Persistence, PersistenceOptions, Plan, Sandbox,
@@ -152,7 +152,10 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         agent = agent.secret_masker(&masker);
     }
     match case["entry"].as_str() {
-        Some("acp") => agent.serve_acp()?,
+        Some("acp") => agent.serve_acp_with(
+            SessionServeAcpRequest::new()
+                .settings_files(case["settings_files"].as_bool().unwrap_or_default()),
+        )?,
         Some("http") => {
             let options = SessionHttpServerOptions::new()
                 .allow_session_cwd(true)

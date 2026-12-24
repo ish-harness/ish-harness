@@ -40,7 +40,7 @@ internal sealed class SessionEntries
         switch (Text("entry"))
         {
             case "acp":
-                agent.ServeAcp();
+                agent.ServeAcp(settingsFiles: (bool)testCase["settings_files"]!);
                 return;
             case "http":
                 var server = agent.ServeHttp(allowSessionCwd: true, allowStdioMcpServers: true, authToken: "conformance");

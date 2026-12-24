@@ -44153,6 +44153,11 @@
               "type": "string"
             },
             "description": "Credential variable names added to the ones the agent's provider reads (the `authMethods` of ACP `initialize`)."
+          },
+          "settings_files": {
+            "type": "boolean",
+            "default": false,
+            "description": "Read the user's settings file and the .ish/settings.json of the workspace folders for the sessions of this server, their hooks included. A project's file counts in full only once its folder is trusted, which the client answers with _ish/session/trust/set."
           }
         },
         "required": [

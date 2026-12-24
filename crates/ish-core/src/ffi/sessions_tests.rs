@@ -3391,8 +3391,8 @@ fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
             "an HTTP server",
         );
 
-        let id = serve_acp_once(agent);
-        elsewhere(round, &id, "an ACP server");
+        let made = serve_acp_once(agent, false);
+        elsewhere(round, made["sessionId"].as_str().unwrap(), "an ACP server");
     }
     stop.store(true, Ordering::Relaxed);
     busy.into_iter().for_each(|thread| thread.join().unwrap());
@@ -3402,8 +3402,23 @@ fn a_session_can_be_opened_elsewhere_as_soon_as_a_close_returned() {
     data("handle.close", json!({"handle": persistence}));
 }
 
-/// `session.serve_acp` for a client that makes one session and leaves; the session's id.
-fn serve_acp_once(agent: &Value) -> String {
+/// The user's settings file counts for an ACP client of an agent only where the server was started with it.
+#[test]
+fn an_acp_server_reads_the_settings_files_when_it_is_told_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = json!({"default_mode": "readonly"}).to_string();
+    std::fs::write(dir.path().join("settings.json"), settings).unwrap();
+    let persistence = store(&dir);
+    let agent = agent(&Model::new("unused"), &persistence);
+    let mode =
+        |settings_files| serve_acp_once(&agent, settings_files)["modes"]["currentModeId"].clone();
+    assert_ne!(mode(false), json!("readonly"));
+    assert_eq!(mode(true), json!("readonly"));
+    data("handle.close", json!({"handle": persistence}));
+}
+
+/// `session.serve_acp` for a client that makes one session and leaves; the answer to `session/new`.
+fn serve_acp_once(agent: &Value, settings_files: bool) -> Value {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
     let host = super::sessions::host_of(agent, None).unwrap();
     super::run_on_shared_ffi_runtime_no_enter(async move {
@@ -3424,13 +3439,13 @@ fn serve_acp_once(agent: &Value) -> String {
             while let Some(line) = lines.next_line().await.unwrap() {
                 let message: Value = serde_json::from_str(&line).unwrap();
                 if message["id"] == 2 {
-                    made = message["result"]["sessionId"].as_str().map(str::to_string);
+                    made = Some(message["result"].clone());
                     write.shutdown().await.unwrap();
                 }
             }
             made.expect("no session was made")
         });
-        super::sessions::serve_acp_on(host, None, Vec::new(), server_read, server_write)
+        super::sessions::serve_acp_on(host, None, Vec::new(), settings_files, server_read, server_write)
             .await
             .unwrap();
         client.await.unwrap()

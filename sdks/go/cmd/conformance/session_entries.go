@@ -67,7 +67,7 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 	}
 	switch asString(testCase["entry"]) {
 	case "acp":
-		return agent.ServeAcp()
+		return agent.ServeAcpWith(types.SessionServeAcpRequest{SettingsFiles: testCase["settings_files"] == true})
 	case "http":
 		server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{AllowSessionCwd: new(true), AllowStdioMcpServers: new(true), AuthToken: "conformance"})
 		if err != nil {

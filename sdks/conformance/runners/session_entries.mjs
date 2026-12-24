@@ -95,7 +95,7 @@ export async function run_session_entries(test_case) {
     secret_masker,
   });
   if (test_case.entry === "acp") {
-    await on(agent, "serveAcp");
+    await on(agent, "serveAcp", { settings_files: test_case.settings_files });
     return;
   }
   const lines = asynchronous ? createInterface({ input: process.stdin }) : read_lines();

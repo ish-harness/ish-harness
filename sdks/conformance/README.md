@@ -356,7 +356,8 @@ The CI job `packaged-supervisor` runs it on x86-64 and arm64 with the library th
 A case of the kind `session_entries` runs each of its `rows` in a session of its own through the SDK's session, `serve_http` and
 `serve_acp`. `session_entries.py` is the client of all three; the runners only start the entry point. The three event logs must be
 gapless and equal, and so must the number of model requests; `expected.rows` holds the one result. The module's docstring describes the
-members of a row and its steps. A case with `tools` gives the agent functions of its own; its rows also hold the calls that reached a
+members of a row and its steps. The ACP server of the rows with the option `settings_files` is started with it (`serve_acp`), and the other
+rows have one without. A case with `tools` gives the agent functions of its own; its rows also hold the calls that reached a
 function and the tools the model was offered. This module is the only HTTP and ACP client of session cases: the kind `session_functions` drives the
 SDK's session alone. A new event kind or control is one more row, and `tests/test_session_entries.py` fails while an event
 kind of the core has none.
