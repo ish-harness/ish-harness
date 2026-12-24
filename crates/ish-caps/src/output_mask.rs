@@ -196,7 +196,7 @@ impl CallOutput {
         if !self.has_real_jobs() {
             return self.out_alone().mask_marked(masker, reach, marks, deadline);
         }
-        if self.is_marked(reach, marks)? {
+        if !marks.read_again && self.is_marked(reach, marks)? {
             return Ok(Masked::Done);
         }
         let mut parts = Vec::new();
@@ -245,7 +245,9 @@ impl CallOutput {
         for part in &parts {
             owner_only(&part.file);
             let name = self.files[part.part].as_deref().unwrap_or_default();
-            lines.push_str(&format!("{} {} {name}\n", reach.letter(), part.length));
+            if marks.files.get(name) != Some(&(reach, part.length)) {
+                lines.push_str(&format!("{} {} {name}\n", reach.letter(), part.length));
+            }
         }
         if !lines.is_empty() {
             crate::private::append_file(&self.folder.join(MARKS))?.write_all(lines.as_bytes())?;
@@ -469,6 +471,8 @@ impl Drop for MaskUnlessDone {
 struct Marks {
     files: HashMap<String, (Reach, u64)>,
     lines: usize,
+    /// No file is taken for masked: the marks only say which lines need not be written.
+    read_again: bool,
 }
 
 /// Leave one line for each file `keep` names in the marks of `folder`. A process that dies in it loses
@@ -520,6 +524,7 @@ impl Marks {
         Self {
             files: marks,
             lines,
+            read_again: false,
         }
     }
 
@@ -817,7 +822,21 @@ fn overwrite(parts: &mut [Part], places: &[Place]) -> io::Result<()> {
 
 /// Mask every output file in `folder`, which ish made for a session, that nobody writes.
 pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
-    let marks = Marks::read(folder);
+    mask_unmarked(folder, masker, reach, &Marks::read(folder));
+}
+
+/// [`mask_folder`], reading every file whatever its mark says: a mark does not tell which secrets
+/// were known, and `masker` may know more than whoever left it.
+pub(crate) fn mask_folder_anew(folder: &Path, masker: &Redactor, reach: Reach) {
+    let marks = Marks {
+        read_again: true,
+        ..Marks::read(folder)
+    };
+    mask_unmarked(folder, masker, reach, &marks);
+}
+
+/// Mask the files in `folder` as `marks` says.
+fn mask_unmarked(folder: &Path, masker: &Redactor, reach: Reach, marks: &Marks) {
     let mut calls = BTreeMap::new();
     for (dir, inside) in [(folder.to_path_buf(), false), (folder.join("jobs"), true)] {
         // A link in place of the folder is not followed.
@@ -843,7 +862,7 @@ pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
         }
     }
     for call in calls.into_values() {
-        mask_unwritten(&call, masker, reach, &marks);
+        mask_unwritten(&call, masker, reach, marks);
     }
 }
 
