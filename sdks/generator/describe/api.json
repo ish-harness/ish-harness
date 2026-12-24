@@ -74274,7 +74274,7 @@
      "nullable": true,
      "doc": "How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "context",
