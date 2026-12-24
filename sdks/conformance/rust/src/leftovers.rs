@@ -176,7 +176,7 @@ pub fn agent_resume_claim() -> Value {
     let before = claim("snap_claim");
     let session = call(
         "approval.resume.session.begin",
-        json!({"persistence_handle": store, "snapshot_id": "snap_claim"}),
+        json!({"persistence_handle": store, "snapshot_id": "snap_claim", "approved": true}),
     )["data"]["handle"]
         .clone();
     let session_state_ok =

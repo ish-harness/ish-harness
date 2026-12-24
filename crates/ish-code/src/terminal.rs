@@ -293,6 +293,14 @@ impl TerminalSession<'_> {
         }
     }
 
+    /// As `Session::programs_here`, for the session that is or would be.
+    fn programs_here(&self) -> Vec<String> {
+        match &self.session {
+            Current::ToStart(_, preview) => preview.programs_here.clone(),
+            Current::Open(session) => session.programs_here(),
+        }
+    }
+
     /// Unless the person was told the same before.
     fn say_sandbox(&mut self) {
         let Some(state) = self.sandbox() else { return };
@@ -301,9 +309,13 @@ impl TerminalSession<'_> {
             return;
         }
         self.told_sandbox = now;
-        let line = self.shared.container.get().cloned();
-        let line = line.or_else(|| acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits));
-        let line = match line {
+        if let Some(notice) = self.shared.container.get().cloned() {
+            for line in crate::container::start_lines(notice, self.programs_here()) {
+                self.screen.note(&format!("ish code: {line}"));
+            }
+            return;
+        }
+        let line = match acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits) {
             Some(line) => line,
             None if state.mode == SandboxMode::Off => {
                 "sandbox: off: commands run with this user's rights and network".into()

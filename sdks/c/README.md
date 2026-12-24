@@ -178,7 +178,7 @@ The ABI does not expose Python objects. Host-language tools use the explicit `is
 | `ish_ffi_agent_{run,stream}_callbacks_v3` and their `_cancelable` forms | The v2 contract plus a host model callback |
 | `ish_ffi_call_with_handlers` | Operations that call named host handlers |
 | `ish_ffi_call_with_completion_handlers`, `ish_ffi_agent_{run,stream}_completion`, `ish_ffi_agent_{run,stream}_completion_v2` | Completion-based callbacks |
-| `ish_ffi_callback_complete`, `_fail`, `_cancel`, `_chunk`, `_reject_async` | Answer a pending completion request |
+| `ish_ffi_callback_complete`, `_fail`, `_cancel`, `_chunk`, `_reject_async`, `_answers_later` | Answer a pending completion request |
 | `ish_ffi_pump_create`, `_spawn`, `_route`, `_next`, `_release`, `ish_ffi_session_id` | Take the requests of many calls on a thread of the caller's own; a session id names one call and is never given twice |
 | `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop` | Say which event loop a thread runs and which one serves a request: Rust refuses the request instead of a hang when a blocking call holds that loop and cannot end without it |
 | `ish_ffi_workflow_callback_step_run`, `ish_ffi_workflow_graph_run`, `ish_ffi_workflow_sequence_run` and their `_completion` forms | Workflows with host step callbacks |

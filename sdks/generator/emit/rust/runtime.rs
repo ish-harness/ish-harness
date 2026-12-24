@@ -506,7 +506,7 @@ pub(crate) fn run_handlers(operation: &str, mut payload: Json, register: &str, n
 
 /// Runs one completion entry point with the handlers given (a route per callback name, an optional fallback).
 pub(crate) fn run_entry_call(entry: &str, payload: Json, fallback: Option<Route>, routes: HashMap<String, Route>, cancel: Option<&Cancellation>, allow_async: bool, mask: u32) -> Result<Json, Error> {
-    let session = Session::new(routes, fallback, allow_async, Vec::new());
+    let session = Session::new(routes, fallback, Vec::new());
     run_entry(entry, &encode(&payload)?, session, cancel, 0, call_mask(mask, allow_async))
 }
 
@@ -866,7 +866,6 @@ pub(crate) struct Session {
     pending: Mutex<HashMap<u64, Cancellation>>,
     /// The cancellation the call runs under (its token is the parent of every handler's cancellation), held until the call ends.
     call: Mutex<Option<Cancellation>>,
-    allow_async: bool,
     done: Mutex<Option<std::sync::mpsc::Sender<String>>>,
     closed: Vec<String>,
     on_closed: Mutex<Option<Box<dyn FnOnce() + Send>>>,
@@ -874,8 +873,8 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    pub(crate) fn new(routes: HashMap<String, Route>, fallback: Option<Route>, allow_async: bool, closed: Vec<String>) -> Arc<Session> {
-        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), allow_async, done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
+    pub(crate) fn new(routes: HashMap<String, Route>, fallback: Option<Route>, closed: Vec<String>) -> Arc<Session> {
+        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
     }
 
     /// The pointer Rust keeps as `user_data`: one strong count, released by the terminal notice.
@@ -1023,15 +1022,11 @@ pub(crate) fn run_work(work: Work) {
     }
 }
 
-/// The result of a request's work; None when an asynchronous handler was refused (the call is answered by Rust).
-fn settle(session: &Session, id: u64, work: Work) -> Option<Result<Json, Error>> {
+/// The result of a request's work; None when Rust does not wait for an asynchronous handler (it ended the request): the handler is not started.
+fn settle(id: u64, work: Work) -> Option<Result<Json, Error>> {
     match work {
         Work::Ready(result) => Some(result),
-        Work::Pending(start) if session.allow_async => Some(runtime().block_on(start())),
-        Work::Pending(_) => {
-            ish_core::ffi::ish_ffi_callback_reject_async(id);
-            None
-        }
+        Work::Pending(start) => (ish_core::ffi::ish_ffi_callback_answers_later(id) == 0).then(|| runtime().block_on(start())),
     }
 }
 
@@ -1055,7 +1050,7 @@ fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Can
     // 2: Rust gave it up while this thread started, so its function is not started.
     if ish_core::ffi::ish_ffi_callback_on_loop(id, 0) != 2 {
         let work = route_work(&session, id, &name, &args, &cancel);
-        settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
+        settle(id, work).into_iter().for_each(|result| answer(&session, id, result));
     }
     let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
 }

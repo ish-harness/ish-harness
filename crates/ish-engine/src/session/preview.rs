@@ -1,7 +1,7 @@
 //! What a session would be if it were started now, for a client that starts it only when it is needed.
 
 use super::commands::{workspace_of, WorkspaceCommands};
-use super::{info, options_of, sandbox, SessionHost};
+use super::{apart, info, options_of, sandbox, SessionHost};
 use ish_data_plane::events::{ConfigOption, FolderTrust, SandboxState, SessionOptions, UiError};
 use std::sync::Arc;
 
@@ -10,6 +10,8 @@ pub struct SessionPreview {
     /// As `Session::config`.
     pub config: Vec<ConfigOption>,
     pub sandbox: SandboxState,
+    /// As `Session::programs_here`.
+    pub programs_here: Vec<String>,
     /// As `Session::trust`.
     pub trust: Vec<FolderTrust>,
     /// As `Session::workspace_commands`.
@@ -36,6 +38,7 @@ impl SessionHost {
         Ok(SessionPreview {
             commands: commands.then(|| workspace_of(factory, &context, &config)),
             trust: read.trust(),
+            programs_here: apart::of_session(factory, &options.mcp_servers, Some(&read)),
             config,
             sandbox,
         })

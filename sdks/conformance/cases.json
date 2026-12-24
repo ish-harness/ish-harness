@@ -8513,7 +8513,8 @@
             "snapshot": {
               "snapshot_id": "snap-plan",
               "status": "completed"
-            }
+            },
+            "approved": true
           },
           "expect_error": "not resumable"
         },
@@ -12427,6 +12428,9 @@
           "approval_without_snapshot_id": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"prompt\":\"approve\"}",
           "events_without_bus": "GET /events?topic=t HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "lookup_without_source": "GET /v1/approvals/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "resume_without_an_answer": "POST /resume/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+          "resume_with_a_null_answer": "POST /v1/approvals/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"approved\":null}",
+          "resume_with_a_misspelt_answer": "POST /resume/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"approve\":false}",
           "not_found": "GET /missing HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "bare_line_feed_head": "GET /health HTTP/1.1\nHost: 127.0.0.1\nAuthorization: Bearer secret\nConnection: close\n\n",
           "bare_line_feed_chunk": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nf\n{\"prompt\":\"hi\"}\n0\n\n"
@@ -12461,6 +12465,9 @@
             "lookup_without_source": "HTTP/1.1 501 Not Implemented\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 45\r\n\r\n{\"error\":\"Approval lookup is not configured\"}",
             "malformed_request": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 34\r\n\r\n{\"error\":\"Malformed HTTP request\"}",
             "not_found": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 37\r\n\r\n{\"error\":\"Path '/missing' not found\"}",
+            "resume_without_an_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 47\r\n\r\n{\"error\":\"approved is required: true or false\"}",
+            "resume_with_a_null_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 47\r\n\r\n{\"error\":\"approved is required: true or false\"}",
+            "resume_with_a_misspelt_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 94\r\n\r\n{\"error\":\"unknown member 'approve': the body of an approval answer has approved and feedback\"}",
             "repeated_authorization_refused": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n{\"error\":\"Unauthorized\"}",
             "sse_producer_error": "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\ndata: {\"n\":1}\n\nevent: error\ndata: {\"error\":\"producer failed\"}\n\n",
             "success": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"echo\":\"hi\"}"
@@ -20402,6 +20409,325 @@
       }
     },
     {
+      "id": "an_approval_answer_that_says_nothing_runs_nothing",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "The call that approves also carries the rejection, so an answer without `approved`, with null or with a misspelt member is refused: by the four operations that resume, and by both HTTP routes. The snapshot is still pending and unclaimed afterwards.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "save",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "payload": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "plan_missing",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "begin_missing",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_missing",
+          "operation": "approval.resume.session.begin",
+          "payload": {
+            "persistence_handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "save_progress_missing",
+          "operation": "approval.resume.save_progress",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "expected_revision": 1,
+            "claim_token": "none",
+            "history": []
+          },
+          "expect_error": true
+        },
+        {
+          "key": "plan_null",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            },
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "begin_null",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_null",
+          "operation": "approval.resume.session.begin",
+          "payload": {
+            "persistence_handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "save_progress_null",
+          "operation": "approval.resume.save_progress",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "expected_revision": 1,
+            "claim_token": "none",
+            "history": [],
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_empty",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": ""
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_empty",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": ""
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_missing",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_missing",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_null",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{\"approved\":null}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_null",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{\"approved\":null}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_misspelt",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{\"approve\":false}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_misspelt",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{\"approve\":false}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "claim",
+          "operation": "persistence.snapshot.get_resume_claim",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          }
+        },
+        {
+          "key": "inspect",
+          "operation": "approval.resume.inspect",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "verify_environment": false
+          },
+          "fields": [
+            "revision",
+            "snapshot.status"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "begin_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "begin_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "claim": {},
+          "http_approvals_empty": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_missing": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_misspelt": {
+            "code": "unclassified_error",
+            "error": "unknown member 'approve': the body of an approval answer has approved and feedback",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_null": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_empty": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_missing": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_misspelt": {
+            "code": "unclassified_error",
+            "error": "unknown member 'approve': the body of an approval answer has approved and feedback",
+            "error_type": "Unclassified"
+          },
+          "http_resume_null": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "inspect": {
+            "revision": 1,
+            "snapshot.status": "pending_approval"
+          },
+          "plan_missing": {
+            "code": "invalid_argument",
+            "error": "agent.resume.plan requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "plan_null": {
+            "code": "invalid_argument",
+            "error": "agent.resume.plan requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "save_progress_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.save_progress requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "save_progress_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.save_progress requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "session_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.session.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "session_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.session.begin requires approved",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
       "id": "persistence_side_effect_intents_and_approval_resume_claim_operations",
       "kind": "basic",
       "level": "sdk",
@@ -22399,7 +22725,7 @@
       "kind": "basic",
       "level": "sdk",
       "temperature": null,
-      "description": "One rule in every SDK: a handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable (promise, future, task, coroutine) is refused after it returns; both through ish_ffi_callback_reject_async, so Rust ends the call with async_handler_in_sync_call and its own message. A language whose blocking handler type cannot return an awaitable (C#, Java, Rust: the type system refuses it at compile time) runs the returns_awaitable step through an asynchronously registered handler, so every SDK records the same code; invoked is recorded for the registered_async step only.",
+      "description": "One rule in every SDK: a handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable (promise, future, task, coroutine) is refused after it returns; both through ish_ffi_callback_answers_later (Rust decides) or ish_ffi_callback_reject_async, so Rust ends the call with async_handler_in_sync_call and its own message. A language whose blocking handler type cannot return an awaitable (C#, Java, Rust: the type system refuses it at compile time) runs the returns_awaitable step through an asynchronously registered handler, so every SDK records the same code; invoked is recorded for the registered_async step only.",
       "operation_sequence": [
         {
           "key": "registered_async",
@@ -22619,7 +22945,8 @@
           "operation": "approval.resume.session.begin",
           "payload": {
             "persistence_handle": "$ref:approval_store.handle",
-            "snapshot_id": "snap_state"
+            "snapshot_id": "snap_state",
+            "approved": true
           },
           "record": false
         },
@@ -54048,7 +54375,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row. With settings files, Linux says the sandbox's state again once they are read: Landlock cannot keep a file there that does not exist yet. macOS can, and Windows confines nothing, so there the state does not change.",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. Whether a command's output is shown while it runs depends on how long it takes, so only the command of the row tool_update prints. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row. With settings files, Linux says the sandbox's state again once they are read: Landlock cannot keep a file there that does not exist yet. macOS can, and Windows confines nothing, so there the state does not change.",
       "rows": [
         {
           "row": "turn_start",
@@ -55412,7 +55739,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\\necho started\"}"
+                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\"}"
                       }
                     }
                   ]
@@ -55556,7 +55883,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"printf '%02000d' 2\"}"
+                        "arguments": "{\"command\": \": 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002\"}"
                       }
                     }
                   ]
@@ -55583,7 +55910,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"printf '%02000d' 1\"}"
+                        "arguments": "{\"command\": \": 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001\"}"
                       }
                     }
                   ]
@@ -55610,7 +55937,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"printf '%02000d' 0\"}"
+                        "arguments": "{\"command\": \": 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}"
                       }
                     }
                   ]
@@ -55650,7 +55977,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"echo 2\"}"
+                        "arguments": "{\"command\": \": 2\"}"
                       }
                     }
                   ]
@@ -55673,7 +56000,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"echo 1\"}"
+                        "arguments": "{\"command\": \": 1\"}"
                       }
                     }
                   ]
@@ -55696,7 +56023,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"echo 0\"}"
+                        "arguments": "{\"command\": \": 0\"}"
                       }
                     }
                   ]
@@ -56344,18 +56671,18 @@
               [
                 "compaction",
                 {
-                  "kind": "chunked",
-                  "messages_before": 8,
-                  "messages_after": 5,
-                  "context_used_before": 11316,
-                  "context_used": 7477,
-                  "removed_messages": 4,
-                  "kept_messages": 2,
-                  "summary_calls": 1,
-                  "archive_id": "context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b",
-                  "summary": "[Summary of earlier work]\nsummary of it\n\n[4 earlier messages are archived under `$SOURCE_DATA:context_archive_724c0addcadbe78bf2f736459390123354905714bad4181c99029da62b107b4b`; to read them call `ish_read_context_archive` with `archive_id` set to that handle and page with `offset`.]",
+                  "archive_id": "context_archive_8fafd32c10988fa432c6ec30cc6da7b5345358bf6699ce7ebd266e11fbaac1f8",
                   "compaction_id": "<compaction>",
-                  "status": "completed"
+                  "context_used": 7461,
+                  "context_used_before": 11300,
+                  "kept_messages": 2,
+                  "kind": "chunked",
+                  "messages_after": 5,
+                  "messages_before": 8,
+                  "removed_messages": 4,
+                  "status": "completed",
+                  "summary": "[Summary of earlier work]\nsummary of it\n\n[4 earlier messages are archived under `$SOURCE_DATA:context_archive_8fafd32c10988fa432c6ec30cc6da7b5345358bf6699ce7ebd266e11fbaac1f8`; to read them call `ish_read_context_archive` with `archive_id` set to that handle and page with `offset`.]",
+                  "summary_calls": 1
                 }
               ]
             ],
@@ -57675,7 +58002,7 @@
                       "type": "function",
                       "function": {
                         "name": "bash",
-                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\\necho started\"}"
+                        "arguments": "{\"command\": \"echo ready > in\\ntail -f in > out 2>&1 &\\nuntil [ -s out ]; do sleep 0.01; done\"}"
                       }
                     }
                   ]
@@ -61118,6 +61445,944 @@
       }
     },
     {
+      "id": "a_user_hook_blocks_a_call_through_the_sdk_and_http",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "description": "A hook of the user's settings file refuses every command with `secret` in it: the command does not run, the event of the run and the end of the call say who refused it, and the model is told why. That also holds in the session once it was loaded again; a command the hook lets pass runs.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "settings": {
+        "hooks": [
+          {
+            "id": "gate",
+            "event": "before_tool",
+            "tools": [
+              "bash"
+            ],
+            "command": [
+              "$python",
+              "-c",
+              "import sys; data = sys.stdin.read(); sys.exit(('secret' in data) and (sys.stderr.write('use the other file') and 2))"
+            ]
+          }
+        ]
+      },
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_three\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the time\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_three",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo noon > noon.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_two\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the secret again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_two",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo secret two\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_one\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the secret\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_one",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo secret\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "row": "blocked_also_after_a_load",
+          "entries": [
+            "sdk",
+            "http"
+          ],
+          "why": "An ACP client of an SDK agent cannot turn settings_files on. The same steps over ACP, with a server that reads the files, are in crates/ish-engine/src/session/wire_tests.rs.",
+          "options": {
+            "settings_files": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "tell the secret"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "load"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "prompt",
+              "tell the secret again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "tell the time"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "hook_run",
+            "tool_end"
+          ]
+        }
+      ],
+      "expected": {
+        "rows": {
+          "blocked_also_after_a_load": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_one",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_one",
+                  "state": "finished",
+                  "outcome": "blocked",
+                  "exit_code": 2,
+                  "duration_ms": "<time>",
+                  "message": "use the other file"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_one",
+                  "name": "bash",
+                  "status": "failed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": "use the other file",
+                  "refused": "hook"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_two",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_two",
+                  "state": "finished",
+                  "outcome": "blocked",
+                  "exit_code": 2,
+                  "duration_ms": "<time>",
+                  "message": "use the other file"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_two",
+                  "name": "bash",
+                  "status": "failed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": "use the other file",
+                  "refused": "hook"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_three",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_three",
+                  "state": "finished",
+                  "outcome": "ok",
+                  "exit_code": 0,
+                  "duration_ms": "<time>"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_three",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ]
+            ],
+            "model_requests": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "rules_folders_and_refusals_are_the_same_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "description": "An answer that allows a command for the session holds for the next turn's command, which is not asked about. A folder named when the session starts is worked in like the session's own: a file written there is the tool's change and goes back to a checkpoint. What is refused is refused with the same error code.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_beside\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write beside\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_beside",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"../beside/note.txt\", \"content\": \"a note\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"say it again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_again",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch hello.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"say hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_hello",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch hello.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "row": "allowed_for_the_session",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "say hello"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_session"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "say it again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_requested",
+            "permission_resolved",
+            "tool_end"
+          ]
+        },
+        {
+          "row": "a_folder_at_the_start",
+          "options": {
+            "interactive": true,
+            "additional_folders": [
+              "beside"
+            ]
+          },
+          "steps": [
+            [
+              "prompt",
+              "write beside"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "restore_checkpoint",
+              "files"
+            ],
+            [
+              "until",
+              "checkpoint_restored"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_end",
+            "files_changed",
+            "checkpoint_restored"
+          ]
+        },
+        {
+          "row": "refusals",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "refused",
+              "unknown_option",
+              "set_config",
+              "colour",
+              "red"
+            ],
+            [
+              "refused",
+              "invalid_option_value",
+              "set_config",
+              "effort",
+              "enormous"
+            ],
+            [
+              "prompt",
+              "say hello"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "refused",
+              "turn_running",
+              "restore_checkpoint",
+              "files"
+            ],
+            [
+              "answer_permission",
+              "allow_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved"
+          ]
+        }
+      ],
+      "expected": {
+        "rows": {
+          "allowed_for_the_session": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "rules_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_requested",
+                {
+                  "tool": "bash",
+                  "kind": "execute",
+                  "title": "touch hello.txt",
+                  "arguments": {
+                    "command": "touch hello.txt"
+                  },
+                  "locations": [],
+                  "options": [
+                    {
+                      "option_id": "allow_once",
+                      "name": "Allow once",
+                      "kind": "allow_once"
+                    },
+                    {
+                      "option_id": "allow_session",
+                      "name": "Always allow exactly the command `touch hello.txt` in <storage>/workspace, for this session",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "session",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Allow exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "allow_project",
+                      "name": "Always allow exactly the command `touch hello.txt` in <storage>/workspace, for this project",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "project",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Allow exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "reject_once",
+                      "name": "Reject once",
+                      "kind": "reject_once"
+                    },
+                    {
+                      "option_id": "reject_session",
+                      "name": "Always reject exactly the command `touch hello.txt` in <storage>/workspace, for this session",
+                      "kind": "reject_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "reject",
+                          "scope": "session",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Reject exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    }
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello"
+                }
+              ],
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello",
+                  "outcome": "allow_session"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_hello",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_again",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ]
+            ],
+            "model_requests": 4
+          },
+          "a_folder_at_the_start": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "checkpoint_created",
+              "checkpoint_restored",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_end",
+                {
+                  "id": "call_beside",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "../beside/note.txt"
+                    }
+                  ],
+                  "result": "Wrote 7 bytes (1 lines) to <storage>/workspace/../beside/note.txt.",
+                  "diff": {
+                    "path": "../beside/note.txt",
+                    "old_text": null,
+                    "new_text": "a note\n"
+                  }
+                }
+              ],
+              [
+                "files_changed",
+                {
+                  "files": [
+                    {
+                      "path": "<storage>/beside/note.txt",
+                      "status": "added",
+                      "attribution": "tool"
+                    }
+                  ],
+                  "truncated": false
+                }
+              ],
+              [
+                "checkpoint_restored",
+                {
+                  "checkpoint_id": "cp-1",
+                  "restore": "files",
+                  "undo_checkpoint_id": "cp-2",
+                  "files": {
+                    "restored": [],
+                    "deleted": [
+                      "<storage>/beside/note.txt"
+                    ],
+                    "left": [],
+                    "failed": [],
+                    "counts": {
+                      "restored": 0,
+                      "deleted": 1,
+                      "left": 0,
+                      "failed": 0
+                    },
+                    "truncated": false
+                  },
+                  "head_moved": false,
+                  "notes": []
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "refusals": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello",
+                  "outcome": "allow_once"
+                }
+              ]
+            ],
+            "model_requests": 2
+          }
+        }
+      }
+    },
+    {
       "id": "the_resolved_defaults_with_read_only_and_isolated_are_the_same_in_every_sdk",
       "kind": "public_runs",
       "level": "sdk",
@@ -61406,6 +62671,113 @@
           "closed_sessions": [
             null
           ]
+        }
+      }
+    },
+    {
+      "id": "an_application_supplies_the_sandbox_of_sessions",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "environment": {
+        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
+      },
+      "kind": "sandbox_backend_sessions",
+      "level": "sdk",
+      "description": "SandboxBackend in sessions: every call of a session's tools reaches the application's functions with the id of that session, two sessions have two ids, and a loaded session has its own again; with scope shared no session is named. The close of a session tells the application once that its sandbox is over, and not before; the close of the Sandbox tells it with no id. The model is told what a function failed with, also that a sandbox is gone; one that is unavailable ends the turn, and the session goes on. No command runs on this machine.",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_backend_sessions_results": {
+          "session": {
+            "ids_differ": true,
+            "state": {
+              "mode": "app",
+              "backend": "app",
+              "files": "delegated",
+              "network": "delegated"
+            },
+            "told": [
+              "ran in the app",
+              "ran in the app",
+              "ran in the app"
+            ],
+            "ran_for": {
+              "first step": [
+                "one"
+              ],
+              "next step": [
+                "one"
+              ],
+              "other step": [
+                "two"
+              ]
+            },
+            "uploaded_for": [
+              "two"
+            ],
+            "written": "kept",
+            "direct": {
+              "download": [
+                "one"
+              ],
+              "execute": [
+                "two"
+              ],
+              "outside": [
+                null
+              ]
+            },
+            "refused": "Error executing tool 'bash': the box is full",
+            "gone": "Error executing tool 'bash': the box is gone",
+            "unavailable": {
+              "code": "sandbox_unavailable",
+              "message": "there is no box"
+            },
+            "after_the_errors": "ran in the app",
+            "closed_before": [],
+            "closed_with_one": [
+              "one"
+            ],
+            "closed_session": "session_not_found",
+            "loaded": "ran in the app",
+            "loaded_for": [
+              "one"
+            ],
+            "closed_with_both": [
+              "one",
+              "one",
+              "two"
+            ],
+            "closed_at_the_end": [
+              "one",
+              "one",
+              "two",
+              null
+            ],
+            "ran_on_this_machine": false
+          },
+          "shared": {
+            "ran_for": {
+              "first step": [
+                null
+              ],
+              "other step": [
+                null
+              ]
+            },
+            "uploaded_for": [
+              null
+            ],
+            "closed_with_the_sessions": [],
+            "closed_at_the_end": [
+              null
+            ],
+            "ran_on_this_machine": false
+          }
         }
       }
     },

@@ -1538,7 +1538,7 @@ impl CoreRunner {
             let mut tool_schemas: Vec<serde_json::Value> = self
                 .tools
                 .values()
-                .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
+                .filter(|tool| tool.exposed_to_model() && crate::access::offered(tool))
                 .filter(|tool| !(suppress_blackboard_reads && is_blackboard_read_tool(tool.name())))
                 .filter_map(|tool| tool.openai_schema_json())
                 .collect();
@@ -2417,12 +2417,12 @@ impl CoreRunner {
                     )
                 } else {
                     match self.tools.get(&tc.name) {
-                        Some(t) if crate::access::offered(&**t) => {
+                        Some(t) if crate::access::offered(t) => {
                             (t.name().to_string(), Some(t.clone()))
                         }
                         None => {
                             let found = self.tools.iter().find(|(k, tool)| {
-                                k.eq_ignore_ascii_case(&tc.name) && crate::access::offered(&***tool)
+                                k.eq_ignore_ascii_case(&tc.name) && crate::access::offered(tool)
                             });
                             match found {
                                 Some((_, t)) => (t.name().to_string(), Some(t.clone())),
@@ -3111,7 +3111,8 @@ impl CoreRunner {
                             }
                             Err(
                                 ToolCallError::Recoverable(err)
-                                | ToolCallError::RecoverableObservation(err),
+                                | ToolCallError::RecoverableObservation(err)
+                                | ToolCallError::NotStarted(err),
                             ) => {
                                 failed_calls += 1;
                                 child_results.push(serde_json::json!({
@@ -3201,7 +3202,7 @@ impl CoreRunner {
                             }
                             return Err(CoreRunnerError::fatal_tool(err));
                         }
-                        Err(ToolCallError::Recoverable(err)) => {
+                        Err(ToolCallError::Recoverable(err) | ToolCallError::NotStarted(err)) => {
                             raw_output.failed = true;
                             if let (Some(observer), Some(context)) = (
                                 self.config.lifecycle_observer.as_ref(),

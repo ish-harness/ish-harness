@@ -2457,10 +2457,22 @@ mod tests {
             body_json(&resume),
             json!({"resumed": {"snapshot_id": "snap-2", "approved": false, "feedback": "no"}})
         );
-        let defaults = serve(&host, post("/v1/approvals/snap-3", "{}"));
+        let approved = serve(&host, post("/v1/approvals/snap-3", r#"{"approved":true}"#));
         assert_eq!(
-            body_json(&defaults),
+            body_json(&approved),
             json!({"resumed": {"snapshot_id": "snap-3", "approved": true, "feedback": null}})
+        );
+        let asked = host.names().len();
+        for path in ["/resume/snap-4", "/v1/approvals/snap-4"] {
+            for body in ["", "{}", r#"{"approved":null}"#, r#"{"approve":false}"#] {
+                let refused = serve(&host, post(path, body));
+                assert_eq!(refused["status"], 400, "{path} {body}: {refused}");
+            }
+        }
+        assert_eq!(
+            host.names().len(),
+            asked,
+            "an answer that says nothing runs nothing"
         );
     }
 
@@ -2470,14 +2482,17 @@ mod tests {
         let lookup = serve(&failing, get("/v1/approvals/x"));
         assert_eq!(lookup["status"], 404);
         assert_eq!(body_json(&lookup), json!({"error": "no such snapshot"}));
-        let resume = serve(&failing, post("/resume/x", "{}"));
+        let resume = serve(&failing, post("/resume/x", r#"{"approved":true}"#));
         assert_eq!(resume["status"], 500);
         assert_eq!(body_json(&resume), json!({"error": "no such snapshot"}));
         let host = quiet();
         let only_run = json!(["run"]);
         for (request, message) in [
             (get("/v1/approvals/x"), "Approval lookup is not configured"),
-            (post("/resume/x", "{}"), "Approval resume is not configured"),
+            (
+                post("/resume/x", r#"{"approved":true}"#),
+                "Approval resume is not configured",
+            ),
             (get("/stream?prompt=p"), "Agent streaming is not configured"),
         ] {
             let response = serve(
@@ -3019,7 +3034,7 @@ mod tests {
             )),
         ] {
             let host = Mock::new(move |_, _| answer.clone());
-            let response = serve(&host, post("/resume/s1", "{}"));
+            let response = serve(&host, post("/resume/s1", r#"{"approved":true}"#));
             assert_eq!(response["status"], 202, "{response}");
             assert_eq!(body_json(&response)["snapshot_id"], "s2");
         }
@@ -3169,7 +3184,11 @@ mod tests {
                 options.clone(),
             ),
             with(get("/v1/approvals/s1"), "options", options.clone()),
-            with(post("/resume/s1", "{}"), "options", options.clone()),
+            with(
+                post("/resume/s1", r#"{"approved":true}"#),
+                "options",
+                options.clone(),
+            ),
         ] {
             let response = serve(&host, request);
             assert_eq!(response["status"], 504, "{response}");
