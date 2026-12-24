@@ -26143,7 +26143,7 @@
       "items": [
         "A.6"
       ],
-      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write, edit or delete of ish starts when the calls before it have ended and holds back those after it; an app's changing tools that are declared parallel-safe keep the order of one path; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order.",
+      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write, edit or delete of ish starts when the calls before it have ended and holds back those after it; an app's changing tools that are declared parallel-safe keep the order of one path; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order; a call is told as started when it begins and as ended once it and the calls before it have ended.",
       "suites": [
         {
           "package": "ish-engine",
@@ -26161,7 +26161,11 @@
             "schedule::tests::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
             "schedule::tests::independent_calls_overlap_and_start_before_any_ends",
             "schedule::tests::exclusive_calls_run_one_after_another_in_call_order",
-            "schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result"
+            "schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result",
+            "tool_order_tests::calls_that_run_together_are_told_as_ended_in_the_replys_order",
+            "tool_order_tests::a_result_that_is_refused_ends_the_run_before_the_next_change",
+            "tool_order_tests::a_cancel_leaves_the_calls_behind_it_untold",
+            "tool_order_tests::a_batch_tells_what_calls_run_one_by_one_tell"
           ]
         }
       ],
@@ -26175,7 +26179,11 @@
           "ish-engine/lib::schedule::tests::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
           "ish-engine/lib::schedule::tests::independent_calls_overlap_and_start_before_any_ends",
           "ish-engine/lib::schedule::tests::exclusive_calls_run_one_after_another_in_call_order",
-          "ish-engine/lib::schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result"
+          "ish-engine/lib::schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result",
+          "ish-engine/lib::tool_order_tests::calls_that_run_together_are_told_as_ended_in_the_replys_order",
+          "ish-engine/lib::tool_order_tests::a_result_that_is_refused_ends_the_run_before_the_next_change",
+          "ish-engine/lib::tool_order_tests::a_cancel_leaves_the_calls_behind_it_untold",
+          "ish-engine/lib::tool_order_tests::a_batch_tells_what_calls_run_one_by_one_tell"
         ]
       }
     },
