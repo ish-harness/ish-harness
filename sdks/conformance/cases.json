@@ -27808,6 +27808,207 @@
       }
     },
     {
+      "id": "a_session_starts_with_added_folders_and_a_load_can_change_them",
+      "kind": "basic",
+      "level": "sdk",
+      "items": [
+        "D"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "description": "The start option additional_folders gives a session folders beside its cwd: info lists each with its state, a load without the option keeps them and one with an empty list takes them away. A relative path is refused. The other start options are in force as they were given.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "relative",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-folders",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "additional_folders": [
+                "not/absolute"
+              ]
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "started",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-folders",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "options": {
+              "additional_folders": [
+                "$case:storage_path"
+              ],
+              "interactive": true,
+              "commands": true,
+              "settings_files": true,
+              "sandbox": "workspace_network"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "with_folder",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "fields": [
+            "folders.0.state",
+            "options.interactive",
+            "options.commands",
+            "options.settings_files",
+            "sandbox.mode"
+          ]
+        },
+        {
+          "key": "close_started",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:started.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "kept",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-folders",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:started.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "after_load",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "fields": [
+            "folders.0.state",
+            "options.interactive",
+            "options.commands",
+            "options.settings_files",
+            "sandbox.mode"
+          ]
+        },
+        {
+          "key": "close_kept",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:kept.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "without",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-folders",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:started.session_id",
+            "additional_folders": []
+          },
+          "record": false
+        },
+        {
+          "key": "taken_away",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:without.handle"
+          },
+          "fields": [
+            "folders"
+          ]
+        },
+        {
+          "key": "close_without",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:without.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "relative": {
+            "error": "an added folder must be an absolute path",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "with_folder": {
+            "folders.0.state": "present",
+            "options.interactive": true,
+            "options.commands": true,
+            "options.settings_files": true,
+            "sandbox.mode": "workspace_network"
+          },
+          "after_load": {
+            "folders.0.state": "present",
+            "options.interactive": true,
+            "options.commands": true,
+            "options.settings_files": true,
+            "sandbox.mode": "workspace_network"
+          },
+          "taken_away": {
+            "folders": []
+          }
+        }
+      }
+    },
+    {
       "id": "a_session_says_what_confines_its_commands_and_a_load_can_change_it",
       "kind": "basic",
       "level": "sdk",

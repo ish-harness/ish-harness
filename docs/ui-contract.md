@@ -131,6 +131,38 @@ Signing in has no HTTP or SDK form: a server and a program have their keys from 
 | `terminal/kill` | ish | Stops its command. |
 | `terminal/release` | ish | Gives the terminal back. |
 
+## Start options
+
+`Agent.start_session` takes them by name, `POST /api/sessions` as members of `options`, and an ACP client in
+`session/new`. A load takes all but `mode`; what it leaves out stays as it was stored. Over HTTP a server refuses
+what it does not allow its clients (`forbidden`), such as a folder without `allow_session_cwd`.
+
+| Option | What it does | ACP |
+| --- | --- | --- |
+| `mode` | auto runs every tool; ask pauses for a permission answer before a tool that changes files or processes; readonly offers only tools that change nothing; plan offers those too and has the agent present a plan before it changes anything. | `session/set_mode` after it |
+| `cwd` | The folder the session's file tools resolve relative paths against and bash starts in; a relative one starts at the root of the agent's sandbox. | `cwd` |
+| `mcp_servers` | MCP servers started for the session and closed with it. | `mcpServers` |
+| `interactive` | Someone answers this session's permission requests, questions and plans. | always on |
+| `answer_timeout_seconds` | Seconds a permission request, a question or a plan waits for its answer, more than 0 and at most 31536000 (a year); after that the call is refused or goes unanswered and the turn goes on, or ends for a plan. | none |
+| `commands` | A prompt that starts with the name of a command, such as /compact, runs that command. | always on |
+| `settings_files` | Read the user's settings file and the .ish/settings.json of the workspace folders, their hooks included. | the server's: `settings_files` of `serve_acp`; `ish code serve-acp` always |
+| `additional_folders` | Absolute paths of further folders the session's tools may work in, beside cwd; at most 16. | `additionalDirectories` |
+| `sandbox` | What confines the session's commands. | `session/set_config_option` after it |
+
+## Config options
+
+`config` lists those a session has, each with its value and the allowed ones, and `set_config` changes one for the
+next turn. `config_changed` has the whole list again: read it there, since one option can change another's values.
+
+| Key | Values | What it does |
+| --- | --- | --- |
+| `model` | a name, or one of a list | The model of the next turn. A list the server or a settings file gives is the choice; else any name. |
+| `effort` | one of a list | How much the model reasons. The list has what the current model takes, and all efforts where ish does not know that; it changes with `model`. A value chosen before stays until another one is chosen. |
+| `planner` | on or off | The planning tools. Listed where the agent has them; so are the next two. |
+| `subagents` | on or off | The tool that gives a task to a subagent. |
+| `skills` | on or off | The workspace's skills, as commands and for the model. |
+| `sandbox` | one of a list | What confines the commands of the session, as at the start. |
+
 ## Events
 
 An event has `event_id`, `session_id`, `sequence`, `kind`, `payload` and `time_ms`; one of a subagent also has
