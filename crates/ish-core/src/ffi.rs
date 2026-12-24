@@ -5908,6 +5908,8 @@ fn ish_invoke_json_unmutated(
             return error_envelope(error).to_string();
         }
     };
+    // (dropped after the pins below)
+    let _given = agent_host::Given::of(global_registry(), op, &args);
     // Every handle the request names stays open while the operation runs, even when the SDK object
     // that owned it is collected meanwhile (`handle.release`, see `handles::Pins`).
     let _pins = handles::Pins::of_operation(op, &args);

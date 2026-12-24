@@ -61618,11 +61618,6 @@
       "rows": [
         {
           "row": "blocked_also_after_a_load",
-          "entries": [
-            "sdk",
-            "http"
-          ],
-          "why": "An ACP client of an SDK agent cannot turn settings_files on. The same steps over ACP, with a server that reads the files, are in crates/ish-engine/src/session/wire_tests.rs.",
           "options": {
             "settings_files": true
           },

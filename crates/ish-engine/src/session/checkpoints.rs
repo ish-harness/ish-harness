@@ -1036,7 +1036,15 @@ impl Session {
     }
 
     /// Write the checkpoint of a restore, with its event. The sequence of its event.
-    fn add_restore(&self, mut row: NewCheckpoint, recording: &Recording) -> Result<u64, UiError> {
+    ///
+    /// `command`: the first event of the command turn that restores. What undoes the restore hides that turn too:
+    /// left shown, it would have no answer.
+    fn add_restore(
+        &self,
+        mut row: NewCheckpoint,
+        recording: &Recording,
+        command: Option<u64>,
+    ) -> Result<u64, UiError> {
         let (files, reason) = recorded_now(recording);
         let event = CheckpointCreated {
             checkpoint_id: checkpoint_id(row.seq),
@@ -1052,6 +1060,7 @@ impl Session {
             state.queue.hold(HoldReason::Restored);
             Before::of(state).fill(&mut row);
             push(events, kind::CHECKPOINT_CREATED, &event);
+            row.starts_at = command;
             state
                 .checkpoint_writes
                 .0
@@ -1193,7 +1202,7 @@ impl Session {
             step.began = open.any(|mark| mark.to == row.id);
             let mut add = |row: NewCheckpoint| {
                 let seq = row.seq;
-                let first = self.add_restore(row, &recording).map_err(Fault::Session)?;
+                let first = self.add_restore(row, &recording, until).map_err(Fault::Session)?;
                 undo = Some((seq, first));
                 step.began = true;
                 Ok(())
@@ -1230,7 +1239,7 @@ impl Session {
             let row = tracker.next_restore(row.id, scope).map_err(broken)?;
             let recording = tracker.recording().map_err(broken)?;
             let seq = row.seq;
-            let first = self.add_restore(row, &recording)?;
+            let first = self.add_restore(row, &recording, until)?;
             tracker.begun(seq).map_err(broken)?;
             undo = Some((seq, first));
         }
