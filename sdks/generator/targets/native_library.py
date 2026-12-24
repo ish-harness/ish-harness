@@ -76,6 +76,10 @@ EXTRACTION_FOLDER = "native"
 # Windows: the accounts a base the loader shares with the core may allow besides its owner: the operating system's own, which can take
 # any folder anyway (SYSTEM, the Administrators group).
 WINDOWS_SYSTEM_ACCOUNTS = ("S-1-5-18", "S-1-5-32-544")
+# Windows: OWNER RIGHTS. An entry for it gives whoever owns the folder or file its rights, and no one else; the owner is checked
+# apart, so such an entry gives no other account anything. A folder made for its owner alone has one (Python's tempfile.mkdtemp
+# and os.mkdir with mode 0o700 give one).
+WINDOWS_OWNER_RIGHTS = "S-1-3-4"
 # Windows: the accounts that may also be able to swap what is in the folder a base is made in: the system's own, and TrustedInstaller, which
 # owns the drive's root and the Windows folder.
 WINDOWS_ENCLOSING_ACCOUNTS = WINDOWS_SYSTEM_ACCOUNTS + ("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",)
@@ -96,10 +100,10 @@ EXTRACTION = (
     "has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no "
     "one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access "
     "list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
-    "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group.",
+    "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
     f"The folders that are the loader's alone (`{EXTRACTION_FOLDER}`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given "
     "a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
-    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place.",
+    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place, by one process at a time (the lock of `<abi>-<sha256>.lock` beside the folder).",
 )
 
 # What "the package root" is in each SDK that bundles.
