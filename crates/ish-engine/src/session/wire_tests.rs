@@ -11,7 +11,7 @@ use crate::http_api::tests::{create, json as reply, request, sse};
 use crate::http_api::{ApiPolicy, ClientLimits, SessionApi};
 use crate::sse::SseStream;
 use crate::turn_loop::usage_test_support::dollar_rates;
-use crate::types::{ModelResponse, ToolCall};
+use crate::types::{ChatMessage, ModelResponse, ToolCall};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
@@ -813,7 +813,8 @@ async fn a_copy_made_at_a_checkpoint_over_http_goes_on_from_there() {
 
 /// The calls of the model's one reply, with the files `x` and `z` in the workspace, run by ish's own tools in `mode`. As
 /// soon as the `n`th question is asked `asked(n)` runs, and what it returns is the answer; `None`: the test answers when
-/// all are asked. Returns the history the model reads afterwards, and the questions and answers in the log's order.
+/// all are asked. Returns the history the model reads afterwards, and the calls' starts and ends, the questions and the
+/// answers in the log's order.
 async fn one_reply(
     world: &World,
     mode: &str,
@@ -836,8 +837,13 @@ async fn one_reply(
         let Some(event) = event.expect("an event in time") else {
             break;
         };
-        if event.kind.as_str().starts_with("permission_") {
-            told.push(event.kind.as_str().to_owned());
+        let id = event.payload_str("id").unwrap_or_default();
+        match event.kind.as_str() {
+            "tool_start" => told.push(format!("start {id}")),
+            "tool_end" => told.push(format!("end {id}")),
+            "permission_requested" => told.push("asked".into()),
+            "permission_resolved" => told.push("answered".into()),
+            _ => {}
         }
         if event.kind.as_str() != "permission_requested" {
             continue;
@@ -873,7 +879,7 @@ fn edit(id: &str, path: &str, old: &str, new: &str) -> ToolCall {
 async fn a_write_that_waits_for_an_answer_holds_back_what_comes_after_it() {
     let calls = vec![read("r1", "x"), write("w", "new"), read("r2", "z")];
     let world = World::new(vec![response(None, calls)], json!({}));
-    let (heard, _) = one_reply(&world, "ask", |_| {
+    let (heard, told) = one_reply(&world, "ask", |_| {
         std::fs::write(world.path("work/x"), "too late for r1\n").unwrap();
         std::fs::write(world.path("work/z"), "in time for r2\n").unwrap();
         Some("allow_once")
@@ -882,6 +888,10 @@ async fn a_write_that_waits_for_an_answer_holds_back_what_comes_after_it() {
     assert!(!heard.contains("too late for r1"), "{heard}");
     assert!(heard.contains("in time for r2"), "{heard}");
     assert!(world.path("work/new").exists());
+    let in_turn = [
+        "start r1", "end r1", "start w", "asked", "answered", "end w", "start r2", "end r2",
+    ];
+    assert_eq!(told, in_turn);
 }
 
 /// Two files by their names, and one in truth: the second edit finds only what the first one wrote.
@@ -894,7 +904,8 @@ async fn two_edits_run_one_after_the_other_whatever_their_paths() {
     ];
     let world = World::new(vec![response(None, calls)], json!({}));
     std::os::unix::fs::symlink(".", world.path("work/here")).unwrap();
-    let (heard, _) = one_reply(&world, "auto", |_| None).await;
+    let (heard, told) = one_reply(&world, "auto", |_| None).await;
+    assert_eq!(told, ["start a", "end a", "start b", "end b"]);
     let now = std::fs::read_to_string(world.path("work/x")).unwrap();
     assert_eq!(now, "after\n", "{heard}");
 }
@@ -904,7 +915,11 @@ async fn a_read_after_an_edit_of_the_same_reply_sees_the_edit() {
     let edit = edit("e", "x", "before", "changed");
     let calls = vec![read("r1", "x"), edit, read("r2", "x")];
     let world = World::new(vec![response(None, calls)], json!({}));
-    let (heard, _) = one_reply(&world, "auto", |_| None).await;
+    let (heard, told) = one_reply(&world, "auto", |_| None).await;
+    let in_turn = [
+        "start r1", "end r1", "start e", "end e", "start r2", "end r2",
+    ];
+    assert_eq!(told, in_turn);
     let (first, second) = (heard.find("before"), heard.rfind("changed"));
     assert!(first.is_some() && first < second, "{heard}");
 }
@@ -915,7 +930,10 @@ async fn three_reads_of_one_reply_run_together() {
     let calls = vec![read("a", "x"), read("b", "z"), read("c", "x")];
     let asks = json!({"rules": [{"kind": "tool", "tool": "read", "effect": "ask"}]});
     let world = World::new(vec![response(None, calls)], asks);
-    let (heard, _) = one_reply(&world, "ask", |n| (n == 2).then_some("allow_once")).await;
+    let (heard, told) = one_reply(&world, "ask", |n| (n == 2).then_some("allow_once")).await;
+    let calls = told.iter().filter(|told| told.contains(' '));
+    let together = ["start a", "start b", "start c", "end a", "end b", "end c"];
+    assert_eq!(calls.collect::<Vec<_>>(), together);
     assert_eq!(heard.matches("before").count(), 3, "{heard}");
 }
 
@@ -926,8 +944,69 @@ async fn a_refused_write_is_over_before_the_next_one_is_asked_about() {
     let world = World::new(vec![response(None, calls)], json!({}));
     let answers = ["reject_once", "allow_once"];
     let (_, told) = one_reply(&world, "ask", |n| Some(answers[n])).await;
-    let one_by_one = ["permission_requested", "permission_resolved"].repeat(2);
-    assert_eq!(told, one_by_one);
+    let of = |id: &str| {
+        [
+            &format!("start {id}"),
+            "asked",
+            "answered",
+            &format!("end {id}"),
+        ]
+        .map(String::from)
+    };
+    assert_eq!(told, [of("a"), of("b")].concat());
     assert!(!world.path("work/one").exists());
     assert!(world.path("work/two").exists());
+}
+
+/// What a command prints comes between its start and its end, also for the second of a reply. When the process ends while
+/// that one runs, the first keeps its result: it was stored when it ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_call_of_a_reply_keeps_its_result_when_the_process_ends_during_the_next() {
+    let calls = ["go", "go-again"].map(|gate| json!({"command": GATED.replace("go", gate)}));
+    let [first, second] = calls;
+    let calls = vec![call("a", "bash", first), call("b", "bash", second)];
+    let mut world = World::new(vec![response(None, calls)], json!({}));
+    let options = SessionOptions {
+        cwd: Some(world.path("work").to_string_lossy().into_owned()),
+        mode: Some("auto".into()),
+        ..SessionOptions::default()
+    };
+    let session = world.host.start_session(options).await.unwrap();
+    let id = session.id().to_string();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let mut told: Vec<String> = Vec::new();
+    loop {
+        let event = tokio::time::timeout(WAIT, turn.next()).await;
+        let event = event.expect("an event in time").expect("the turn runs");
+        if let Some(what) = event.kind.as_str().strip_prefix("tool_") {
+            told.push(format!("{what} {}", event.payload_str("id").unwrap()));
+            told.dedup();
+        }
+        match told.last().map(String::as_str) {
+            Some("update a") => world.put("work/go"),
+            Some("update b") => break,
+            _ => {}
+        }
+    }
+    assert_eq!(
+        told,
+        ["start a", "update a", "end a", "start b", "update b"]
+    );
+    world.crash();
+    let loaded = world.host.load_session(&id, None).await.unwrap().session;
+    let answers: Vec<ChatMessage> = loaded
+        .history()
+        .into_iter()
+        .map(|message| serde_json::from_value(message).unwrap())
+        .filter(|message: &ChatMessage| message.role == "tool")
+        .collect();
+    assert!(
+        answers[0].text().contains("finished"),
+        "{}",
+        answers[0].text()
+    );
+    assert_eq!(answers[1].text(), interrupted_call());
+    // the command of the process that is gone ends too
+    world.put("work/go-again");
+    while turn.next().await.is_some() {}
 }
