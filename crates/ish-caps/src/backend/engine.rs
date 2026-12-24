@@ -2,6 +2,7 @@
 
 use super::container::EngineKind;
 use crate::own_program::{commands_can_change, own_program_on, NoProgram};
+use crate::quiet_pipe::without_sigpipe;
 use parking_lot::Mutex;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -137,7 +138,7 @@ fn feed(mut stdin: std::process::ChildStdin, input: Vec<u8>) -> std::io::Result<
         .name("ish-engine-input".into())
         // An engine that ends early closes its end: its status says why.
         .spawn(move || {
-            let _ = std::io::Write::write_all(&mut stdin, &input);
+            let _ = without_sigpipe(|| std::io::Write::write_all(&mut stdin, &input));
         })
         .map(drop)
 }

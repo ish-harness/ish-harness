@@ -1819,6 +1819,9 @@ func runCase() (_ map[string]any, closeErr error) {
 		"model":       modelValue,
 		"user_prompt": userPrompt,
 	}
+	if kind == "host_tool_unregistered" {
+		agentReq["registered_tools"] = []any{}
+	}
 	if systemPrompt != nil {
 		agentReq["instructions"] = *systemPrompt
 	}

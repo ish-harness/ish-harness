@@ -3024,7 +3024,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "handles",
@@ -6066,7 +6066,7 @@
      "doc": "",
      "per_run": true,
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "stream_handle",
@@ -6857,7 +6857,7 @@
      "doc": "",
      "per_run": true,
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "context_window_tokens",
@@ -12929,7 +12929,7 @@
      "nullable": false,
      "doc": "The `spent` of the approval_required error that ended the resumed run. Absent: the previous snapshot's.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     }
    ],
    "open": false,
@@ -13836,7 +13836,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "previous_snapshot_id",
@@ -13912,7 +13912,7 @@
      "nullable": false,
      "doc": "The `spent` of the approval_required error that ended the resumed run. Absent: the previous snapshot's.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     }
    ],
    "open": false,
@@ -14215,7 +14215,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "previous_snapshot_id",
@@ -14291,7 +14291,7 @@
      "nullable": false,
      "doc": "The `spent` of the approval_required error that ended the resumed run. Absent: the previous snapshot's.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     }
    ],
    "open": true,
@@ -14390,7 +14390,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "history",
@@ -29017,7 +29017,7 @@
      "nullable": false,
      "doc": "A version-2 evaluation artifact Rust produced; together with after_artifact, or use before_cases and after_cases.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "after_artifact",
@@ -29030,7 +29030,7 @@
      "nullable": false,
      "doc": "The artifact to compare against before_artifact.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     }
    ],
    "open": false,
@@ -37652,7 +37652,7 @@
      "nullable": false,
      "doc": "Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "callback_error",
@@ -37954,7 +37954,7 @@
      "nullable": false,
      "doc": "Host callback failure details; Rust formats the canonical MCP tool error result.",
      "plain": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "output_schema",
@@ -53879,7 +53879,7 @@
      "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
      "plain": true,
      "empty_is_a_value": true,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "backend_handle",
@@ -104485,7 +104485,7 @@
      "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "timeout",
@@ -104525,7 +104525,7 @@
      "doc": "",
      "plain": true,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "prompt_cost_per_million_tokens",
@@ -107159,7 +107159,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "stream_handle",
@@ -108828,7 +108828,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "stream_handle",
@@ -110959,7 +110959,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "previous_snapshot_id",
@@ -111035,7 +111035,7 @@
         "nullable": false,
         "doc": "The `spent` of the approval_required error that ended the resumed run. Absent: the previous snapshot's.",
         "plain": true,
-        "render": "plain"
+        "render": "optional"
        }
       ],
       "names": [
@@ -117991,7 +117991,7 @@
           "after_artifact"
          ]
         ],
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "after_artifact",
@@ -118010,7 +118010,7 @@
           "after_artifact"
          ]
         ],
-        "render": "plain"
+        "render": "optional"
        }
       ],
       "names": [
@@ -128825,7 +128825,7 @@
      "plain": true,
      "empty_is_a_value": true,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "backend_handle",
@@ -142914,7 +142914,7 @@
         "nullable": true,
         "doc": "How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.",
         "plain": true,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "context",

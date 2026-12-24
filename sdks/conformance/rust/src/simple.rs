@@ -914,8 +914,9 @@ fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
     let failed = |error: std::io::Error| InvokeError::new(error.to_string());
     let secret = "correct-horse-battery";
     let line = format!("found {secret} {}\n", "word ".repeat(30));
-    let sandbox = sandbox_of(case)?;
+    let sandbox = Arc::new(sandbox_of(case)?);
     sandbox.write_file("log.txt", line.repeat(100))?;
+    let searched = sandbox.clone();
     let shown = Arc::new(Mutex::new(String::new()));
     let seen = shown.clone();
     let look = Tool::new(
@@ -923,7 +924,7 @@ fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
         "Look.",
         "city: string",
         move |_arguments: Map<String, Value>, _cancel: Cancellation| {
-            *seen.lock() = sandbox.grep("found")?;
+            *seen.lock() = searched.grep("found")?;
             Ok::<Value, Error>(json!("looked"))
         },
     );
@@ -931,7 +932,7 @@ fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
     let agent = Agent::new()
         .tools([look])
         .model_handler(Scripted::new(Some("look".into())).function())
-        .secret_masker(masker);
+        .secret_masker(masker.clone());
     let content = agent.run(prompt_of(case))?.content;
     let shown = shown.lock().clone();
     // the answer names the file with all of the output
@@ -942,6 +943,8 @@ fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
         .ok_or_else(|| InvokeError::new("the answer names no file"))?;
     let stored = fs::read_to_string(named).map_err(failed)?;
     let masked = format!("found {} word", "*".repeat(secret.len()));
+    sandbox.close()?;
+    masker.close()?;
     Ok(json!({
         "content": content,
         "secret_stored": stored.contains(secret),

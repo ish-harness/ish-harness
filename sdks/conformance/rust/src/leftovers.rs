@@ -592,11 +592,7 @@ pub fn host_handler_forms() -> Value {
                 if asynchronous { "async" } else { "sync" },
                 if blocking { "blocking" } else { "async" },
             );
-            out[kind][cell] = if asynchronous && matches!(kind, "lifecycle" | "policy") {
-                json!("no_such_form")
-            } else {
-                json!(handler_form(kind, asynchronous, blocking))
-            };
+            out[kind][cell] = json!(handler_form(kind, asynchronous, blocking));
         }
     }
     out
@@ -688,6 +684,17 @@ fn handler_form(kind: &str, asynchronous: bool, blocking: bool) -> String {
                 Subagent::new("helper", "Help", move |_args, _cancel| run())
             }])
         }
+        "lifecycle" if asynchronous => {
+            let ran = ran.clone();
+            agent.on_lifecycle_async(move |_request| {
+                let ran = ran.clone();
+                async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                    ran.fetch_add(1, Ordering::SeqCst);
+                    Ok::<_, Error>(Value::Null)
+                }
+            })
+        }
         "lifecycle" => {
             let ran = ran.clone();
             agent.on_lifecycle(move |_request| {
@@ -697,18 +704,29 @@ fn handler_form(kind: &str, asynchronous: bool, blocking: bool) -> String {
         }
         "policy" => {
             let ran = ran.clone();
-            agent
+            let agent = agent
                 .tools([Tool::new(
                     "echo",
                     "Echo",
                     "value: string",
                     |_args, _cancel| Ok::<_, Error>(json!("v")),
                 )])
-                .sanitize_literal_arguments(true)
-                .policy_handler(move |_request| {
+                .sanitize_literal_arguments(true);
+            if asynchronous {
+                agent.policy_handler_async(move |_request| {
+                    let ran = ran.clone();
+                    async move {
+                        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+                        ran.fetch_add(1, Ordering::SeqCst);
+                        Ok::<_, Error>(json!(true))
+                    }
+                })
+            } else {
+                agent.policy_handler(move |_request| {
                     ran.fetch_add(1, Ordering::SeqCst);
                     Ok::<_, Error>(json!(true))
                 })
+            }
         }
         "persistence" => {
             let hook = form_tool(&ran, "start_trace", asynchronous, Value::Null);

@@ -188,6 +188,13 @@ pub(crate) fn lifecycle_function<R: Serialize + 'static>(function: impl Fn(Lifec
     LifecycleHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
 }
 
+pub(crate) fn lifecycle_function_async<R: Serialize + 'static, Fut: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn(LifecycleRequest) -> Fut + Send + Sync + 'static) -> LifecycleHandler {
+    LifecycleHandler::asynchronous(move |request, _cancel| {
+        let future = function(request);
+        async move { encode_value(&future.await?) }
+    })
+}
+
 pub(crate) fn model_function(function: impl Fn(HostModelRequest, ModelChunks) -> Result<ModelResponse, Error> + Send + Sync + 'static) -> ModelHandler {
     ModelHandler::blocking(move |request, chunks, _cancel| function(request, chunks))
 }
@@ -198,6 +205,13 @@ pub(crate) fn model_function_async<Fut: Future<Output = Result<ModelResponse, Er
 
 pub(crate) fn policy_function<R: Serialize + 'static>(function: impl Fn(Json) -> Result<R, Error> + Send + Sync + 'static) -> PolicyDecisionHandler {
     PolicyDecisionHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
+}
+
+pub(crate) fn policy_function_async<R: Serialize + 'static, Fut: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn(Json) -> Fut + Send + Sync + 'static) -> PolicyDecisionHandler {
+    PolicyDecisionHandler::asynchronous(move |request, _cancel| {
+        let future = function(request);
+        async move { encode_value(&future.await?) }
+    })
 }
 
 pub(crate) fn storage_function<R: Serialize + 'static>(function: impl Fn(StorageRequest) -> Result<R, Error> + Send + Sync + 'static) -> StorageHandler {

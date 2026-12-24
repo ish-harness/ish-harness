@@ -1057,7 +1057,7 @@ def _handler_form(kind: str, asynchronous: bool, blocking: bool) -> Any:
     if kind == "tool":
         members["tools"] = [tool("echo", "Echo", "value: string", handler("v"))]
     elif kind == "workflow":
-        members["workflows"] = [tool("flow", "Flow", "value: string", handler("v"))]
+        members["workflows"] = [tool("flow", "Echo", "value: string", handler("v"))]
     elif kind == "subagent":
         members["subagents"] = [(AsyncSubagent if asynchronous else Subagent)("helper", "Help", handler("v"))]
     elif kind == "model":
@@ -2117,13 +2117,14 @@ def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
         shown.append(sandbox.grep("found"))
         return "looked"
 
-    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"),
-                  secret_masker=SecretMasker(known_secrets=[secret]))
+    masker = SecretMasker(known_secrets=[secret])
+    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"), secret_masker=masker)
     content = agent.run(_simple_prompt_of(test_case)).content
     # the answer names the file with all of the output
     named = next(word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out"))
     stored = Path(named.rstrip(".")).read_text(encoding="utf-8")
     sandbox.close()
+    masker.close()
     return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
 
 
