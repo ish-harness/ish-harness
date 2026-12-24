@@ -528,6 +528,8 @@ The summary lists every change. Section 2 shows the construction call of each la
 | C# | `new DocumentIndex(source, formatHint: ..)` | `new DocumentIndex(source, formatHint: ..)`; throws `IshException` at construction |
 | Handle with no members | `&ish.Metrics{}` / `Metrics::new()` / `new Metrics()` | `ish.NewMetrics()` / `Metrics::new() -> Result<Metrics, Error>` / `new Metrics()` |
 
+The answer to an approval is always given: `ApprovalSession(persistence, snapshot_id, approved, **options)` takes `approved` as a required argument in all six SDKs, and `POST /resume/{id}` and `POST /v1/approvals/{id}` answer 400 when the body has no `approved`, `null`, or a member they do not know. In 0.2.0 a missing answer approved.
+
 ## 3. Types and errors
 
 | Before (0.2.0) | After (0.2.1) |
@@ -860,6 +862,11 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | all | `SandboxGrepRequest.query` | `pattern` |
 | Python, TypeScript, Go, C#, Rust | `Permissions.check_file_tool` | always returns a decision, so the result is no longer optional |
 | Python, TypeScript, Go, C#, Rust | `PermissionsCheckFileToolResponse.decision` | always set |
+| Python, TypeScript, Go, C#, Rust | `AgentResumePlanRequest.approved`, `ApprovalResumeBeginRequest.approved`, `ApprovalResumeSaveProgressRequest.approved`, `ApprovalResumeSessionBeginRequest.approved` | required: a missing answer no longer approves |
+| Python, TypeScript, C# | `ApprovalSession()` | takes `approved` as its third parameter; it is no option any more |
+| Python | `_ApprovalResumeSessionBeginRequestOptions.approved` | removed: a parameter of `ApprovalSession` |
+| Go | `ApprovalSession.approved` | a `bool`, always set |
+| Go | `ApprovalResumeSaveProgressRequest.UnmarshalJSON` | removed: the type needs no decoder of its own |
 | Go | `PermissionsCheckFileToolResponse.UnmarshalJSON` | removed: the type needs no decoder of its own |
 | Python, C# | `Web.fetch_page` | takes a `cancellation`; in C# it is the second parameter |
 | Python, TypeScript, C# | `AgentStream.next` | takes a cancellation |

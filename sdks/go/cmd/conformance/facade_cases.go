@@ -97,7 +97,7 @@ func runApprovalResumeSessionCase(client *IshClient, store string) (map[string]a
 		"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 		return nil, err
 	}
-	begin := map[string]any{"persistence_handle": store, "snapshot_id": "snap_session"}
+	begin := map[string]any{"persistence_handle": store, "snapshot_id": "snap_session", "approved": true}
 	begun, err := invoke(client, "approval.resume.session.begin", begin)
 	if err != nil {
 		return nil, err

@@ -3806,12 +3806,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -3831,6 +3830,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "snapshot"
    ],
    "direction": "request",
@@ -12223,12 +12223,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -12248,6 +12247,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "handle",
     "snapshot_id"
    ],
@@ -13110,12 +13110,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "history",
@@ -13142,7 +13141,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "direction": "request",
    "all_optional": true,
@@ -13258,12 +13258,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -13283,6 +13282,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "persistence_handle",
     "snapshot_id"
    ],
@@ -87373,7 +87373,8 @@
    "response": "AgentResumePlanResponse",
    "doc": "",
    "required_order": [
-    "snapshot"
+    "snapshot",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87726,7 +87727,8 @@
    "response": "ApprovalResumeBeginResponse",
    "doc": "",
    "required_order": [
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87813,7 +87815,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87829,7 +87832,8 @@
    "doc": "",
    "required_order": [
     "persistence_handle",
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": false,
@@ -96850,7 +96854,8 @@
    "response": "AgentResumePlanResponse",
    "doc": "",
    "required_order": [
-    "snapshot"
+    "snapshot",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97102,7 +97107,8 @@
    "response": "ApprovalResumeBeginResponse",
    "doc": "",
    "required_order": [
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97175,7 +97181,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97189,7 +97196,8 @@
    "doc": "",
    "required_order": [
     "persistence_handle",
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "internal": false,
@@ -110633,6 +110641,19 @@
      "render": "required"
     },
     {
+     "key": "approved",
+     "name": "approved",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
+     "plain": false,
+     "positional": true,
+     "render": "required"
+    },
+    {
      "key": "expected_revision",
      "name": "expected_revision",
      "type": {
@@ -110642,20 +110663,6 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "positional": false,
-     "render": "optional"
-    },
-    {
-     "key": "approved",
-     "name": "approved",
-     "type": {
-      "k": "boolean"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "",
-     "plain": false,
-     "default": true,
      "positional": false,
      "render": "optional"
     },

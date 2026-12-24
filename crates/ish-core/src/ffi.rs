@@ -3697,9 +3697,14 @@ pub(crate) fn invalid_type(message: impl std::fmt::Display) -> String {
     coded_error("invalid_type", format!("TypeError: {message}"))
 }
 
-/// Whether a request approves ([`ish_data_plane::protocols::approval_answer`]): a value that is not a boolean is refused.
+/// Whether a request approves ([`ish_data_plane::protocols::approval_answer`]): no answer is `invalid_argument`, a value
+/// that is not a boolean `invalid_type`.
 pub(crate) fn approved(args: &Value) -> Result<bool, String> {
-    ish_data_plane::protocols::approval_answer(args).map_err(invalid_type)
+    use ish_data_plane::protocols::{approval_answer, APPROVAL_ANSWER_REQUIRED};
+    approval_answer(args).map_err(|error| match error.as_str() {
+        APPROVAL_ANSWER_REQUIRED => invalid_argument(error),
+        _ => invalid_type(error),
+    })
 }
 
 /// A JSON request field as the text a store keeps: `<field>_text` verbatim (non-JSON text and exact

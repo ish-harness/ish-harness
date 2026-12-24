@@ -196,7 +196,7 @@ internal static partial class Runner
                     Js.Obj(("handle", store), ("snapshot_id", "snap_session"), ("payload", Js.Obj(
                         ("snapshot_id", "snap_session"), ("trace_id", "tr_session"), ("status", "pending_approval"), ("step_index", 0),
                         ("history_json", "[]"), ("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")))));
-                var begin = Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_session"));
+                var begin = Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_session"), ("approved", true));
                 var session = Js.Str(Js.At(Host.Invoke("approval.resume.session.begin", Js.Clone(begin)), "handle")) ?? "";
                 var first = Host.Invoke("approval.resume.session.state", Js.Obj(("handle", session)));
                 bool secondClaimRefused;

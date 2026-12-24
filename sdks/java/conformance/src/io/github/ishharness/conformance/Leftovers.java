@@ -202,7 +202,7 @@ public final class Leftovers {
       return at(call("persistence.snapshot.get_resume_claim", request), "data", "claim");
     };
     JsonNode before = claim.apply("snap_claim");
-    ObjectNode begin = obj().put("snapshot_id", "snap_claim");
+    ObjectNode begin = obj().put("snapshot_id", "snap_claim").put("approved", true);
     begin.set("persistence_handle", store);
     JsonNode session = at(call("approval.resume.session.begin", begin), "data", "handle");
     ObjectNode closeSession = obj();

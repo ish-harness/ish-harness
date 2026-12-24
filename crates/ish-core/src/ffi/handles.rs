@@ -1562,7 +1562,7 @@ mod tests {
             empty("security.masker.create"),
             made(
                 "approval.resume.session.begin",
-                serde_json::json!({"persistence_handle": approvals, "snapshot_id": "snap"}),
+                serde_json::json!({"persistence_handle": approvals, "snapshot_id": "snap", "approved": true}),
             ),
             workflow_store,
             empty("workflow.positions.create"),

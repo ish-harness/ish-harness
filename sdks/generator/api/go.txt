@@ -1035,12 +1035,11 @@ field ish.AgentsMdOptions.Path string `json:"path,omitzero"`
 field ish.AguiEvent.Data any `json:"data,omitzero"`
 field ish.AguiEvent.EventType *types.AguiEventType `json:"event_type,omitzero"`
 field ish.AguiEvent.Timestamp *float64 `json:"timestamp,omitzero"`
-field ish.ApprovalSession.Approved *bool `json:"approved,omitzero"`
+field ish.ApprovalSession.Approved bool `json:"approved"`
 field ish.ApprovalSession.ExpectedRevision *int `json:"expected_revision,omitzero"`
 field ish.ApprovalSession.Feedback string `json:"feedback,omitzero"`
 field ish.ApprovalSession.Persistence *Persistence `json:"-"`
 field ish.ApprovalSession.SnapshotID string `json:"snapshot_id"`
-field ish.ApprovalSessionOptions.Approved *bool `json:"approved,omitzero"`
 field ish.ApprovalSessionOptions.ExpectedRevision *int `json:"expected_revision,omitzero"`
 field ish.ApprovalSessionOptions.Feedback string `json:"feedback,omitzero"`
 field ish.BlobTable.CacheCapacityBytes *int `json:"cache_capacity_bytes,omitzero"`
@@ -1462,7 +1461,7 @@ field types.AgentRequestComposeResponse.Request any `json:"request"`
 field types.AgentRequestComposeResponse.SubagentRuns []SubagentRunPlan `json:"subagent_runs"`
 field types.AgentRequestLayerRequest.Layers []any `json:"layers"`
 field types.AgentRequestLayerResponse.Request any `json:"request"`
-field types.AgentResumePlanRequest.Approved *bool `json:"approved,omitzero"`
+field types.AgentResumePlanRequest.Approved bool `json:"approved"`
 field types.AgentResumePlanRequest.Feedback string `json:"feedback,omitzero"`
 field types.AgentResumePlanRequest.Snapshot any `json:"snapshot"`
 field types.AgentResumePlanResponse.Actions []any `json:"actions"`
@@ -1688,7 +1687,7 @@ field types.ApprovalActionsValidateResponse.Valid bool `json:"valid"`
 field types.ApprovalRequest.Action ToolInvocation `json:"action"`
 field types.ApprovalRequest.Reason string `json:"reason"`
 field types.ApprovalRequest.SnapshotID string `json:"snapshot_id"`
-field types.ApprovalResumeBeginRequest.Approved *bool `json:"approved,omitzero"`
+field types.ApprovalResumeBeginRequest.Approved bool `json:"approved"`
 field types.ApprovalResumeBeginRequest.ExpectedRevision *int `json:"expected_revision,omitzero"`
 field types.ApprovalResumeBeginRequest.Feedback string `json:"feedback,omitzero"`
 field types.ApprovalResumeBeginRequest.SnapshotID string `json:"snapshot_id"`
@@ -1726,7 +1725,7 @@ field types.ApprovalResumePersistReapprovalRequest.Spent RunSpent `json:"spent,o
 field types.ApprovalResumePersistReapprovalRequest.TraceID string `json:"trace_id,omitzero"`
 field types.ApprovalResumePersistReapprovalResponse.Saved any `json:"saved"`
 field types.ApprovalResumePersistReapprovalResponse.SnapshotID string `json:"snapshot_id"`
-field types.ApprovalResumeSaveProgressRequest.Approved *bool `json:"approved,omitzero"`
+field types.ApprovalResumeSaveProgressRequest.Approved bool `json:"approved"`
 field types.ApprovalResumeSaveProgressRequest.ClaimToken string `json:"claim_token"`
 field types.ApprovalResumeSaveProgressRequest.ExpectedRevision int `json:"expected_revision"`
 field types.ApprovalResumeSaveProgressRequest.History []ChatMessage `json:"history"`
@@ -1734,7 +1733,7 @@ field types.ApprovalResumeSaveProgressRequest.SnapshotID string `json:"snapshot_
 field types.ApprovalResumeSaveProgressResponse.Revision *int `json:"revision,omitzero"`
 field types.ApprovalResumeSaveProgressResponse.Saved bool `json:"saved"`
 field types.ApprovalResumeSaveProgressResponse.Snapshot *any `json:"snapshot,omitzero"`
-field types.ApprovalResumeSessionBeginRequest.Approved *bool `json:"approved,omitzero"`
+field types.ApprovalResumeSessionBeginRequest.Approved bool `json:"approved"`
 field types.ApprovalResumeSessionBeginRequest.ExpectedRevision *int `json:"expected_revision,omitzero"`
 field types.ApprovalResumeSessionBeginRequest.Feedback string `json:"feedback,omitzero"`
 field types.ApprovalResumeSessionBeginRequest.Persistence core.Persistence `json:"-"`
@@ -7144,7 +7143,7 @@ func ish.(Web) FetchPageWithAsync(url string, options types.WebFetchPageRequest)
 func ish.NewA2aRouter(opts A2aRouterOptions) (*A2aRouter, error)
 func ish.NewAgentsMd(opts AgentsMdOptions) (*AgentsMd, error)
 func ish.NewAguiStream() (*AguiStream, error)
-func ish.NewApprovalSession(persistence *Persistence, snapshotID string, opts ApprovalSessionOptions) (*ApprovalSession, error)
+func ish.NewApprovalSession(persistence *Persistence, snapshotID string, approved bool, opts ApprovalSessionOptions) (*ApprovalSession, error)
 func ish.NewBlobTable(opts BlobTableOptions) (*BlobTable, error)
 func ish.NewCancellation() *Cancellation
 func ish.NewContext(opts ContextOptions) (*Context, error)
@@ -7738,7 +7737,6 @@ func types.(*ApprovalResumeHistoryResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeInspectRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeInspectResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumePersistReapprovalRequest) UnmarshalJSON(raw []byte) error
-func types.(*ApprovalResumeSaveProgressRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeSaveProgressResponse) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeSessionBeginRequest) UnmarshalJSON(raw []byte) error
 func types.(*ApprovalResumeSessionFinishRequest) UnmarshalJSON(raw []byte) error

@@ -1998,7 +1998,7 @@ async function facade_method_results(kind) {
           history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
         },
       });
-      const begin = { persistence_handle: store, snapshot_id: "snap_session" };
+      const begin = { persistence_handle: store, snapshot_id: "snap_session", approved: true };
       const session = str(at(invoke("approval.resume.session.begin", clone(begin)), "handle"));
       const first = invoke("approval.resume.session.state", { handle: session });
       const second_claim_refused = fails(() => invoke("approval.resume.session.begin", begin));
@@ -2696,7 +2696,7 @@ async function restored_surface_results(kind) {
       invoke("persistence.snapshot.save", { handle: store, snapshot_id: "snap_settle", payload: {
         snapshot_id: "snap_settle", trace_id: "tr_settle", status: "pending_approval", step_index: 0,
         history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
-      const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle" }));
+      const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle", approved: true }));
       const inspected = invoke("approval.resume.session.inspect", { handle: session, verify_environment: false });
       const history = at(invoke("approval.resume.history", {
         history: [{ role: "user", content: [{ type: "text", text: "go" }] }],
@@ -3083,7 +3083,7 @@ async function leftovers_agent_resume_claim() {
   });
   const claim = (snapshot) => at(leftovers_call("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: snapshot }), "data", "claim");
   const before = claim("snap_claim");
-  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim" }), "data", "handle");
+  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim", approved: true }), "data", "handle");
   const session_state_ok = at(leftovers_call("approval.resume.session.state", { handle: session }), "ok");
   leftovers_call("handle.close", { handle: session });
   const during = claim("snap_claim");

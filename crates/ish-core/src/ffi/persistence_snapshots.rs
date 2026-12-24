@@ -767,35 +767,44 @@ mod tests {
         assert_eq!(error, "snapshot_id must not be empty");
     }
 
-    /// An answer that is not a boolean is no approval: the resume is refused before it reads anything, and no
-    /// snapshot is claimed.
+    /// An answer that is left out, null or not a boolean is no approval: the resume is refused before it reads
+    /// anything, and no snapshot is claimed.
     #[test]
-    fn an_approval_that_is_not_a_boolean_is_refused() {
+    fn only_a_boolean_answers_an_approval() {
         let registry = UniversalHandleRegistry::default();
         registry
             .persistence
             .insert("wal_1".into(), SqliteWalLogger::in_memory().unwrap());
-        for approved in [json!("false"), json!(0), json!({"id": 1, "status": 4})] {
+        for (approved, expected) in [
+            (None, "invalid_argument"),
+            (Some(json!(null)), "invalid_argument"),
+            (Some(json!("false")), "invalid_type"),
+            (Some(json!(0)), "invalid_type"),
+            (Some(json!({"id": 1, "status": 4})), "invalid_type"),
+        ] {
             for operation in [
                 "approval.resume.begin",
                 "approval.resume.save_progress",
                 "approval.resume.session.begin",
             ] {
-                let request = json!({
+                let mut request = json!({
                     "handle": "wal_1",
                     "persistence_handle": "wal_1",
                     "snapshot_id": "snap_1",
                     "expected_revision": 1,
                     "claim_token": "claim",
                     "history": [],
-                    "approved": approved,
                 });
+                if let Some(approved) = &approved {
+                    request["approved"] = approved.clone();
+                }
                 let error = dispatch(operation, &request, &registry)
                     .unwrap()
                     .unwrap_err();
-                assert!(
-                    error.contains("approved must be a boolean"),
-                    "{operation} {approved}: {error}"
+                let answered = crate::ffi::error_envelope(error);
+                assert_eq!(
+                    answered["code"], expected,
+                    "{operation} {approved:?}: {answered}"
                 );
             }
         }
@@ -821,7 +830,7 @@ mod tests {
 
         let begun = dispatch(
             "approval.resume.session.begin",
-            &json!({"persistence_handle": "wal_s", "snapshot_id": "snap_session"}),
+            &json!({"persistence_handle": "wal_s", "snapshot_id": "snap_session", "approved": true}),
             &registry,
         )
         .unwrap()
@@ -1065,7 +1074,8 @@ mod tests {
             &json!({
                 "handle": "wal_1",
                 "snapshot_id": "snap_operation",
-                "expected_revision": revision
+                "expected_revision": revision,
+                "approved": true
             }),
             &registry,
         )

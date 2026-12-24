@@ -160,7 +160,7 @@ internal static class Leftovers
         var before = claim("snap_claim");
         var session = Js.Clone(Js.Get(Call(
             "approval.resume.session.begin",
-            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"))), "data", "handle"));
+            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"), ("approved", true))), "data", "handle"));
         var sessionStateOk = Js.At(Call("approval.resume.session.state", Js.Obj(("handle", session))), "ok");
         Call("handle.close", Js.Obj(("handle", session)));
         var during = claim("snap_claim");

@@ -348,7 +348,7 @@ public final class Probes {
         invoke("persistence.snapshot.save", obj("handle", store, "snapshot_id", "snap_session", "payload", obj(
             "snapshot_id", "snap_session", "trace_id", "tr_session", "status", "pending_approval", "step_index", 0,
             "history_json", "[]", "pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")));
-        ObjectNode begin = obj("persistence_handle", store, "snapshot_id", "snap_session");
+        ObjectNode begin = obj("persistence_handle", store, "snapshot_id", "snap_session", "approved", true);
         String session = s(g(invoke("approval.resume.session.begin", begin.deepCopy()), "handle"));
         JsonNode first = invoke("approval.resume.session.state", obj("handle", session));
         boolean secondClaimRefused = failure(() -> invoke("approval.resume.session.begin", begin)) != null;
@@ -1154,7 +1154,7 @@ public final class Probes {
         invoke("persistence.snapshot.save", obj("handle", store, "snapshot_id", "snap_settle", "payload", obj(
             "snapshot_id", "snap_settle", "trace_id", "tr_settle", "status", "pending_approval", "step_index", 0,
             "history_json", "[]", "pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")));
-        String session = handleOf(invoke("approval.resume.session.begin", obj("persistence_handle", store, "snapshot_id", "snap_settle")));
+        String session = handleOf(invoke("approval.resume.session.begin", obj("persistence_handle", store, "snapshot_id", "snap_settle", "approved", true)));
         JsonNode inspected = invoke("approval.resume.session.inspect", obj("handle", session, "verify_environment", false));
         JsonNode history = g(invoke("approval.resume.history", obj(
             "history", arr(obj("role", "user", "content", arr(obj("type", "text", "text", "go")))),

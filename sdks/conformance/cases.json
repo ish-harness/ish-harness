@@ -8513,7 +8513,8 @@
             "snapshot": {
               "snapshot_id": "snap-plan",
               "status": "completed"
-            }
+            },
+            "approved": true
           },
           "expect_error": "not resumable"
         },
@@ -12427,6 +12428,9 @@
           "approval_without_snapshot_id": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 20\r\nConnection: close\r\n\r\n{\"prompt\":\"approve\"}",
           "events_without_bus": "GET /events?topic=t HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "lookup_without_source": "GET /v1/approvals/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
+          "resume_without_an_answer": "POST /resume/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+          "resume_with_a_null_answer": "POST /v1/approvals/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"approved\":null}",
+          "resume_with_a_misspelt_answer": "POST /resume/s1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{\"approve\":false}",
           "not_found": "GET /missing HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nConnection: close\r\n\r\n",
           "bare_line_feed_head": "GET /health HTTP/1.1\nHost: 127.0.0.1\nAuthorization: Bearer secret\nConnection: close\n\n",
           "bare_line_feed_chunk": "POST /run HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer secret\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nf\n{\"prompt\":\"hi\"}\n0\n\n"
@@ -12461,6 +12465,9 @@
             "lookup_without_source": "HTTP/1.1 501 Not Implemented\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 45\r\n\r\n{\"error\":\"Approval lookup is not configured\"}",
             "malformed_request": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 34\r\n\r\n{\"error\":\"Malformed HTTP request\"}",
             "not_found": "HTTP/1.1 404 Not Found\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 37\r\n\r\n{\"error\":\"Path '/missing' not found\"}",
+            "resume_without_an_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 47\r\n\r\n{\"error\":\"approved is required: true or false\"}",
+            "resume_with_a_null_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 47\r\n\r\n{\"error\":\"approved is required: true or false\"}",
+            "resume_with_a_misspelt_answer": "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 94\r\n\r\n{\"error\":\"unknown member 'approve': the body of an approval answer has approved and feedback\"}",
             "repeated_authorization_refused": "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 24\r\n\r\n{\"error\":\"Unauthorized\"}",
             "sse_producer_error": "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\ndata: {\"n\":1}\n\nevent: error\ndata: {\"error\":\"producer failed\"}\n\n",
             "success": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: 13\r\n\r\n{\"echo\":\"hi\"}"
@@ -20402,6 +20409,325 @@
       }
     },
     {
+      "id": "an_approval_answer_that_says_nothing_runs_nothing",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "The call that approves also carries the rejection, so an answer without `approved`, with null or with a misspelt member is refused: by the four operations that resume, and by both HTTP routes. The snapshot is still pending and unclaimed afterwards.",
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "save",
+          "operation": "persistence.snapshot.save",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "payload": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "plan_missing",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "begin_missing",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_missing",
+          "operation": "approval.resume.session.begin",
+          "payload": {
+            "persistence_handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "save_progress_missing",
+          "operation": "approval.resume.save_progress",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "expected_revision": 1,
+            "claim_token": "none",
+            "history": []
+          },
+          "expect_error": true
+        },
+        {
+          "key": "plan_null",
+          "operation": "agent.resume.plan",
+          "payload": {
+            "snapshot": {
+              "snapshot_id": "snap-asked",
+              "trace_id": "trace-asked",
+              "status": "pending_approval",
+              "step_index": 0,
+              "history_json": "[]",
+              "pending_actions_json": "[{\"id\":\"call-1\",\"name\":\"deploy\",\"arguments\":{\"env\":\"prod\"}}]"
+            },
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "begin_null",
+          "operation": "approval.resume.begin",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session_null",
+          "operation": "approval.resume.session.begin",
+          "payload": {
+            "persistence_handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "save_progress_null",
+          "operation": "approval.resume.save_progress",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "expected_revision": 1,
+            "claim_token": "none",
+            "history": [],
+            "approved": null
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_empty",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": ""
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_empty",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": ""
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_missing",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_missing",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_null",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{\"approved\":null}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_null",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{\"approved\":null}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_resume_misspelt",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/resume/snap-asked",
+            "body": "{\"approve\":false}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "http_approvals_misspelt",
+          "operation": "server.route",
+          "payload": {
+            "method": "POST",
+            "target": "/v1/approvals/snap-asked",
+            "body": "{\"approve\":false}"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "claim",
+          "operation": "persistence.snapshot.get_resume_claim",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked"
+          }
+        },
+        {
+          "key": "inspect",
+          "operation": "approval.resume.inspect",
+          "payload": {
+            "handle": "$ref:store.handle",
+            "snapshot_id": "snap-asked",
+            "verify_environment": false
+          },
+          "fields": [
+            "revision",
+            "snapshot.status"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "begin_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "begin_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "claim": {},
+          "http_approvals_empty": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_missing": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_misspelt": {
+            "code": "unclassified_error",
+            "error": "unknown member 'approve': the body of an approval answer has approved and feedback",
+            "error_type": "Unclassified"
+          },
+          "http_approvals_null": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_empty": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_missing": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "http_resume_misspelt": {
+            "code": "unclassified_error",
+            "error": "unknown member 'approve': the body of an approval answer has approved and feedback",
+            "error_type": "Unclassified"
+          },
+          "http_resume_null": {
+            "code": "unclassified_error",
+            "error": "approved is required: true or false",
+            "error_type": "Unclassified"
+          },
+          "inspect": {
+            "revision": 1,
+            "snapshot.status": "pending_approval"
+          },
+          "plan_missing": {
+            "code": "invalid_argument",
+            "error": "agent.resume.plan requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "plan_null": {
+            "code": "invalid_argument",
+            "error": "agent.resume.plan requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "save_progress_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.save_progress requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "save_progress_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.save_progress requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "session_missing": {
+            "code": "invalid_argument",
+            "error": "approval.resume.session.begin requires approved",
+            "error_type": "InvalidArgument"
+          },
+          "session_null": {
+            "code": "invalid_argument",
+            "error": "approval.resume.session.begin requires approved",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
       "id": "persistence_side_effect_intents_and_approval_resume_claim_operations",
       "kind": "basic",
       "level": "sdk",
@@ -22619,7 +22945,8 @@
           "operation": "approval.resume.session.begin",
           "payload": {
             "persistence_handle": "$ref:approval_store.handle",
-            "snapshot_id": "snap_state"
+            "snapshot_id": "snap_state",
+            "approved": true
           },
           "record": false
         },
