@@ -596,6 +596,68 @@ async fn a_retried_stream_emits_stream_retry_and_the_failed_attempt_is_counted()
     }
 }
 
+/// A clock whose waits never end; each cancels the run once it has begun.
+#[derive(Debug)]
+struct CancelsTheWait(tokio_util::sync::CancellationToken);
+
+impl ish_models::RetryClock for CancelsTheWait {
+    fn now(&self) -> std::time::SystemTime {
+        std::time::SystemTime::now()
+    }
+    fn sleep(
+        &self,
+        _: std::time::Duration,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        self.0.cancel();
+        Box::pin(std::future::pending())
+    }
+    fn jitter(&self) -> f64 {
+        0.0
+    }
+}
+
+/// The wait a provider asks for is told before it begins, and a cancel ends it at once.
+#[tokio::test]
+async fn a_cancel_ends_the_wait_a_provider_asked_for() {
+    let refused = Reply::text(429, "slow").with_header("retry-after", "120");
+    let server = StubServer::start(vec![refused]).await;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let clock = Arc::new(CancelsTheWait(cancel.clone()));
+    let transport = ish_models::TransportOptions::default().with_clock(clock);
+    let model = model("openai_chat", "gpt-x", &server).with_transport_options(transport);
+    let runner = CoreRunner::with_config(
+        Arc::new(model),
+        Vec::new(),
+        20,
+        ArtifactBarrierConfig::default(),
+        RunnerConfig::default(),
+    );
+    let mut events = Vec::new();
+    let result = {
+        let mut on_event = collect(&mut events);
+        let run = runner.run_with_history_streaming_cancellable(
+            "t".into(),
+            None,
+            "go".into(),
+            None,
+            &mut on_event,
+            cancel,
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(60), run)
+            .await
+            .expect("the cancel ended the wait")
+            .unwrap()
+    };
+    assert_eq!(result.stop_reason, StopReason::Cancelled);
+    assert_eq!(server.request_count(), 1);
+    let (_, told) = events
+        .iter()
+        .find(|(kind, _)| kind == "stream_retry")
+        .expect("the wait was told");
+    assert_eq!(told["delay_ms"], 120_000);
+    assert_eq!(told["reason"], "HTTP 429: the provider asked to wait 120 s");
+}
+
 #[tokio::test]
 async fn a_billed_failed_attempt_counts_in_tokens_and_cost() {
     for (provider, name) in PROVIDERS {

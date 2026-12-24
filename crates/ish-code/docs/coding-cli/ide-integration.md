@@ -53,8 +53,8 @@ deletes none on its own, so the storage grows until then. A session closed for b
 ### Extensions
 
 `initialize` lists the requests that ish adds to the protocol in `_meta.ish.methods` (such as `_ish/session/rules/list`)
-and its notification `_ish/session_event` in `_meta.ish.notifications`. The notification carries, between turns, the
-events that no standard message has. The requests for rules, trust and folders are in
+and its notification `_ish/session_event` in `_meta.ish.notifications`. The notification carries the events that no standard message
+has: between turns, and during a turn when a model call waits before it is tried again. The requests for rules, trust and folders are in
 [settings files](./settings-files.md#from-a-client), the others in the guide to
 [managing sessions](https://github.com/ish-harness/ish-harness/blob/main/docs/session-manage.md).
 

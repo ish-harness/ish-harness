@@ -205,7 +205,7 @@ mod provider_request_tests {
             };
             assert!((2.0..=2.5).contains(&delay), "{bad}: {delay}");
         }
-        // longer than the 60 s maximum: no retry
+        // longer than the 60 s maximum: as asked, for the calls that wait so long
         let RetryDelay::TooLong { asked, delay } = retry_delay_seconds(Some("120"), 1, &defaults)
         else {
             panic!("120");

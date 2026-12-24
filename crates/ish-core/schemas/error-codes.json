@@ -284,7 +284,7 @@
         },
         "retry_after_seconds": {
           "type": "number",
-          "description": "The seconds a provider asked to wait (Retry-After). Set only when that wait ended the call: it is above retry_backoff_max, or the deadline comes first."
+          "description": "The seconds a provider asked to wait (Retry-After). Set only when that wait ended the call: it is above 600 s, or the deadline (timeout) comes first."
         },
         "stop_reason": {
           "type": "string",

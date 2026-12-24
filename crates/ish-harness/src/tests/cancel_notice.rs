@@ -33,7 +33,7 @@ fn a_request_that_is_over_before_its_thread_runs_starts_no_handler() {
         let _ = ran.lock().unwrap().send(name.to_string());
         Work::Ready(Ok(Json::Null))
     });
-    let session = Session::new(HashMap::new(), Some(route), true, Vec::new());
+    let session = Session::new(HashMap::new(), Some(route), Vec::new());
     let user_data = session.user_data();
     unsafe {
         for _ in 0..20 {
@@ -63,7 +63,6 @@ fn a_cancel_notice_delivered_right_after_its_request_reaches_the_handler() {
     let session = Session::new(
         HashMap::from([("work".to_string(), route)]),
         None,
-        true,
         Vec::new(),
     );
     let user_data = session.user_data();

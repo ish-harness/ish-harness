@@ -15,7 +15,10 @@
 //!   run together.
 
 use futures::stream::{FuturesUnordered, StreamExt};
+use std::collections::VecDeque;
 use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallClass {
@@ -97,53 +100,150 @@ pub fn dependencies(classes: &[CallClass]) -> Vec<Vec<usize>> {
 /// its own share of memory, and a reply may hold any number of calls.
 const MAX_RUNNING: usize = 32;
 
-/// Run `exec(i)` for every call, starting a call as soon as its dependencies
-/// have finished and fewer than [`MAX_RUNNING`] run. `on_start(i)` runs synchronously when call `i` is started and
-/// `on_end(i, &result)` when it finishes (completion order); both start before
-/// any of two independent calls ends. Returns the results by call index.
-pub async fn run_scheduled<T, F, Fut>(
-    classes: &[CallClass],
-    mut on_start: impl FnMut(usize),
-    mut on_end: impl FnMut(usize, &T),
+/// What happened next to the calls of a reply.
+pub(crate) enum Step<T> {
+    /// The call is about to run: none of it has run yet.
+    Started(usize),
+    Ended(usize, T),
+}
+
+/// The running calls of one reply. `exec(i)` is the work of call `i`; it starts as soon as the calls it waits for have
+/// ended and fewer than [`MAX_RUNNING`] run. The work goes on only while [`Self::next`] or [`Self::beside`] is awaited.
+pub(crate) struct Schedule<F, Fut: Future> {
     exec: F,
-) -> Vec<T>
+    deps: Vec<Vec<usize>>,
+    started: Vec<bool>,
+    done: Vec<bool>,
+    running: FuturesUnordered<Call<Fut>>,
+    /// Calls that ended during [`Self::beside`], for [`Self::next`] to tell.
+    ended: VecDeque<(usize, Fut::Output)>,
+    stopped: bool,
+}
+
+struct Call<Fut> {
+    index: usize,
+    work: Pin<Box<Fut>>,
+}
+
+impl<Fut: Future> Future for Call<Fut> {
+    type Output = (usize, Fut::Output);
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let index = self.index;
+        self.work.as_mut().poll(context).map(|value| (index, value))
+    }
+}
+
+impl<F, Fut> Schedule<F, Fut>
 where
     F: Fn(usize) -> Fut,
-    Fut: Future<Output = T>,
+    Fut: Future,
 {
-    let deps = dependencies(classes);
-    let n = classes.len();
-    let mut results: Vec<Option<T>> = (0..n).map(|_| None).collect();
-    let mut done = vec![false; n];
-    let mut started = vec![false; n];
-    let mut running = FuturesUnordered::new();
-    let mut finished = 0;
-    while finished < n {
-        for i in 0..n {
-            if running.len() < MAX_RUNNING && !started[i] && deps[i].iter().all(|&j| done[j]) {
-                started[i] = true;
-                on_start(i);
-                let fut = exec(i);
-                running.push(async move { (i, fut.await) });
+    pub fn new(classes: &[CallClass], exec: F) -> Self {
+        Self {
+            exec,
+            deps: dependencies(classes),
+            started: vec![false; classes.len()],
+            done: vec![false; classes.len()],
+            running: FuturesUnordered::new(),
+            ended: VecDeque::new(),
+            stopped: false,
+        }
+    }
+
+    /// No further call starts; those that run go on.
+    pub fn stop_starting(&mut self) {
+        self.stopped = true;
+    }
+
+    /// Every call that can start is told as started before one is told as ended. `None`: nothing runs and nothing starts
+    /// any more.
+    pub async fn next(&mut self) -> Option<Step<Fut::Output>> {
+        if let Some(index) = self.startable() {
+            self.started[index] = true;
+            let work = Box::pin((self.exec)(index));
+            self.running.push(Call { index, work });
+            return Some(Step::Started(index));
+        }
+        let (index, value) = match self.ended.pop_front() {
+            Some(ended) => ended,
+            None => self.running.next().await?,
+        };
+        self.done[index] = true;
+        Some(Step::Ended(index, value))
+    }
+
+    fn startable(&self) -> Option<usize> {
+        if self.stopped || self.running.len() >= MAX_RUNNING {
+            return None;
+        }
+        let ready = |i: usize| self.deps[i].iter().all(|&j| self.done[j]);
+        (0..self.deps.len()).find(|&i| !self.started[i] && ready(i))
+    }
+
+    /// `work` of the caller, while the calls that run go on.
+    pub async fn beside<O>(&mut self, work: impl Future<Output = O>) -> O {
+        let mut work = std::pin::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                done = &mut work => return done,
+                Some(ended) = self.running.next() => self.ended.push_back(ended),
             }
         }
-        let Some((i, value)) = running.next().await else {
-            break;
-        };
-        on_end(i, &value);
-        results[i] = Some(value);
-        done[i] = true;
-        finished += 1;
     }
-    results
-        .into_iter()
-        .map(|r| r.expect("every call ran"))
-        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every call, run to its end; the results by call index.
+    async fn run_scheduled<T, F, Fut>(
+        classes: &[CallClass],
+        mut on_start: impl FnMut(usize),
+        mut on_end: impl FnMut(usize, &T),
+        exec: F,
+    ) -> Vec<T>
+    where
+        F: Fn(usize) -> Fut,
+        Fut: Future<Output = T>,
+    {
+        let mut results: Vec<Option<T>> = classes.iter().map(|_| None).collect();
+        let mut schedule = Schedule::new(classes, exec);
+        while let Some(step) = schedule.next().await {
+            match step {
+                Step::Started(i) => on_start(i),
+                Step::Ended(i, value) => {
+                    on_end(i, &value);
+                    results[i] = Some(value);
+                }
+            }
+        }
+        let results = results.into_iter();
+        results.map(|r| r.expect("every call ran")).collect()
+    }
+
+    /// What the caller does between two steps may wait for a call that runs.
+    #[tokio::test]
+    async fn the_running_calls_go_on_beside_the_callers_work() {
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let send = std::cell::RefCell::new(Some(send));
+        let mut schedule = Schedule::new(&[CallClass::Free, CallClass::Exclusive], |i| {
+            let send = send.borrow_mut().take();
+            async move {
+                if let Some(send) = send {
+                    send.send(i).unwrap();
+                }
+                i
+            }
+        });
+        assert!(matches!(schedule.next().await, Some(Step::Started(0))));
+        assert_eq!(schedule.beside(receive).await, Ok(0));
+        schedule.stop_starting();
+        assert!(matches!(schedule.next().await, Some(Step::Ended(0, 0))));
+        assert!(schedule.next().await.is_none(), "the second never starts");
+    }
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 

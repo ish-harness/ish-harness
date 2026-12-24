@@ -191,7 +191,7 @@ standard message: during a turn it comes with the next update, in `_meta.ish.ext
 | `background_job_started` | A background job began. | `job_id`, `pid`, `command`, `started_at` | **ext** |  |
 | `background_job_ended` | A background job ended. | `job_id`, `exit_code`, `signal` | **ext** |  |
 | `compaction` | A compaction ended. | `compaction_id`, `status`, `context_used_before`?, `context_used`?, `error`?, `kind`?, `messages_before`?, `messages_after`?, `removed_messages`?, `kept_messages`?, `summary_calls`?, `archive`?, `summary`? | **ext** | `compaction_update` |
-| `stream_retry` | A model call is tried again: the text of the attempts before is taken back. | `attempt`, `reason`, `status`, `delay_ms` | **ext** |  |
+| `stream_retry` | A model call is tried again: the text of the attempts before is taken back. | `attempt`, `reason`, `status`, `delay_ms` | `_ish/session_event` **ext**; with the next update when it does not wait (`delay_ms` 0) | `notice` |
 | `warning` | Something the user should know; the turn goes on. | `code`, `message`, `path`? | **ext** | `notice` |
 | `error` | What went wrong. | `code`, `message`, `details`?, `server`?, `tool`? | **ext** |  |
 | `turn_end` | A turn ended. | `turn_id`, `stop_reason`, `result`?, `message`?, `error`? | **ext**; the answer of `session/prompt`, for the client that sent it |  |
@@ -268,7 +268,7 @@ They are members of `clientCapabilities` in `initialize`.
 | `elicitation.form` | `ask_user` is offered to the model and a question is an `elicitation/create` request. | While only such clients are attached, the model is not offered `ask_user`. A question that is open anyway is an extension event, and HTTP or an SDK can answer it. |
 | `plan` | The text of a presented plan is also a `plan_update`. | The text of the plan is in its `session/request_permission` request only. |
 | `session.compaction` | A compaction is a `compaction_update`. | It is an extension event. |
-| `session.notices` | A warning, commands that run without a sandbox, and files of the workspace that the sandbox cannot keep (Linux without a mount namespace; the text says what helps) are a `notice`. | They are extension events. |
+| `session.notices` | A warning, a wait before a model call is tried again, commands that run without a sandbox, and files of the workspace that the sandbox cannot keep (Linux without a mount namespace; the text says what helps) are a `notice`. | They are extension events. |
 | `subagents` | A subagent is a session of its own with `subagent_update`s. | What a subagent says is content of the tool call that runs it. |
 | `session.configOptions.boolean` | An option that is on or off is a boolean option. | It is a choice of two values. |
 | `fs.readTextFile` | With `writeTextFile`: files are read and written through the client. | ish reads and writes the files itself. |
