@@ -276,7 +276,7 @@ func verified(library string, data []byte) bool {
 	if err != nil || !info.Mode().IsRegular() || !mine(library, info.Sys(), uint32(info.Mode().Perm())) {
 		return false
 	}
-	content, err := contents(library)
+	content, err := os.ReadFile(library)
 	return same(content, err, data)
 }
 
@@ -293,14 +293,19 @@ func Private(path string) bool {
 }
 
 // publish writes the bytes to a file of its own beside the library and renames that into place. Processes that start together each do
-// so: a library that already holds the bytes is kept (another process may be loading it), any other file in the way is removed first;
-// one that cannot be removed (a loaded Windows DLL) is left to the caller's check.
+// so. The file is read-only, so on Windows the first rename wins and no later one replaces the library (a reader there is refused a
+// file while it is being replaced); elsewhere a rename replaces in one step. Only a file in the way that does not hold the bytes is
+// removed; one that cannot be removed (a loaded Windows DLL) is left to the caller's check.
 func publish(directory, library string, data []byte) error {
 	part, err := os.CreateTemp(directory, "part-*.tmp")
 	if err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": directory})
 	}
 	defer os.Remove(part.Name())
+	if err := part.Chmod(0o400); err != nil {
+		part.Close()
+		return hostError("library_load_failed", err, map[string]any{"path": directory})
+	}
 	return place(part, part.Name(), library, data)
 }
 
@@ -310,9 +315,9 @@ func place(part io.WriteCloser, name, library string, data []byte) error {
 	if err = errors.Join(err, part.Close()); err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": library})
 	}
-	if move(name, library) != nil && !verified(library, data) {
+	if os.Rename(name, library) != nil && !verified(library, data) {
 		os.Remove(library)
-		move(name, library)
+		os.Rename(name, library)
 	}
 	return nil
 }
@@ -513,17 +518,10 @@ OWNER_UNIX_GO = """%(banner)s
 package native
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"syscall"
 )
-
-// move renames the file into place. A file there is replaced in one step: who has it open goes on reading it.
-func move(from, to string) error { return os.Rename(from, to) }
-
-// contents is the bytes of the file.
-func contents(path string) ([]byte, error) { return os.ReadFile(path) }
 
 // UserTag names the user's own folder in the temporary directory: the user id.
 func UserTag() string { return strconv.Itoa(syscall.Getuid()) }
@@ -555,41 +553,11 @@ OWNER_WINDOWS_GO = """%(banner)s
 package native
 
 import (
-	"io"
-	"os"
 	"slices"
 	"strings"
 	"syscall"
 	"unsafe"
 )
-
-// move renames the file into place, never over another one: replacing a file that a process reads or has loaded fails, or takes it
-// away from under that process.
-func move(from, to string) error {
-	source, err := syscall.UTF16PtrFromString(from)
-	target, targetErr := syscall.UTF16PtrFromString(to)
-	if err != nil || targetErr != nil {
-		return syscall.EINVAL
-	}
-	return syscall.MoveFile(source, target)
-}
-
-// contents is the bytes of the file, also while the process that placed it still holds it to delete or rename it: os.Open does not
-// share that, so it is refused the file for that moment.
-func contents(path string) ([]byte, error) {
-	name, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, err
-	}
-	const shared = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, shared, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		return nil, err
-	}
-	file := os.NewFile(uintptr(handle), path)
-	defer file.Close()
-	return io.ReadAll(file)
-}
 
 // The Windows security calls of advapi32 (the standard library's syscall package loads them; no other module is needed).
 var (

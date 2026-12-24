@@ -7635,7 +7635,7 @@ fn ish.types.ApprovalResumeSaveProgressResponse::snapshot(mut self, value: impl 
 fn ish.types.ApprovalResumeSessionBeginRequest::approved(mut self, value: impl Into<bool>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::expected_revision(mut self, value: impl Into<i64>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::feedback(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginRequest
-fn ish.types.ApprovalResumeSessionBeginRequest::new(snapshot_id: impl Into<String>, approved: bool) -> types.ApprovalResumeSessionBeginRequest
+fn ish.types.ApprovalResumeSessionBeginRequest::new(persistence: impl Into<Persistence>, snapshot_id: impl Into<String>, approved: bool) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::persistence(mut self, value: impl Into<Persistence>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginRequest::snapshot_id(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginRequest
 fn ish.types.ApprovalResumeSessionBeginResponse::claim_token(mut self, value: impl Into<String>) -> types.ApprovalResumeSessionBeginResponse
