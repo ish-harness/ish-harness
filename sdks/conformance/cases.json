@@ -62683,6 +62683,343 @@
       }
     },
     {
+      "id": "a_session_is_loaded_only_where_its_tools_worked",
+      "kind": "basic",
+      "level": "sdk",
+      "description": "A session of an agent in a container is refused with conflict by the same agent without one, and the other way round, although no option named a sandbox. The refusal changes nothing: each is then loaded by an agent of its own kind. No container engine is asked. A container with the network and one without are one kind: the session has the network when the agent that loads it does, and not afterwards with the other one.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "environment": {
+        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
+      },
+      "operation_sequence": [
+        {
+          "key": "store",
+          "operation": "persistence.create",
+          "payload": {
+            "path": "$case:storage_path/sessions.db"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "container": {
+              "image": "img:1",
+              "engine": "podman"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "tools",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "inside",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:tools.tools"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "inside_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:inside.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "here",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "here_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:here.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "inside_loaded_here",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "expect_error": "start a new session"
+        },
+        {
+          "key": "here_loaded_inside",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:tools.tools"
+            },
+            "session_id": "$ref:here.session_id"
+          },
+          "expect_error": "start a new session"
+        },
+        {
+          "key": "inside_again",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:tools.tools"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "inside_again_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:inside_again.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "here_again",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle"
+            },
+            "session_id": "$ref:here.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "here_again_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:here_again.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "online_sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "container": {
+              "image": "img:1",
+              "engine": "podman",
+              "network": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "online_tools",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:online_sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "online",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:online_tools.tools"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "with_network",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:online.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.network"
+          ]
+        },
+        {
+          "key": "online_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:online.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "offline",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:tools.tools"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "without_network",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:offline.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.network"
+          ]
+        },
+        {
+          "key": "offline_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:offline.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "online_sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:online_sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "store_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:store.handle"
+          },
+          "record": false
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "inside_loaded_here": {
+            "error_contains": "start a new session",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "here_loaded_inside": {
+            "error_contains": "start a new session",
+            "code": "conflict",
+            "error_type": "Conflict"
+          },
+          "with_network": {
+            "sandbox.mode": "container_network",
+            "sandbox.network": "allowed"
+          },
+          "without_network": {
+            "sandbox.mode": "container",
+            "sandbox.network": "delegated"
+          }
+        }
+      }
+    },
+    {
       "id": "an_application_supplies_the_sandbox_of_sessions",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
