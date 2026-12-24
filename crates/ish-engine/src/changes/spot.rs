@@ -333,9 +333,9 @@ impl Spot<'_> {
         {
             let mut options = std::fs::OpenOptions::new();
             options.read(true).write(true).create_new(true);
-            // GENERIC_READ | GENERIC_WRITE | WRITE_DAC
+            // GENERIC_READ | GENERIC_WRITE | WRITE_DAC | WRITE_OWNER
             #[cfg(windows)]
-            std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0xC004_0000);
+            std::os::windows::fs::OpenOptionsExt::access_mode(&mut options, 0xC00C_0000);
             options.open(&self.path)
         }
     }
