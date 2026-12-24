@@ -89,6 +89,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ModelFailureDetails.retry_after_seconds` is the wait a provider asked for, when a call failed because that wait is too long.
 - `Workflow.warnings()` and `Sandbox.close_warnings()` say what opening a workflow's store or closing a sandbox could not do.
 - A prompt can carry images. They are scaled once to the model's limits. An image that cannot be decoded fails the request with `invalid_argument` (`details.kind` `invalid_image`, with the part's index and the reason) before any model call; nothing is stored, and the session can take the next prompt.
+- A CMYK JPEG is converted to RGB before it is sent.
 - Guardrails (`blocked_keywords`, `denied_commands`) check the text of prompts, tool arguments, tool results and replies. They do not inspect images.
 - `preset: "coding"` gives every SDK the prompt, workspace instructions (`AGENTS.md`, `CLAUDE.md`, `.agents/AGENTS.md`), tools and shell settings of `ish code`. Without a sandbox it works in the current folder.
 - `tool_toggles.planner`, `.subagents`, `.skills` and `.context` mount their tools.

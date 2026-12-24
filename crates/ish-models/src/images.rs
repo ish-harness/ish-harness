@@ -154,6 +154,29 @@ fn unpack(prepared: Prepared, data: &str) -> Result<(String, String), String> {
     }
 }
 
+/// How many colour components the frame of a JPEG has: 1 is grayscale, 3 is colour (YCbCr or RGB), 4 is CMYK or YCCK.
+fn jpeg_components(bytes: &[u8]) -> Option<u8> {
+    let mut at = 2;
+    loop {
+        let marker = *bytes.get(at + 1)?;
+        match (bytes[at], marker) {
+            // a fill byte
+            (0xff, 0xff) => at += 1,
+            // a marker without a segment
+            (0xff, 0x01 | 0xd0..=0xd8) => at += 2,
+            // the frame: length, precision, height and width before the count
+            (0xff, 0xc0..=0xcf) if !matches!(marker, 0xc4 | 0xc8 | 0xcc) => {
+                return bytes.get(at + 9).copied();
+            }
+            (0xff, _) => {
+                let length = bytes.get(at + 2..at + 4)?;
+                at += 2 + usize::from(u16::from_be_bytes([length[0], length[1]]));
+            }
+            _ => return None,
+        }
+    }
+}
+
 fn prepare_image_uncached(
     _claimed_media_type: &str,
     data_base64: &str,
@@ -173,11 +196,8 @@ fn prepare_image_uncached(
     let (width, height) = (decoded.width(), decoded.height());
     let longest = width.max(height);
     let accepted = policy.accepted_formats.contains(&short);
-    let needs_rgb = format == ImageFormat::Jpeg
-        && !matches!(
-            decoded.color(),
-            image::ColorType::Rgb8 | image::ColorType::Rgb16
-        );
+    // The decoded image does not say it: the decoder makes RGB of a CMYK file.
+    let needs_rgb = format == ImageFormat::Jpeg && jpeg_components(&bytes) != Some(3);
     let within = longest <= policy.max_edge_px && (bytes.len() as u64) <= policy.max_bytes;
     if accepted && !needs_rgb && within {
         return Ok((mime.to_string(), data_base64.trim().to_string()));
@@ -382,6 +402,35 @@ mod tests {
         let format = image::guess_format(&bytes).unwrap();
         let image = image::load_from_memory(&bytes).unwrap();
         (image.width(), image.height(), format)
+    }
+
+    /// Eight by eight pixels of red, in CMYK as image programs write it (an `Adobe` segment, inverted values).
+    const CMYK_JPEG: &str = "\
+        /9j/7gAOQWRvYmUAZAAAAAAA/9sAQwAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA \
+        gICAgICAgICAgICAgICAgICAgI/8AAFAgACAAIBAERAAIRAAMRAAQRAP/EABUAAAIAAAAAAAAAAAAAAAAAAAcI/8QA \
+        FBABAAAAAAAAAAAAAAAAAAAAAP/aAA4EAQACAAMABAAAPwA/l/L+P7//2Q==";
+
+    #[test]
+    fn a_cmyk_jpeg_is_sent_as_rgb() {
+        for accepted in [&["png", "jpeg"][..], &["jpeg"]] {
+            let policy = ImagePolicy {
+                accepted_formats: accepted,
+                ..ImagePolicy::new(true, None)
+            };
+            let (mime, out) = prepare_image("image/jpeg", CMYK_JPEG, &policy).unwrap();
+            assert_eq!(mime, format!("image/{}", accepted[0]));
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(out)
+                .unwrap();
+            if mime == "image/jpeg" {
+                assert_eq!(jpeg_components(&bytes), Some(3));
+            }
+            let image = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((image.width(), image.height()), (8, 8));
+            assert_eq!(image.color(), image::ColorType::Rgb8);
+            let [red, green, blue] = image.to_rgb8().get_pixel(4, 4).0;
+            assert!(red > 200 && green < 60 && blue < 60, "{red} {green} {blue}");
+        }
     }
 
     #[test]
