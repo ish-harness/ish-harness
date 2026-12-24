@@ -2683,16 +2683,13 @@ mod tests {
             .iter()
             .map(|l| &l["path"])
             .collect();
-        let own = |path: &str| {
-            std::path::Path::new(path)
-                .components()
-                .collect::<std::path::PathBuf>()
-        };
+        // The client's name of its folder stays as it gave it; what is below is joined as this system joins.
+        let own = |folder: &str, name: &str| std::path::Path::new(folder).join(name);
         assert_eq!(
             paths,
             [
-                &json!(own("/home/me/project/a.txt")),
-                &json!(own("/home/me/lib/b"))
+                &json!(own("/home/me/project", "a.txt")),
+                &json!(own("/home/me/lib", "b"))
             ]
         );
         let names = ClientNames {

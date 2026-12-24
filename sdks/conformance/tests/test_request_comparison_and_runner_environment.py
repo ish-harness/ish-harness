@@ -138,6 +138,9 @@ def test_a_duration_a_caller_gives_as_data_is_compared_but_a_measured_one_is_not
 
 
 def test_a_request_naming_a_handle_of_the_sdks_process_is_compared_as_sent(monkeypatch):
+    # Rust is stood in for throughout, the opening of the stand-in handle too: no library is asked.
+    monkeypatch.setattr(ox, "_rust_answer", lambda operation, value: {"ok": True, "data": {"handle": "context_ffffffff"}})
+    monkeypatch.setattr(ox, "_STAND_INS", {})
     monkeypatch.setattr(ox, "rust_call", lambda operation, value: {"ok": False, "error": "Invalid context handle", "code": "unclassified_error"})
     first = ox.rust_normalized("agent.request.compose", {"request": {"user_prompt": "a"}, "context_handle": "context_0a1b2c3d"})
     second = ox.rust_normalized("agent.request.compose", {"request": {"user_prompt": "b"}, "context_handle": "context_0a1b2c3d"})

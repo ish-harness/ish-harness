@@ -234,6 +234,9 @@ func (c *IshClient) Run(ctx context.Context, req AgentRunRequest) (map[string]an
 	prompt := request.UserPrompt
 	request.UserPrompt = ""
 	agent := hostAgent(&request, req.SubagentDefinitions)
+	if names, given := req.AdditionalProperties["registered_tools"].([]any); given && len(names) == 0 {
+		agent.RegisteredTools = []string{}
+	}
 	var response types.AgentRunResponse
 	if asyncRuns {
 		response, err = agent.RunWithAsync(prompt, request).Wait()

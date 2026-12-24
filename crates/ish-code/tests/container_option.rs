@@ -420,7 +420,7 @@ fn main() {
         return engine::main();
     }
     let home = tempfile::tempdir().unwrap();
-    let root = home.path().canonicalize().unwrap();
+    let root = ish_data_plane::paths::canonicalize(home.path()).unwrap();
     let bin = root.join("bin");
     std::fs::create_dir(&bin).unwrap();
     let program = if cfg!(windows) {

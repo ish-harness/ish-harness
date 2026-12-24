@@ -35,10 +35,10 @@ from targets import native_library  # noqa: E402  (by package: the target module
 OUT = HERE / "api.json"
 
 
-def _asks_yes_no(t: dict) -> bool:
-    """Whether the caller of a request type answers a yes or no: a required boolean that the schema gives no default."""
-    return t.get("direction") == "request" and any(
-        f["type"]["k"] == "boolean" and f.get("required") and not f.get("nullable") and f.get("default") is None for f in t.get("fields") or [])
+def _has_required_member(t: dict) -> bool:
+    """Whether an object has a member it cannot be made without. Its empty value is then no value that stands for "absent": the object is
+    there or it is not, and one given empty reaches Rust, which refuses it."""
+    return t.get("kind") == "struct" and any(f.get("required") and not f.get("nullable") for f in t.get("fields") or [])
 
 
 def load(path: str):
@@ -371,8 +371,7 @@ def build() -> dict:
                 f["render"] = "optional"
             elif t.get("direction") == "request":
                 f["render"] = "required" if f["required"] and not f["nullable"] else ("plain" if f.get("plain") else "optional")
-                # an object that asks the caller a yes or no has no value that stands for "absent": it is there or it is not
-                if f["render"] == "plain" and f["type"]["k"] == "type" and _asks_yes_no(M.types[f["type"]["name"]]):
+                if f["render"] == "plain" and f["type"]["k"] == "type" and _has_required_member(M.types[f["type"]["name"]]):
                     f["render"] = "optional"
             else:
                 f["render"] = "required" if f["required"] and not f["nullable"] else "optional"
@@ -391,6 +390,8 @@ def build() -> dict:
         # A schema-required, non-nullable member is always sent (empty/zero included): `required`. `plain` only for a member that may be left out.
         if m.get("required") and not m.get("nullable"):
             return "required"
+        if m["type"].get("k") == "type" and _has_required_member(M.types[m["type"]["name"]]):
+            return "optional"
         return "plain" if m.get("plain") else "optional"
 
     for c in classes.values():
@@ -540,8 +541,9 @@ def build() -> dict:
     # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
     # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
     # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
+    # A positional member of a class whose default is the empty string is one of these: the call writes it, and "" means none.
     def mark_empty_unset(f: dict) -> None:
-        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+        if f.get("type", {}).get("k") == "string" and (f.get("render") == "plain" or (f.get("positional") and f.get("default") == "")) and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
             f["empty_unset"] = True
 
     for t in M.types.values():

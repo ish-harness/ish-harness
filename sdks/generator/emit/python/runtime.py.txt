@@ -706,7 +706,7 @@ class Session:
             _close_awaitable(awaitable)
             off_notify(cancel.cancel)
         else:
-            _until_done(awaitable)
+            _wait_until_done(awaitable)
         raise _Settled
 
     def complete(self, rid: int, value: Any) -> None:
@@ -765,7 +765,7 @@ def _ends_on_loop(future: concurrent.futures.Future[Any], loop: asyncio.Abstract
     return True
 
 
-def _until_done(future: asyncio.Future[Any]) -> None:
+def _wait_until_done(future: asyncio.Future[Any]) -> None:
     """Waits on another thread for a future to end, in short timed waits: its loop can close without ending it."""
     ended = threading.Event()
     if not future.get_loop().is_closed():

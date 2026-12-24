@@ -313,3 +313,12 @@ fn an_archive_of_a_folder_names_its_user() {
     assert!(said.trim_end().ends_with("work space/"), "{said}");
     assert!(folder_archive(&"x".repeat(100), 1, 1).is_none());
 }
+
+#[test]
+fn a_windows_folder_is_named_by_its_drive_however_it_is_written() {
+    for folder in [r"C:\a\b", r"\\?\C:\a\b"] {
+        assert_eq!(super::inside_name(folder).unwrap(), "/c/a/b", "{folder}");
+    }
+    assert!(super::inside_name(r"\\server\share\a").is_err());
+    assert!(super::inside_name(r"\\?\UNC\server\share\a").is_err());
+}

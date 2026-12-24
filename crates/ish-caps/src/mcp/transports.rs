@@ -257,6 +257,7 @@ impl StdioShared {
                 "MCP request was cancelled before it was written".to_string(),
             ));
         }
+        let mut pipe = crate::quiet_pipe::QuietPipe(pipe);
         let write = async {
             tokio::select! {
                 result = async {

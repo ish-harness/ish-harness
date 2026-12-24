@@ -19,6 +19,7 @@ mod output_lock;
 pub mod output_mask;
 pub mod own_program;
 mod private;
+pub mod quiet_pipe;
 pub mod safe_expression;
 mod sandbox_tools;
 pub mod session_outputs;

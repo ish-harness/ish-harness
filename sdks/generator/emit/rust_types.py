@@ -281,8 +281,9 @@ class TypesMixin:
                     f"        self.{field} = Some(hooks.into_iter().map(|(name, function)| (name.into(), function)).collect());\n        self\n    }}\n\n")
         head = head.replace(f"pub fn {field}(", f"pub fn {field}{gen}(", 1)
         out = f"{head}{self.fn_bound(fn, asynchronous)}) -> Self {{\n        self.{field} = Some(crate::handlers::{wrap}(function));\n        self\n    }}\n\n"
-        if f.get("hidden") and not asynchronous and s["signature"] == "tool":
-            # a function option (the fallback of a graph run) is also given as an asynchronous function, as a handler member is
+        if not asynchronous and (s["signature"] in ("lifecycle", "policy") or (f.get("hidden") and s["signature"] == "tool")):
+            # A lifecycle or policy handler, and a function option (the fallback of a graph run), is also given as an asynchronous
+            # function: the same member, whose handler says which of the two it is.
             agen = f"<{generic or ''}{', ' if generic else ''}Fut: std::future::Future<Output = Result<{fn['ret']}, Error>> + Send + 'static>"
             ahead = head.replace(f"pub fn {field}{gen}(", f"pub fn {field}_async{agen}(", 1)
             out += f"{ahead}{self.fn_bound(fn, True)}) -> Self {{\n        self.{field} = Some(crate::handlers::{fn['wrap']}_async(function));\n        self\n    }}\n\n"

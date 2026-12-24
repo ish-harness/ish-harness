@@ -1211,10 +1211,10 @@ mod tests {
         assert!(users_programs(&store).is_empty());
         let settings = json!({
             "mcp_servers": [
-                {"name": "deploy", "command": "/bin/deploy"},
+                {"name": "deploy", "command": "deploy"},
                 {"name": "wiki", "url": "https://wiki.example/mcp"}
             ],
-            "hooks": [{"id": "tidy", "event": "turn_end", "command": ["/bin/tidy", "words"]}]
+            "hooks": [{"id": "tidy", "event": "turn_end", "command": ["tidy", "words"]}]
         });
         std::fs::write(dir.path().join("settings.json"), settings.to_string()).unwrap();
         let lines = crate::container::start_lines("in a container".into(), users_programs(&store));
