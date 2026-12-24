@@ -778,6 +778,7 @@ impl LocalSandbox {
         let p = Path::new(root_dir);
         let _ = fs::create_dir_all(p);
         let canon = ish_data_plane::paths::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        crate::own_program::commands_write_in(&canon);
         let folder = uuid::Uuid::new_v4().simple().to_string();
         let default_launcher: std::sync::Arc<std::sync::OnceLock<_>> = Default::default();
         Self {
@@ -1030,6 +1031,9 @@ impl LocalSandbox {
                 continue;
             }
             *folder = crate::confine::settled(folder);
+        }
+        for folder in settings.folders.iter().chain([&self.root_dir]) {
+            crate::own_program::confined_commands_write_in(folder);
         }
         self.confinement = Some(std::sync::Arc::new(settings));
         self

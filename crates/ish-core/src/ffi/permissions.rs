@@ -134,6 +134,46 @@ fn rule_mode(args: &Value, field: &str) -> Result<String, String> {
     Ok(mode.unwrap_or("allow").to_string())
 }
 
+/// The `rules` of `permissions.create`. What is not a rule is refused, not read as one that matches nothing: a denial
+/// with a misspelled member would deny nothing and say nothing.
+fn permission_rules(args: &Value) -> Result<Vec<PermissionRule>, String> {
+    let refuse = |why: String| Err(crate::ffi::invalid_argument(why));
+    let given = match args.get("rules") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(rules)) => rules,
+        Some(_) => return refuse("rules must be an array of rules".into()),
+    };
+    let mut rules = Vec::with_capacity(given.len());
+    for (n, rule) in given.iter().enumerate() {
+        let Some(members) = rule.as_object() else {
+            return refuse(format!("rules[{n}] must be an object"));
+        };
+        let known = |name: &&String| ["paths", "operations", "mode"].contains(&name.as_str());
+        if let Some(other) = members.keys().find(|name| !known(name)) {
+            return refuse(format!(
+                "rules[{n}] has no member '{other}': a rule has paths, operations and mode"
+            ));
+        }
+        let texts = |name: &str| match rule.get(name) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(value) => serde_json::from_value::<Vec<String>>(value.clone()).map_err(|_| {
+                let why = format!("rules[{n}].{name} must be an array of strings");
+                crate::ffi::invalid_argument(why)
+            }),
+        };
+        let mut operations = texts("operations")?;
+        if operations.is_empty() {
+            operations.push("*".to_string());
+        }
+        rules.push(PermissionRule {
+            paths: texts("paths")?,
+            operations,
+            mode: rule_mode(rule, "mode")?,
+        });
+    }
+    Ok(rules)
+}
+
 /// `security.masker.unmask_nested`; `ignore_policy` drops `policy_handle` (a host sanitizes instead).
 /// A refusal of the secret-unmasking policy (`SecurityPolicyError: ...`) carries the stable code
 /// `security_policy_violation`; other errors keep their text.
@@ -411,36 +451,7 @@ pub(super) fn dispatch(
     Some((|| match op {
         "permissions.create" => {
             let default_mode = &rule_mode(args, "default_mode")?;
-            let mut rules = Vec::new();
-            if let Some(arr) = args.get("rules").and_then(|v| v.as_array()) {
-                for r in arr {
-                    let paths: Vec<String> = r
-                        .get("paths")
-                        .and_then(|v| v.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.as_str().map(String::from))
-                                .collect::<Vec<String>>()
-                        })
-                        .unwrap_or_default();
-                    let operations: Vec<String> = r
-                        .get("operations")
-                        .and_then(|v| v.as_array())
-                        .map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.as_str().map(String::from))
-                                .collect::<Vec<String>>()
-                        })
-                        .filter(|operations| !operations.is_empty())
-                        .unwrap_or_else(|| vec!["*".to_string()]);
-                    let mode = rule_mode(r, "mode")?;
-                    rules.push(PermissionRule {
-                        paths,
-                        operations,
-                        mode,
-                    });
-                }
-            }
+            let rules = permission_rules(args)?;
             let id = next_handle("perm");
             reg.permissions.insert(
                 id.clone(),
@@ -964,7 +975,34 @@ fn tool_call_target(tool_name: &str, payload: &Value) -> (String, bool) {
 mod tests {
     use super::dispatch;
     use crate::ffi::handles::UniversalHandleRegistry;
-    use serde_json::json;
+    use serde_json::{json, Value};
+
+    /// A denial that could not be read would deny nothing.
+    #[test]
+    fn a_permission_rule_that_is_none_is_refused() {
+        let registry = UniversalHandleRegistry::default();
+        let create = |rules: Value| {
+            let payload = json!({"default_mode": "allow", "rules": rules});
+            dispatch("permissions.create", &payload, &registry).unwrap()
+        };
+        for (rules, names) in [
+            (json!([{"path": "secret/**", "mode": "deny"}]), "'path'"),
+            (json!([{"paths": "secret/**", "mode": "deny"}]), "paths"),
+            (json!([{"paths": ["a", 1], "mode": "deny"}]), "paths"),
+            (
+                json!([{"paths": ["a"], "operations": "read", "mode": "deny"}]),
+                "operations",
+            ),
+            (json!([{"paths": ["a"]}, "secret/**"]), "rules[1]"),
+            (json!({"paths": ["a"]}), "rules"),
+        ] {
+            let refused = create(rules).unwrap_err();
+            assert!(refused.contains(names), "{refused}");
+            assert!(refused.contains("INVALID_ARGUMENT"), "{refused}");
+        }
+        create(json!([{"paths": ["a"], "operations": null, "mode": ""}])).unwrap();
+        create(Value::Null).unwrap();
+    }
 
     /// Each built-in tool is checked as the operation it performs, whatever spelling of its path the
     /// call uses; any other tool name is decided by the rules and the default mode, never allowed

@@ -18,7 +18,7 @@ use std::sync::Arc;
 #[async_trait]
 pub trait ToolAccess: Send + Sync {
     /// Why `tool` may not be used now (the text the model gets), or `None`.
-    fn refusal(&self, tool: &dyn ToolBackend) -> Option<String>;
+    fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String>;
 
     /// Asked as each call starts, with what it runs with; may wait for the user. `Err`: it does not run, and why.
     async fn admit(
@@ -64,17 +64,17 @@ pub async fn within<F: Future>(access: Option<Arc<dyn ToolAccess>>, future: F) -
     }
 }
 
-pub(crate) fn refusal(tool: &dyn ToolBackend) -> Option<String> {
+pub(crate) fn refusal(tool: &Arc<dyn ToolBackend>) -> Option<String> {
     ACCESS.try_with(|access| access.refusal(tool)).ok()?
 }
 
 /// Why the session's mode or the policy hides `tool`, though it is there.
-pub(crate) fn hidden(tool: &dyn ToolBackend) -> Option<String> {
+pub(crate) fn hidden(tool: &Arc<dyn ToolBackend>) -> Option<String> {
     refusal(tool).or_else(|| tool.hidden_by_mode())
 }
 
 /// Whether `tool` can be called now: it says so itself, and the policy does not refuse it.
-pub(crate) fn offered(tool: &dyn ToolBackend) -> bool {
+pub(crate) fn offered(tool: &Arc<dyn ToolBackend>) -> bool {
     tool.available_to_model() && refusal(tool).is_none()
 }
 
@@ -83,7 +83,11 @@ pub(crate) fn offered(tool: &dyn ToolBackend) -> bool {
 /// ish named it and its kind is a read-only one. The name an application gave a tool says nothing,
 /// and a tool that hands work to a run the core does not control is not for its declaration.
 pub fn reads_only(tool: &dyn ToolBackend) -> bool {
+    reads_only_as(tool, tool.declared_read_only())
+}
+
+/// [`reads_only`] of a tool that is taken to be declared read-only as `declared` says.
+pub(crate) fn reads_only_as(tool: &dyn ToolBackend, declared: bool) -> bool {
     !tool.hands_off_work()
-        && (tool.declared_read_only()
-            || (tool.named_by_ish() && ToolKind::of_tool(tool.name()).is_read_only()))
+        && (declared || (tool.named_by_ish() && ToolKind::of_tool(tool.name()).is_read_only()))
 }

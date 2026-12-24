@@ -15,7 +15,7 @@ INTERNAL = PKG + ".internal"
 # The ish.h functions the runtime (describe/runtime.json) calls: the ABI version and the blocking call, the response free, the
 # spawn entry point of every completion call, the completion of a request, the cancellation tokens.
 CORE = ("ish_ffi_abi_version", "ish_ffi_abi_check", "ish_ffi_call", "ish_ffi_free", "ish_ffi_spawn_completion", "ish_ffi_callback_complete",
-        "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_on_loop", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
+        "ish_ffi_callback_fail", "ish_ffi_callback_reject_async", "ish_ffi_callback_answers_later", "ish_ffi_callback_on_loop", "ish_ffi_callback_chunk", "ish_ffi_cancellation_token_create",
         "ish_ffi_cancellation_token_cancel_id", "ish_ffi_cancellation_token_release", "ish_ffi_union_variant",
         "ish_ffi_cancellation_token_is_cancelled_id", "ish_ffi_cancellation_token_live_count",
         "ish_ffi_envelope_normalize", "ish_ffi_error_details", "ish_ffi_host_error", "ish_ffi_host_quiesce")
@@ -105,6 +105,7 @@ public final class Native {
   private final MethodHandle complete;
   private final MethodHandle fail;
   private final MethodHandle rejectAsync;
+  private final MethodHandle answersLater;
   private final MethodHandle onLoop;
   private final MethodHandle chunk;
   private final MethodHandle tokenCreate;
@@ -155,6 +156,7 @@ public final class Native {
     complete = {bind('ish_ffi_callback_complete')};
     fail = {bind('ish_ffi_callback_fail')};
     rejectAsync = {bind('ish_ffi_callback_reject_async')};
+    answersLater = {bind('ish_ffi_callback_answers_later')};
     onLoop = {bind('ish_ffi_callback_on_loop')};
     chunk = {bind('ish_ffi_callback_chunk')};
     tokenCreate = {bind('ish_ffi_cancellation_token_create')};
@@ -336,6 +338,10 @@ public final class Native {
 
   public int callbackRejectAsync(long id) {
     return (int) invoke(rejectAsync, id);
+  }
+
+  public int callbackAnswersLater(long id) {
+    return (int) invoke(answersLater, id);
   }
 
   public int callbackOnLoop(long id, long eventLoop) {

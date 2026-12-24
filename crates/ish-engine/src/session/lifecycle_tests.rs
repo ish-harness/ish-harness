@@ -11,11 +11,13 @@ use ish_data_plane::events::{JobInfo, UiErrorCode};
 use tokio::sync::broadcast;
 
 /// A job host whose `end_all` (the session close's job step) tells the test it was reached, then
-/// waits until the test releases it, and reports one ended job.
+/// waits until the test releases it, and reports one ended job. A call that the close cancelled left it:
+/// the session learns of its start from [`JobHost::now`].
 struct GateJobs {
     notices: broadcast::Sender<JobNotice>,
     entered: Mutex<Option<oneshot::Sender<()>>>,
     release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    left_in: Mutex<Option<String>>,
 }
 
 pub(crate) struct Gate {
@@ -30,6 +32,7 @@ fn gate_jobs() -> (Arc<GateJobs>, Gate) {
         notices: broadcast::channel(16).0,
         entered: Mutex::new(Some(entered_tx)),
         release: Mutex::new(Some(release_rx)),
+        left_in: Mutex::default(),
     });
     (jobs, Gate { entered, release })
 }
@@ -38,13 +41,17 @@ impl JobHost for GateJobs {
     fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
         self.notices.subscribe()
     }
-    fn list(&self, _session_id: &str) -> Vec<JobInfo> {
-        Vec::new()
+    fn list(&self, session_id: &str) -> Vec<JobInfo> {
+        let left = self.left_in.lock().as_deref() == Some(session_id);
+        let job = json!({"job_id": "j1", "pid": 1, "command": "serve", "started_at": 1,
+            "state": "running"});
+        let job = left.then(|| serde_json::from_value(job).unwrap());
+        job.into_iter().collect()
     }
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(jobs::job_not_found(job_id))
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str) -> JobsEnded {
         let entered = self.entered.lock().take();
         let release = self.release.lock().take();
         let (Some(entered), Some(release)) = (entered, release) else {
@@ -52,6 +59,7 @@ impl JobHost for GateJobs {
         };
         let _ = entered.send(());
         let _ = release.recv();
+        *self.left_in.lock() = Some(session_id.to_string());
         JobsEnded {
             ended: vec![JobEnd {
                 job_id: "j1".into(),
@@ -145,8 +153,12 @@ async fn a_reader_live_during_a_close_receives_every_event_of_the_close_then_end
     closing.await.unwrap();
     let kinds: Vec<&str> = seen.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(
-        kinds[kinds.len() - 2..],
-        ["background_job_ended", "session_closed"],
+        kinds[kinds.len() - 3..],
+        [
+            "background_job_started",
+            "background_job_ended",
+            "session_closed"
+        ],
         "{kinds:?}"
     );
 }

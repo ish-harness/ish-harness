@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -199,7 +200,9 @@ pub struct SessionState {
     pub closed_reason: Option<String>,
     /// The archives of the conversation's compactions, by the key the summary names
     /// (`read_context_archive` reads them in every later turn).
-    #[serde(default)]
+    /// Each under the hash of its text. They have rows of their own (`ui_archives`), written once;
+    /// the state names those that count.
+    #[serde(default, rename = "archive_keys", with = "archive_keys")]
     pub context_archives: BTreeMap<String, Arc<str>>,
     /// The agent whose host made the session (the name in `SessionFactory::agent_info`): a host
     /// lists only its own agent's sessions to an ACP client.
@@ -331,6 +334,26 @@ impl SessionState {
         let mut history = std::mem::take(&mut self.history);
         history.extend(later.into_iter().skip(usize::from(twice)));
         self.rewrite_history(history);
+    }
+}
+
+/// Archives in the state's row: their keys. [`read_archives`] gives them their texts.
+mod archive_keys {
+    use super::{Arc, BTreeMap};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        archives: &BTreeMap<String, Arc<str>>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(archives.keys())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<String, Arc<str>>, D::Error> {
+        let keys = Vec::<String>::deserialize(deserializer)?;
+        Ok(keys.into_iter().map(|key| (key, "".into())).collect())
     }
 }
 
@@ -500,8 +523,9 @@ pub fn default_store_path_in(env: &dyn Fn(&str) -> Option<std::ffi::OsString>) -
 const VERSION: i64 = 1;
 
 /// The tables that hold rows of one session, besides its log, record and owner.
-const SESSION_TABLES: [&str; 6] = [
+const SESSION_TABLES: [&str; 7] = [
     "ui_history",
+    "ui_archives",
     "ui_queue",
     "ui_checkpoints",
     "ui_file_changes",
@@ -550,6 +574,12 @@ CREATE TABLE IF NOT EXISTS ui_queue(
     parts_json TEXT NOT NULL,
     PRIMARY KEY(session_id, message_id)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ui_archives(
+    session_id TEXT NOT NULL,
+    archive_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY(session_id, archive_key)
+);
 CREATE TABLE IF NOT EXISTS ui_checkpoints(
     session_id TEXT NOT NULL,
     checkpoint_id TEXT NOT NULL,
@@ -652,8 +682,68 @@ pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
 const BUSY_STEP: Duration = Duration::from_secs(1);
 /// All the tries of one such write together.
 pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
-/// The single try of a write once its session is closing (its last writes get [`BUSY_WAIT`]).
-pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
+/// All the writes of a closing session together, before its last ones.
+const BUSY_CLOSING: Duration = Duration::from_secs(2);
+/// Its last writes together: its state, its `session_closed` and the release of its row.
+const BUSY_LAST: Duration = BUSY_WAIT;
+
+/// How long the writes of a session wait for a store that is locked, or used by its other sessions, once the
+/// session closes: one limit for all of them, so that a close ends in time for a server, however many writes
+/// it has and however many sessions close with it. A write that finds nothing left of it is tried once.
+pub(crate) struct CloseWaits {
+    closing: CancellationToken,
+    /// The close has come to its last writes.
+    last: AtomicBool,
+    /// When the close began: what a write that runs then has waited before does not count.
+    since: OnceLock<Instant>,
+    /// What the writes before the last ones have waited, and the last ones.
+    spent: Mutex<[Duration; 2]>,
+    /// [`BUSY_CLOSING`] and [`BUSY_LAST`].
+    limits: Mutex<[Duration; 2]>,
+}
+
+impl CloseWaits {
+    pub(crate) fn new(closing: CancellationToken) -> Self {
+        Self {
+            closing,
+            last: AtomicBool::new(false),
+            since: OnceLock::new(),
+            spent: Mutex::default(),
+            limits: Mutex::new([BUSY_CLOSING, BUSY_LAST]),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_limits(&self, limits: [Duration; 2]) {
+        *self.limits.lock() = limits;
+    }
+
+    pub(crate) fn close_begins(&self) {
+        self.since.get_or_init(Instant::now);
+    }
+
+    pub(crate) fn last_writes(&self) {
+        self.last.store(true, Ordering::SeqCst);
+    }
+
+    /// Run `write`, which asks what it may wait (`None`: the session does not close).
+    pub(crate) fn limited<T>(&self, write: impl FnOnce(&dyn Fn() -> Option<Duration>) -> T) -> T {
+        let begun = Instant::now();
+        let last = self.last.load(Ordering::SeqCst);
+        let limit = self.limits.lock()[usize::from(last)];
+        let written = write(&|| {
+            self.closing.is_cancelled().then(|| {
+                let since = *self.since.get_or_init(Instant::now);
+                let spent = self.spent.lock()[usize::from(last)];
+                limit.saturating_sub(spent + begun.max(since).elapsed())
+            })
+        });
+        if let Some(since) = self.since.get() {
+            self.spent.lock()[usize::from(last)] += begun.max(*since).elapsed();
+        }
+        written
+    }
+}
 
 pub(super) fn is_busy(error: &rusqlite::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
@@ -771,6 +861,44 @@ fn read_history(conn: &Connection, id: &str) -> Result<Option<StoredHistory>, St
         history.push(serde_json::from_str(&text?)?);
     }
     Ok(Some((epoch, history)))
+}
+
+/// Store the archives of `state` that have no row yet. A row is never changed: its key is the hash
+/// of its text.
+fn write_archives(conn: &Connection, id: &str, state: &SessionState) -> rusqlite::Result<()> {
+    if state.context_archives.is_empty() {
+        return Ok(());
+    }
+    let stored: BTreeSet<String> = conn
+        .prepare_cached("SELECT archive_key FROM ui_archives WHERE session_id=?1")?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO ui_archives(session_id, archive_key, text) VALUES (?1,?2,?3)",
+    )?;
+    for (key, text) in &state.context_archives {
+        if !stored.contains(key) {
+            insert.execute(params![id, key, text])?;
+        }
+    }
+    Ok(())
+}
+
+/// Give the archives that a stored state names their texts.
+fn read_archives(
+    conn: &Connection,
+    id: &str,
+    archives: &mut BTreeMap<String, Arc<str>>,
+) -> Result<(), StoreError> {
+    let mut select =
+        conn.prepare("SELECT text FROM ui_archives WHERE session_id=?1 AND archive_key=?2")?;
+    for (key, text) in archives {
+        let stored = select.query_row([id, key], |row| row.get(0)).optional()?;
+        *text = stored.ok_or_else(|| {
+            std::io::Error::other(format!("the archive {key} of {id} is missing"))
+        })?;
+    }
+    Ok(())
 }
 
 /// The warning of a delete that cannot find all jobs of the session.
@@ -949,9 +1077,19 @@ impl SessionStore {
     pub(crate) fn write<T>(
         &self,
         flushed: bool,
+        work: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.write_unless(flushed, &|| None, work)
+    }
+
+    /// [`Self::write`] of a session that may be closing: `hurry` says so.
+    pub(crate) fn write_unless<T>(
+        &self,
+        flushed: bool,
+        hurry: &dyn Fn() -> Option<Duration>,
         mut work: impl FnMut(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        self.retry_busy(&|| None, |conn| {
+        self.retry_busy(hurry, |conn| {
             if flushed {
                 conn.pragma_update(None, "synchronous", "FULL")?;
             }
@@ -1004,6 +1142,7 @@ impl SessionStore {
             params![id, now, state.title, state.closed_reason, serde_json::to_string(state)?],
         )?;
         write_history(tx, id, state)?;
+        write_archives(tx, id, state)?;
         super::queue::write_rows(tx, id, &state.queue)?;
         Ok(())
     }
@@ -1096,6 +1235,7 @@ impl SessionStore {
                     return Ok(false);
                 }
                 write_history(&tx, id, state)?;
+                write_archives(&tx, id, state)?;
                 super::queue::write_rows(&tx, id, &state.queue)?;
                 let first = events.first().map_or(0, |event| event.sequence);
                 crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
@@ -1165,6 +1305,7 @@ impl SessionStore {
                     state.cost.complete = false;
                 }
                 super::queue::read_rows(conn, id, &mut state.queue)?;
+                read_archives(conn, id, &mut state.context_archives)?;
                 if let Some((epoch, history)) = read_history(conn, id)? {
                     state.history_epoch = epoch;
                     let later = std::mem::replace(&mut state.history, history);
@@ -1315,8 +1456,11 @@ impl SessionStore {
             conn.busy_timeout(BUSY_WAIT)?;
             drop(conn);
             match outcome {
-                Err(error) if only.is_none() && started.elapsed() < limit && is_busy(&error) => {
+                Err(error) if is_busy(&error) => {
                     self.found_locked();
+                    if only.is_some() || started.elapsed() >= limit {
+                        return Err(error);
+                    }
                 }
                 other => return other,
             }
@@ -1806,7 +1950,17 @@ impl SessionStore {
 
     /// Give session `id` back, if `owner` holds it.
     pub fn release(&self, id: &str, owner: &SessionOwner) -> Result<(), StoreError> {
-        self.write(false, |conn| {
+        self.release_unless(id, owner, &|| None)
+    }
+
+    /// [`Self::release`] that waits as `hurry` says.
+    pub(crate) fn release_unless(
+        &self,
+        id: &str,
+        owner: &SessionOwner,
+        hurry: &dyn Fn() -> Option<Duration>,
+    ) -> Result<(), StoreError> {
+        self.write_unless(false, hurry, |conn| {
             conn.execute(
                 "DELETE FROM ui_session_owners WHERE session_id=?1 AND host=?2 AND pid=?3",
                 params![id, owner.host, owner.pid],
@@ -1819,6 +1973,17 @@ impl SessionStore {
     #[cfg(test)]
     pub(crate) fn all_events(&self, id: &str) -> Result<Vec<CoreEvent>, StoreError> {
         self.events_after(id, 0, usize::MAX)
+    }
+
+    /// The rows of the archives of session `id`.
+    #[cfg(test)]
+    pub(crate) fn archives(&self, id: &str) -> BTreeMap<String, Arc<str>> {
+        let conn = self.connection();
+        let mut select = conn
+            .prepare("SELECT archive_key, text FROM ui_archives WHERE session_id=?1")
+            .unwrap();
+        let rows = select.query_map([id], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().collect::<Result<_, _>>().unwrap()
     }
 
     /// Run SQL on the store's connection (a trigger that makes a write fail).

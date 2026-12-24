@@ -202,7 +202,7 @@ public final class Leftovers {
       return at(call("persistence.snapshot.get_resume_claim", request), "data", "claim");
     };
     JsonNode before = claim.apply("snap_claim");
-    ObjectNode begin = obj().put("snapshot_id", "snap_claim");
+    ObjectNode begin = obj().put("snapshot_id", "snap_claim").put("approved", true);
     begin.set("persistence_handle", store);
     JsonNode session = at(call("approval.resume.session.begin", begin), "data", "handle");
     ObjectNode closeSession = obj();
@@ -610,8 +610,8 @@ public final class Leftovers {
   }
 
   /** `host_handler_forms`: every kind of host function, plain and asynchronous, in run and in runAsync: one run of an
-   * agent that calls it per cell. "done" only when the run answered and that function ran. onLifecycle, policyHandler
-   * and persistenceHooks have no asynchronous form. */
+   * agent that calls it per cell. "done" only when the run answered and that function ran. The asynchronous form of
+   * onLifecycle, policyHandler and persistenceHooks is a function that returns a CompletableFuture. */
   public static JsonNode hostHandlerForms() {
     String[] kinds = {"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"};
     boolean[][] cells = {{false, true}, {false, false}, {true, false}, {true, true}};
@@ -622,9 +622,8 @@ public final class Leftovers {
       for (boolean[] cell : cells) {
         boolean asynchronous = cell[0];
         boolean blocking = cell[1];
-        boolean absent = asynchronous && List.of("lifecycle", "policy", "persistence").contains(kind);
         forms.put((asynchronous ? "async" : "sync") + "_in_" + (blocking ? "blocking" : "async"),
-            absent ? "no_such_form" : handlerForm(kind, asynchronous, blocking));
+            handlerForm(kind, asynchronous, blocking));
       }
     }
     return out;
@@ -633,12 +632,15 @@ public final class Leftovers {
   private static String handlerForm(String kind, boolean asynchronous, boolean blocking) {
     AtomicInteger ran = new AtomicInteger();
     AtomicInteger calls = new AtomicInteger();
-    BiFunction<ObjectNode, Cancellation, Object> plain = (arguments, cancellation) -> {
+    Function<Object, Object> answer = value -> {
       ran.incrementAndGet();
-      return "v";
+      return value;
     };
-    BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> later = (arguments, cancellation) ->
-        CompletableFuture.supplyAsync(() -> plain.apply(arguments, cancellation), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS));
+    Function<Object, CompletableFuture<Object>> answerLater = value ->
+        CompletableFuture.supplyAsync(() -> answer.apply(value), CompletableFuture.delayedExecutor(1, TimeUnit.MILLISECONDS));
+    Function<Object, Object> either = value -> asynchronous ? answerLater.apply(value) : answer.apply(value);
+    BiFunction<ObjectNode, Cancellation, Object> plain = (arguments, cancellation) -> answer.apply("v");
+    BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> later = (arguments, cancellation) -> answerLater.apply("v");
     String name = switch (kind) {
       case "tool", "policy" -> "echo";
       case "workflow" -> "flow";
@@ -671,19 +673,10 @@ public final class Leftovers {
       case "subagent" -> agent.withSubagents(List.of(asynchronous
           ? new AsyncSubagent("helper", "Help", later)
           : new Subagent("helper", "Help", plain)));
-      case "lifecycle" -> agent.withOnLifecycle(request -> {
-        ran.incrementAndGet();
-        return null;
-      });
+      case "lifecycle" -> agent.withOnLifecycle(request -> either.apply(null));
       case "policy" -> agent.withTools(List.of(new Tool("echo", "Echo", "value: string", (arguments, cancellation) -> "v")))
-          .withSanitizeLiteralArguments(true).withPolicyHandler(request -> {
-            ran.incrementAndGet();
-            return true;
-          });
-      case "persistence" -> agent.withPersistenceHooks(Map.of("start_trace", (arguments, cancellation) -> {
-        ran.incrementAndGet();
-        return null;
-      }));
+          .withSanitizeLiteralArguments(true).withPolicyHandler(request -> either.apply(true));
+      case "persistence" -> agent.withPersistenceHooks(Map.of("start_trace", (arguments, cancellation) -> either.apply(null)));
       default -> agent;
     };
     try {

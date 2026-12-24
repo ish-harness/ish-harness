@@ -354,7 +354,7 @@ impl Session {
     }
 
     /// What hides secrets in the session's events, once it also knows those the session's agent was given.
-    fn known_masker(&self) -> Result<Arc<Redactor>, UiError> {
+    pub(super) fn known_masker(&self) -> Result<Arc<Redactor>, UiError> {
         if let Some(masker) = self.output_masker.lock().clone() {
             return Ok(masker);
         }

@@ -1,7 +1,8 @@
 //! What the modes refuse, in the session's own run and in every run nested in it.
 
 use super::pause::{
-    Answer, Ask, PauseObserver, PauseRequest, Pauses, PlanDecision, Settled, MAX_PLAN_BYTES,
+    Answer, Ask, PauseError, PauseObserver, PauseRequest, Pauses, PlanDecision, Settled,
+    MAX_PLAN_BYTES,
 };
 use super::plan::{self, Limits, PlanHost, PresentPlanTool};
 use super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
@@ -94,8 +95,8 @@ fn only_a_declaration_or_an_ish_tool_of_a_read_only_kind_counts_as_read_only() {
 struct Fixed(Mutex<Limits>);
 
 impl ToolAccess for Fixed {
-    fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
-        self.0.lock().refusal(tool)
+    fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String> {
+        self.0.lock().refusal(tool.as_ref())
     }
 }
 
@@ -193,6 +194,69 @@ async fn a_switch_to_readonly_binds_a_subagent_that_is_already_running() {
     assert!(seen[1].history.contains("worker done"), "{:?}", seen[1]);
 }
 
+/// A tool that is declared read-only until its first call, and counts its calls.
+#[derive(Default)]
+struct ReadsOnce(std::sync::atomic::AtomicUsize);
+
+#[async_trait]
+impl ToolBackend for ReadsOnce {
+    fn name(&self) -> &str {
+        "lookup"
+    }
+    fn description(&self) -> &str {
+        "looks"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok("found".into())
+    }
+    fn declared_read_only(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == 0
+    }
+}
+
+/// The tools of a subagent, too, are what they were declared to be until the turn ends: here the session
+/// becomes read-only while the subagent works.
+#[tokio::test]
+async fn a_changed_declaration_of_a_subagents_tool_holds_from_the_next_turn() {
+    let tool = Arc::new(ReadsOnce::default());
+    let session_cell = Arc::new(OnceLock::new());
+    let calls = |id: &str, name: &str| response(None, vec![call(id, name, json!({}))]);
+    let done = || response(Some("worker done"), vec![]);
+    let script = vec![
+        calls("l1", "lookup"),
+        calls("s1", "switch"),
+        calls("l2", "lookup"),
+        done(),
+        calls("s2", "switch"),
+        calls("l3", "lookup"),
+        done(),
+    ];
+    let switch = Arc::new(Switch(session_cell.clone()));
+    let dispatch = worker(script, vec![tool.clone(), switch]);
+    let model = ScriptModel::new(vec![
+        response(None, vec![task("t1")]),
+        response(Some("one"), vec![]),
+        response(None, vec![task("t2")]),
+        response(Some("two"), vec![]),
+    ]);
+    let (host, _) = host_with(TestFactory::new(model.clone(), vec![dispatch]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let _ = session_cell.set(session.clone());
+    for turn in ["first", "second"] {
+        session.set_mode("auto").unwrap();
+        let running = session.prompt(text("go")).await.unwrap();
+        running.finish().await.unwrap();
+        // both calls of the first turn ran, and that of the second did not
+        assert_eq!(tool.0.load(Ordering::SeqCst), 2, "{turn} turn");
+    }
+    let seen = model.seen.lock();
+    assert_eq!(seen[3].history.matches("worker done").count(), 2);
+}
+
 /// Work beside a turn, as a background subagent, may only read once its session was closed or deleted,
 /// also while somebody still holds the session.
 #[tokio::test]
@@ -203,16 +267,16 @@ async fn work_beside_a_turn_only_reads_once_its_session_is_closed() {
         let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
         let session = host.start_session(SessionOptions::default()).await.unwrap();
         let beside = plan::access(&session).detached().unwrap();
-        assert_eq!(beside.refusal(write.as_ref()), None);
+        assert_eq!(beside.refusal(&write), None);
         assert!(beside.admit(&write, &json!({})).await.is_ok());
         if delete {
             host.delete_session(session.id()).await.unwrap();
         } else {
             session.close().await;
         }
-        assert!(beside.refusal(write.as_ref()).is_some());
+        assert!(beside.refusal(&write).is_some());
         assert!(beside.admit(&write, &json!({})).await.is_err());
-        assert_eq!(beside.refusal(look.as_ref()), None);
+        assert_eq!(beside.refusal(&look), None);
         assert!(beside.admit(&look, &json!({})).await.is_ok());
     }
 }
@@ -322,17 +386,17 @@ impl PauseObserver for User {
         self.0.opened.notify_one();
         true
     }
-    fn settled(&self, _request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, _request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
         if let Settled::Answered(Answer::Plan(PlanDecision::Approved { .. })) = how {
             if self.0.fails_to_start.load(Ordering::SeqCst) {
-                return false;
+                return Err(PauseError::Unstored);
             }
             *self.0.limits.lock() = Limits::None;
         }
         let mut plan = self.0.last_plan().unwrap();
         plan::decided(&mut plan, how);
         self.0.keep(plan);
-        true
+        Ok(())
     }
     fn mask(&self, text: &str) -> String {
         text.replace("swordfish", "[hidden]")
@@ -352,8 +416,8 @@ impl PlanHost for Desk {
 }
 
 impl ToolAccess for Desk {
-    fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
-        self.limits.lock().refusal(tool)
+    fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String> {
+        self.limits.lock().refusal(tool.as_ref())
     }
 }
 
@@ -522,7 +586,8 @@ async fn a_plan_nobody_decides_on_in_time_is_undecided() {
     let planned = tokio::time::timeout(Duration::from_secs(20), planned).await;
     assert_eq!(planned.expect("the limit holds"), 0);
     assert_eq!(desk.undecided(), Some(PlanReason::TimedOut));
-    assert!(model.seen.lock()[1].history.contains("No answer within "));
+    // The turn is over: nobody is there for another plan.
+    assert_eq!(model.seen.lock().len(), 1);
 }
 
 #[tokio::test]

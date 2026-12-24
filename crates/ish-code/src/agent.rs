@@ -295,7 +295,11 @@ pub fn create_coding_agent(
     };
     let sandbox_notice = match &options.container {
         Some(container) => Some(container.notice.clone()),
-        None => ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING),
+        None => {
+            let folders = std::slice::from_ref(&workspace);
+            let limits = ish_caps::confine::limits_in(folders, &base_sandbox.own_folders);
+            ish_caps::confine::notice(options.sandbox, SANDBOX_SETTING, &limits)
+        }
     };
     if let Some(confinement) = confinement {
         base_sandbox = base_sandbox.with_confinement(confinement);

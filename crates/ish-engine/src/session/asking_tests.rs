@@ -350,7 +350,9 @@ async fn an_approval_after_the_mode_was_changed_is_refused() {
     let asked = event(&world, &session, "plan_presented", 0).await;
     session.state.lock().mode = "readonly".into();
     let late = decides(PlanDecision::Approved, Some(Mode::Auto), None);
-    session.answer_plan(&id(&asked), late).unwrap_err();
+    let refused = session.answer_plan(&id(&asked), late).unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::Conflict);
+    assert!(refused.message.contains("mode was changed"), "{refused:?}");
     world.quiet(&session, 1).await;
     drop(turn);
     assert_eq!(session.mode(), Mode::Readonly);

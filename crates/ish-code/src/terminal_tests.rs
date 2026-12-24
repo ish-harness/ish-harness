@@ -67,10 +67,10 @@ impl Folder {
     }
 
     /// The workspace's own settings, which allow a call.
-    fn add_settings(&self, tool: &str) {
+    fn add_settings(&self, edits: &str) {
         let file = self.workspace().join(".ish/settings.json");
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        let rules = json!({"rules": [{"kind": "tool", "tool": tool, "effect": "allow"}]});
+        let rules = json!({"rules": [{"kind": "edit", "path": edits, "effect": "allow"}]});
         std::fs::write(file, rules.to_string()).unwrap();
     }
 
@@ -704,7 +704,7 @@ async fn a_failed_or_cancelled_compaction_leaves_the_conversation_as_it_was() {
 async fn a_person_is_asked_once_whether_the_folders_settings_are_trusted() {
     let mut folder = Folder::new("trust");
     folder.1 = true;
-    folder.add_settings("write");
+    folder.add_settings("src");
     let model = Model::new(vec![]);
     let seen = folder.typed(&[], model.clone(), "\nhello\nagain\n").await;
     assert!(
@@ -719,7 +719,7 @@ async fn a_person_is_asked_once_whether_the_folders_settings_are_trusted() {
     let seen = folder.typed(&[], Model::new(vec![]), "hello\n").await;
     assert!(!seen.notes.contains("Trust it?"), "{}", seen.notes);
 
-    folder.add_settings("edit");
+    folder.add_settings("docs");
     let seen = folder.typed(&[], Model::new(vec![]), "y\n/status\n").await;
     assert!(seen.answers.contains(": trusted\n"), "{}", seen.answers);
     assert_eq!(folder.trust(), TrustState::Trusted);
@@ -728,7 +728,7 @@ async fn a_person_is_asked_once_whether_the_folders_settings_are_trusted() {
 #[tokio::test]
 async fn without_a_person_or_an_answer_nothing_is_trusted() {
     let mut folder = Folder::new("no-trust");
-    folder.add_settings("write");
+    folder.add_settings("src");
     let model = Model::new(vec![]);
     let seen = folder.typed(&[], model.clone(), "yes\n").await;
     assert!(seen.notes.contains("is not trusted"), "{}", seen.notes);

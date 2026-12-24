@@ -11,7 +11,7 @@ use super::restore::{chains, give_up, Chain, GivenUp};
 use super::scan::{look, scan, Entry, Keep, Scan, Seen, View, TOO_SLOW};
 use super::spot::Spot;
 use super::{git, paths, ContentId, Limits, Source, State};
-use crate::session::store::SessionStore;
+use crate::session::store::{CloseWaits, SessionStore};
 use ish_data_plane::events::{Attribution, RecordReason};
 use parking_lot::{Mutex, MutexGuard};
 use serde::Serialize;
@@ -313,6 +313,11 @@ impl ChangeTracker {
     /// the conversation is masked. Set it before the first call is recorded.
     pub fn mask_with(&self, masker: ish_data_plane::redact::Redactor) {
         self.inner.objects.mask_with(masker);
+    }
+
+    /// What its writes may wait once the session closes.
+    pub(crate) fn waits_as(&self, waits: Arc<CloseWaits>) {
+        self.inner.live.lock().journal.waits = Some(waits);
     }
 
     /// The session's files are in a sandbox: without a folder of this machine in it, that is why none is recorded.

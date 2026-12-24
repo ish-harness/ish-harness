@@ -27,6 +27,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -414,6 +415,11 @@ public final class Wire {
 
   public static JsonNode asJson(JsonNode node) {
     return node;
+  }
+
+  /** The asynchronous work a function answered with (a stage), null for a value of its own. */
+  public static CompletionStage<?> later(Object value) {
+    return value instanceof CompletionStage<?> stage ? stage : null;
   }
 
   /** A plain value (null, text, number, boolean, list, map, or a JSON tree) as JSON. */

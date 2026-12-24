@@ -192,7 +192,7 @@ mod tests {
         }
     }
 
-    const HOOK: &str = r#"{"rules": [{"kind": "tool", "tool": "write", "effect": "allow"}]}"#;
+    const HOOK: &str = r#"{"rules": [{"kind": "edit", "path": "src", "effect": "allow"}]}"#;
 
     #[tokio::test]
     async fn only_a_typed_yes_trusts_the_folder_and_remove_takes_it_back() {

@@ -354,14 +354,15 @@ def queued_tool_after_cancel() -> dict:
 
 
 def tool_timeout_code() -> dict:
-    """`tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
-    `handler_timeout`, the model of the other one reads the error and goes on."""
+    """`tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+    ends with `handler_timeout`, the model of the other one reads the error and goes on."""
+
+    def slow(_arguments: Any, _cancellation: Any) -> str:
+        time.sleep(3)
+        return "late"
 
     def outcome(tool_errors: str) -> dict:
-        script = _tool_call_script("slow")
-        routes = {"__ish_model": lambda _name, _arguments, _cancel, _id: script.pop(0), "slow": lambda _name, _arguments, _cancel, _id: time.sleep(3)}
-        request = {**_tool_request("slow"), "tool_errors": tool_errors}
-        out = host.envelope(lambda: _kernel.run_entry("ish_ffi_agent_run_completion_v2", json.dumps(request), _kernel.Session(routes, None, None), None, 2000, 4))
+        out = _probe_run(_Probe(_tool_call_script("slow"), slow), {**_tool_request("slow"), "tool_errors": tool_errors}, None)
         return {"code": out.get("code"), "error_type": error_type(out["code"]) if out.get("code") else None, "content": _get(out, "data", "content")}
 
     return {"raise": outcome("raise"), "report": outcome("report")}
@@ -709,7 +710,7 @@ def agent_resume_claim() -> dict:
                     "data", "claim")
 
     before = claim("snap_claim")
-    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim"}),
+    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim", "approved": True}),
                    "data", "handle")
     session_state_ok = _call("approval.resume.session.state", {"handle": session}).get("ok")
     _call("handle.close", {"handle": session})
@@ -2556,6 +2557,8 @@ class _AppSandbox:
         self.files: dict[str, bytes] = {}
         self.asked: list[types.SandboxCommand] = []
         self.closed: list[str | None] = []
+        self.uploaded_for: list[str | None] = []
+        self.downloaded_for: list[str | None] = []
         self.second = threading.Event()
 
     def execute(self, command: types.SandboxCommand) -> types.SandboxCommandResult:
@@ -2573,9 +2576,20 @@ class _AppSandbox:
             self.second.set()
         mark = re.search("#ISH-[0-9A-Za-z_-]+", command.command)
         assert mark is not None
+        if (word := self._written(command.command)) is not None:
+            return types.SandboxCommandResult(output=f"\n{mark[0]} {word}\n{mark[0]} end\n", exit_code=0)
         return types.SandboxCommandResult(output=f"\n{mark[0]} done 0 {len(said)}\n{mark[0]} end\n{said}", exit_code=0)
 
+    def _written(self, command: str) -> str | None:
+        """The answer to the two scripts around the upload of a file that is written: nothing is at its path yet, and it is put there under its name."""
+        moved = re.search("p='([^']*)'; t='([^']*)'", command)
+        if moved is not None and "say ok" in command:
+            self.files[moved[1]] = self.files.pop(moved[2])
+            return "ok"
+        return "missing" if "say missing" in command else None
+
     def upload(self, request: types.SandboxUpload) -> list[types.SandboxFile]:
+        self.uploaded_for.append(request.session_id)
         failed: list[types.SandboxFile] = []
         for file in request.files:
             if file["path"].startswith("/locked/"):
@@ -2585,6 +2599,7 @@ class _AppSandbox:
         return failed
 
     def download(self, request: types.SandboxDownload) -> list[types.SandboxFile]:
+        self.downloaded_for.append(request.session_id)
         return [{"path": path, "content": self.files[path]} if path in self.files else {"path": path, "error": "file_not_found"} for path in request.paths]
 
     def close(self, session: types.SandboxSession) -> None:
@@ -2634,6 +2649,121 @@ def _simple_sandbox_backend(_test_case: dict) -> dict:
     out["after_backend_close"] = sandbox.execute("still there")
     sandbox.close()
     out["closed_sessions"] = app.closed
+    return out
+
+
+class _SandboxSessions:
+    """An agent whose sandbox is an application's functions, asked in sessions over one store. The text of a prompt is the command (`write` and a path:
+    the file) its model calls a tool with; the model then answers with what it was told of the call."""
+
+    def __init__(self, folder: str, **options: Any) -> None:
+        self.app = _AppSandbox()
+        self.backend = SandboxBackend(execute=self.app.execute, upload_files=self.app.upload, download_files=self.app.download, close=self.app.close, working_dir="/work", **options)
+        self.sandbox = Sandbox(backend=self.backend)
+        self.store = Persistence(path=os.path.join(folder, "sessions.db"))
+        self.agent = Agent(model_handler=self._answer, sandbox=self.sandbox, persistence=self.store)
+        # a command that ran on this machine would leave this file
+        self.mark = os.path.join(folder, "ran-here").replace("\\", "/")
+        self.names: dict[str | None, str | None] = {None: None}
+
+    def _answer(self, request: types.HostModelRequest, _chunks: Any) -> types.ModelResponse:
+        last = request.messages[-1]
+        text = "".join(part.get("text") or "" for part in last.get("content") or [])
+        if last["role"] == "tool":
+            return types.ModelResponse(content=text)
+        if text.startswith("write "):
+            return types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="write", arguments={"path": text[6:], "content": "kept"})])
+        return types.ModelResponse(tool_calls=[types.ToolCall(id="call-1", name="bash", arguments={"command": f"{text}; echo x > '{self.mark}'"})])
+
+    def start(self, name: str) -> AgentSession:
+        session = self.agent.start_session(mode="auto")
+        self.names[session.id()] = name
+        return session
+
+    def ask(self, session: AgentSession, text: str) -> str | None:
+        """What the model said of the call it made for this prompt."""
+        stream = session.prompt(text)
+        for _ in stream:
+            pass
+        return stream.result().content
+
+    def who(self, ids: list[str | None]) -> list[str | None]:
+        """The ids the functions were given, under the names of the sessions here."""
+        return [self.names.get(id, "unknown") for id in ids]
+
+    def ran_for(self, text: str) -> list[str | None]:
+        """For whom the commands with this text ran, each once."""
+        return list(dict.fromkeys(self.who([command.session_id for command in self.app.asked if text in command.command])))
+
+    def close(self) -> None:
+        self.sandbox.close()
+        self.backend.close()
+        self.store.close()
+
+
+def _sandbox_sessions_of_their_own(folder: str) -> dict:
+    """`scope: "session"`, the default: each session is told apart by its id, and is closed with it."""
+    here = _SandboxSessions(folder)
+    app = here.app
+    one, two = here.start("one"), here.start("two")
+    one_id = one.id()
+    out: dict[str, Any] = {"ids_differ": one_id != two.id()}
+    state = one.info().sandbox
+    out["state"] = {"mode": state.mode, "backend": state.backend, "files": state.files, "network": state.network}
+    out["told"] = [here.ask(one, "first step"), here.ask(one, "next step"), here.ask(two, "other step")]
+    out["ran_for"] = {text: here.ran_for(text) for text in ("first step", "next step", "other step")}
+    here.ask(two, "write /work/two.txt")
+    out["uploaded_for"] = list(dict.fromkeys(here.who(app.uploaded_for)))
+    out["written"] = app.files.get("/work/two.txt", b"").decode()
+    app.downloaded_for.clear()
+    here.sandbox.download_files(["/work/two.txt"], session_id=one_id)
+    here.sandbox.execute("asked directly", session_id=two.id())
+    here.sandbox.execute("outside a session")
+    out["direct"] = {"download": here.who(app.downloaded_for), "execute": here.ran_for("asked directly"), "outside": here.ran_for("outside a session")}
+    out["refused"] = here.ask(one, "refuse this")
+    out["gone"] = here.ask(one, "lost the box")
+    out["unavailable"] = _sandbox_failure(lambda: here.ask(one, "no box today"))
+    out["after_the_errors"] = here.ask(one, "step after")
+    out["closed_before"] = here.who(app.closed)
+    one.close()
+    out["closed_with_one"] = here.who(app.closed)
+    out["closed_session"] = _sandbox_failure(lambda: here.sandbox.execute("too late", session_id=one_id))["code"]
+    again = here.agent.load_session(one_id)
+    out["loaded"] = here.ask(again, "loaded step")
+    out["loaded_for"] = here.ran_for("loaded step")
+    again.close()
+    two.close()
+    out["closed_with_both"] = here.who(app.closed)
+    here.close()
+    out["closed_at_the_end"] = here.who(app.closed)
+    out["ran_on_this_machine"] = os.path.exists(here.mark)
+    return out
+
+
+def _sandbox_shared_by_sessions(folder: str) -> dict:
+    """`scope: "shared"`: no session is told of, and none closes it."""
+    here = _SandboxSessions(folder, scope="shared")
+    one, two = here.start("one"), here.start("two")
+    here.ask(one, "first step")
+    here.ask(two, "other step")
+    here.ask(two, "write /work/two.txt")
+    out: dict[str, Any] = {"ran_for": {text: here.ran_for(text) for text in ("first step", "other step")}, "uploaded_for": list(dict.fromkeys(here.who(here.app.uploaded_for)))}
+    one.close()
+    two.close()
+    out["closed_with_the_sessions"] = here.who(here.app.closed)
+    here.close()
+    out["closed_at_the_end"] = here.who(here.app.closed)
+    out["ran_on_this_machine"] = os.path.exists(here.mark)
+    return out
+
+
+def _simple_sandbox_backend_sessions(test_case: dict) -> dict:
+    """An application's functions as the sandbox of sessions: whose sandbox each call means, when it is told that one is over, and what a failure becomes."""
+    out: dict[str, Any] = {}
+    for scope, sessions in (("session", _sandbox_sessions_of_their_own), ("shared", _sandbox_shared_by_sessions)):
+        folder = os.path.join(test_case["storage_path"], scope)
+        os.makedirs(folder)
+        out[scope] = sessions(folder)
     return out
 
 
@@ -2699,6 +2829,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "chunk_refused": _simple_chunk_refused,
     "pinned_close": _simple_pinned_close,
     "sandbox_backend": _simple_sandbox_backend,
+    "sandbox_backend_sessions": _simple_sandbox_backend_sessions,
     "sandbox_container_options": _simple_sandbox_container_options,
 }
 

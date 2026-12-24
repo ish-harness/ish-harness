@@ -589,11 +589,16 @@ type Work struct {
 	pending func() (any, error)
 }
 
-func (w Work) await() (any, error) {
-	if w.pending != nil {
-		return w.pending()
+// await is the outcome of the work of request `id`: an asynchronous function is started only when Rust says that its call waits for it (0). Any
+// other answer means that Rust ended the request, and ignores what is sent for it.
+func (w Work) await(id uint64) (any, error) {
+	if w.pending == nil {
+		return w.value, w.err
 	}
-	return w.value, w.err
+	if native.Loaded().CallbackAnswersLater(id) != 0 {
+		return nil, nil
+	}
+	return w.pending()
 }
 
 type Route func(name string, args []byte, id uint64, cancellation *Cancellation) Work
@@ -615,8 +620,6 @@ type Session struct {
 	failures   map[uint64]error
 	onClosed   func()
 	callToken  uint64
-	// CallbackTimeoutMs is the deadline Rust gives each request of the call (0: none).
-	CallbackTimeoutMs uint32
 }
 
 func NewSession(cancellation *Cancellation, routes map[string]Route, fallback Route, allowAsync bool, closed []string) *Session {
@@ -775,35 +778,18 @@ func (s *Session) serve(id uint64, name, args string, reqCancel *Cancellation) {
 
 // Awaitable is asynchronous work a handler answers with: a Future. Its result is the handler's.
 type Awaitable interface {
-	doneChan() <-chan struct{}
 	settled() (any, error)
 }
 
-// finish answers a request. A blocking call (no async allowed) refuses a handler registered as asynchronous before it is invoked (its work is
-// only started by await) and a handler's result that is an awaitable, both through ish_ffi_callback_reject_async; an async call waits for it.
+// finish answers a request, once what its handler answered with has ended. Rust is told of an awaitable and refuses it in a blocking call; its work
+// runs already, so it keeps its Cancellation until it ends, and Rust ignores its late answer.
 func (s *Session) finish(id uint64, outcome Work) {
-	if s.refuseAsync(id, outcome.pending != nil) {
-		return
-	}
-	value, err := outcome.await()
+	value, err := outcome.await(id)
 	for err == nil && IsAwaitable(value) {
-		later := value.(Awaitable)
-		if s.refuseAsync(id, true) {
-			<-later.doneChan() // its work runs already: it keeps its Cancellation, for the request's __ish_cancel notice
-			return
-		}
-		value, err = later.settled()
+		native.Loaded().CallbackAnswersLater(id)
+		value, err = value.(Awaitable).settled()
 	}
 	s.answer(id, value, err)
-}
-
-// refuseAsync refuses the request of a blocking call whose handler is (or answered) asynchronous; reports whether it did.
-func (s *Session) refuseAsync(id uint64, asynchronous bool) bool {
-	refused := asynchronous && !s.allowAsync
-	if refused {
-		native.Loaded().CallbackRejectAsync(id)
-	}
-	return refused
 }
 
 func IsAwaitable(value any) bool {
@@ -851,7 +837,7 @@ func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, m
 		s.release()
 		return err
 	}
-	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), s.CallbackTimeoutMs, mask)
+	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), 0, mask)
 	if status != 0 {
 		s.release()
 		return HostError("spawn_failed", map[string]any{"status": int64(status)}, nil)

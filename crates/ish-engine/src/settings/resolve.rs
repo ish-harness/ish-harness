@@ -19,15 +19,14 @@ use crate::session::trust::project::{
     ProjectState,
 };
 use crate::session::trust::{FolderStore, TrustStatus, HOLDS_ISHS_DATA};
-use crate::session::user_hooks::{
-    in_no_folder, Hook, HookStart, ADDED, NEW_SESSION, UNPROTECTED, UNREADABLE,
-};
+use crate::session::user_hooks::{Hook, HookStart, ADDED, NEW_SESSION, UNPROTECTED, UNREADABLE};
 use crate::settings::file::{
     load_user, ByMode, Loaded, Origin, Sandbox, ServerEntry, SettingsFile,
 };
 use crate::settings::{ContentHash, PROJECT_FILE};
 use ish_caps::command_rule::shown;
-use ish_caps::hook_command::{is_plain_name, resolve_program};
+use ish_caps::hook_command::is_plain_name;
+use ish_caps::own_program::{commands_write_in, own_program_on};
 use ish_caps::workspace::{Folder, FolderSet};
 use ish_data_plane::events::NameValue;
 use ish_data_plane::events::{
@@ -450,11 +449,14 @@ fn writable_start(
     }
 }
 
-/// The program the plain name `command` stands for on `path`, in no folder of the session.
+/// The program the plain name `command` stands for on `path`: the first in no folder that a session's commands write in.
 fn program_outside(command: &str, path: &str, folders: &FolderSet) -> Result<PathBuf, String> {
-    let of_the_session: Vec<PathBuf> = folders.iter().map(|f| f.path().to_path_buf()).collect();
-    let program = resolve_program(command, path)?;
-    in_no_folder(&program, &of_the_session).map(|()| program)
+    // They are known already from when the session took them in; said again, so that it does not rest on that.
+    for folder in folders.iter() {
+        commands_write_in(folder.path());
+    }
+    own_program_on(command, std::ffi::OsStr::new(path), std::iter::empty())
+        .map_err(|why| why.of_a_server())
 }
 
 /// Where commands are confined, neither the program a client's server is started by its plain name nor an interpreter
@@ -1558,11 +1560,13 @@ mod tests {
             std::fs::write(setup.root.join(file), "x").unwrap();
         }
         let at = |file: &str| setup.root.join(file);
+        // a program that is found on every system: one that is not would be refused for that alone
+        let shell = if cfg!(windows) { "cmd" } else { "sh" };
         setup.user(&json!({
             "hooks": [{"event": "turn_end", "command": [at("main/check.sh")]}, {"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": [at("data/own.sh")]}, {"event": "turn_end", "command": ["notify"]}],
             "mcp_servers": [
-                {"name": "in", "command": "sh", "args": ["check.sh"]},
-                {"name": "out", "command": "sh", "args": [at("data/own.sh")]}
+                {"name": "in", "command": shell, "args": ["check.sh"]},
+                {"name": "out", "command": shell, "args": [at("data/own.sh")]}
             ]
         }));
         let layers = setup.read().unwrap();
@@ -1574,7 +1578,7 @@ mod tests {
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
             // Each server is looked at as it is started: the one in the workspace is refused then.
-            let path = |name: &str| (name == "PATH").then(|| "/usr/bin:/bin".to_string());
+            let path = |name: &str| (name == "PATH").then(system_path);
             let start = |server: &Server| server.start(&path, &setup.folders).map(drop);
             let started = effective.mcp_servers.iter().map(start);
             let (started, refused): (Vec<_>, Vec<_>) = started.partition(Result::is_ok);
@@ -1662,7 +1666,7 @@ mod tests {
             .start(&path, &setup.folders)
             .map(|_| ())
             .unwrap_err()
-            .contains("in the workspace"));
+            .contains(&bin.display().to_string()));
         std::fs::remove_file(&script).unwrap();
         std::fs::write(&script, "two").unwrap();
         assert!(program(&effective.mcp_servers[0])
@@ -1851,7 +1855,10 @@ mod tests {
             assert!(["/usr/bin/sh", "/bin/sh"].contains(&&*program), "{program}");
             assert_eq!(found.as_deref(), Some("/usr/bin:/bin"));
             let why = start("tool", own, confined).unwrap_err();
-            assert!(why.contains("in the workspace"), "{why}");
+            assert!(why.contains(&planted.display().to_string()), "{why}");
+            assert!(why.contains("by its absolute path"), "{why}");
+            let named = planted.display().to_string();
+            assert_eq!(start(&named, own, confined).unwrap().0, named);
             // what the client names by its path, and every server where nothing is confined, starts as named
             assert_eq!(start("./tool", own, confined).unwrap().0, "./tool");
             assert_eq!(start("tool", own, Confinement::Off).unwrap().0, "tool");

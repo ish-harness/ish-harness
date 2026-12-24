@@ -80,24 +80,56 @@ internal static class Definition
         });
     }
 
+    /// <summary>The members an agent and a run share that a case writes in both (`agent_definition`, `run_options`); null is one it does not name.</summary>
+    private sealed record Shared
+    {
+        public string? Instructions;
+        public long? MaxTurns;
+        public bool? Sovereign, PassByReference, SanitizeLiteralArguments, ArtifactBarrier, FinishGate, Web;
+        public long? MaxArtifactRetries;
+        public List<string>? KnownSecrets;
+        public Dictionary<string, string>? InitialSourceData;
+        public Ish.Harness.Types.ToolToggles? ToolToggles;
+
+        /// <summary>Takes the member `key` when it is one of these.</summary>
+        public bool Take(string key, JsonNode? value)
+        {
+            switch (key)
+            {
+                case "instructions": Instructions = Js.Str(value); return true;
+                case "max_turns": MaxTurns = value!.GetValue<long>(); return true;
+                case "sovereign": Sovereign = Js.Bool(value); return true;
+                case "pass_by_reference": PassByReference = Js.Bool(value); return true;
+                case "sanitize_literal_arguments": SanitizeLiteralArguments = Js.Bool(value); return true;
+                case "artifact_barrier": ArtifactBarrier = Js.Bool(value); return true;
+                case "finish_gate": FinishGate = Js.Bool(value); return true;
+                case "web": Web = Js.Bool(value); return true;
+                case "max_artifact_retries": MaxArtifactRetries = value!.GetValue<long>(); return true;
+                case "known_secrets": KnownSecrets = ((JsonArray)value!).Select(secret => Js.Str(secret)!).ToList(); return true;
+                case "initial_source_data": InitialSourceData = ((JsonObject)value!).ToDictionary(entry => entry.Key, entry => Js.Str(entry.Value)!); return true;
+                case "tool_toggles": ToolToggles = Host.Typed<Ish.Harness.Types.ToolToggles>(value); return true;
+                default: return false;
+            }
+        }
+    }
+
     /// <summary>The `Agent` of the case's `agent_definition`, built through the public constructor.</summary>
     public static Agent AgentOf(
         JsonNode? testCase, object? modelConfig, Counter calls, List<Context> held,
         Func<HostModelRequest, ModelChunks, ModelResponse>? model = null)
     {
         var definition = DefinitionOf(testCase);
-        string? name = null, instructions = null;
-        long? maxTurns = null;
+        string? name = null;
+        var shared = new Shared();
         List<Tool>? tools = null;
         Context? context = null;
         List<string>? skillPaths = null;
         foreach (var (key, value) in definition)
         {
+            if (shared.Take(key, value)) continue;
             switch (key)
             {
                 case "name": name = Js.Str(value); break;
-                case "instructions": instructions = Js.Str(value); break;
-                case "max_turns": maxTurns = value!.GetValue<long>(); break;
                 case "tools": tools = ((JsonArray)value!).Select(entry => ToolOf(entry!, calls)).ToList(); break;
                 case "skill_paths": skillPaths = ((JsonArray)value!).Select(path => Js.Str(path)!).ToList(); break;
                 case "context":
@@ -113,8 +145,11 @@ internal static class Definition
             }
         }
         return new Agent(
-            name: name, modelConfig: model is null ? modelConfig : null, instructions: instructions, tools: tools, maxTurns: maxTurns,
-            context: context, skillPaths: skillPaths, modelHandler: model);
+            name: name, modelConfig: model is null ? modelConfig : null, instructions: shared.Instructions, tools: tools,
+            maxTurns: shared.MaxTurns, context: context, skillPaths: skillPaths, modelHandler: model, sovereign: shared.Sovereign,
+            passByReference: shared.PassByReference, sanitizeLiteralArguments: shared.SanitizeLiteralArguments, knownSecrets: shared.KnownSecrets,
+            artifactBarrier: shared.ArtifactBarrier, maxArtifactRetries: shared.MaxArtifactRetries, initialSourceData: shared.InitialSourceData,
+            toolToggles: shared.ToolToggles, finishGate: shared.FinishGate, web: shared.Web);
     }
 
     private static void WriteSkills(JsonNode? testCase)
@@ -190,6 +225,7 @@ internal static class Definition
                 "chunk_refused" => UsageProbes.ChunkRefused(testCase),
                 "pinned_close" => UsageProbes.PinnedClose(testCase),
                 "sandbox_backend" => SandboxProbes.SandboxBackend(testCase),
+                "sandbox_backend_sessions" => SandboxProbes.SandboxBackendSessions(testCase),
                 "sandbox_container_options" => SandboxProbes.SandboxContainerOptions(testCase),
                 "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),
@@ -224,9 +260,16 @@ internal static class Definition
         var publicModel = new Scripted();
         var formModel = new Scripted();
         var agent = AgentOf(testCase, null, new Counter(), [], publicModel.Call);
-        long? maxTurns = runOptions["max_turns"]?.GetValue<long>();
+        var options = new Shared();
+        foreach (var (key, value) in runOptions)
+        {
+            if (!options.Take(key, value)) throw new InvokeError($"the runner does not run with the option '{key}'");
+        }
         var before = TraceRows().Count;
-        var publicResponse = agent.Run(prompt, maxTurns: maxTurns);
+        var publicResponse = agent.Run(prompt, instructions: options.Instructions, maxTurns: options.MaxTurns, sovereign: options.Sovereign,
+            passByReference: options.PassByReference, sanitizeLiteralArguments: options.SanitizeLiteralArguments, knownSecrets: options.KnownSecrets,
+            artifactBarrier: options.ArtifactBarrier, maxArtifactRetries: options.MaxArtifactRetries, initialSourceData: options.InitialSourceData,
+            toolToggles: options.ToolToggles, finishGate: options.FinishGate, web: options.Web);
         var publicRequests = RunRequestsSince(before);
 
         var definition = DefinitionOf(testCase);

@@ -382,7 +382,8 @@ fn the_features_of_an_agent_are_options_of_its_sessions() {
     };
     let tools = || -> Vec<String> {
         let requests = model.requests.lock().unwrap();
-        let body: Value = serde_json::from_str(requests.last().unwrap()).unwrap();
+        let (_, body) = requests.last().unwrap().split_once("\r\n\r\n").unwrap();
+        let body: Value = serde_json::from_str(body).unwrap();
         let tools = body["tools"].as_array().cloned().unwrap_or_default();
         tools
             .iter()
@@ -391,8 +392,8 @@ fn the_features_of_an_agent_are_options_of_its_sessions() {
     };
     let turn = |handle: &str| {
         let session = super::sessions::session_of(handle).unwrap();
-        let stream = data("session.prompt", json!({"handle": handle, "text": "go"}));
-        drain(stream["handle"].as_str().unwrap());
+        let turn = data("session.prompt", json!({"handle": handle, "text": "go"}));
+        drain(turn["stream"].as_str().unwrap());
         assert!(!session.turn_running());
     };
     let commands = |handle: &str| -> Vec<String> {

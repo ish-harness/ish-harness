@@ -37,6 +37,20 @@ one line that says what held it and which option changes that.
   folders: there is no sandbox. The session runs without one and prints a warning that begins `sandbox: not_enforced`.
 - MCP servers and hooks are not confined, so the sandbox looks at what they are started from (below).
 
+### Linux without a mount namespace
+
+Many Linux systems, Ubuntu among them, do not let a program make a mount namespace without privileges. The sandbox then
+still keeps commands from writing outside the workspace, but not from single files in it. The line at the start, `/status`
+and the notice an ACP client gets then say so, naming what is open in this session:
+
+> this Linux gives commands no mount namespace, so in the workspace folders they can also change git's settings and hooks,
+> ish's settings and the programs its hooks run, ish's own files such as its database (and read them), your keys and
+> logins (and read them); to prevent it, allow unprivileged user namespaces (on Ubuntu: `sudo sysctl
+> kernel.apparmor_restrict_unprivileged_userns=0`)
+
+The setting holds for every program on the machine, until the next start. Over HTTP and in the SDKs, `limits` of
+`sandbox_state` and `session.info` holds `file_metadata_writable` on Linux exactly when there is no mount namespace.
+
 ### Commands in a container
 
 ```bash
@@ -56,12 +70,14 @@ download once. An image that already has your project's tools saves installing t
 - The container goes when the run or the session is over, with what was installed or written outside the workspace and
   with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
-  refused. So is a workspace that holds your keys and logins.
+  refused. So is a workspace that holds your keys and logins. An open session is not loaded with another folder.
 - A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
   read-only there.
 - Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
-  machine. Your own hooks and MCP servers are, and act on this machine. When you have a rule that asks or rejects, every
-  call that changes something is asked about, because rules cannot judge a path inside a container.
+  machine. Your own hooks and MCP servers are, and act on this machine; the start and `/status` name them. Your rules about
+  a server, an application's tool or a tool by its name count as always. When you have a rule about commands or files that
+  asks or rejects, every other call that changes something is asked about, because rules cannot judge a path inside a
+  container.
 - With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
 - Put no secret into a container: a command in it can read it and, with `container_network`, send it.
 
@@ -88,7 +104,7 @@ package from the project's `node_modules`, which a command can change. Nor is a 
 
 While the sandbox is on, the `PATH` of a server and of a hook leaves out relative entries and folders that commands write
 in, so that a `#!/usr/bin/env` script does not find its interpreter there. This holds for the servers an ACP client
-names too, and one named by a plain name (`npx`) that `PATH` finds in the workspace is not started. A file the client
+names too, and one named by a plain name (`npx`) is never the `npx` of the workspace. A file the client
 names by its path (`node ./server.js`) is the client's word: it starts as named, and its content is compared with
 nothing, also where a command could have changed it.
 
@@ -97,6 +113,19 @@ again.
 
 Nor is a file outside the workspace that already has a second name (a hard link) inside it: it can be changed through
 that name.
+
+### Programs ish starts for itself
+
+ish starts `git` for checkpoints, `docker` or `podman` for a container, `ps`, and the shell outside the sandbox. It looks
+for them by name on `PATH` and passes over relative entries and every place a command of any of its sessions can write:
+the folders of the sessions, the temporary folder of their commands and the folders mounted into a container, also
+through a link. So `.venv/bin/git` in the workspace is not started, and the next `git` on `PATH` is. When there is no
+other one, ish says so: a container does not start, and checkpoints of a repository say why files were not recorded.
+The same holds for an MCP server that a client or an application names by a plain name (`npx`) while commands are confined or run in a container: name
+it by its absolute path to start one of the workspace. `ISH_BASH` with a path is taken as it is.
+
+`git` itself is told to start nothing that the repository's settings name: no hooks, file system monitor, filters,
+external diff or pager, and it fetches nothing, so no transport and no credential helper either.
 
 ### Changes during a turn
 
@@ -254,6 +283,23 @@ Linux through `/proc`. Remove other secrets from the environment before you star
 - `SecretMasker` (in every SDK) redacts values that the application
   registered with `register`.
 - They do not discover secrets automatically.
+
+A session and a headless run of `ish code` hide more: the provider keys in the environment and the key in use, the
+credentials of MCP servers, the secrets the agent was given, and text with the form of a key, such as the value in
+`password = "..."`. They hide it in what is stored and shown and in what the model reads.
+
+**`[redacted]` in what the model reads stands for text that is still in the file.** `write` and `edit` refuse to put
+more `[redacted]` into a file than it, or the text an edit replaces, has now: the value would be lost. The model is told
+to change the lines around it, or the value itself with a command. A command is not checked for this. A file that
+really holds the text `[redacted]` can be changed like any other.
+
+The files that hold the whole output of a command or a background job are masked in place:
+
+- While the command or the job runs, its file holds what it printed. Only the user of the system can read it, and ish
+  masks what it reads from it.
+- The files of a copied session, and those a crash left, are masked with the secrets the host knows. One that only the
+  session's own agent knows is looked for once that session is opened and its agent is made.
+- A file is not looked at again for a secret that became known after the file was masked.
 
 ### `web.fetch_page`
 

@@ -8,7 +8,7 @@ use ish_caps::backend::{
     ContainerOptions, ContainerPlaces, EngineKind, SeparateSandbox, SeparateSettings,
 };
 use ish_data_plane::events::{
-    CoreEvent, RecordReason, RecordedFiles, RestoreRequest, RestoreScope, SandboxMode,
+    CoreEvent, RecordReason, RecordedFiles, RestoreRequest, RestoreScope, SandboxMode, UiErrorCode,
 };
 use ish_data_plane::types::ModelResponse;
 use serde_json::json;
@@ -370,4 +370,118 @@ async fn undo_without_a_mounted_folder_changes_no_file() {
     }
     assert!(said.contains("sandbox"), "{said}");
     assert!(place.project().join("stored.txt").exists());
+}
+
+/// Hooks, servers and rules come from ish's own files: no container gets them in a folder it can change.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_with_ishs_own_files_is_not_mounted_writable() {
+    for form in FORMS {
+        let place = place(form, vec![], json!({}));
+        let names = |error: UiError, mount: &Path| {
+            assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+            assert!(error.message.contains(mount.to_str().unwrap()), "{error:?}");
+        };
+        // The store, the settings and the copies of the hooks lie under the first, the copies alone in the second.
+        let copies = place.root.join("data/hook-files/one");
+        std::fs::create_dir_all(&copies).unwrap();
+        let start = |folder: &Path, files: bool| {
+            let mut options = SessionOptions {
+                cwd: Some(folder.to_string_lossy().into_owned()),
+                ..SessionOptions::default()
+            };
+            options.settings.settings_files = Some(files);
+            place.host.start_session(options)
+        };
+        for (folder, files) in [(&place.root, true), (&place.root, false), (&copies, true)] {
+            names(start(folder, files).await.err().expect("refused"), folder);
+        }
+        let session = start(&place.project(), true).await.unwrap();
+        let id = session.id().to_string();
+        session.close().await;
+        let load = LoadOptions {
+            cwd: Some(place.root.to_string_lossy().into_owned()),
+            ..LoadOptions::default()
+        };
+        let refused = place.host.load_session_with(&id, load).await;
+        names(refused.err().expect("refused"), &place.root);
+        place.host.load_session(&id, None).await.unwrap();
+    }
+}
+
+/// `session/gate/ask.rs`: an application's tool acts on this machine, so a rule about it counts as it does there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_about_a_tool_by_its_name_counts() {
+    for form in FORMS {
+        for (tool, effect, asked, reason) in [
+            ("store", "reject", 0, "Refused by a rule"),
+            ("store", "ask", 1, "Permission denied"),
+            ("other", "reject", 0, "stored it"),
+        ] {
+            let rule = json!({"kind": "app_tool", "tool": tool, "effect": effect});
+            let place = place(form, uses("store", json!({})), json!({"rules": [rule]}));
+            let events = turn(&place.session("auto").await).await;
+            assert_eq!(of(&events, "permission_requested").len(), asked, "{effect}");
+            let ended = json!(of(&events, "tool_end")).to_string();
+            let stored = place.project().join("stored.txt").exists();
+            assert_eq!(stored, tool == "other", "{effect}: {ended}");
+            if asked == 0 {
+                assert!(ended.contains(reason), "{effect}: {ended}");
+            }
+        }
+    }
+}
+
+/// The user is told which of their programs the container does not hold.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn status_names_the_servers_and_hooks_of_this_machine() {
+    let sh = |script: &str| json!(["/bin/sh", "-c", script]);
+    let settings = json!({
+        "hooks": [
+            {"event": "before_tool", "command": sh("true")},
+            {"id": "tidy", "event": "turn_end", "command": sh("true")}
+        ],
+        "mcp_servers": [{"name": "deploy", "command": "/bin/sh", "args": ["-c", "exit 1"]}]
+    });
+    for form in FORMS {
+        let place = place(form, vec![], settings.clone());
+        let session = place.session("auto").await;
+        let here = [
+            "MCP server 'deploy' runs on this machine, not in the sandbox",
+            "hook '/bin/sh' (before_tool) runs on this machine, not in the sandbox",
+            "hook 'tidy' (turn_end) runs on this machine, not in the sandbox",
+        ];
+        assert_eq!(session.programs_here(), here);
+        let status = session.status_text();
+        for line in here {
+            assert!(status.contains(&format!("- {line}")), "{status}");
+        }
+    }
+}
+
+/// `session/mod.rs`: the container of an open session has the folder it was opened with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_session_is_not_loaded_with_another_folder() {
+    let place = place(1, vec![], json!({}));
+    let other = place.root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    let session = place.session("auto").await;
+    let id = session.id().to_string();
+    let load = |folder: &Path| {
+        let options = LoadOptions {
+            cwd: Some(folder.to_string_lossy().into_owned()),
+            ..LoadOptions::default()
+        };
+        place.host.load_session_with(&id, options)
+    };
+    let mounted = || place.host.info(&id).unwrap().sandbox.write_roots;
+    let before = mounted();
+    assert_eq!(before, [place.project().to_string_lossy()]);
+    let refused = load(&other).await.err().expect("refused");
+    assert_eq!(refused.details["reason"], "container_started");
+    assert_eq!(mounted(), before);
+    load(&place.project()).await.unwrap();
+    session.close().await;
+    load(&other).await.unwrap();
+    assert_eq!(mounted(), [other.to_string_lossy()]);
 }

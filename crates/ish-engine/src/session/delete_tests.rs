@@ -682,22 +682,64 @@ async fn a_row_that_is_not_json_leaves_the_list_whole_and_can_be_deleted() {
             session.close().await;
             ids.push(session.id().to_string());
         }
-        host.store().execute_batch(&format!(
-            "UPDATE ui_sessions SET state_json='{{\"mode\": \"asi' WHERE id IN ('{}', '{}');
-             UPDATE ui_sessions SET closed_reason='deleted' WHERE id='{}';",
-            ids[0], ids[1], ids[1],
-        ));
     }
     let host = host_at(&db);
+    // (with this host open already: a host that opens the store finishes such a delete itself)
+    host.store().execute_batch(&format!(
+        "UPDATE ui_sessions SET state_json='{{\"mode\": \"asi' WHERE id IN ('{}', '{}');
+         UPDATE ui_sessions SET closed_reason='deleted' WHERE id='{}';",
+        ids[0], ids[1], ids[1],
+    ));
     let listed = || -> Vec<String> {
         let sessions = host.list_sessions().unwrap();
         sessions.into_iter().map(|s| s.session_id).collect()
     };
     assert_eq!(listed(), [ids[2].clone()]);
-    for id in &ids[..2] {
+    // the one whose delete was begun first: the other delete would finish it
+    for id in ids[..2].iter().rev() {
         host.delete_session(id).await.unwrap();
         let gone = host.delete_session(id).await.unwrap_err();
         assert_eq!(gone.code, UiErrorCode::SessionNotFound);
     }
     assert_eq!(listed(), [ids[2].clone()]);
+}
+
+/// A delete of a session whose begun delete this host is finishing waits for that, and finds it gone.
+#[tokio::test]
+async fn a_delete_waits_while_the_host_finishes_the_same_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = host_at(&dir.path().join("sessions.db"));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    session.close().await;
+    drop(session);
+    let store = host.store();
+    store.execute_batch("UPDATE ui_sessions SET closed_reason='deleted'");
+    let (entered, finishing) = std::sync::mpsc::channel();
+    let (go_on, release) = std::sync::mpsc::channel::<()>();
+    *store.on_remove_files.lock() = Some(Box::new(move || {
+        let _ = entered.send(());
+        let _ = release.recv();
+    }));
+    host.inner.finish_deletes(&host.factory, None);
+    finishing.recv().unwrap();
+    let deleting = tokio::spawn({
+        let (host, id) = (host.clone(), id.clone());
+        async move { host.delete_session(&id).await }
+    });
+    let users = || {
+        host.inner
+            .load_locks
+            .lock()
+            .get(&id)
+            .map_or(0, |lock| lock.users)
+    };
+    while !deleting.is_finished() && users() < 2 {
+        tokio::task::yield_now().await;
+    }
+    go_on.send(()).unwrap();
+    let gone = deleting.await.unwrap().unwrap_err();
+    assert_eq!(gone.code, UiErrorCode::SessionNotFound, "{gone:?}");
+    assert!(store.unfinished_deletes().unwrap().is_empty());
+    assert_eq!(users(), 0);
 }

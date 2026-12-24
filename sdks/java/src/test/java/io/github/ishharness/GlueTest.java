@@ -69,7 +69,7 @@ class GlueTest {
   void aHandlersAwaitAndOnCancelSeeACallThatIsAlreadyCancelled() {
     Cancellation call = new Cancellation();
     call.cancel();
-    Cancellation request = new Cancellation(call.tokenId(), false);
+    Cancellation request = new Cancellation(call.tokenId());
     long began = System.nanoTime();
     assertTrue(request.await(10.0), "await answered not cancelled although the call was cancelled");
     assertTrue(System.nanoTime() - began < TimeUnit.SECONDS.toNanos(5), "await slept although the call was cancelled");

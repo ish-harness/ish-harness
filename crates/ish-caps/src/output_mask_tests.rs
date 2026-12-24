@@ -302,6 +302,7 @@ fn everything_left_behind_is_masked_but_what_is_in_use() {
         std::slice::from_ref(&flat),
         std::slice::from_ref(&results),
         &[own.join("jobs/bash-1.log")],
+        &Redactor::default(),
     );
     let raw = |path: PathBuf| fs::read_to_string(path).unwrap() == secret;
     for folder in [&mine, &unused] {
@@ -317,6 +318,15 @@ fn everything_left_behind_is_masked_but_what_is_in_use() {
     assert!(!raw(own.join("jobs/bash-1.log")));
     assert!(raw(own.join("grep-1.out")));
     drop(lock);
+}
+
+/// What a session that is never opened again left hides what its host knows.
+#[test]
+fn what_is_left_is_masked_with_what_the_host_knows() {
+    let call = Call::new(&format!("a {KNOWN}\n"), "", "");
+    let folders = [call.dir.path().to_path_buf()];
+    mask_left(None, &folders, &[], &[], &masker());
+    assert_eq!(call.text(OUT), format!("a {}\n", stars(KNOWN.len())));
 }
 
 #[cfg(unix)]

@@ -1214,10 +1214,16 @@ CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 
 def case_library(case):
     """The native library a case loads: the shared one, or (`library: without_server`) the same Rust core built without the
-    `server` feature, so the `feature_disabled` code a default build can never produce is asserted like every other code."""
+    `server` feature, so the `feature_disabled` code a default build can never produce is asserted like every other code, or
+    (`library: with_hooks`) the one with the test hooks. The Rust runner links the core itself: it has no use for the hooks."""
     kind = case.get("library")
     if kind is None:
         return SDK_LIB
+    if kind == "with_hooks":
+        if HOOKED:
+            return SDK_LIB
+        given = os.environ.get("ISH_CONFORMANCE_HOOKED_LIBRARY")
+        return Path(given) if given else hooked_library.build()
     if kind != "without_server":
         raise SystemExit(f"case {case['id']}: unknown library {kind!r}")
     path = SDK_LIB.with_name(SDK_LIB.stem + "_without_server" + SDK_LIB.suffix)
@@ -1564,7 +1570,10 @@ def run_one(sdk, case):
         "ISH_CONFORMANCE_MCP_SERVER_LINE": shlex.join([sys.executable, str(HERE / "fixtures" / "mcp_stdio_server.py")]),
         "ISH_ABI_TRACE_FILE": str(trace_file),
     })
-    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...).
+    if case.get("storage_path"):
+        env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
+    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...), and where it keeps the user's data: one
+    # whose sessions have no store of their own names its temporary directory there ("$ISH_CONFORMANCE_STORAGE_DIR").
     for name, value in case.get("environment", {}).items():
         env[name] = env[value[1:]] if value.startswith("$") else value
     # Linux limits each environment string to roughly 128 KiB. The full ABI
@@ -1576,8 +1585,6 @@ def run_one(sdk, case):
         env.pop("ISH_CONFORMANCE_CASE_JSON", None)
     else:
         env["ISH_CONFORMANCE_CASE_JSON"] = case_json
-    if case.get("storage_path"):
-        env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
     if "killed_process" in case:
         try:
             session_id = run_killed_process(sdk, case, env)
@@ -2074,7 +2081,7 @@ def run_one(sdk, case):
                 raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
         # These public-surface probes must match their complete expected result.
         for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
-                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_container_options_results",
+                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_backend_sessions_results", "sandbox_container_options_results",
                     "durable_state_results", "storage_connector_results", "session_functions_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.

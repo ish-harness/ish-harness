@@ -39,6 +39,8 @@ struct Log {
 struct Adversary {
     window: u64,
     limits: ResolvedLimits,
+    /// Whether it says how many tokens a request had.
+    reports_usage: bool,
     /// Bytes of each tool result, in the order the calls are made.
     script: Vec<(usize, bool)>,
     log: Arc<Mutex<Log>>,
@@ -137,12 +139,12 @@ impl ModelBackend for Adversary {
         Ok(ModelReply::from_response(ModelResponse {
             content,
             tool_calls,
-            prompt_tokens: prompt,
+            prompt_tokens: if self.reports_usage { prompt } else { 0 },
             cached_prompt_tokens: 0,
             cache_write_tokens: 0,
-            completion_tokens: 1,
+            completion_tokens: u64::from(self.reports_usage),
             reasoning_tokens: 0,
-            total_tokens: prompt + 1,
+            total_tokens: if self.reports_usage { prompt + 1 } else { 0 },
             latency_ms: 0.0,
             provider: None,
             model: None,
@@ -205,6 +207,7 @@ async fn run(
         let model = Adversary {
             window,
             limits: limits.clone(),
+            reports_usage: true,
             script: script.clone(),
             log: log.clone(),
         };
@@ -255,10 +258,22 @@ async fn run(
 
 /// A run of `turns` calls whose results are `bytes` of ordinary text, four bytes a token.
 async fn ordinary_run(window: usize, reply_limit: usize, turns: usize, bytes: usize) -> Log {
+    run_of_text(window, reply_limit, turns, bytes, true).await.0
+}
+
+/// The same, with the codes of the warnings, from a provider that may leave out the usage.
+async fn run_of_text(
+    window: usize,
+    reply_limit: usize,
+    turns: usize,
+    bytes: usize,
+    reports_usage: bool,
+) -> (Log, Vec<String>) {
     let log = Arc::new(Mutex::new(Log::default()));
     let model = Adversary {
         window: window as u64,
         limits: ResolvedLimits::default(),
+        reports_usage,
         script: vec![(bytes, false); turns],
         log: log.clone(),
     };
@@ -267,20 +282,44 @@ async fn ordinary_run(window: usize, reply_limit: usize, turns: usize, bytes: us
         context_max_output_tokens: Some(reply_limit),
         ..RunnerConfig::default()
     };
-    let result = CoreRunner::with_config(
+    let runner = CoreRunner::with_config(
         Arc::new(model),
         vec![Arc::new(Fetch)],
         turns + 2,
         ArtifactBarrierConfig::default(),
         config,
-    )
-    .run("ordinary".into(), Some("system".into()), "the task".into())
-    .await
-    .unwrap();
+    );
+    let mut warnings = Vec::new();
+    let mut on_event = |event: ish_data_plane::types::StreamEvent| {
+        if event.event_type == "warning" {
+            warnings.push(event.data["code"].as_str().unwrap_or_default().to_string());
+        }
+    };
+    let result = runner
+        .run_with_history_streaming(
+            "ordinary".into(),
+            Some("system".into()),
+            "the task".into(),
+            None,
+            &mut on_event,
+        )
+        .await
+        .unwrap();
     assert_eq!(result.content, "done");
     let log = std::mem::take(&mut *log.lock());
     assert_eq!((log.turns, log.refused, log.undercounted), (turns, 0, 0));
-    log
+    (log, warnings)
+}
+
+/// A provider that never says what a request used: every request is counted whole, at a token a byte, so none is over the
+/// window; compaction still runs, and the run says once that the counts are ish's own.
+#[tokio::test]
+async fn a_run_whose_provider_reports_no_usage_stays_in_the_window_and_says_so_once() {
+    let (log, warnings) = run_of_text(32_768, 1_024, 30, 4_000, false).await;
+    let summaries = log.requests.iter().filter(|(_, summary)| *summary);
+    assert!(summaries.count() >= 1);
+    let missing = warnings.iter().filter(|code| *code == "usage_missing");
+    assert_eq!(missing.count(), 1, "{warnings:?}");
 }
 
 /// Text the provider has not counted yet is taken at a token a byte. Ordinary text has four bytes a

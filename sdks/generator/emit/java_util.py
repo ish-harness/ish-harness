@@ -103,11 +103,11 @@ def shown_parts(comps: list, secret: frozenset[str]) -> str:
 
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], positional: list[str] | None = None, indent: str = "  ",
                  value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None,
-                 handle_tail: str | None = None, options_type: str | None = None, secret: frozenset[str] = frozenset()) -> str:
+                 handle_tail: str | None = None, options_type: str | None = None, secret: frozenset[str] = frozenset(), unread: frozenset[str] = frozenset()) -> str:
     """The members and construction of a generated class: private members (null: not set, and not sent) and
     - a public constructor taking the `positional` members (a class whose required members are positional, rule 4), or the no-argument one;
     - `withX(value)` for every other member: it sets the member on the same object and returns it (Java has no named arguments);
-    - `getX()` for every member (null when not set; for a member in `answered`, the Java expression of the creator's answer it reads instead);
+    - `getX()` for every member (null when not set; for a member in `answered`, the Java expression of the creator's answer it reads instead), but not for one in `unread`;
     - for a class that makes a handle (`handle_tail` is the Java code that runs last in the constructor and makes it): the constructor takes the positional members
       and, when the class has optional members, one `options_type` value holding them; the class has no `withX` setters (the options class has them);
     - equals, hashCode and toString over the members when `value_semantics` (a plain data value; a class that owns a handle compares by identity).
@@ -157,6 +157,8 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
                     f"{indent}  this.{n} = value;\n{indent}  return this;\n{indent}}}\n\n")
     for t, n, d, _ in comps:
         mark = f"{indent}@NonNull\n" if n in nonnull else ""
+        if n in unread:
+            continue
         if answered and n in answered:
             out += (f"{indent}/** The {n} Rust's answer holds when it makes the handle (the effective value, whatever this member was set to). */\n{mark}{indent}public {t} {getter(n)}() {{\n"
                     f"{indent}  cell.id();\n{indent}  JsonNode data = created;\n{indent}  return data == null ? null : {answered[n]};\n{indent}}}\n\n")

@@ -14,8 +14,8 @@ use super::title::{one_line, shortened};
 use super::{features, Session};
 use crate::CompactReport;
 use ish_data_plane::events::{
-    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement, SandboxMode,
-    SandboxState, TrustState, UiError,
+    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement,
+    SandboxLimit, SandboxMode, SandboxState, TrustState, UiError,
 };
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -577,7 +577,7 @@ impl Session {
         plans.join("\n\n")
     }
 
-    fn status_text(&self) -> String {
+    pub(super) fn status_text(&self) -> String {
         let mut lines = Vec::new();
         if let Some(workspace) = self.cwd() {
             lines.push(format!("Workspace: {workspace}"));
@@ -599,6 +599,7 @@ impl Session {
             lines.push(format!("Model: {model}"));
         }
         lines.push(format!("Sandbox: {}", sandbox_text(&self.sandbox_state())));
+        lines.extend(self.programs_here().iter().map(|line| format!("- {line}")));
         let read = self.settings_read();
         for folder in read.iter().flat_map(|read| read.trust()) {
             if folder.state != TrustState::None {
@@ -647,8 +648,14 @@ impl Session {
 /// What `/plan` says of the mode.
 const PLANNING: &str = "Mode: plan. The agent reads and plans; it changes nothing in this mode.";
 
-/// The sandbox, and what of it does not hold on this machine.
+/// The sandbox, what of it does not hold on this machine, and which files of the workspace that leaves open.
 fn sandbox_text(state: &SandboxState) -> String {
+    let files = SandboxLimit::open_files(&state.limits);
+    let files = files.map_or_else(String::new, |files| format!("; {files}"));
+    enforced_text(state) + &files
+}
+
+fn enforced_text(state: &SandboxState) -> String {
     let open = [
         (state.files == FilesConfinement::NotEnforced).then_some("files"),
         (state.network == NetworkConfinement::NotEnforced).then_some("network"),

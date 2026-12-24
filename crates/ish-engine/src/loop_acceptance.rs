@@ -114,11 +114,12 @@ struct Probe {
 }
 
 impl Probe {
-    fn new(name: &'static str, read_only: bool, parallel: bool, mutates: bool) -> Self {
+    /// Declared as ish's own tools are: only what reads is safe beside other calls.
+    fn new(name: &'static str, read_only: bool, mutates: bool) -> Self {
         Self {
             name,
             read_only,
-            parallel,
+            parallel: read_only,
             mutates,
             log: Arc::new(Mutex::new(Vec::new())),
             in_flight: Arc::new(AtomicUsize::new(0)),
@@ -127,11 +128,11 @@ impl Probe {
             value: Arc::new(Mutex::new("v0".into())),
         }
     }
-    fn sharing(&self, name: &'static str, read_only: bool, parallel: bool, mutates: bool) -> Self {
+    fn sharing(&self, name: &'static str, read_only: bool, mutates: bool) -> Self {
         Self {
             name,
             read_only,
-            parallel,
+            parallel: read_only,
             mutates,
             log: self.log.clone(),
             in_flight: self.in_flight.clone(),
@@ -220,7 +221,7 @@ fn runner(
 
 #[tokio::test]
 async fn five_malformed_calls_are_each_answered_and_the_sixth_runs() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let log = tool.log.clone();
     let model = Scripted::new(|n, _| match n {
         0..=4 => reply(
@@ -250,7 +251,7 @@ async fn five_malformed_calls_are_each_answered_and_the_sixth_runs() {
 
 #[tokio::test]
 async fn unknown_tool_and_bad_arguments_are_answered_and_the_run_continues() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|n, _| match n {
         0 => reply(None, vec![call("u", "no_such_tool", json!({}))]),
         1 => reply(None, vec![call("b", "read", json!({"path": 5}))]),
@@ -276,9 +277,84 @@ async fn unknown_tool_and_bad_arguments_are_answered_and_the_run_continues() {
     assert!(tools[1].contains("path"), "{}", tools[1]);
 }
 
+/// Every tool of the coding preset and of its read-only form, not of a stand-in: a wrong name, broken JSON and wrong
+/// arguments are each answered with what is wrong, and the call that follows runs.
+#[tokio::test]
+async fn a_wrong_call_of_each_coding_tool_is_answered_and_the_right_one_runs() {
+    let valid = |tool: &str| match tool {
+        "bash" => json!({"command": "echo needle"}),
+        "read" => json!({"path": "a.txt"}),
+        "write" => json!({"path": "new.txt", "content": "needle"}),
+        "edit" => json!({"path": "a.txt", "old_string": "needle", "new_string": "needle two"}),
+        "grep" => json!({"pattern": "needle"}),
+        "glob" => json!({"pattern": "*.txt"}),
+        other => panic!("give {other} arguments here"),
+    };
+    let mut seen = Vec::new();
+    for read_only_mode in [false, true] {
+        let selection = ish_caps::coding_tools::ToolSelection {
+            read_only_mode,
+            grep: read_only_mode,
+            glob: read_only_mode,
+            ..Default::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let sandbox = ish_caps::LocalSandbox::new(dir.path().to_str().unwrap());
+        let tools = sandbox.coding_tools(&selection).tools;
+        for name in tools.iter().map(|tool| tool.name().to_string()) {
+            std::fs::write(dir.path().join("a.txt"), "needle\n").unwrap();
+            let (tool, arguments) = (name.clone(), valid(&name));
+            let model = Scripted::new(move |n, _| {
+                let calls = [
+                    call("name", &format!("{tool}_file_now"), arguments.clone()),
+                    call("json", &tool, json!("{not json")),
+                    call("arguments", &tool, json!({})),
+                    call("right", &tool, arguments.clone()),
+                ];
+                match calls.get(n) {
+                    Some(call) => reply(None, vec![call.clone()]),
+                    None => reply(Some("done"), vec![]),
+                }
+            });
+            let result = runner(model, tools.clone(), 20, RunnerConfig::default())
+                .run("t".into(), None, "go".into())
+                .await
+                .unwrap();
+            assert_eq!(result.content, "done", "{name}");
+            let answer = |id: &str| -> String {
+                let of = |m: &&ChatMessage| m.tool_call_id.as_deref() == Some(id);
+                result.history.iter().find(of).unwrap().text()
+            };
+            let unknown = answer("name");
+            assert!(unknown.contains(&format!("{name}_file_now")), "{unknown}");
+            assert!(unknown.contains(&name), "names what there is: {unknown}");
+            assert!(answer("json").contains("not valid JSON"), "{name}");
+            let member = valid(&name).as_object().unwrap().keys().next().cloned();
+            let missing = answer("arguments");
+            assert!(missing.contains(&member.unwrap()), "{name}: {missing}");
+            let right = answer("right");
+            let ran = match name.as_str() {
+                "write" => dir.path().join("new.txt").exists(),
+                "edit" => {
+                    std::fs::read_to_string(dir.path().join("a.txt")).unwrap() == "needle two\n"
+                }
+                "glob" => right.contains("a.txt"),
+                _ => right.contains("needle"),
+            };
+            assert!(ran, "{name}: {right}");
+            seen.push(name);
+        }
+    }
+    let expected = ["bash", "read", "edit", "write", "read", "grep", "glob"];
+    seen.sort();
+    let mut expected = expected.map(String::from);
+    expected.sort();
+    assert_eq!(seen, expected);
+}
+
 #[tokio::test]
 async fn argument_aliases_from_the_model_are_accepted() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let log = tool.log.clone();
     let model = Scripted::new(|n, _| match n {
         0 => reply(None, vec![call("a", "read", json!({"file_path": "x.txt"}))]),
@@ -332,7 +408,7 @@ async fn empty_then_answer_finishes_normally() {
 
 #[tokio::test]
 async fn the_last_allowed_turn_asks_for_a_summary_and_runs_no_tool() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let log = tool.log.clone();
     let model = Scripted::new(|n, history| {
         let told = history.iter().any(|m| {
@@ -370,7 +446,7 @@ async fn the_last_allowed_turn_asks_for_a_summary_and_runs_no_tool() {
 
 #[tokio::test]
 async fn coding_preset_has_no_turn_cap_and_a_sixty_turn_run_completes() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let config = RunnerConfig::from_json(r#"{"preset":"coding"}"#);
     assert_eq!(config.max_turns, usize::MAX);
     let model = Scripted::new(|n, _| {
@@ -398,7 +474,7 @@ async fn coding_preset_has_no_turn_cap_and_a_sixty_turn_run_completes() {
 
 #[tokio::test]
 async fn a_caller_cap_of_thirty_stops_at_thirty_with_max_turns() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|n, _| {
         reply(
             None,
@@ -419,7 +495,7 @@ async fn a_caller_cap_of_thirty_stops_at_thirty_with_max_turns() {
 
 #[tokio::test]
 async fn cancel_at_turn_forty_ends_with_cancelled_as_a_result() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let token = CancellationToken::new();
     let model = Scripted::new(|n, _| {
         reply(
@@ -573,7 +649,7 @@ async fn a_history_with_a_call_without_its_result_is_refused_before_any_request(
 
 #[tokio::test]
 async fn stuck_guard_nudges_once_per_repeated_call_and_never_ends_the_run() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|n, _| match n {
         0..=5 => reply(
             None,
@@ -611,7 +687,7 @@ async fn answers_to_repeated(
     calls: impl Fn(usize) -> Vec<ToolCall> + Send + Sync + 'static,
     enable_circuit_breaker: bool,
 ) -> Vec<String> {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(move |n, _| match n {
         0..=3 => reply(None, calls(n)),
         _ => reply(Some("done"), vec![]),
@@ -665,7 +741,7 @@ async fn a_rejected_call_repeated_within_one_reply_gets_the_nudge() {
 
 #[tokio::test]
 async fn the_same_call_with_a_different_result_each_time_gets_no_nudge() {
-    let tool = Arc::new(Probe::new("edit", false, false, true));
+    let tool = Arc::new(Probe::new("edit", false, true));
     let model = Scripted::new(|n, _| {
         if n < 6 {
             reply(
@@ -726,7 +802,7 @@ async fn finish_gate_is_off_by_default_and_asks_exactly_once_when_on() {
 
 #[tokio::test]
 async fn parallel_safe_reads_run_together_and_results_keep_call_order() {
-    let read = Arc::new(Probe::new("read", true, true, false));
+    let read = Arc::new(Probe::new("read", true, false));
     let max = read.max_in_flight.clone();
     let model = Scripted::new(|n, _| match n {
         0 => reply(
@@ -757,17 +833,18 @@ async fn parallel_safe_reads_run_together_and_results_keep_call_order() {
 }
 
 #[tokio::test]
-async fn write_then_edit_same_path_run_in_call_order() {
-    let write = Probe::new("write", false, true, true);
-    let edit = write.sharing("edit", false, true, true);
+async fn an_apps_changing_tools_declared_parallel_safe_keep_the_order_of_one_path() {
+    let mut write = Probe::new("save", false, true);
+    let mut edit = write.sharing("amend", false, true);
+    (write.parallel, edit.parallel) = (true, true);
     let log = write.log.clone();
     let max = write.max_in_flight.clone();
     let model = Scripted::new(|n, _| match n {
         0 => reply(
             None,
             vec![
-                call("w", "write", json!({"path": "f", "content": "first"})),
-                call("e", "edit", json!({"path": "f", "content": "second"})),
+                call("w", "save", json!({"path": "f", "content": "first"})),
+                call("e", "amend", json!({"path": "f", "content": "second"})),
             ],
         ),
         _ => reply(Some("ok"), vec![]),
@@ -780,14 +857,14 @@ async fn write_then_edit_same_path_run_in_call_order() {
     assert_eq!(max.load(Ordering::SeqCst), 1);
     assert_eq!(
         *log.lock(),
-        vec!["start write:f", "end write:f", "start edit:f", "end edit:f"]
+        vec!["start save:f", "end save:f", "start amend:f", "end amend:f"]
     );
 }
 
 #[tokio::test]
 async fn read_edit_read_run_in_order_and_the_second_read_sees_the_edit() {
-    let read = Probe::new("read", true, true, false);
-    let edit = read.sharing("edit", false, true, true);
+    let read = Probe::new("read", true, false);
+    let edit = read.sharing("edit", false, true);
     let model = Scripted::new(|n, _| match n {
         0 => reply(
             None,
@@ -816,7 +893,7 @@ async fn read_edit_read_run_in_order_and_the_second_read_sees_the_edit() {
 
 #[tokio::test]
 async fn two_bash_calls_run_one_after_another() {
-    let bash = Arc::new(Probe::new("bash", false, false, true));
+    let bash = Arc::new(Probe::new("bash", false, true));
     let max = bash.max_in_flight.clone();
     let model = Scripted::new(|n, _| match n {
         0 => reply(
@@ -839,7 +916,7 @@ async fn two_bash_calls_run_one_after_another() {
 
 #[tokio::test]
 async fn every_request_extends_the_previous_one_without_changing_it() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|n, _| {
         if n < 5 {
             reply(
@@ -903,7 +980,7 @@ async fn a_short_run_sends_the_same_bytes_with_the_long_run_features_on_and_off(
             enable_circuit_breaker: on,
             ..RunnerConfig::default()
         };
-        let tool = Arc::new(Probe::new("read", true, true, false));
+        let tool = Arc::new(Probe::new("read", true, false));
         runner(model.clone(), vec![tool], 20, config)
             .run("t".into(), Some("system text".into()), "go".into())
             .await
@@ -937,7 +1014,7 @@ fn big(n: usize) -> String {
 
 #[tokio::test]
 async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     // A 32k window with a 1,024 reply limit: T = 27,648. The model reports a
     // prompt count that climbs past T.
     let summaries = Arc::new(AtomicUsize::new(0));
@@ -1008,7 +1085,7 @@ async fn compaction_runs_at_the_trigger_and_keeps_the_task_verbatim() {
 
 #[tokio::test]
 async fn compaction_off_never_summarises() {
-    let tool = Arc::new(Probe::new("read", true, true, false));
+    let tool = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|n, _| {
         let mut r = if n < 6 {
             reply(
@@ -1212,7 +1289,7 @@ async fn final_turn_refusal_returns_refusal_stop_reason() {
     let model = Arc::new(RefusalOnSecondTurnModel {
         calls: AtomicUsize::new(0),
     });
-    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false, false));
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false));
     let cfg = RunnerConfig {
         max_turns: 2,
         ..Default::default()
@@ -1265,7 +1342,7 @@ impl crate::permissions::AsyncDataPlaneAccessControl for BlockingSanitizer {
 #[tokio::test]
 async fn cancel_during_async_data_plane_returns_cancelled_result_with_usage() {
     let model = Scripted::new(|_, _| reply(None, vec![call("c1", "probe", json!({"x": "val"}))]));
-    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false, false));
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("probe", false, false));
     let entered = Arc::new(tokio::sync::Notify::new());
     let cfg = RunnerConfig {
         sanitize_literal_arguments: true,
@@ -1509,7 +1586,7 @@ impl crate::interceptors::LifecycleObserver for DropsResults {
 
 #[tokio::test]
 async fn a_hook_that_breaks_the_history_fails_the_run_before_the_request() {
-    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, true, false));
+    let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, false));
     let model = Scripted::new(|_, _| reply(None, vec![call("c1", "read", json!({"path": "a"}))]));
     let config = RunnerConfig {
         lifecycle_observer: Some(Arc::new(DropsResults)),
@@ -1568,7 +1645,7 @@ async fn a_session_with_an_unstored_result_works_in_every_later_run() {
         _ => reply(Some("done"), vec![]),
     });
     for prompt in ["second", "third"] {
-        let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, true, false));
+        let tool: Arc<dyn ToolBackend> = Arc::new(Probe::new("read", true, false));
         let config = RunnerConfig {
             wal_logger: Some(logger.clone()),
             ..RunnerConfig::default()

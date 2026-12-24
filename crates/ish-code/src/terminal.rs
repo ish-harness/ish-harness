@@ -9,8 +9,8 @@ use crate::config::RunSettings;
 use crate::trust;
 use ish_data_plane::events::{
     kind, ContentPart, CoreEvent, Mode, PermissionAsk, PermissionOption, PlanAnswer, PlanDecision,
-    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SandboxMode, SessionOptions,
-    SettingsChange, TrustDecision, TrustState, UiError,
+    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SandboxMode, SandboxState,
+    SessionOptions, SettingsChange, TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::types::ChatMessage;
 use ish_engine::session::commands::{
@@ -208,23 +208,25 @@ impl TerminalSession<'_> {
     }
 
     /// What confines the session's commands: what holds for the session, whatever chose it.
-    fn sandbox(&self) -> Option<SandboxMode> {
+    fn sandbox(&self) -> Option<SandboxState> {
         let info = self.host.info(self.session.id()).ok()?;
-        Some(info.sandbox.mode)
+        Some(info.sandbox)
     }
 
     fn say_sandbox(&mut self) {
-        let container = self.shared.container.get().cloned();
-        let line = match self.sandbox() {
-            None => return,
-            Some(_) if container.is_some() => container.unwrap_or_default(),
-            Some(SandboxMode::Off) => {
+        let Some(state) = self.sandbox() else { return };
+        if let Some(notice) = self.shared.container.get().cloned() {
+            for line in crate::container::start_lines(notice, self.session.programs_here()) {
+                self.screen.note(&format!("ish code: {line}"));
+            }
+            return;
+        }
+        let line = match acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits) {
+            Some(line) => line,
+            None if state.mode == SandboxMode::Off => {
                 "sandbox: off: commands run with this user's rights and network".into()
             }
-            Some(mode) => match acp::sandbox_line(mode, SANDBOX_SETTINGS) {
-                Some(line) => line,
-                None => return,
-            },
+            None => return,
         };
         self.screen.note(&format!("ish code: {line}"));
     }
@@ -332,11 +334,12 @@ impl TerminalSession<'_> {
                 let mode = self.session.mode();
                 let next = started(self.host, &self.folder(), Some(mode.as_str())).await;
                 let next = next.map_err(|error| error.message)?;
-                let before = self.sandbox();
+                let holds = |state: SandboxState| (state.mode, state.limits);
+                let before = self.sandbox().map(holds);
                 self.leave().await;
                 self.session = next;
                 self.prompted = false;
-                if self.sandbox() != before {
+                if self.sandbox().map(holds) != before {
                     self.say_sandbox();
                 }
                 self.screen.say("Conversation history cleared.");

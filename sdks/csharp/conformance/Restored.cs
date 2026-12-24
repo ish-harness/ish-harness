@@ -130,7 +130,7 @@ internal static partial class Runner
                         ("history_json", "[]"), ("pending_actions_json", "[{\"id\":\"call_1\",\"name\":\"write\",\"arguments\":{}}]")))));
                 var session = handleOf(Host.Invoke(
                     "approval.resume.session.begin",
-                    Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_settle"))));
+                    Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_settle"), ("approved", true))));
                 var inspected = Host.Invoke(
                     "approval.resume.session.inspect",
                     Js.Obj(("handle", session), ("verify_environment", false)));

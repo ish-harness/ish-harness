@@ -229,7 +229,7 @@ The summary lists every change. Section 2 shows the construction call of each la
     `sequence`. Rust keeps the last event it answered and answers it again to a pull that does not name it, so a pull that was cancelled or dropped loses
     nothing. A loop that never sends `after` gets the first event again and again. An `after` before the event handed
     out last is `invalid_argument`. The SDKs send it themselves: the `after`, `stream` and `demanded` that the pull options of Go, Java and Rust show are ignored.
-  - `ish_ffi_pump_next` takes a second pump, which other calls share (0: none). New: `ish_ffi_session_id`, `ish_ffi_agent_host_open_completion`, `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop` and `ish_ffi_host_quiesce`. A pump lives until `ish_ffi_pump_release` or until the thread that created it ends; a request
+  - `ish_ffi_pump_next` takes a second pump, which other calls share (0: none). New: `ish_ffi_session_id`, `ish_ffi_agent_host_open_completion`, `ish_ffi_thread_loop`, `ish_ffi_callback_on_loop`, `ish_ffi_callback_answers_later` and `ish_ffi_host_quiesce`. A pump lives until `ish_ffi_pump_release` or until the thread that created it ends; a request
     nobody can serve any more then fails. Once a host is quiesced, opening an object that would call it fails with `interrupted`.
 - **A pull can be cancelled.** `next` of `AgentStream` and `SessionEventStream` takes a cancellation in all six SDKs: the wait ends with `stream_cancelled`, and the event it waited
   for comes with the next pull. Pulls made at once each get an event of their own, in order. A pull ended by a timeout (`asyncio.wait_for`, `tokio::time::timeout`) loses none either.
@@ -347,6 +347,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   (`circuit_breaker_threshold`), the result of that call carries a note asking for a different approach. The call runs all the same; 0.2.0's guard, when it was on,
   answered in the tool's place.
 - **At most 32 tool calls of one reply run at the same time**; the others start as calls finish. In 0.2.0 all parallel calls started together.
+  Calls that only read run together. A call that changes something (`bash`, `write`, `edit`, `delete`) starts when the calls before it have ended, and the calls after it wait for
+  it, also while it waits for the user's answer.
 - **Two names for one parameter must agree:** a built-in tool accepts other spellings of its parameters (`file_path` for `path`). A call that gives both with
   different values is refused with an error the model can read; with equal values it runs.
 - **Permission rules apply to the built-in tools under their 0.2.1 names.** `Permissions.check_tool_call` and `check_file_tool` map `read`, `ls`,
@@ -525,6 +527,8 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Java | `new DocumentIndex(source).withFormatHint(..)` | `new DocumentIndex(source, new DocumentIndexOptions())`; the handle has no `.with<Member>` setter |
 | C# | `new DocumentIndex(source, formatHint: ..)` | `new DocumentIndex(source, formatHint: ..)`; throws `IshException` at construction |
 | Handle with no members | `&ish.Metrics{}` / `Metrics::new()` / `new Metrics()` | `ish.NewMetrics()` / `Metrics::new() -> Result<Metrics, Error>` / `new Metrics()` |
+
+The answer to an approval is always given: `ApprovalSession(persistence, snapshot_id, approved, **options)` takes `approved` as a required argument in all six SDKs, and `POST /resume/{id}` and `POST /v1/approvals/{id}` answer 400 when the body has no `approved`, `null`, or a member they do not know. In 0.2.0 a missing answer approved.
 
 ## 3. Types and errors
 
@@ -858,6 +862,11 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | all | `SandboxGrepRequest.query` | `pattern` |
 | Python, TypeScript, Go, C#, Rust | `Permissions.check_file_tool` | always returns a decision, so the result is no longer optional |
 | Python, TypeScript, Go, C#, Rust | `PermissionsCheckFileToolResponse.decision` | always set |
+| Python, TypeScript, Go, C#, Rust | `AgentResumePlanRequest.approved`, `ApprovalResumeBeginRequest.approved`, `ApprovalResumeSaveProgressRequest.approved`, `ApprovalResumeSessionBeginRequest.approved` | required: a missing answer no longer approves |
+| Python, TypeScript, C# | `ApprovalSession()` | takes `approved` as its third parameter; it is no option any more |
+| Python | `_ApprovalResumeSessionBeginRequestOptions.approved` | removed: a parameter of `ApprovalSession` |
+| Go | `ApprovalSession.approved` | a `bool`, always set |
+| Go | `ApprovalResumeSaveProgressRequest.UnmarshalJSON` | removed: the type needs no decoder of its own |
 | Go | `PermissionsCheckFileToolResponse.UnmarshalJSON` | removed: the type needs no decoder of its own |
 | Python, C# | `Web.fetch_page` | takes a `cancellation`; in C# it is the second parameter |
 | Python, TypeScript, C# | `AgentStream.next` | takes a cancellation |

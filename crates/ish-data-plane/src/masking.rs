@@ -394,6 +394,9 @@ impl SecretMasker {
         }
     }
 
+    /// Hides `secret` from now on; the answer is the token that stands for it. No length is too short here, but a
+    /// session's events hide one under six bytes in the texts of a result only: in all of an event's payload it would
+    /// change ids, times and words.
     pub fn register(&self, secret: &str) -> String {
         self.register_with_provenance(secret, "system")
     }

@@ -132,7 +132,7 @@ fn after_cancel(
             | ToolCallError::RecoverableObservation(text)
             | ToolCallError::Fatal(text),
         )) => text.contains(DID_NOT_RETURN_AFTER_CANCELLATION),
-        Some(Ok(_)) => false,
+        Some(Ok(_) | Err(ToolCallError::NotStarted(_))) => false,
     };
     abandoned.then(|| {
         ToolPartsCompletion::Completed(Err(ToolCallError::Recoverable(
@@ -154,9 +154,7 @@ fn finished_through_cancel(
 ) -> ToolPartsCompletion {
     match result {
         Some(Ok(output)) => ToolPartsCompletion::Completed(Ok(output)),
-        Some(Err(ToolCallError::Recoverable(text) | ToolCallError::Fatal(text)))
-            if text.contains(CANCELLED_BEFORE_START) =>
-        {
+        Some(Err(ToolCallError::NotStarted(_))) => {
             ToolPartsCompletion::Cancelled { started: false }
         }
         result => {
@@ -259,7 +257,7 @@ async fn run_admitted(
         return ToolPartsCompletion::Cancelled { started: false };
     }
     // Asked again here: the calls of a reply may wait for each other, and the answer can change.
-    if let Some(refusal) = crate::access::refusal(&*tool) {
+    if let Some(refusal) = crate::access::refusal(&tool) {
         return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(refusal)));
     }
     if tool.uses_staged_invocation() {
@@ -374,7 +372,7 @@ async fn run_admitted(
             }
         } else {
             let result = await_through_cancel(call, cancellation).await;
-            if cancelled() {
+            if cancelled() || matches!(result, Some(Err(ToolCallError::NotStarted(_)))) {
                 finished_through_cancel(tool.as_ref(), result)
             } else {
                 match result {
@@ -477,7 +475,7 @@ impl CoreRunner {
         let mut names: Vec<String> = self
             .tools
             .values()
-            .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
+            .filter(|tool| tool.exposed_to_model() && crate::access::offered(tool))
             .map(|tool| tool.name().to_string())
             .collect();
         names.sort();
@@ -498,20 +496,20 @@ impl CoreRunner {
         let tool = self
             .tools
             .get(&call.name)
-            .filter(|tool| crate::access::offered(&***tool))
+            .filter(|tool| crate::access::offered(tool))
             .cloned()
             .or_else(|| {
                 self.tools
                     .iter()
                     .find(|(name, tool)| {
-                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(&***tool)
+                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(tool)
                     })
                     .map(|(_, tool)| tool.clone())
             });
         let Some(tool) = tool else {
             let mut there = self.tools.iter();
             let there = there.find(|(name, _)| name.eq_ignore_ascii_case(&call.name));
-            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(&**tool)) {
+            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(tool)) {
                 return Precheck::Reject {
                     by: RefusedBy::Mode,
                     message,
@@ -975,7 +973,7 @@ impl CoreRunner {
                     finish_unrecorded(&items[rest..]).await;
                     return Err(CoreRunnerError::fatal_tool(error));
                 }
-                Err(ToolCallError::Recoverable(error)) => {
+                Err(ToolCallError::Recoverable(error) | ToolCallError::NotStarted(error)) => {
                     raw_output.failed = true;
                     self.log_tool_failure(trace_id, &call.name).await;
                     format!("Error executing tool '{}': {error}", call.name)
@@ -1109,6 +1107,32 @@ mod tests {
         ) -> Result<bool, String> {
             Ok(false)
         }
+    }
+
+    /// Only the state says that nothing of a call ran: a tool that ran and failed with the same words has started.
+    #[test]
+    fn a_failure_that_only_reads_like_a_call_that_never_started_counts_as_started() {
+        struct Named;
+        #[async_trait::async_trait]
+        impl ToolBackend for Named {
+            fn name(&self) -> &str {
+                "write"
+            }
+            fn description(&self) -> &str {
+                ""
+            }
+            async fn call(&self, _: serde_json::Value) -> Result<String, String> {
+                Ok(String::new())
+            }
+        }
+        let started = |error| match finished_through_cancel(&Named, Some(Err(error))) {
+            ToolPartsCompletion::Cancelled { started } => started,
+            ToolPartsCompletion::Completed(_) => panic!("the call was cancelled"),
+        };
+        let text = || CANCELLED_BEFORE_START.to_owned();
+        assert!(started(ToolCallError::Recoverable(text())));
+        assert!(started(ToolCallError::Fatal(text())));
+        assert!(!started(ToolCallError::NotStarted(text())));
     }
 
     #[test]

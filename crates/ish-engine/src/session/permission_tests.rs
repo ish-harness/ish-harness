@@ -1045,6 +1045,34 @@ async fn a_project_grants_nothing_until_its_folder_is_trusted_with_what_it_says(
     assert_eq!(last.payload["state"], "untrusted");
 }
 
+/// A client that knows no `trust_changed` is told too, once for each fault.
+#[tokio::test]
+async fn a_project_file_that_cannot_be_read_is_warned_of_once() {
+    let work = work();
+    work.write("main/.ish/settings.json", &json!({"permisions": {}}));
+    let session = work.start(Some("auto"), true).await;
+    let warnings = || {
+        let log = work.host.stored_events(session.id(), 0).unwrap();
+        let of = |e: &CoreEvent| e.payload["code"] == "settings_file_invalid";
+        let found: Vec<_> = log.into_iter().filter(|e| of(e)).collect();
+        found
+    };
+    let told = warnings();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].kind, "warning");
+    let message = told[0].payload["message"].as_str().unwrap();
+    assert!(message.contains("permisions"), "{message}");
+    session.trust().await.unwrap();
+    assert_eq!(warnings().len(), 1);
+    // Repaired, and wrong in another way.
+    work.write("main/.ish/settings.json", &json!({}));
+    session.trust().await.unwrap();
+    assert_eq!(warnings().len(), 1);
+    work.write("main/.ish/settings.json", &json!({"rule": []}));
+    session.trust().await.unwrap();
+    assert_eq!(warnings().len(), 2);
+}
+
 /// A no while a turn runs ends what the folder was granted, in that turn.
 #[tokio::test]
 async fn a_folder_that_is_declined_grants_nothing_more_to_the_running_turn() {

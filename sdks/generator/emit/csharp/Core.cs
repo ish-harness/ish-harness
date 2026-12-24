@@ -24,16 +24,16 @@ internal static partial class Core
     }
 
     /// <summary>Runs one completion entry point with the handlers given (a route per callback name, an optional fallback).</summary>
-    internal static JsonElement RunEntryCall(Prepared call, Cancellation? cancel, bool allowAsync)
+    internal static JsonElement RunEntryCall(Prepared call, Cancellation? cancel)
     {
-        var session = new Session(call.Routes, call.Fallback, allowAsync);
+        var session = new Session(call.Routes, call.Fallback);
         return Runtime.OpenEnvelope(Runtime.RunEntry(call.Entry, call.Payload, session, cancel, call.Mask), session);
     }
 
     internal static async Task<JsonElement> RunEntryCallAsync(Prepared call, Cancellation? cancel, CancellationToken cancellationToken = default)
     {
         using var link = new TaskLink(cancel, cancellationToken);
-        var session = new Session(call.Routes, call.Fallback, true);
+        var session = new Session(call.Routes, call.Fallback);
         return Runtime.OpenEnvelope(await Runtime.RunEntryAsync(call.Entry, call.Payload, session, link.Cancellation, call.Mask).ConfigureAwait(false), session);
     }
 

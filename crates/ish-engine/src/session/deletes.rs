@@ -74,8 +74,9 @@ pub(super) struct Removed {
     pub rows: Result<(), StoreError>,
 }
 
-/// A delete to finish, which this host has claimed.
-type Unfinished = (String, Option<open_mark::OpenMark>);
+/// A delete to finish, which this host has claimed. Its load lock is held until it is done: who deletes or loads
+/// the session meanwhile waits, and finds it gone.
+type Unfinished = (String, Option<open_mark::OpenMark>, super::LoadGuard);
 
 impl HostInner {
     /// The row of session `id`, which this host owns, says that its delete was begun: one that ends early is
@@ -194,7 +195,7 @@ impl HostInner {
         };
         let (host, factory) = (Arc::downgrade(self), factory.clone());
         let work = move || {
-            for (id, mark) in claimed.by_ref() {
+            for (id, mark, _load_guard) in claimed.by_ref() {
                 // (a host that is gone gives up its claims)
                 let Some(host) = host.upgrade() else { return };
                 if let Err(error) = host.finish_delete(&id, factory.as_ref()) {
@@ -212,7 +213,10 @@ impl HostInner {
     }
 
     /// The deletes that are not done and that nobody is doing, each claimed.
-    pub(super) fn unfinished(&self, except: Option<&str>) -> Result<Vec<Unfinished>, StoreError> {
+    pub(super) fn unfinished(
+        self: &Arc<Self>,
+        except: Option<&str>,
+    ) -> Result<Vec<Unfinished>, StoreError> {
         let mut claimed = Vec::new();
         for id in self.store.unfinished_deletes()? {
             // this host's own: its delete runs, or its log is still read
@@ -220,9 +224,13 @@ impl HostInner {
             if except == Some(&id) || self.store.holder(&id)?.is_some_and(here) {
                 continue;
             }
+            // a delete or a load of this host has it
+            let Some(load_guard) = self.try_lock_session(&id) else {
+                continue;
+            };
             // open somewhere, or its delete still runs there
             if let Ok(mark) = self.claim_open(&id) {
-                claimed.push((id, mark));
+                claimed.push((id, mark, load_guard));
             }
         }
         Ok(claimed)

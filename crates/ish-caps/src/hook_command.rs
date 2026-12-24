@@ -78,20 +78,29 @@ pub fn resolve_program(name: &str, path: &str) -> Result<PathBuf, String> {
     if !is_plain_name(name) {
         return Err(format!("'{name}' is not the plain name of a program"));
     }
+    resolve_program_where(name, std::env::split_paths(path), &mut |_| true)
+        .ok_or_else(|| format!("the program '{name}' is not on PATH"))
+}
+
+/// The first program `name` in the absolute ones of `entries` that `counts`.
+pub(crate) fn resolve_program_where(
+    name: &str,
+    entries: impl Iterator<Item = PathBuf>,
+    counts: &mut dyn FnMut(&Path) -> bool,
+) -> Option<PathBuf> {
     let endings: &[&str] = if cfg!(windows) {
         &["", ".exe", ".cmd", ".bat", ".com"]
     } else {
         &[""]
     };
-    std::env::split_paths(path)
+    entries
         .filter(|entry| entry.is_absolute())
         .flat_map(|entry| {
             endings
                 .iter()
                 .map(move |end| entry.join(format!("{name}{end}")))
         })
-        .find(|file| runnable(file))
-        .ok_or_else(|| format!("the program '{name}' is not on PATH"))
+        .find(|file| runnable(file) && counts(file))
 }
 
 fn runnable(file: &Path) -> bool {

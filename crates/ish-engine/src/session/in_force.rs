@@ -2,7 +2,7 @@
 //! turn, and after an operation that changes one of them. A turn keeps what it began with, except that a no about a
 //! folder, and every rule an answer adds or takes away, count at once.
 
-use super::rules::{Effect, Rule, RuleSource};
+use super::rules::{under, Effect, Rule, RuleSource};
 use super::store::{SessionState, SessionStore};
 use super::trust::FolderStore;
 use super::user_hooks::{Hook, HookRunner};
@@ -20,7 +20,7 @@ use ish_data_plane::events::{
 };
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -125,15 +125,55 @@ pub(super) fn present_folders(folders: &[String]) -> Vec<String> {
 
 const APART: &str = "the files of this session are in a sandbox, not on this machine";
 
+/// The refusal of a sandbox apart in which commands can change one of `own`, ish's own files: hooks, MCP servers and
+/// rules come from them, and act on this machine. Else [`SessionFiles::writable_here`].
+pub(super) fn refuse_own_files_inside(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    id: &str,
+    state: &SessionState,
+) -> Result<Option<Vec<PathBuf>>, UiError> {
+    let Some(changeable) = factory.files().writable_here(id, state) else {
+        return Ok(None);
+    };
+    let settings = settings_file(factory, store);
+    let mut own = own_files(store, &settings);
+    if !state.options.settings_files {
+        own.retain(|file| *file != settings && *file != hook_copies(&settings));
+    }
+    let settled = ish_caps::confine::settled;
+    for file in &own {
+        // Where a link leads, and the link itself, which could be put to lead elsewhere.
+        let named = match (file.parent(), file.file_name()) {
+            (Some(folder), Some(name)) => settled(folder).join(name),
+            _ => file.clone(),
+        };
+        let places = [settled(file), named];
+        for folder in &changeable {
+            let mount = settled(folder);
+            let about = |place: &PathBuf| under(place, &mount) || under(&mount, place);
+            if places.iter().any(about) {
+                return Err(UiError::invalid_argument(format!(
+                    "{} is ish's own and lies in {}, which the commands of the sandbox can change: hooks and MCP servers \
+                     would start on this machine as a command wrote them. Mount another folder, mount it read-only, or \
+                     keep the session store and the settings elsewhere",
+                    file.display(),
+                    folder.display()
+                )));
+            }
+        }
+    }
+    Ok(Some(changeable))
+}
+
 /// Where the programs of the user's own settings start for the session `id`, whose files are apart. `None`: it works on
 /// this machine.
 fn starts_apart(
     files: &SessionFiles,
-    id: &str,
-    state: &SessionState,
+    changeable: Option<Vec<PathBuf>>,
     settings: &std::path::Path,
 ) -> Option<Result<FolderSet, String>> {
-    let changeable = files.writable_here(id, state)?;
+    let changeable = changeable?;
     if matches!(files, SessionFiles::Several(sandboxes) if sandboxes.is_empty()) {
         return Some(Err("the agent's sandboxes work in different folders".into()));
     }
@@ -189,7 +229,8 @@ impl InForce {
     ) -> Result<Self, UiError> {
         let settings = settings_file(factory, store);
         let folders = folders_of(factory, store, state);
-        let apart = starts_apart(&factory.files(), id, state, &settings);
+        let changeable = refuse_own_files_inside(factory, store, id, state)?;
+        let apart = starts_apart(&factory.files(), changeable, &settings);
         // Nobody can trust a folder that this session does not read.
         let brings = apart.is_none();
         let starts = apart.unwrap_or_else(|| folders.clone());
@@ -436,6 +477,17 @@ fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
     }
 }
 
+/// What the client was told last.
+#[derive(Default)]
+struct Told {
+    /// Each folder's trust.
+    trust: BTreeMap<String, FolderTrust>,
+    /// Programs are not started.
+    not_started: bool,
+    /// What is wrong with the projects' files.
+    problems: BTreeSet<String>,
+}
+
 /// The part of a session that [`InForce`] and what follows from it are kept in.
 #[derive(Default)]
 pub(crate) struct Kept {
@@ -446,8 +498,7 @@ pub(crate) struct Kept {
     pub(super) turn_id: Mutex<Option<String>>,
     /// Held while the files are read, so that each reading starts from the one before.
     reading: Mutex<()>,
-    /// What the client was last told of each folder's trust, and that programs are not started.
-    told: Mutex<(BTreeMap<String, FolderTrust>, bool)>,
+    told: Mutex<Told>,
     /// The hooks that ran at the start of this open.
     pub(super) began: Mutex<HashSet<String>>,
     /// The MCP servers of the settings files that were started, or could not be.
@@ -550,7 +601,7 @@ impl Session {
     }
 
     /// Says what the client has not been told: a folder whose settings wait for an answer, or whose trust is another
-    /// one now, and that programs are not started.
+    /// one now, that programs are not started, and what is wrong with a project's file.
     pub(super) fn tell_trust(&self) {
         let Some(read) = self.settings.latest.lock().clone() else {
             return;
@@ -563,7 +614,7 @@ impl Session {
             .map(|view| (view.path.clone(), view));
         let now: BTreeMap<String, FolderTrust> = now.collect();
         for view in now.values() {
-            let new = match told.0.get(&view.path) {
+            let new = match told.trust.get(&view.path) {
                 Some(before) => before != view,
                 None => view.state == TrustState::Untrusted,
             };
@@ -571,10 +622,10 @@ impl Session {
                 news.push((kind::TRUST_CHANGED, payload(view)));
             }
         }
-        told.0 = now;
+        told.trust = now;
         let limits = read.effective.as_ref().map(|e| e.limits.as_slice());
         let limited = limits.is_some_and(|limits| limits.contains(&HOOK_PROGRAMS_WRITABLE));
-        if limited && !told.1 {
+        if limited && !told.not_started {
             let warning = Warning::new(
                 warning_code::PROGRAMS_NOT_STARTED,
                 "Hooks and MCP servers that a file in the workspace belongs to are not started: a command could \
@@ -582,7 +633,19 @@ impl Session {
             );
             news.push((kind::WARNING, payload(&warning)));
         }
-        told.1 = limited;
+        told.not_started = limited;
+        let problems = read.effective.as_ref().map(|e| e.problems.as_slice());
+        let problems: BTreeSet<String> = problems.unwrap_or_default().iter().cloned().collect();
+        for problem in problems.difference(&told.problems) {
+            let warning = Warning::new(
+                warning_code::SETTINGS_FILE_INVALID,
+                format!(
+                    "A project's settings file is not used, and changes are asked about: {problem}"
+                ),
+            );
+            news.push((kind::WARNING, payload(&warning)));
+        }
+        told.problems = problems;
         drop(told);
         for (kind, payload) in news {
             self.emit(kind, payload);
@@ -602,7 +665,7 @@ impl Session {
                 "the answer about the folder was not stored; give it again",
             ));
         }
-        told.0.insert(view.path.clone(), view);
+        told.trust.insert(view.path.clone(), view);
         Ok(())
     }
 

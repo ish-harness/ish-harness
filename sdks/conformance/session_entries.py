@@ -4,7 +4,8 @@ An SDK program drives a session itself (`Agent.start_session`), serves it over H
 Protocol on standard input and output (`Agent.serve_acp`). The runner of the SDK under test starts one of the three (`entry`); this
 module is the client of all of them. It runs each row of the case's `rows` in a session of its own through each entry point, and
 builds the session's log from what that entry point sent: the SDK's event stream, the frames of `GET .../events`, or the ACP messages
-(`session/update`, `session/request_permission`, `_ish/session_event`, the prompt's answer). The logs of a row have to be equal, payload
+(`session/update`, `session/request_permission`, `_ish/session_event`, the prompt's answer; each has to be valid by the protocol's
+schema, see acp_messages.py). The logs of a row have to be equal, payload
 for payload, and gapless; the case's `expected` then holds the one log there is.
 
 A row: `row` (its name), `steps`, and, only where an entry point has no such thing, `entries` with a `why`. A step is a list: `prompt`
@@ -20,6 +21,10 @@ the model was `offered`. For them there are the steps `called` (waits until that
 functions return that wait for it, the behaviour `hold`), and the member `options` of a row: what its session is started with beside
 the folder. With `model` as well, a function of the agent answers in the place of the model endpoint, which then gets no request.
 
+`settings` is a case's settings file of the user; `$python` in a hook's command is the interpreter that runs this module. The option
+`additional_folders` of a row names folders beside the workspace, which this module makes. The step `refused` (an error code, then a
+control with its arguments) is a control that has to fail with that code.
+
 `secret` is what a case registers with the agent's secret masker. Nothing the client or the model endpoint receives, nor the runner's
 standard error, may hold it."""
 
@@ -33,13 +38,16 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
 
+import acp_messages
+
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
-ROW_OPTIONS = {"commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
+ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
@@ -50,6 +58,14 @@ SECRET_TOKEN = re.compile(r"\[SECRET:[0-9a-f]{6}\]")  # what ish shows in the pl
 #: What `session/prompt` answers as `stopReason` for the `stop_reason` of the turn's end; any other reason answers with an error.
 ACP_STOP_REASONS = {"end_turn": "end_turn", "empty_final": "end_turn", "length_error": "max_tokens", "max_turns": "max_turn_requests",
                     "cancelled": "cancelled", "refusal": "refusal"}
+
+
+class Refused(AssertionError):
+    """The entry point refused a call; `code` is the error code it said."""
+
+    def __init__(self, message, code):
+        super().__init__(message)
+        self.code = code
 
 
 class Entry:
@@ -162,7 +178,7 @@ class SdkEntry(Entry):
         self.write({"do": what, **members})
         answer = self.line(self.received)
         if "ok" not in answer:
-            raise AssertionError(f"{what} failed: {answer}")
+            raise Refused(f"{what} failed: {answer}", answer.get("code"))
         return answer["ok"]
 
     def receive(self):
@@ -248,7 +264,9 @@ class HttpEntry(Entry):
                            {"Content-Type": "application/json", "Authorization": f"Bearer {AUTH_TOKEN}"})
         answer = connection.getresponse()
         if answer.status not in (200, 201):
-            raise AssertionError(f"{method} {path} answered {answer.status}: {answer.read().decode()}")
+            said = answer.read().decode()
+            self.raw.append(said.encode())
+            raise Refused(f"{method} {path} answered {answer.status}: {said}", json.loads(said).get("code"))
         if stream:
             return answer
         self.raw.append(answer.read())
@@ -351,10 +369,15 @@ class AcpEntry(Entry):
     def __init__(self, *arguments):
         super().__init__(*arguments)
         self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
+        self.messages = acp_messages.Messages()
         capabilities = {"elicitation": {"form": {}}}  # without it a question is no request the client can answer
         version = self.request("initialize", protocolVersion=1, clientCapabilities=capabilities)["protocolVersion"]
         if version != 1:
             raise AssertionError(f"the agent speaks version {version} of the protocol")
+
+    def write(self, value):
+        self.messages.check(True, value)
+        super().write(value)
 
     def send(self, method, **params):
         self.count += 1
@@ -367,11 +390,12 @@ class AcpEntry(Entry):
             self.receive()
         answer = self.answers.pop(sent)
         if "error" in answer:
-            raise AssertionError(f"{method} failed: {answer['error']}")
+            raise Refused(f"{method} failed: {answer['error']}", (answer["error"].get("data") or {}).get("code"))
         return answer["result"]
 
     def receive(self):
         message = self.line(self.received)
+        self.messages.check(False, message)
         method, params = message.get("method"), message.get("params") or {}
         if method is None:
             self.answers[message["id"]] = message
@@ -408,7 +432,8 @@ class AcpEntry(Entry):
             self.log.append(carrier["event"])
 
     def start(self):
-        self.session_id = self.request("session/new", cwd=self.folder, mcpServers=[])["sessionId"]
+        folders = self.options.get("additional_folders", [])
+        self.session_id = self.request("session/new", cwd=self.folder, mcpServers=[], additionalDirectories=folders)["sessionId"]
 
     def load(self):
         self.request("session/load", sessionId=self.session_id, cwd=self.folder, mcpServers=[])
@@ -619,12 +644,25 @@ def run_row(entry, row, case, errors):
         left.unlink(missing_ok=True)
     # an ACP session always has commands, so every session asks for them: the three logs are then one
     entry.options = {"commands": True, **row.get("options", {})}
+    if "additional_folders" in entry.options:
+        entry.options["additional_folders"] = [os.path.join(entry.storage, name) for name in entry.options["additional_folders"]]
+        for folder in entry.options["additional_folders"]:
+            os.mkdir(folder)
     entry.start()
     for name, *arguments in row["steps"]:
         if name == "signal":
             entry.state.signal(*arguments).set()
         elif name == "asked":
             entry.model_asked(*arguments)
+        elif name == "refused":
+            code, call, *arguments = arguments
+            try:
+                getattr(entry, call)(*arguments)
+            except Refused as error:
+                if error.code != code:
+                    raise AssertionError(f"{call} {arguments} was refused, but not with {code}: {error}") from error
+            else:
+                raise AssertionError(f"{call} {arguments} was not refused")
         elif name == "until":
             entry.until(*arguments)
             if arguments == ["turn_end"]:
@@ -670,6 +708,9 @@ def run_entry(sdk, case, name, tools, settings_files=False):
     served = {**case, "entry": name, "settings_files": settings_files, "storage_path": storage, "workspace": os.path.join(storage, "workspace"),
               "calls_file": os.path.join(storage, "calls")}
     served.pop("expected")
+    if "settings" in case:
+        settings = json.dumps(served.pop("settings")).replace('"$python"', json.dumps(sys.executable))
+        Path(storage, "settings.json").write_text(settings, encoding="utf-8")
     server, state, url = tools.start_mock(served)
     env = {**os.environ, "ISH_CONFORMANCE_MOCK_URL": url, "ISH_NATIVE_LIBRARY": str(tools.case_library(case)), "DOTNET_ROLL_FORWARD": "Major",
            "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}

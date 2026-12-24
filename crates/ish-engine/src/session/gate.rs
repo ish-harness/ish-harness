@@ -36,6 +36,8 @@ pub struct GatedTool {
     gate: Gate,
     /// Snapshot at the start of the turn: a changed declaration applies next turn.
     rule: GateRule,
+    /// What it was declared to be then.
+    declared_read_only: bool,
     /// Whose tool it is, for the permission rules.
     owner: ToolOwner,
     /// The ACP client's file and terminal capabilities, when it advertised them.
@@ -112,12 +114,13 @@ pub(super) async fn admit_subagent(
     can_ask: bool,
     detached: bool,
     tool: &Arc<dyn ToolBackend>,
+    declared: bool,
     arguments: &Value,
 ) -> Result<Option<Box<dyn Admitted>>, String> {
     if tool.gated() || !in_subagent() {
         return Ok(None);
     }
-    let mut tool = GatedTool::over(tool.clone(), Gate::Session(session), None);
+    let mut tool = GatedTool::declared_as(declared, tool.clone(), Gate::Session(session), None);
     tool.can_ask = can_ask;
     // What a subagent changes is recorded with the call that runs the subagent; work that goes on beside that call
     // records its own.
@@ -162,10 +165,20 @@ impl GatedTool {
         gate: Gate,
         delegation: Option<super::delegate::Delegation>,
     ) -> Self {
+        Self::declared_as(inner.declared_read_only(), inner, gate, delegation)
+    }
+
+    /// The gate over a tool that was declared read-only, or not, when the turn began.
+    fn declared_as(
+        declared_read_only: bool,
+        inner: Arc<dyn ToolBackend>,
+        gate: Gate,
+        delegation: Option<super::delegate::Delegation>,
+    ) -> Self {
         let rule = GateRule {
             read_only: inner
                 .host_function()
-                .unwrap_or_else(|| is_read_only(&*inner)),
+                .unwrap_or_else(|| crate::access::reads_only_as(&*inner, declared_read_only)),
             always_ask: inner.host_function().is_some()
                 && inner.requires_approval().unwrap_or(false),
         };
@@ -177,6 +190,7 @@ impl GatedTool {
             }
         };
         Self {
+            declared_read_only,
             inner,
             gate,
             rule,
@@ -295,6 +309,7 @@ pub(crate) fn message(error: &ToolCallError) -> String {
     match error {
         ToolCallError::RecoverableObservation(text)
         | ToolCallError::Recoverable(text)
+        | ToolCallError::NotStarted(text)
         | ToolCallError::Fatal(text) => text.clone(),
     }
 }
@@ -475,7 +490,7 @@ impl ToolBackend for GatedTool {
         self.inner.read_only()
     }
     fn declared_read_only(&self) -> bool {
-        self.inner.declared_read_only()
+        self.declared_read_only
     }
     fn mutates(&self) -> bool {
         self.inner.mutates()

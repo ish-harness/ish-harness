@@ -48,13 +48,16 @@ async fn ended(session: &Session) {
     .await;
 }
 
-fn append(log: &Path, bytes: &[u8]) {
+/// Writes to the log and gives its writer. A job that writes on keeps it open, as a real one does: ish masks a log that
+/// nobody has open for writing, and Windows lets nobody else write it for that moment.
+fn append(log: &Path, bytes: &[u8]) -> std::fs::File {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log)
         .unwrap();
     file.write_all(bytes).unwrap();
+    file
 }
 
 async fn read(session: &Session, position: u64, max: Option<usize>) -> Part {
@@ -66,7 +69,7 @@ async fn read(session: &Session, position: u64, max: Option<usize>) -> Part {
 async fn a_running_jobs_output_is_read_from_a_position_as_it_grows() {
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("job.log");
-    append(&log, b"one\ntwo\nthr");
+    let mut writer = append(&log, b"one\ntwo\nthr");
     let (_host, _jobs, session) = with_job(Some(&log)).await;
     let first = read(&session, 0, None).await;
     assert_eq!(
@@ -77,7 +80,7 @@ async fn a_running_jobs_output_is_read_from_a_position_as_it_grows() {
     assert_eq!((first.state.as_str(), first.finished), ("running", false));
     let none = read(&session, first.next_position, None).await;
     assert_eq!((none.text.as_str(), none.next_position), ("", 8));
-    append(&log, b"ee\n");
+    writer.write_all(b"ee\n").unwrap();
     let next = read(&session, 8, None).await;
     assert_eq!((next.text.as_str(), next.next_position), ("three\n", 14));
     // past the end there is nothing, and the position the reader goes on from is a real one
@@ -298,6 +301,16 @@ async fn what_the_events_hide_is_hidden_in_a_jobs_output_and_in_its_log() {
     settle(|| std::fs::read_to_string(&log).unwrap() == hidden).await;
 }
 
+/// The agent's secrets are looked for in a title before any turn has run.
+#[tokio::test]
+async fn a_title_given_before_the_first_turn_hides_what_the_agent_was_given() {
+    let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let (host, _jobs) = host_with(Arc::new(Trusted(agent)));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let title = host.set_title(session.id(), &format!("use {GIVEN}")).await;
+    assert_eq!(title.unwrap(), "use [redacted]");
+}
+
 /// A job that was taken over may end before the session has built an agent.
 #[tokio::test]
 async fn a_session_masks_files_with_what_it_knows_before_its_first_agent() {
@@ -367,11 +380,11 @@ async fn the_beginning_of_a_secret_being_written_is_held_back() {
     .enumerate()
     {
         let log = dir.path().join(format!("{n}.log"));
-        append(&log, first.as_bytes());
+        let mut writer = append(&log, first.as_bytes());
         let (_host, _jobs, session) = with_secret(given, &log).await;
         let part = read(&session, 0, None).await;
         assert_eq!(part.text, shown);
-        append(&log, rest.as_bytes());
+        writer.write_all(rest.as_bytes()).unwrap();
         let next = read(&session, part.next_position, None).await;
         assert!(!next.text.contains("one") && !next.text.contains("two"));
         assert!(shown.contains("hunter") || !next.text.contains("hunter"));

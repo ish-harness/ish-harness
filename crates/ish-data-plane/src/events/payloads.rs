@@ -528,6 +528,8 @@ pub mod warning_code {
     pub const CHANGE_RECORDING_STOPPED: &str = "change_recording_stopped";
     /// Hooks or MCP servers of a settings file were not started.
     pub const PROGRAMS_NOT_STARTED: &str = "programs_not_started";
+    /// A project's settings file cannot be read, so none of it counts and changes are asked about.
+    pub const SETTINGS_FILE_INVALID: &str = "settings_file_invalid";
     /// The process ended during a restore, and a file could not be put in place.
     pub const RESTORE_CUT_SHORT: &str = "restore_cut_short";
 }

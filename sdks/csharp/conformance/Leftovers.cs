@@ -160,7 +160,7 @@ internal static class Leftovers
         var before = claim("snap_claim");
         var session = Js.Clone(Js.Get(Call(
             "approval.resume.session.begin",
-            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"))), "data", "handle"));
+            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"), ("approved", true))), "data", "handle"));
         var sessionStateOk = Js.At(Call("approval.resume.session.state", Js.Obj(("handle", session))), "ok");
         Call("handle.close", Js.Obj(("handle", session)));
         var during = claim("snap_claim");
@@ -547,7 +547,7 @@ internal static class Leftovers
 
     /// <summary>`host_handler_forms`: every kind of host function, plain and asynchronous, in Run and in RunAsync:
     /// one run of an agent that calls it per cell. "done" only when the run answered and that function ran.
-    /// OnLifecycle, PolicyHandler and PersistenceHooks have no asynchronous form.</summary>
+    /// The asynchronous form of OnLifecycle, PolicyHandler and PersistenceHooks is a function that returns a Task.</summary>
     public static JsonNode? HostHandlerForms()
     {
         string[] kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"];
@@ -558,9 +558,7 @@ internal static class Leftovers
             foreach (var (asynchronous, blocking) in new[] { (false, true), (false, false), (true, false), (true, true) })
             {
                 var cell = $"{(asynchronous ? "async" : "sync")}_in_{(blocking ? "blocking" : "async")}";
-                cells[cell] = asynchronous && kind is "lifecycle" or "policy" or "persistence"
-                    ? "no_such_form"
-                    : HandlerForm(kind, asynchronous, blocking);
+                cells[cell] = HandlerForm(kind, asynchronous, blocking);
             }
             @out[kind] = cells;
         }
@@ -576,12 +574,14 @@ internal static class Leftovers
             Interlocked.Increment(ref ran);
             return value;
         }
-        object Plain(JsonObject _, Cancellation __) => Answer("v");
-        async Task<object> Later(JsonObject _, Cancellation __)
+        async Task<object> AnswerLater(object value)
         {
             await Task.Delay(1);
-            return Answer("v");
+            return Answer(value);
         }
+        object Either(object value) => asynchronous ? AnswerLater(value) : Answer(value);
+        object Plain(JsonObject _, Cancellation __) => Answer("v");
+        Task<object> Later(JsonObject _, Cancellation __) => AnswerLater("v");
         var name = kind switch { "tool" or "policy" => "echo", "workflow" => "flow", "subagent" => "task", _ => null };
         ModelResponse Model(HostModelRequest _, ModelChunks __)
         {
@@ -628,17 +628,17 @@ internal static class Leftovers
                 }
                 break;
             case "lifecycle":
-                agent.OnLifecycle = _ => Answer(null!);
+                agent.OnLifecycle = _ => Either(null!);
                 break;
             case "policy":
                 agent.Tools = [new Ish.Harness.Tool("echo", "Echo", "value: string", (_, _) => "v")];
                 agent.SanitizeLiteralArguments = true;
-                agent.PolicyHandler = _ => Answer(true);
+                agent.PolicyHandler = _ => Either(true);
                 break;
             case "persistence":
                 agent.PersistenceHooks = new Dictionary<string, Func<JsonObject, Cancellation, object>>
                 {
-                    ["start_trace"] = (_, _) => Answer(null!),
+                    ["start_trace"] = (_, _) => Either(null!),
                 };
                 break;
         }
@@ -673,7 +673,7 @@ internal static class Leftovers
         var step = Js.Obj(("handle", Js.Clone(Js.At(Js.At(Host.CallEnvelope("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle"))),
             ("workflow_id", "refused"), ("step_name", "hold"), ("step_key", "k"), ("input", new JsonObject()));
         var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = Hold }, null, 0);
-        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null, false)));
+        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null)));
         woke.Wait(10_000);
         running.SetResult("null");
         return Js.Obj(("code", Js.Clone(Js.At(answer, "code"))), ("told", Volatile.Read(ref told)));

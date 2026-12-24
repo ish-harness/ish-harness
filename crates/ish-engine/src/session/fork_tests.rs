@@ -1,5 +1,8 @@
 use super::super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
-use super::super::{Session, SessionHost, SessionHostConfig, SessionOptions, TurnHandle};
+use super::super::{
+    ConfigOption, Session, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
+    SessionOptions, TurnAgent, TurnBuild, TurnHandle, UiError,
+};
 use super::*;
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
@@ -184,6 +187,8 @@ fn settings_go_along_and_jobs_and_archives_nothing_names_do_not() {
             checkpoint_id: checkpoint.map(str::to_string),
         })
     };
+    // the rows of the copy are those its conversation names; the source keeps its own
+    assert_eq!(log.store.archives("s"), state.context_archives);
     let expected = SessionState {
         jobs: Vec::new(),
         title: title.clone(),
@@ -464,7 +469,7 @@ async fn a_copy_hides_what_a_restore_hid() {
     let first = log.prompt("needle two");
     log.end("end_turn", "2");
     let hidden = (first, log.last);
-    // the prompt that took the place of the second, which a later restore hid as well
+    // the prompt that took the place of the second: its checkpoint knows of that restore, and not of the later one
     let third = log.prompt("needle three");
     checkpoint(&log.store, "s", third, (0, 3));
     let undone = format!(
@@ -473,12 +478,17 @@ async fn a_copy_hides_what_a_restore_hid() {
     );
     log.store.execute_batch(&undone);
     log.end("end_turn", "3");
-    state.undone = vec![hidden, (third, log.last)];
+    let later = log.prompt("needle five");
+    log.end("end_turn", "5");
+    state.undone = vec![hidden, (later, log.last)];
     let last = log.prompt("needle four");
     log.end("end_turn", "4");
-    state
-        .history
-        .extend(values(&["user:needle four", "assistant:4"]));
+    state.history.extend(values(&[
+        "user:needle three",
+        "assistant:3",
+        "user:needle four",
+        "assistant:4",
+    ]));
     log.store.save_state("s", &state, HOST).unwrap();
     let model = ScriptModel::new(vec![]);
     let host = SessionHost::new(SessionHostConfig {
@@ -496,7 +506,11 @@ async fn a_copy_hides_what_a_restore_hid() {
     };
     let point = format!("c{third}");
     for (point, shown, sent) in [
-        (None, vec![1, last], vec!["needle one", "needle four"]),
+        (
+            None,
+            vec![1, third, last],
+            vec!["needle one", "needle three", "needle four"],
+        ),
         (Some(point.as_str()), vec![1], vec!["needle one"]),
     ] {
         let copy = host.fork("s", point).await.unwrap().session_id;
@@ -519,7 +533,13 @@ async fn a_copy_hides_what_a_restore_hid() {
         let page = host.history(&copy, Default::default()).unwrap();
         assert!(page.events.iter().any(|e| e.kind == "session_forked"));
         let seen = model.seen.lock().last().unwrap().history.clone();
-        for text in ["needle one", "needle two", "needle three", "needle four"] {
+        for text in [
+            "needle one",
+            "needle two",
+            "needle three",
+            "needle four",
+            "needle five",
+        ] {
             assert_eq!(seen.contains(text), sent.contains(&text), "{text}: {seen}");
         }
     }
@@ -747,7 +767,9 @@ fn a_copy_nobody_waits_for_stops_between_two_pieces() {
         gone.cancel();
         Ok(())
     })));
-    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    let answer = log
+        .store
+        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
     BETWEEN.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
@@ -762,7 +784,9 @@ fn a_copy_given_up_after_its_last_piece_is_not_stored() {
     let stop = tokio_util::sync::CancellationToken::new();
     let gone = stop.clone();
     ALL_COPIED.set(Some(Box::new(move || gone.cancel())));
-    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    let answer = log
+        .store
+        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
     ALL_COPIED.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!(rows(&path, "copy"), 0);
@@ -825,27 +849,25 @@ async fn a_dropped_fork_leaves_no_copy() {
     let other = rusqlite::Connection::open(&path).unwrap();
     let count = |sql: &str| -> i64 { other.query_row(sql, [], |row| row.get(0)).unwrap() };
     let events = "SELECT COUNT(*) FROM ui_events WHERE session_id<>'s'";
+    // The source is read before the first piece is written, which takes as long as the machine is slow: only a
+    // copy that hangs is given up.
+    let hangs = Instant::now() + Duration::from_secs(120);
     {
         let fork = host.fork("s", None);
         tokio::pin!(fork);
-        for _ in 0..2000 {
+        while count(events) == 0 {
+            assert!(Instant::now() < hangs, "the copy writes nothing");
             tokio::select! {
                 answer = &mut fork => panic!("the copy was made before it was seen: {answer:?}"),
-                () = tokio::time::sleep(std::time::Duration::from_millis(1)) => {}
-            }
-            if count(events) > 0 {
-                break;
+                () = tokio::time::sleep(Duration::from_millis(1)) => {}
             }
         }
-        assert!(count(events) > 0);
     }
-    for _ in 0..200 {
-        if count(events) == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    while count(events) > 0 {
+        assert!(Instant::now() < hangs, "the rows of the dropped copy stay");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(count(events), 0);
     assert_eq!(count("SELECT COUNT(*) FROM ui_sessions"), 1);
 }
@@ -1278,10 +1300,13 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
     };
     store.append_event(&event, HOST).unwrap();
     store.fork(&source.id, &copy.id, ForkPoint::Whole).unwrap();
+    assert_eq!(store.archives(&source.id), state.context_archives);
     store.delete(&source.id, HOST).unwrap();
     source.remove();
 
     let state = store.load_state(&copy.id).unwrap().unwrap();
+    assert_eq!(state.context_archives.len(), 2);
+    assert_eq!(store.archives(&copy.id), state.context_archives);
     let events = store.all_events(&copy.id).unwrap();
     let everything = format!(
         "{}{}{}",
@@ -1308,6 +1333,77 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
         text = page["messages"].take().to_string();
     }
     assert_eq!(read(path_in(&text, "bash-1.out")), "the output");
+}
+
+/// The test factory, whose agents were given a secret.
+struct Given(Arc<TestFactory>);
+
+const GIVEN: &str = "correct-horse-of-the-host";
+
+impl SessionFactory for Given {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        self.0.config_options(context)
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.0.build_turn(build)
+    }
+    fn secrets(&self) -> Vec<String> {
+        vec![GIVEN.into()]
+    }
+}
+
+/// Nobody may ever open the copy: its files hide at once what the host and the open source know.
+#[tokio::test]
+async fn the_files_of_a_copy_hide_what_the_source_knows_before_it_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(model, vec![]))),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session
+        .redactor()
+        .learn(["learnt-by-the-source".to_string()]);
+    let mut source = Folders::beside(&db);
+    source.id = session.id().to_string();
+    let named = source.put(false, "bash-1.out", "");
+    turn(&session, &format!("see {named}")).await;
+    // Written after the turn, whose end masks what is there.
+    let text = format!("a {GIVEN} b learnt-by-the-source c\n");
+    source.put(false, "bash-1.out", &text);
+    let copy = host.fork(session.id(), None).await.unwrap().session_id;
+    let copied = std::fs::read_to_string(source.path(&copy).join("bash-1.out")).unwrap();
+    let stars = |hidden: &str| "*".repeat(hidden.len());
+    let hidden = format!("a {} b {} c\n", stars(GIVEN), stars("learnt-by-the-source"));
+    assert_eq!(copied, hidden);
+    session.close().await;
+}
+
+/// Nobody may ever open the session of a process that died: a host that opens the store hides what it knows.
+#[tokio::test]
+async fn the_files_a_crash_left_hide_what_the_host_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let left = Folders::beside(&db);
+    left.put(false, "bash-1.out", &format!("a {GIVEN}\n"));
+    let _host = SessionHost::new(SessionHostConfig {
+        store,
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(ScriptModel::new(vec![]), vec![]))),
+    });
+    let file = left.path(&left.id).join("bash-1.out");
+    let hidden = format!("a {}\n", "*".repeat(GIVEN.len()));
+    for _ in 0..500 {
+        if std::fs::read_to_string(&file).unwrap() == hidden {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{}", std::fs::read_to_string(&file).unwrap());
 }
 
 #[test]

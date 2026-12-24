@@ -617,6 +617,13 @@ pub fn plan_http_route(
                 "GET" => Ok(json!({"action":"approval_lookup", "snapshot_id":snapshot_id})),
                 "POST" => {
                     let body = parse_http_json_body(body_bytes)?;
+                    let known = |name: &&String| ["approved", "feedback"].contains(&name.as_str());
+                    if let Some(name) = body.as_object().and_then(|b| b.keys().find(|k| !known(k)))
+                    {
+                        return Err(format!(
+                            "unknown member '{name}': the body of an approval answer has approved and feedback"
+                        ));
+                    }
                     Ok(json!({
                         "action":"approval_resume", "snapshot_id":snapshot_id,
                         "approved":approval_answer(&body)?,
@@ -630,11 +637,14 @@ pub fn plan_http_route(
     }
 }
 
-/// The `approved` member of a request that answers an approval: true when it is left out or null.
-/// Any other value that is not a boolean (`"false"`, `0`, an object) is an error and never counts as approval.
+/// The error of an approval answer without `approved`.
+pub const APPROVAL_ANSWER_REQUIRED: &str = "approved is required: true or false";
+
+/// The `approved` member of a request that answers an approval. The same request carries the rejection, so an answer
+/// that is left out or null is no approval: it is an error, like a value that is not a boolean (`"false"`, `0`, an object).
 pub fn approval_answer(request: &Value) -> Result<bool, String> {
     match request.get("approved") {
-        None | Some(Value::Null) => Ok(true),
+        None | Some(Value::Null) => Err(APPROVAL_ANSWER_REQUIRED.into()),
         Some(Value::Bool(approved)) => Ok(*approved),
         Some(_) => Err("approved must be a boolean".into()),
     }
@@ -776,9 +786,9 @@ mod http_route_tests {
         );
     }
 
-    /// Only `true`, or no answer at all, approves: any other value that is not a boolean is a bad request.
+    /// Only `true` approves: no answer, a misspelt one and a value that is not a boolean are bad requests.
     #[test]
-    fn an_approval_that_is_not_a_boolean_is_refused() {
+    fn only_a_boolean_answers_an_approval() {
         for path in ["/resume/snap-2", "/v1/approvals/snap-2"] {
             for body in [
                 r#"{"approved":"false"}"#,
@@ -791,9 +801,27 @@ mod http_route_tests {
                     "{path} {body}"
                 );
             }
-            for body in ["", "{}", r#"{"approved":null}"#, r#"{"approved":true}"#] {
+            for body in ["", "{}", r#"{"approved":null}"#, r#"{"feedback":"no"}"#] {
+                assert_eq!(
+                    plan_http_route("POST", path, body.as_bytes(), "").unwrap_err(),
+                    "approved is required: true or false",
+                    "{path} {body}"
+                );
+            }
+            for body in [
+                r#"{"approve":false}"#,
+                r#"{"approved":true,"Feedback":"x"}"#,
+            ] {
+                let error = plan_http_route("POST", path, body.as_bytes(), "").unwrap_err();
+                assert!(
+                    error.starts_with("unknown member '"),
+                    "{path} {body}: {error}"
+                );
+            }
+            for approved in [true, false] {
+                let body = json!({"approved": approved}).to_string();
                 let route = plan_http_route("POST", path, body.as_bytes(), "").unwrap();
-                assert_eq!(route["approved"], true, "{path} {body}");
+                assert_eq!(route["approved"], approved, "{path} {body}");
             }
         }
     }

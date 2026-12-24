@@ -11,6 +11,7 @@ use ish_data_plane::events::{
     PreviewRequest, QuestionAnswer, QuestionOutcome, QueueResumed, QueueView, QueuedChange,
     QueuedMessage, RestoreRequest, Rule, SessionChanges, SetTrust, UiError,
 };
+use ish_data_plane::redact::Redactor;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -172,7 +173,13 @@ impl SessionHost {
                 Some(id) => ForkPoint::Checkpoint(id),
                 None => ForkPoint::Whole,
             };
-            (host.store().fork_until(&source, &copy, point, &stop)).map_err(ui_store_error)
+            // Of a copy that is never opened, nobody else would hide what the agents were given.
+            let hides = Redactor::new(host.factory().secrets());
+            let live = host.inner.live.lock().get(&source).cloned();
+            if let Some(session) = live {
+                hides.join(session.redactor());
+            }
+            (host.store().fork_until(&source, &copy, point, &stop, hides)).map_err(ui_store_error)
         });
         let copied = copied.await.map_err(|_| shutting_down())?;
         match copied? {

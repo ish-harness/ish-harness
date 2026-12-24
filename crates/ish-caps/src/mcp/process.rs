@@ -39,20 +39,22 @@ pub struct StdioServer {
 /// that is not found is refused when the server is started ([`ServerProcess::spawn`]) rather
 /// than left to the standard library's own search, which would also try relative PATH entries.
 /// A relative program with a folder (`./server`, `bin/server`) is taken relative to `cwd` (ish's
-/// folder when there is none) on every platform, and started by its absolute path.
-pub(crate) fn server_command(server: &StdioServer) -> tokio::process::Command {
+/// folder when there is none) on every platform, and started by its absolute path. Where a sandbox holds commands to
+/// their places, a plain name is not looked up in one of those ([`crate::own_program`]): an error when PATH finds the
+/// program nowhere else.
+pub(crate) fn server_command(server: &StdioServer) -> Result<tokio::process::Command, String> {
     let StdioServer {
         command, cwd, env, ..
     } = server;
     let host = crate::shell::process_environment();
     #[allow(unused_mut)]
-    let mut started = server_command_in(&host, command, cwd.clone(), env.clone());
+    let mut started = server_command_in(&host, command, cwd.clone(), env.clone())?;
     // Windows finds a program's folder by its own path, and has no link in its place to lose.
     #[cfg(unix)]
     if let Some(argv0) = &server.argv0 {
         started.arg0(argv0);
     }
-    started
+    Ok(started)
 }
 
 /// [`server_command`] with `host` as the process environment.
@@ -61,7 +63,7 @@ fn server_command_in(
     command: &[String],
     cwd: Option<String>,
     env: Option<std::collections::HashMap<String, String>>,
-) -> tokio::process::Command {
+) -> Result<tokio::process::Command, String> {
     let mut vars: Vec<(String, String)> = crate::shell::child_environment(host, false, &[], &[])
         .into_iter()
         .collect();
@@ -86,7 +88,20 @@ fn server_command_in(
     } else {
         given.to_path_buf()
     };
-    let program = if cfg!(windows) {
+    let path = std::ffi::OsStr::new(lookup("PATH").unwrap_or_default());
+    let kept = crate::own_program::server_program_on(&command[0], path)
+        .transpose()
+        // There the lookup below says it, and leaves out relative entries itself.
+        .or_else(|why| match why {
+            crate::own_program::NoProgram::Missing(_) if cfg!(windows) => Ok(None),
+            why => Err(why),
+        })
+        .map_err(|why| why.of_a_server())?;
+    #[cfg(unix)]
+    let by_name = kept.is_some();
+    let program = if let Some(kept) = kept {
+        kept
+    } else if cfg!(windows) {
         find_program(
             &program.to_string_lossy(),
             lookup("PATH"),
@@ -97,13 +112,17 @@ fn server_command_in(
         program
     };
     let mut cmd = tokio::process::Command::new(program);
+    #[cfg(unix)]
+    if by_name {
+        cmd.arg0(&command[0]);
+    }
     cmd.args(&command[1..]);
     cmd.env_clear();
     cmd.envs(vars);
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
-    cmd
+    Ok(cmd)
 }
 
 /// Windows' program lookup, as `cmd.exe` does it: a name without a folder is looked for in each
@@ -791,7 +810,11 @@ mod tests {
             (Some("/work/bin/link"), "/work/bin/link"),
             (None, "/bin/sh"),
         ] {
-            let output = super::server_command(&shell(argv0)).output().await.unwrap();
+            let output = super::server_command(&shell(argv0))
+                .unwrap()
+                .output()
+                .await
+                .unwrap();
             assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), told);
         }
     }
@@ -811,6 +834,49 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((group, signal));
+    }
+
+    /// An application's server by a plain name: not the program a confined command put on `PATH`.
+    #[cfg(unix)]
+    #[test]
+    fn a_servers_name_is_not_looked_up_where_confined_commands_write() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let root = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let program = |folder: &str| {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            let file = root.join(folder).join("npx-stand-in");
+            std::fs::write(&file, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+            file.display().to_string()
+        };
+        let (planted, own) = (program("work/.venv/bin"), program("system"));
+        let sandbox =
+            crate::os_sandbox::LocalSandbox::new(&root.join("work").display().to_string());
+        let command = |name: &str, folders: &[&str]| {
+            let entries = folders.iter().map(|folder| root.join(folder));
+            let path = std::env::join_paths(std::iter::once(".".into()).chain(entries)).unwrap();
+            let host = [("PATH".to_string(), path.into_string().unwrap())].into();
+            let command = super::server_command_in(&host, &[name.to_string()], None, None)?;
+            Ok::<_, String>(
+                command
+                    .as_std()
+                    .get_program()
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        };
+        let both = ["work/.venv/bin", "system"];
+        // Without a sandbox that holds its commands the folder is one like any other.
+        let found = command("npx-stand-in", &both).unwrap();
+        assert!(["npx-stand-in", &planted].contains(&&*found), "{found}");
+        let _sandbox = sandbox.with_confinement(crate::confine::ConfinementSettings::default());
+        assert_eq!(command("npx-stand-in", &both), Ok(own));
+        let why = command("npx-stand-in", &both[..1]).unwrap_err();
+        for part in ["'npx-stand-in'", &planted, "by its absolute path"] {
+            assert!(why.contains(part), "{why}");
+        }
+        assert_eq!(command(&planted, &both), Ok(planted.clone()));
     }
 
     /// A server that ignores the end of its input, and what it started (as a launcher does), end with a host that
@@ -1151,6 +1217,7 @@ mod tests {
         let program = |cwd: Option<String>| {
             std::path::PathBuf::from(
                 server_command_in(&host, &["sub/server".to_string()], cwd, None)
+                    .unwrap()
                     .as_std()
                     .get_program(),
             )
@@ -1188,7 +1255,7 @@ mod tests {
             ("ishprobe", "was not found on PATH"),
             ("C:whoami", "relative to a drive's current folder"),
         ] {
-            let command = server_command_in(&host, &[program.to_string()], None, None);
+            let command = server_command_in(&host, &[program.to_string()], None, None).unwrap();
             let error = match super::ServerProcess::spawn(command).await {
                 Ok(_) => panic!("{program} was started"),
                 Err(error) => error,
@@ -1209,7 +1276,8 @@ mod tests {
             let command = super::server_command(&super::StdioServer {
                 command: vec!["server".to_string()],
                 ..Default::default()
-            });
+            })
+            .unwrap();
             assert!(command
                 .as_std()
                 .get_envs()
@@ -1348,7 +1416,8 @@ mod tests {
             ("LANG".to_string(), "en_US.UTF-8".to_string()),
             ("SERVER_TOKEN".to_string(), "chosen-by-the-user".to_string()),
         ]);
-        let command = server_command_in(&host, &["server".to_string()], None, Some(spec));
+        let command =
+            server_command_in(&host, &["/x/server".to_string()], None, Some(spec)).unwrap();
         let env: std::collections::BTreeMap<String, String> = command
             .as_std()
             .get_envs()

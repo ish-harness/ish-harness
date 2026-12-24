@@ -1,11 +1,13 @@
 //! The `bash` tool's launch side (B.1): the shell's environment, the launcher interface the job
 //! supervisor implements, and a process-group-only launcher for tests.
 
+use crate::hook_command::is_plain_name;
 use crate::os_sandbox::ProcessLimits;
+use crate::own_program::{commands_can_change, own_program, own_program_on};
 use async_trait::async_trait;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Default timeout, in seconds, of a `bash` call (B.1).
@@ -474,7 +476,11 @@ fn git_identity_keys(
     env: &BTreeMap<String, String>,
     cwd: &std::path::Path,
 ) -> Option<(bool, bool)> {
-    let mut git = std::process::Command::new("git");
+    let path = variable(env, "PATH")
+        .map(String::as_str)
+        .unwrap_or_default();
+    let git = own_program_on("git", std::ffi::OsStr::new(path), std::iter::empty()).ok()?;
+    let mut git = std::process::Command::new(git);
     git.args(["config", "--get-regexp", r"^user\.(name|email)$"])
         .current_dir(cwd)
         .env_clear()
@@ -528,7 +534,7 @@ pub fn resolve_shell() -> PathBuf {
     find_shell().unwrap_or_else(|_| PathBuf::from("/bin/sh"))
 }
 
-/// The shell program: `ISH_BASH`, else `bash` on PATH, else the usual places. On Windows these are Git for
+/// The shell program, never one that a session's command can have put on PATH: `ISH_BASH`, else `bash` on PATH, else the usual places. On Windows these are Git for
 /// Windows (its usual folders, then where `git --exec-path` says it is) and MSYS2; WSL's `bash.exe` is never
 /// taken, as it runs in another system. Elsewhere `/bin/sh` serves when there is no bash. The error says what to
 /// install or set. May start `git`: call it off the async threads.
@@ -540,7 +546,7 @@ pub fn find_shell() -> Result<PathBuf, String> {
                 .collect()
         })
         .unwrap_or_default();
-    find_shell_with(&ShellLookup {
+    let shell = find_shell_with(&ShellLookup {
         windows: cfg!(windows),
         folders,
         variable: &|name| {
@@ -548,10 +554,17 @@ pub fn find_shell() -> Result<PathBuf, String> {
                 .filter(|value| !value.is_empty())
                 .map(|value| value.to_string_lossy().into_owned())
         },
-        is_file: &|path| std::path::Path::new(path).is_file(),
+        is_file: &|path| Path::new(path).is_file(),
+        changeable: &|path| commands_can_change(Path::new(path)),
         git_exec_path: &git_exec_path,
     })
-    .map(PathBuf::from)
+    .map(PathBuf::from)?;
+    // ISH_BASH may be a plain name, and a path from the folder ish was started in.
+    if shell.to_str().is_some_and(is_plain_name) {
+        return own_program(&shell.to_string_lossy())
+            .map_err(|why| format!("no bash was found: ISH_BASH: {why}"));
+    }
+    std::path::absolute(&shell).map_err(|why| format!("no bash was found: {why}"))
 }
 
 /// The folder `git --exec-path` prints, asked once for each PATH.
@@ -565,9 +578,13 @@ fn git_exec_path() -> Option<String> {
     if let Some((_, answer)) = asked.as_ref().filter(|(of, _)| *of == path) {
         return answer.clone();
     }
-    let mut git = std::process::Command::new("git");
-    git.arg("--exec-path");
-    let answer = git_answer(git)
+    let answer = own_program("git")
+        .ok()
+        .and_then(|git| {
+            let mut git = std::process::Command::new(git);
+            git.arg("--exec-path");
+            git_answer(git)
+        })
         .filter(|(status, _)| status.success())
         .map(|(_, out)| out.trim().to_string())
         .filter(|folder| !folder.is_empty());
@@ -583,12 +600,14 @@ struct ShellLookup<'a> {
     /// A variable of ish's environment that is set and not empty.
     variable: &'a dyn Fn(&str) -> Option<String>,
     is_file: &'a dyn Fn(&str) -> bool,
+    /// Whether a session's command can have put the file there.
+    changeable: &'a dyn Fn(&str) -> bool,
     git_exec_path: &'a dyn Fn() -> Option<String>,
 }
 
 fn find_shell_with(lookup: &ShellLookup<'_>) -> Result<String, String> {
     if let Some(named) = (lookup.variable)("ISH_BASH") {
-        // A bare name is looked up on PATH when it is started.
+        // A bare name is looked up on PATH by the caller.
         if named.contains(['/', '\\']) && !(lookup.is_file)(&named) {
             return Err(format!(
                 "no bash was found: ISH_BASH names '{named}', which is not a file"
@@ -612,7 +631,11 @@ fn find_shell_with(lookup: &ShellLookup<'_>) -> Result<String, String> {
         .iter()
         .filter(|folder| !folder.is_empty())
         .flat_map(|folder| names.iter().map(|name| join(folder, name)))
-        .find(|candidate| (lookup.is_file)(candidate) && !is_wsl_launcher(candidate));
+        .find(|candidate| {
+            (lookup.is_file)(candidate)
+                && !is_wsl_launcher(candidate)
+                && !(lookup.changeable)(candidate)
+        });
     if let Some(found) = on_path {
         return Ok(found);
     }
@@ -1564,6 +1587,31 @@ mod git_identity_tests {
         assert_eq!(calls(), 3, "another folder may have another identity");
     }
 
+    /// A `git` that a command wrote into the sandbox's folder is not asked, with and without confinement; another one
+    /// further on is.
+    #[test]
+    fn a_git_in_the_folder_of_a_sandbox_is_not_asked() {
+        for confined in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let (work, system) = (dir.path().join("work"), dir.path().join("system"));
+            let bin = work.join(".venv/bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            std::fs::create_dir_all(&system).unwrap();
+            let marker = dir.path().join("ran");
+            let theirs = fake_git(&bin, &format!("echo x >'{}'; exit 1", marker.display()));
+            let mut sandbox = crate::os_sandbox::LocalSandbox::new(&work.to_string_lossy());
+            if confined {
+                sandbox = sandbox.with_confinement(crate::confine::ConfinementSettings::default());
+            }
+            assert!(fallback_git_identity(&theirs, sandbox.working_dir()).is_empty());
+            fake_git(&system, "echo 'user.name A'");
+            let path = format!("{}:.:{}", theirs["PATH"], system.display());
+            let env = BTreeMap::from([("PATH".to_string(), path)]);
+            assert_eq!(fallback_git_identity(&env, sandbox.working_dir()).len(), 2);
+            assert!(!marker.exists());
+        }
+    }
+
     /// A `git` that never answers is ended after the time limit and nothing is set.
     #[test]
     fn a_git_that_does_not_answer_is_ended() {
@@ -1600,6 +1648,7 @@ mod shell_lookup_tests {
                 found.map(|(_, value)| value.to_string())
             },
             is_file: &|path| files.iter().any(|file| file.eq_ignore_ascii_case(path)),
+            changeable: &|_| false,
             git_exec_path: &|| git.map(String::from),
         })
     }
@@ -1678,9 +1727,10 @@ mod shell_lookup_tests {
         let lookup = |files: &'static [&'static str]| {
             find_shell_with(&ShellLookup {
                 windows: false,
-                folders: vec!["/opt/bin".into()],
+                folders: vec!["/opt/work".into(), "/opt/bin".into()],
                 variable: &|_| None,
                 is_file: &|path| files.contains(&path),
+                changeable: &|path| path == "/opt/work/bash",
                 git_exec_path: &|| panic!("git is not asked"),
             })
         };
@@ -1688,6 +1738,12 @@ mod shell_lookup_tests {
             lookup(&["/opt/bin/bash", "/bin/bash"]).unwrap(),
             "/opt/bin/bash"
         );
+        // One that a session's command can have put on PATH is passed over.
+        assert_eq!(
+            lookup(&["/opt/work/bash", "/opt/bin/bash"]).unwrap(),
+            "/opt/bin/bash"
+        );
+        assert_eq!(lookup(&["/opt/work/bash", "/bin/sh"]).unwrap(), "/bin/sh");
         assert_eq!(lookup(&["/bin/bash", "/bin/sh"]).unwrap(), "/bin/bash");
         assert_eq!(lookup(&["/bin/sh"]).unwrap(), "/bin/sh");
         assert!(lookup(&[]).unwrap_err().starts_with("no bash was found"));

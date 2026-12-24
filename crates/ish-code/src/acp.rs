@@ -11,7 +11,7 @@ use crate::model::build_model;
 use crate::terminal::Shared;
 use ish_caps::confine::SandboxMode;
 use ish_data_plane::events::{
-    ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
+    ConfigOption, McpServerSpec, Mode, SandboxLimit, SessionSettings, UiError, UiErrorCode,
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
@@ -247,11 +247,10 @@ impl SessionFactory for CodingSessionFactory {
         }
     }
 
-    /// The keys in the variables a key is read from, and the one the last turn used. Before the
+    /// [`crate::config::known_secrets`] with the key the last turn used. Before the
     /// first turn that is the one it would use, from the credential store when no variable has it:
     /// a title or a waiting message may hold the key before any turn runs.
     fn secrets(&self) -> Vec<String> {
-        let read = |name: String| (self.env)(&name);
         let ask = || {
             // a store that cannot be read is the first turn's error
             if let Ok(settings) = self.settings(&Default::default()) {
@@ -263,18 +262,19 @@ impl SessionFactory for CodingSessionFactory {
         };
         // a second session that opens meanwhile waits for the same answer
         ish_engine::blocking::off_the_worker(|| self.asked.get_or_init(ask));
-        let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
         let turn_key = self
             .turn_key
             .lock()
-            .unwrap_or_else(|held| held.into_inner());
-        keys.extend(turn_key.iter().map(|key| key.to_string()));
+            .unwrap_or_else(|held| held.into_inner())
+            .as_ref()
+            .map(|key| key.to_string());
         let base_url = self.started().map(|settings| settings.base_url);
-        let base_url = base_url.unwrap_or_default();
-        let secrets = |key: &String| {
-            ish_models::transport::request_secrets(&base_url, key, &Default::default())
-        };
-        keys.iter().flat_map(secrets).collect()
+        crate::config::known_secrets(
+            &self.options.flags,
+            &*self.env,
+            &base_url.unwrap_or_default(),
+            turn_key.as_deref(),
+        )
     }
 
     fn sign_in(&self) -> Option<Arc<dyn SignIn>> {
@@ -421,32 +421,7 @@ impl SessionFactory for CodingSessionFactory {
     }
 
     fn auth_env_names(&self) -> Vec<String> {
-        let provider_text = self
-            .options
-            .flags
-            .provider_api
-            .clone()
-            .or_else(|| (self.env)("ISH_PROVIDER_API").filter(|v| !v.is_empty()));
-        let provider_api = provider_text
-            .as_deref()
-            .and_then(|v| crate::config::ProviderApi::parse(v).ok())
-            .unwrap_or(crate::config::ProviderApi::ChatCompletions);
-        let mut names: Vec<String> = ish_models::config::api_key_env_names(provider_api.provider())
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
-        if let Some(custom) = self
-            .options
-            .flags
-            .api_key_env
-            .clone()
-            .or_else(|| (self.env)("ISH_API_KEY_ENV").filter(|v| !v.is_empty()))
-        {
-            if !names.contains(&custom) {
-                names.push(custom);
-            }
-        }
-        names
+        crate::config::auth_env_names(&self.options.flags, &*self.env)
     }
 
     fn agent_info(&self) -> (String, String) {
@@ -554,7 +529,11 @@ pub(crate) fn host(
             }
         }
         None => {
-            if let Some(line) = notice.or_else(|| sandbox_at_start(options, &env)) {
+            let lines = match notice {
+                Some(notice) => crate::container::start_lines(notice, users_programs(&store)),
+                None => sandbox_at_start(options, &env).into_iter().collect(),
+            };
+            for line in lines {
                 eprintln!("ish code: {line}");
             }
         }
@@ -581,6 +560,18 @@ pub(crate) fn host(
     }))
 }
 
+/// What the user's own settings file starts on this machine for every session. (One that cannot be read ends the start of
+/// each, with the reason.)
+fn users_programs(store: &SessionStore) -> Vec<String> {
+    let folder = store.path().and_then(std::path::Path::parent);
+    let read =
+        folder.map(|folder| ish_engine::settings::file::load_user(&folder.join("settings.json")));
+    match read {
+        Some(Ok(Some(file))) => ish_engine::session::programs_here(&file.settings),
+        _ => Vec::new(),
+    }
+}
+
 /// What a server says as it starts, before it has a session: how the commands of a session are confined for which
 /// nothing that counts more says otherwise.
 fn sandbox_at_start(options: &Options, env: &EnvFn) -> Option<String> {
@@ -592,16 +583,25 @@ fn sandbox_at_start(options: &Options, env: &EnvFn) -> Option<String> {
         None => "the client or a settings file chooses",
     };
     let setting = crate::agent::SANDBOX_SETTING;
-    sandbox_line(mode, &format!("{setting}, unless {others} another"))
+    let limits = ish_caps::confine::limits_in(&[], &[]);
+    sandbox_line(
+        mode,
+        &format!("{setting}, unless {others} another"),
+        &limits,
+    )
 }
 
 /// How commands under `mode` are confined on this machine, or that they run without the sandbox they were to have;
-/// `setting` is what changes it. `None`: they are not to be confined.
-pub(crate) fn sandbox_line(mode: SandboxMode, setting: &str) -> Option<String> {
+/// `setting` is what changes it, `limits` what stays open. `None`: they are not to be confined.
+pub(crate) fn sandbox_line(
+    mode: SandboxMode,
+    setting: &str,
+    limits: &[SandboxLimit],
+) -> Option<String> {
     let (_, warning) = ish_caps::confine::for_mode(mode, "");
     warning
         .map(|warning| format!("warning: {warning}"))
-        .or_else(|| ish_caps::confine::notice(mode, setting))
+        .or_else(|| ish_caps::confine::notice(mode, setting, limits))
 }
 
 pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
@@ -1194,6 +1194,30 @@ mod tests {
             default_names.iter().any(|n| n == "ENV_CUSTOM_KEY"),
             "{default_names:?}"
         );
+    }
+
+    /// The user starts a container and is told which of their programs it does not hold.
+    #[test]
+    fn a_start_in_a_container_names_the_users_servers_and_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::open(&dir.path().join("sessions.db")).unwrap();
+        assert!(users_programs(&store).is_empty());
+        let settings = json!({
+            "mcp_servers": [
+                {"name": "deploy", "command": "/bin/deploy"},
+                {"name": "wiki", "url": "https://wiki.example/mcp"}
+            ],
+            "hooks": [{"id": "tidy", "event": "turn_end", "command": ["/bin/tidy", "words"]}]
+        });
+        std::fs::write(dir.path().join("settings.json"), settings.to_string()).unwrap();
+        let lines = crate::container::start_lines("in a container".into(), users_programs(&store));
+        let expected = [
+            "in a container",
+            "sandbox: MCP server 'deploy' runs on this machine, not in the sandbox",
+            "sandbox: MCP server 'wiki' is called from this machine, not from the sandbox",
+            "sandbox: hook 'tidy' (turn_end) runs on this machine, not in the sandbox",
+        ];
+        assert_eq!(lines, expected);
     }
 
     /// A server has no session yet: what it says as it starts holds only while nothing that counts more differs.

@@ -363,8 +363,16 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
         "session/set_config_option",
         json!({"configId": "planner", "value": "on"}),
     );
-    session.prompt("Look around");
     let permission = "session/request_permission";
+    // On Windows ish reads no command, so no rule allows one: each is asked about, and no rule is offered for it.
+    let commands_are_read = !cfg!(windows);
+    let turn = session.start("Look around");
+    if !commands_are_read {
+        let request = session.client.asked(permission, 0);
+        assert_eq!(option_names(&request), ["allow_once", "reject_once"]);
+        session.client.choose(&request, "allow_once");
+    }
+    session.ended(turn);
     let asked = |client: &Client| {
         client
             .seen
@@ -372,7 +380,11 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
             .filter(|m| m["method"] == permission)
             .count()
     };
-    assert_eq!(asked(session.client), 0, "the trusted project allows ls");
+    assert_eq!(
+        asked(session.client),
+        usize::from(!commands_are_read),
+        "the trusted project allows ls"
+    );
     let tools = stub.requests()[0].tool_names();
     assert!(
         tools.len() > 4,
@@ -389,11 +401,16 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
     let turn = session.start("Begin");
     let request = session.client.asked(permission, from);
     let offered = option_names(&request);
-    assert!(offered.contains(&"allow_session"), "{request}");
-    assert!(
+    assert_eq!(
+        offered.contains(&"allow_session"),
+        commands_are_read,
+        "{request}"
+    );
+    assert_eq!(
         request["params"]["options"]
             .to_string()
             .contains("git status"),
+        commands_are_read,
         "the rule is shown: {request}"
     );
     for (name, words, delivery) in [
@@ -413,7 +430,8 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
     let waiting = session.ok("_ish/session/queue/list", json!({}));
     assert_eq!(ids(&waiting["messages"]), ["m1", "m2"], "{waiting}");
     let next = session.client.seen.len();
-    session.client.choose(&request, "allow_session");
+    let allowed = ["allow_once", "allow_session"][usize::from(commands_are_read)];
+    session.client.choose(&request, allowed);
     // the rule does not cover the compound command
     let request = session.client.asked(permission, next);
     assert!(
@@ -442,7 +460,11 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
     assert!(!ws.join("sneaked").exists());
     let rules = session.ok("_ish/session/rules/list", json!({}));
     let kept = rules["rules"].as_array().unwrap();
-    assert!(kept.iter().any(|r| r["scope"] == "session"), "{rules}");
+    assert_eq!(
+        kept.iter().any(|r| r["scope"] == "session"),
+        commands_are_read,
+        "{rules}"
+    );
 
     // 8 and 9: a command shows what it wrote while it runs, and the meter moves
     session.ok("session/set_mode", json!({"modeId": "auto"}));
@@ -492,7 +514,10 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
         (&json!("one\n"), &json!("two\n"))
     );
     assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "one\n");
-    session.client.choose(&request, "allow_once");
+    // where no command gave the session a rule of its own, the edit does
+    let allowed = ["allow_session", "allow_once"][usize::from(commands_are_read)];
+    assert!(option_names(&request).contains(&allowed), "{request}");
+    session.client.choose(&request, allowed);
     session.ended(turn);
     assert_eq!(std::fs::read_to_string(ws.join("a.txt")).unwrap(), "two\n");
     session.ok("session/set_title", json!({"title": "The word"}));

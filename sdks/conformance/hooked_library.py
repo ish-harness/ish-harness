@@ -1,4 +1,5 @@
-"""ish-core with the hooks the fault-injection and mutation sweeps need (`ISH_ABI_FAULT_INJECT`, `ISH_ABI_MUTATE`).
+"""ish-core with the hooks the fault-injection and mutation sweeps need (`ISH_ABI_FAULT_INJECT`, `ISH_ABI_MUTATE`), and the cases
+with `library: with_hooks` (`ISH_ABI_CALLBACK_TIMEOUT_MS`).
 
 The hooks are compiled in only with the cargo feature `abi-mutation-hook`. That build goes to a target folder of its own, so it can
 never be the library that is packaged or released; `scripts/build_native_library.py check` refuses a library that holds them."""

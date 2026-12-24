@@ -872,8 +872,13 @@ fn owner_only_folder(folder: &Path) {
 /// One look at everything that is left: the folders in `base`, this user's output folders;
 /// `job_folders`, which hold logs only; each folder in the folders `results`; and the calls with the
 /// background logs `logs`.
-fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], results: &[PathBuf], logs: &[PathBuf]) {
-    let masker = Redactor::default();
+fn mask_left(
+    base: Option<&Path>,
+    job_folders: &[PathBuf],
+    results: &[PathBuf],
+    logs: &[PathBuf],
+    masker: &Redactor,
+) {
     for entry in base
         .and_then(|base| fs::read_dir(base).ok())
         .into_iter()
@@ -893,26 +898,24 @@ fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], results: &[PathBuf], 
                 None => continue,
             }
         };
-        mask_folder(&entry.path(), &masker, Reach::Forms);
+        mask_folder(&entry.path(), masker, Reach::Forms);
     }
     let kept = results.iter().filter_map(|root| fs::read_dir(root).ok());
     let kept = kept.flatten().flatten().map(|entry| entry.path());
     for folder in job_folders.iter().cloned().chain(kept) {
-        mask_folder(&folder, &masker, Reach::Forms);
+        mask_folder(&folder, masker, Reach::Forms);
     }
     for call in logs.iter().filter_map(|log| CallOutput::of_log(log)) {
-        mask_unwritten(&call, &masker, Reach::Forms, &Marks::read(&call.folder));
+        mask_unwritten(&call, masker, Reach::Forms, &Marks::read(&call.folder));
     }
 }
-
-/// Finds the background logs a store knows.
-type Logs = Box<dyn FnOnce() -> Vec<PathBuf> + Send>;
 
 #[derive(Default)]
 struct Asked {
     job_folders: BTreeSet<PathBuf>,
     results: BTreeSet<PathBuf>,
-    logs: Vec<Logs>,
+    logs: BTreeSet<PathBuf>,
+    known: Vec<Redactor>,
 }
 
 #[derive(Default)]
@@ -925,13 +928,31 @@ struct Waiting {
 /// A host opened a session store: mask, on a thread of its own, every output file of this user that
 /// no living process writes and that is not masked, whichever session it belongs to. `logs` finds the
 /// background logs the store knows, wherever they are; `job_folders` hold logs only, and in `results` each
-/// session has a folder. One look runs
-/// at a time in a process; hosts that open meanwhile share the next.
+/// session has a folder. `known` has the
+/// secrets of the host's agents: nothing else says what a session that is never opened again would hide. Both may
+/// take long, or wait for a store that is held up: that holds up the look of no other host. One look runs
+/// at a time in a process; hosts that ask meanwhile share the next.
 pub fn mask_left_behind(
     job_folders: Vec<PathBuf>,
     results: Vec<PathBuf>,
     logs: impl FnOnce() -> Vec<PathBuf> + Send + 'static,
+    known: impl FnOnce() -> Redactor + Send + 'static,
 ) {
+    // (without a thread it is done when a store is next opened)
+    let _ = std::thread::Builder::new()
+        .name("ish-output-mask".into())
+        .spawn(move || {
+            look(Asked {
+                job_folders: job_folders.into_iter().collect(),
+                results: results.into_iter().collect(),
+                logs: logs().into_iter().collect(),
+                known: vec![known()],
+            })
+        });
+}
+
+/// Look at what `new` asks for, and at what is asked for meanwhile; or leave it to the look that runs.
+fn look(new: Asked) {
     static WAITING: parking_lot::Mutex<Waiting> = parking_lot::const_mutex(Waiting {
         running: false,
         asked: None,
@@ -939,15 +960,16 @@ pub fn mask_left_behind(
     {
         let mut waiting = WAITING.lock();
         let asked = waiting.asked.get_or_insert_with(Default::default);
-        asked.job_folders.extend(job_folders);
-        asked.results.extend(results);
-        asked.logs.push(Box::new(logs));
+        asked.job_folders.extend(new.job_folders);
+        asked.results.extend(new.results);
+        asked.logs.extend(new.logs);
+        asked.known.extend(new.known);
         if waiting.running {
             return;
         }
         waiting.running = true;
     }
-    let work = || loop {
+    loop {
         let Some(asked) = ({
             let mut waiting = WAITING.lock();
             let asked = waiting.asked.take();
@@ -959,14 +981,12 @@ pub fn mask_left_behind(
         let base = crate::os_sandbox::output_base().ok().flatten();
         let folders: Vec<_> = asked.job_folders.into_iter().collect();
         let results: Vec<_> = asked.results.into_iter().collect();
-        let logs: Vec<_> = asked.logs.into_iter().flat_map(|find| find()).collect();
-        mask_left(base.as_deref(), &folders, &results, &logs);
-    };
-    let started = std::thread::Builder::new()
-        .name("ish-output-mask".into())
-        .spawn(work);
-    if started.is_err() {
-        WAITING.lock().running = false;
+        let logs: Vec<_> = asked.logs.into_iter().collect();
+        let masker = Redactor::default();
+        for known in &asked.known {
+            masker.join(known);
+        }
+        mask_left(base.as_deref(), &folders, &results, &logs, &masker);
     }
 }
 

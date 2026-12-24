@@ -116,6 +116,13 @@ impl Container {
     }
 }
 
+/// What a session or a server says as it starts: `notice`, where the commands run, and a line for each of `here`, what
+/// stays on this machine.
+pub(crate) fn start_lines(notice: String, here: Vec<String>) -> Vec<String> {
+    let here = here.into_iter().map(|line| format!("sandbox: {line}"));
+    std::iter::once(notice).chain(here).collect()
+}
+
 /// What `ish code` keeps for the user, which no container gets: the folders and files its options name, the ones of
 /// its sessions and logins, and the outputs and job logs of every session.
 pub(crate) fn private(options: &Options, settings: &RunSettings) -> Vec<PathBuf> {

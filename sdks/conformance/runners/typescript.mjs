@@ -24,7 +24,7 @@ import {
   CELL, DESCRIPTOR, HANDLER, HANDLE, HANDLE_ASYNC, routed, selectedRoute, Cancellation, HandleCell, extraOf, hiddenOf, unionAnswer, Session, callEntry, callEntryAsync, callOp, makeCall, core, handleOf, namesOf, retain, routeOf, tableRoute,
 } from "../../typescript/dist/runtime.js";
 import { runWire, runWireAsync, streamWire } from "../../typescript/dist/classes.js";
-import { sandbox_backend, sandbox_container_options } from "./typescript_sandboxes.mjs";
+import { sandbox_backend, sandbox_backend_sessions, sandbox_container_options } from "./typescript_sandboxes.mjs";
 import { sessionFunctions } from "./typescript_sessions.mjs";
 
 // ---- JSON helpers (serde_json::Value semantics) -----------------------------------------------------------------
@@ -1998,7 +1998,7 @@ async function facade_method_results(kind) {
           history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]',
         },
       });
-      const begin = { persistence_handle: store, snapshot_id: "snap_session" };
+      const begin = { persistence_handle: store, snapshot_id: "snap_session", approved: true };
       const session = str(at(invoke("approval.resume.session.begin", clone(begin)), "handle"));
       const first = invoke("approval.resume.session.state", { handle: session });
       const second_claim_refused = fails(() => invoke("approval.resume.session.begin", begin));
@@ -2696,7 +2696,7 @@ async function restored_surface_results(kind) {
       invoke("persistence.snapshot.save", { handle: store, snapshot_id: "snap_settle", payload: {
         snapshot_id: "snap_settle", trace_id: "tr_settle", status: "pending_approval", step_index: 0,
         history_json: "[]", pending_actions_json: '[{"id":"call_1","name":"write","arguments":{}}]' } });
-      const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle" }));
+      const session = handle_of(invoke("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_settle", approved: true }));
       const inspected = invoke("approval.resume.session.inspect", { handle: session, verify_environment: false });
       const history = at(invoke("approval.resume.history", {
         history: [{ role: "user", content: [{ type: "text", text: "go" }] }],
@@ -3083,7 +3083,7 @@ async function leftovers_agent_resume_claim() {
   });
   const claim = (snapshot) => at(leftovers_call("persistence.snapshot.get_resume_claim", { handle: store, snapshot_id: snapshot }), "data", "claim");
   const before = claim("snap_claim");
-  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim" }), "data", "handle");
+  const session = at(leftovers_call("approval.resume.session.begin", { persistence_handle: store, snapshot_id: "snap_claim", approved: true }), "data", "handle");
   const session_state_ok = at(leftovers_call("approval.resume.session.state", { handle: session }), "ok");
   leftovers_call("handle.close", { handle: session });
   const during = claim("snap_claim");
@@ -3780,19 +3780,12 @@ function hold_ms(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
- * `handler_timeout`, the model of the other one reads the error and goes on. */
+/** `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends
+ * with `handler_timeout`, the model of the other one reads the error and goes on. */
 function uerrors_tool_timeout_code() {
   const outcome = (tool_errors) => {
-    const script = uerrors_tool_call_script("slow");
-    const routes = {
-      __ish_model: model_handler(() => script.shift()),
-      slow: ToolHandler.blocking(() => { hold_ms(3000); return "late"; }),
-    };
-    const { tools, ...rest } = uerrors_tool_request("slow");
-    const request = { ...rest, tools: tools.map(({ parameters, ...tool }) => ({ ...tool, schema: parameters })), tool_errors };
-    const call = makeCall(core(), "ish_ffi_agent_run_completion_v2", request, routes, undefined, 4, false);
-    const env = envelope(() => core().runBlocking({ ...call, callbackTimeoutMs: 2000 }, undefined));
+    const probe = uerrors_Probe_new(uerrors_tool_call_script("slow"), () => { hold_ms(3000); return "late"; });
+    const env = uerrors_run(probe, { ...uerrors_tool_request("slow"), tool_errors });
     const code = at(env, "code");
     return { code, error_type: code === null ? null : uerrors_error_type(code), content: at(env, "data", "content") };
   };
@@ -4138,13 +4131,18 @@ async function simple_api_results(kind, test_case) {
       const options = clone(obj(at(test_case, "run_options")));
       const via_sdk = [];
       const via_request = [];
+      const requests_since = (from) => trace_rows(from).filter(([operation]) => operation === "agent.run").map(([, payload]) => payload);
+      const before_sdk = trace_length();
       const sdk_run = definition_agent(test_case, { model_handler: plain_host_model(via_sdk) }).run(prompt, options);
       // the request form: the same members written out as one agent.run request, served by the same host model
-      const request = { name: "assistant", instructions: str(at(test_case, "agent_definition", "instructions")), max_turns: options.max_turns ?? at(test_case, "agent_definition", "max_turns"), user_prompt: prompt };
+      const { tools: _tools, ...definition } = clone(obj(at(test_case, "agent_definition")));
+      const request = { ...definition, ...options, user_prompt: prompt };
       const tools = arr(at(test_case, "agent_definition", "tools")).map((spec) => ({ descriptor: { name: spec.name, description: spec.description, parameters: spec.parameters }, handler: tool_handler(() => spec.result) }));
+      const sdk_requests = requests_since(before_sdk);
+      const before_form = trace_length();
       const form_run = run_agent(request, { tools, model: model_handler(plain_host_model(via_request)) });
       return {
-        requests_equal_bytes: json_text(via_sdk) === json_text(via_request),
+        requests_equal_bytes: sdk_requests.length > 0 && json_text(sdk_requests) === json_text(requests_since(before_form)),
         content_equal: at(sdk_run, "content") === at(form_run, "content"),
         provider_messages_equal: json_text(via_sdk.map((r) => at(r, "messages"))) === json_text(via_request.map((r) => at(r, "messages"))),
       };
@@ -4565,7 +4563,7 @@ async function simple_api_results(kind, test_case) {
 // ---- 0.2.1: usage across nested runs, attempts on stream chunks, refused chunks ----------------------------------------------
 // These probes run after the case's base run: the mock's scripted answers are consumed in order, the base run's first.
 
-const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "sandbox_backend", "sandbox_container_options", "public_runs"]);
+const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "sandbox_backend", "sandbox_backend_sessions", "sandbox_container_options", "public_runs"]);
 
 /** Tells the mock that a point was reached (a scripted answer with `wait_for_signal` waits for it) and waits for its answer. */
 async function mock_signal(name) {
@@ -4794,6 +4792,7 @@ async function late_simple_results(kind, test_case) {
       case "stream_attempts": return late_stream_attempts(test_case);
       case "pinned_close": return await late_pinned_close();
       case "sandbox_backend": return await sandbox_backend();
+      case "sandbox_backend_sessions": return await sandbox_backend_sessions(test_case);
       case "sandbox_container_options": return await sandbox_container_options();
       case "public_runs": return await public_runs(test_case);
       default: return late_chunk_refused();

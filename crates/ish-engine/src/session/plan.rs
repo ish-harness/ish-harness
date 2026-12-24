@@ -17,7 +17,7 @@ use super::pause::{
 };
 use super::questions::AskUserTool;
 use super::Session;
-use crate::access::{reads_only, Admitted, ToolAccess};
+use crate::access::{reads_only_as, Admitted, ToolAccess};
 use async_trait::async_trait;
 use ish_data_plane::events::{
     rfc3339, ItemKind, Mode, PlanAnswer, PlanDecision as Decision, PlanOutcome, PlanReason,
@@ -25,7 +25,9 @@ use ish_data_plane::events::{
 };
 use ish_data_plane::tool_arguments::own_tool_arguments;
 use ish_data_plane::tool_backend::ToolBackend;
+use parking_lot::Mutex;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
@@ -40,8 +42,14 @@ pub(crate) enum Limits {
 }
 
 impl Limits {
+    #[cfg(test)]
     pub(crate) fn refusal(self, tool: &dyn ToolBackend) -> Option<String> {
-        if self == Limits::None || reads_only(tool) {
+        self.refusal_as(tool, tool.declared_read_only())
+    }
+
+    /// Why these limits refuse `tool`, taken to be declared read-only as `declared` says.
+    fn refusal_as(self, tool: &dyn ToolBackend, declared: bool) -> Option<String> {
+        if self == Limits::None || reads_only_as(tool, declared) {
             return None;
         }
         Some(self.message(tool.name()))
@@ -71,6 +79,33 @@ struct SessionAccess {
     session: Weak<Session>,
     /// Work beside a turn: the turn that started it.
     turn: Option<TurnMark>,
+    declared: Arc<Declared>,
+}
+
+/// What the tools nobody wraps (a subagent's) were declared to be when the turn first met them, by the address of
+/// the tool, which is kept for that: a changed declaration applies next turn, as for the session's own.
+#[derive(Default)]
+struct Declared(Mutex<HashMap<usize, Met>>);
+
+struct Met {
+    _tool: Arc<dyn ToolBackend>,
+    read_only: bool,
+}
+
+impl Declared {
+    fn read_only(&self, tool: &Arc<dyn ToolBackend>) -> bool {
+        // (a gated one holds what it was declared, and its session, which is not to be kept here)
+        if tool.gated() {
+            return tool.declared_read_only();
+        }
+        let at = Arc::as_ptr(tool).cast::<()>() as usize;
+        let mut met = self.0.lock();
+        let met = met.entry(at).or_insert_with(|| Met {
+            _tool: tool.clone(),
+            read_only: tool.declared_read_only(),
+        });
+        met.read_only
+    }
 }
 
 impl SessionAccess {
@@ -84,11 +119,12 @@ impl SessionAccess {
 
 #[async_trait]
 impl ToolAccess for SessionAccess {
-    fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
+    fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String> {
+        let declared = self.declared.read_only(tool);
         // A job that outlived its session keeps to the strictest rule.
         let session = self.session();
         let limits = session.map_or(Limits::ReadOnly, |session| Limits::of(session.mode()));
-        limits.refusal(tool)
+        limits.refusal_as(tool.as_ref(), declared)
     }
 
     async fn admit(
@@ -96,9 +132,10 @@ impl ToolAccess for SessionAccess {
         tool: &Arc<dyn ToolBackend>,
         arguments: &Value,
     ) -> Result<Option<Box<dyn Admitted>>, String> {
+        let declared = self.declared.read_only(tool);
         let without_session = || {
             Limits::ReadOnly
-                .refusal(tool.as_ref())
+                .refusal_as(tool.as_ref(), declared)
                 .map_or(Ok(None), Err)
         };
         let Some(session) = self.session() else {
@@ -106,7 +143,8 @@ impl ToolAccess for SessionAccess {
         };
         let turn = self.turn.as_ref();
         let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
-        let admitted = admit_subagent(session, can_ask, turn.is_some(), tool, arguments).await?;
+        let admitted =
+            admit_subagent(session, can_ask, turn.is_some(), tool, declared, arguments).await?;
         // hooks can take their time: the session may have closed meanwhile
         match self.session() {
             Some(_) => Ok(admitted),
@@ -119,14 +157,20 @@ impl ToolAccess for SessionAccess {
         Some(Arc::new(Self {
             session: self.session.clone(),
             turn,
+            declared: self.declared.clone(),
         }))
     }
 }
 
 pub(crate) fn access(session: &Arc<Session>) -> Arc<dyn ToolAccess> {
+    session_access(session)
+}
+
+fn session_access(session: &Arc<Session>) -> Arc<SessionAccess> {
     Arc::new(SessionAccess {
         session: Arc::downgrade(session),
         turn: None,
+        declared: Arc::default(),
     })
 }
 
@@ -187,8 +231,8 @@ pub(crate) struct PresentPlanTool {
     pauses: Arc<Pauses>,
     host: Arc<dyn PlanHost>,
     limit: AnswerLimit,
-    /// The user rejected the plan of the last call: its result ends the turn.
-    rejected: AtomicBool,
+    /// The user rejected the plan of the last call, or did not answer: its result ends the turn.
+    ends_turn: AtomicBool,
 }
 
 impl PresentPlanTool {
@@ -197,7 +241,7 @@ impl PresentPlanTool {
             pauses,
             host,
             limit,
-            rejected: AtomicBool::new(false),
+            ends_turn: AtomicBool::new(false),
         }
     }
 }
@@ -224,7 +268,7 @@ impl ToolBackend for PresentPlanTool {
         DESCRIPTION
     }
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.rejected.store(false, Ordering::SeqCst);
+        self.ends_turn.store(false, Ordering::SeqCst);
         let arguments = own_tool_arguments(PRESENT_PLAN, &parameters(), arguments)?;
         let text = arguments["plan"].as_str().unwrap_or_default().trim();
         if text.is_empty() {
@@ -273,12 +317,15 @@ impl ToolBackend for PresentPlanTool {
                  You are still in plan mode."
             )),
             Settled::Answered(Answer::Plan(PlanDecision::Rejected { text })) => {
-                self.rejected.store(true, Ordering::SeqCst);
+                self.ends_turn.store(true, Ordering::SeqCst);
                 let why = text.map_or(".".to_string(), |text| format!(":\n{text}"));
                 Ok(format!("The user rejected the plan{why}"))
             }
             Settled::Answered(_) => Err("the answer does not belong to a plan".into()),
-            Settled::TimedOut => Ok(format!("{} {UNDECIDED}", no_answer(limit))),
+            Settled::TimedOut => {
+                self.ends_turn.store(true, Ordering::SeqCst);
+                Ok(format!("{} {UNDECIDED}", no_answer(limit)))
+            }
             Settled::Declined | Settled::Cancelled => {
                 Err("The plan was taken back: the turn was cancelled.".into())
             }
@@ -291,9 +338,10 @@ impl ToolBackend for PresentPlanTool {
     fn available_to_model(&self) -> bool {
         !in_subagent() && self.host.planning() && self.host.can_ask()
     }
-    /// A rejection is the end of the turn: the user says how to go on.
+    /// A rejection is the end of the turn: the user says how to go on. So is no answer: the model would only present
+    /// the plan again to nobody.
     fn return_direct(&self) -> bool {
-        self.rejected.load(Ordering::SeqCst)
+        self.ends_turn.load(Ordering::SeqCst)
     }
     /// It changes nothing itself; what changes the mode is the user's answer.
     fn read_only(&self) -> bool {
@@ -333,7 +381,7 @@ pub(super) fn asking_tools(session: &Arc<Session>) -> [Arc<dyn ToolBackend>; 2] 
         move || session.upgrade().and_then(|session| session.answer_limit())
     });
     let can_ask = Arc::new({
-        let session = weak.clone();
+        let session = weak;
         move || {
             session
                 .upgrade()
@@ -345,10 +393,7 @@ pub(super) fn asking_tools(session: &Arc<Session>) -> [Arc<dyn ToolBackend>; 2] 
         Arc::new(AskUserTool::new(pauses.clone(), can_ask, limit.clone())),
         Arc::new(PresentPlanTool::new(
             pauses.clone(),
-            Arc::new(SessionAccess {
-                session: weak,
-                turn: None,
-            }),
+            session_access(session),
             limit,
         )),
     ]
@@ -425,6 +470,7 @@ impl Session {
             PauseError::InvalidAnswer { message, allowed } => UiError::invalid_argument(message)
                 .with_details(json!({"request_id": request_id, "allowed": allowed})),
             PauseError::Unstored => self.unstored_error(),
+            PauseError::Overtaken => UiError::conflict(error.to_string()),
             // settled just now by someone else
             _ => UiError::item_not_found(kind, request_id),
         })

@@ -400,26 +400,15 @@ public final class UErrors {
     return out;
   }
 
-  /** `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
-   * `handler_timeout`, the model of the other one reads the error and goes on. */
+  /** `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors ends
+   * with `handler_timeout`, the model of the other one reads the error and goes on. */
   public static JsonNode toolTimeoutCode() {
     ObjectNode out = obj();
     for (String toolErrors : List.of("raise", "report")) {
-      Deque<JsonNode> script = new ArrayDeque<>(toolCallScript("slow"));
-      java.util.Map<String, Raw.Route> routes = java.util.Map.of(
-          "__ish_model", (name, arguments, cancel, id) -> script.pollFirst(),
-          "slow", (name, arguments, cancel, id) -> {
-            Thread.sleep(3000);
-            return Host.F.textNode("late");
-          });
-      ObjectNode request = toolRequest("slow").put("tool_errors", toolErrors);
-      ObjectNode tool = (ObjectNode) request.path("tools").get(0);
-      tool.set("schema", tool.remove("parameters"));
-      ObjectNode envelope = Host.envelope(() -> {
-        Raw.Session session = new Raw.Session(routes, null, false, List.of());
-        session.callbackTimeoutMs = 2000;
-        return Raw.run(Raw.RUN_ENTRY, request, session, null, 4);
-      });
+      ObjectNode envelope = run(new Probe(toolCallScript("slow"), (arguments, cancel) -> {
+        Thread.sleep(3000);
+        return "late";
+      }), toolRequest("slow").put("tool_errors", toolErrors), null);
       String code = envelope.path("code").asText(null);
       ObjectNode outcome = out.putObject(toolErrors).put("code", code).put("error_type", code == null ? null : errorType(code));
       outcome.set("content", at(envelope, "data", "content"));

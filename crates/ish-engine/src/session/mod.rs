@@ -54,6 +54,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
@@ -610,13 +611,17 @@ fn may_run_unconfined(
 /// given back after it has released it (or stopped waiting). The map entry goes with the last claim,
 /// so everyone who uses the lock of an id at the same time uses the same mutex.
 struct LoadClaim {
-    host: Arc<HostInner>,
+    /// (A delete that is finished in the background does not keep a host that is gone.)
+    host: Weak<HostInner>,
     id: String,
 }
 
 impl Drop for LoadClaim {
     fn drop(&mut self) {
-        let mut locks = self.host.load_locks.lock();
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        let mut locks = host.load_locks.lock();
         let Some(entry) = locks.get_mut(&self.id) else {
             debug_assert!(false, "a load lock entry outlives its claims");
             return;
@@ -652,7 +657,17 @@ impl HostInner {
     /// store refuses is tried again, or the row would keep every other process out for as long
     /// as this one runs.
     fn give_back(self: &Arc<Self>, id: &str, runtime: &tokio::runtime::Handle) {
-        let Err(error) = self.store.release(id, &self.owner) else {
+        self.release_again(id, runtime, self.store.release(id, &self.owner));
+    }
+
+    /// Try the release of `id` again, on a task of its own, when it was refused.
+    fn release_again(
+        self: &Arc<Self>,
+        id: &str,
+        runtime: &tokio::runtime::Handle,
+        released: Result<(), store::StoreError>,
+    ) {
+        let Err(error) = released else {
             return;
         };
         report(format_args!("cannot release session {id}: {error}"));
@@ -666,7 +681,9 @@ impl HostInner {
                 let _load_guard = host.lock_session(&id).await;
                 // (the live sessions are not held while the store waits for its lock)
                 let live = host.live.lock().contains_key(&id);
-                if live || host.store.release(&id, &host.owner).is_ok() {
+                // (a short wait each time: the sessions that still close use the store too)
+                let wait = || Some(RELEASE_RETRY_DELAY);
+                if live || host.store.release_unless(&id, &host.owner, &wait).is_ok() {
                     return;
                 }
             }
@@ -678,24 +695,36 @@ impl HostInner {
     async fn lock_session(self: &Arc<Self>, id: &str) -> LoadGuard {
         // The claim is made with the count, before any await: a caller cancelled while waiting
         // gives it back too.
-        let (mutex, claim) = {
-            let mut locks = self.load_locks.lock();
-            let entry = locks.entry(id.to_string()).or_insert_with(|| LoadLock {
-                mutex: Arc::new(tokio::sync::Mutex::new(())),
-                users: 0,
-            });
-            entry.users += 1;
-            let claim = LoadClaim {
-                host: self.clone(),
-                id: id.to_string(),
-            };
-            (entry.mutex.clone(), claim)
-        };
+        let (mutex, claim) = self.claim_lock(id);
         let guard = mutex.lock_owned().await;
         LoadGuard {
             guard: Some(guard),
             _claim: claim,
         }
+    }
+
+    /// The load lock of `id`, unless someone holds it.
+    fn try_lock_session(self: &Arc<Self>, id: &str) -> Option<LoadGuard> {
+        let (mutex, claim) = self.claim_lock(id);
+        let guard = mutex.try_lock_owned().ok()?;
+        Some(LoadGuard {
+            guard: Some(guard),
+            _claim: claim,
+        })
+    }
+
+    fn claim_lock(self: &Arc<Self>, id: &str) -> (Arc<tokio::sync::Mutex<()>>, LoadClaim) {
+        let mut locks = self.load_locks.lock();
+        let entry = locks.entry(id.to_string()).or_insert_with(|| LoadLock {
+            mutex: Arc::new(tokio::sync::Mutex::new(())),
+            users: 0,
+        });
+        entry.users += 1;
+        let claim = LoadClaim {
+            host: Arc::downgrade(self),
+            id: id.to_string(),
+        };
+        (entry.mutex.clone(), claim)
     }
 }
 
@@ -719,7 +748,7 @@ type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
 impl HostInner {
     /// The store was opened: the output files that earlier processes left are masked, in the
     /// background, whichever session they belong to.
-    fn mask_left_outputs(&self) {
+    fn mask_left_outputs(&self, factory: &Arc<dyn SessionFactory>) {
         let store = Arc::downgrade(&self.store);
         let logs = move || {
             let mut logs = Vec::new();
@@ -734,10 +763,12 @@ impl HostInner {
             }
             logs
         };
+        let factory = Arc::downgrade(factory);
+        let known = move || Redactor::new(factory.upgrade().map_or(Vec::new(), |f| f.secrets()));
         let kept = open_mark::output_roots(&self.store);
         let kept = kept.into_iter().flatten().collect();
         let folders = ["code-jobs", "session-jobs"].map(ish_caps::user_temp_dir);
-        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs);
+        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs, known);
     }
 
     /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
@@ -931,7 +962,7 @@ impl SessionHost {
                 life: weak_life,
             }
         });
-        inner.mask_left_outputs();
+        inner.mask_left_outputs(&config.factory);
         inner.finish_deletes(&config.factory, None);
         fork::sweep_unfinished(&inner.store);
         if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
@@ -1125,7 +1156,8 @@ impl SessionHost {
 
     /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
     /// there from now on (its MCP servers start there), wherever it worked before, and keeps it. A
-    /// session that is live moves too; a turn that runs ends in the folder it began in. `cwd` is
+    /// session that is live moves too, unless its container has the folder it works in; a turn that
+    /// runs ends in the folder it began in. `cwd` is
     /// checked as [`Self::start_session`] checks it; a refused load changes nothing.
     pub async fn load_session_with(
         &self,
@@ -1309,6 +1341,7 @@ impl SessionHost {
                         |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
                     let before = may(&next);
                     self.apply_load(&mut next, &settings, origin.as_ref())?;
+                    session.keeps_mounted_folders(&state, &next)?;
                     let changed = settings != SettingsChange::default() || may(&next) != before;
                     if moved {
                         self.factory.session_opened(id, next.cwd.as_deref());
@@ -1463,6 +1496,9 @@ impl SessionHost {
         }
         state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
+        if !deleting {
+            in_force::refuse_own_files_inside(&*self.factory, &self.inner.store, id, &state)?;
+        }
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
         state.queue.no_turn();
@@ -1490,6 +1526,8 @@ impl SessionHost {
             let options = self.factory.config_options(&context);
             read.configure(&mut state, &options, &*self.factory);
         }
+        // A sandbox apart knows its folders before the session says what confines it.
+        self.inner.jobs.opened(id, &state.all_folders());
         let session = Session::new(
             self.inner.clone(),
             self.factory.clone(),
@@ -1958,15 +1996,16 @@ impl pause::PauseObserver for RequestLog {
         !event.event_id.is_empty()
     }
 
-    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
+        let stored = |stored: bool| stored.then_some(()).ok_or(PauseError::Unstored);
         let Some(session) = self.0.upgrade() else {
-            return false;
+            return stored(false);
         };
         let (_, settled) = request.kinds();
         if !matches!(request.ask, Ask::Plan(_)) {
             let parent = request.parent_call.clone();
             let event = session.emit_with(settled, request.resolution(how), parent, None);
-            return !event.event_id.is_empty();
+            return stored(!event.event_id.is_empty());
         }
         let approved = match how {
             Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
@@ -1975,7 +2014,7 @@ impl pause::PauseObserver for RequestLog {
         // In one write: the session is never in the new mode without the approval, nor the
         // other way round.
         let (mut late, cancelled) = (false, Settled::Cancelled);
-        let stored = session.commit::<_, UiError>(|state, events| {
+        let written = session.commit::<_, UiError>(|state, events| {
             // The mode was changed just now: that is what holds, and the plan is not approved.
             late = approved.is_some() && Mode::parse(&state.mode) != Some(Mode::Plan);
             let (how, approved) = match late {
@@ -1997,11 +2036,15 @@ impl pause::PauseObserver for RequestLog {
             }
             Ok(())
         });
-        if stored.is_ok() && approved.is_some() && !late {
+        stored(written.is_ok())?;
+        if late {
+            return Err(PauseError::Overtaken);
+        }
+        if approved.is_some() {
             session.sandbox_changed();
             session.rebuild_turn();
         }
-        stored.is_ok() && !late
+        Ok(())
     }
 
     fn mask(&self, text: &str) -> String {
@@ -2166,8 +2209,8 @@ pub struct Session {
     start_given_up: AtomicBool,
     /// Cancelled when a close starts: what a turn's host requests stop waiting on.
     closing: CancellationToken,
-    /// A close has reached its last state and its `session_closed`.
-    last_writes: AtomicBool,
+    /// What its writes may wait once it closes.
+    close_waits: Arc<store::CloseWaits>,
     /// The log of this open has ended (its `session_closed` is stored, or an event could not be
     /// stored): it takes no more events and its state is saved no more. Set under the `log` lock.
     log_ended: AtomicBool,
@@ -2293,7 +2336,10 @@ impl Drop for CloseFinish<'_> {
         // delete to do it)
         if self.release || std::thread::panicking() {
             session.open_mark.lock().take();
-            session.host.give_back(&session.id, &session.runtime);
+            let (host, id) = (&session.host, &session.id);
+            let released = (session.close_waits)
+                .limited(|hurry| host.store.release_unless(id, &host.owner, hurry));
+            host.release_again(id, &session.runtime, released);
         }
         session.shutdown.cancel();
     }
@@ -2356,7 +2402,7 @@ impl Session {
             closed: AtomicBool::new(false),
             starts: Mutex::new(closing.child_token()),
             start_given_up: AtomicBool::new(false),
-            last_writes: AtomicBool::new(false),
+            close_waits: Arc::new(store::CloseWaits::new(closing.clone())),
             closing,
             log_ended: AtomicBool::new(false),
             state_sealed: AtomicBool::new(false),
@@ -2400,17 +2446,6 @@ impl Session {
         if let Some(hook) = hook {
             hook(point);
         }
-    }
-
-    /// The wait of the one try a write of a closing session gets (`None`: not closing).
-    fn hurry(&self) -> Option<std::time::Duration> {
-        self.closing.is_cancelled().then(|| {
-            if self.last_writes.load(Ordering::SeqCst) {
-                store::BUSY_WAIT
-            } else {
-                store::BUSY_CLOSING
-            }
-        })
     }
 
     fn factory(&self) -> Arc<dyn SessionFactory> {
@@ -2545,10 +2580,9 @@ impl Session {
             let _log = self.log.lock();
             if !self.state_sealed.load(Ordering::SeqCst) {
                 let host = &self.host.owner.host;
-                let saved = self
-                    .host
-                    .store
-                    .save_state_unless(&self.id, state, host, &|| self.hurry());
+                let store = &self.host.store;
+                let saved = (self.close_waits)
+                    .limited(|hurry| store.save_state_unless(&self.id, state, host, hurry));
                 if let Err(error) = saved {
                     report(format_args!("cannot save state of {}: {error}", self.id));
                 }
@@ -2696,22 +2730,13 @@ impl Session {
         }
         let host = &self.host.owner.host;
         let mask = |text: &str| self.hider().mask(text);
-        let stored = match (state, events.as_slice()) {
+        let store = &self.host.store;
+        let stored = (self.close_waits).limited(|hurry| match (state, events.as_slice()) {
             (None, [event]) if folder.is_none() => {
-                self.host
-                    .store
-                    .append_event_unless(event, host, &|| self.hurry(), &mask)
+                store.append_event_unless(event, host, hurry, &mask)
             }
-            _ => self.host.store.commit_unless(
-                &self.id,
-                host,
-                &|| self.hurry(),
-                state,
-                folder,
-                &events,
-                &mask,
-            ),
-        };
+            _ => store.commit_unless(&self.id, host, hurry, state, folder, &events, &mask),
+        });
         if matches!(stored, Err(store::StoreError::FolderChanged)) {
             return unstored(events, *next);
         }
@@ -3129,8 +3154,11 @@ impl Session {
         };
         let approves = matches!(decision, PlanDecision::Approved { .. });
         let decided = self.pauses.decide_plan(decision);
-        if decided.map_err(|_| self.unstored_error())? && approves {
-            return Ok(());
+        match decided {
+            Ok(true) if approves => return Ok(()),
+            // Another switch came first; this one is the later.
+            Ok(_) | Err(PauseError::Overtaken) => {}
+            Err(_) => return Err(self.unstored_error()),
         }
         self.commit(|state, events| {
             state.mode = parsed.as_str().to_string();
@@ -3484,6 +3512,7 @@ impl Session {
             session: self,
             release,
         };
+        self.close_waits.close_begins();
         self.closing.cancel();
         // stop a running turn and wait for its end event
         let turn = self.running_turn();
@@ -3560,7 +3589,7 @@ impl Session {
         self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
-        self.last_writes.store(true, Ordering::SeqCst);
+        self.close_waits.last_writes();
         let factory = self.factory();
         {
             let save = self.save.lock();
@@ -4411,6 +4440,8 @@ impl SessionFactory for FnSessionFactory {
     }
 }
 
+#[cfg(test)]
+mod archives_tests;
 #[cfg(test)]
 mod delete_tests;
 #[cfg(test)]

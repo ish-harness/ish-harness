@@ -11,7 +11,7 @@ use crate::http_api::tests::{create, json as reply, request, sse};
 use crate::http_api::{ApiPolicy, ClientLimits, SessionApi};
 use crate::sse::SseStream;
 use crate::turn_loop::usage_test_support::dollar_rates;
-use crate::types::ModelResponse;
+use crate::types::{ModelResponse, ToolCall};
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
@@ -32,7 +32,11 @@ impl SessionFactory for Coder {
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let model: Arc<dyn ModelBackend> = self.0.clone();
         let sandbox = ish_caps::LocalSandbox::new(build.cwd.unwrap());
-        let mut tools = sandbox.coding_tools(&Default::default()).tools;
+        let selection = ish_caps::coding_tools::ToolSelection {
+            grep: true,
+            ..Default::default()
+        };
+        let mut tools = sandbox.coding_tools(&selection).tools;
         let config = crate::RunnerConfig {
             context_window_tokens: Some(100_000),
             ..dollar_rates()
@@ -250,6 +254,9 @@ async fn an_acp_client_sees_the_output_of_a_running_command_and_the_meter() {
     assert_eq!(other.len(), 1, "one request so far: {other:?}");
     world.put("other/go");
     two.wait().await.unwrap();
+    let meters = of_kind(&client.updates(&second), "usage_update");
+    let spent: Vec<_> = meters.iter().map(|u| u["cost"].clone()).collect();
+    assert_eq!(spent, [cost(20.0), cost(40.0)], "what it used itself");
     client.finish().await;
 }
 
@@ -575,4 +582,352 @@ async fn a_question_that_was_open_when_the_process_ended_is_closed_and_the_folde
     let mut turn = sse(&api, request("POST", &format!("{base}/prompt"), Some(next))).await;
     let events = frames(&mut turn, |_| {}).await;
     assert_eq!(payloads(&events, "turn_end")[0]["stop_reason"], "end_turn");
+}
+
+/// Another client loads the session while a command writes: it sees what was written so far and the rest. Then the
+/// process ends while a command writes: the call and its turn are closed for whoever loads the session, and it goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn live_output_reaches_a_client_that_loads_meanwhile_and_is_closed_after_a_crash() {
+    let again = GATED.replace("go", "go-again");
+    let mut world = World::new(
+        vec![
+            bash("c1", GATED),
+            response(Some("done"), vec![]),
+            bash("c2", &again),
+            response(Some("went on"), vec![]),
+        ],
+        json!({}),
+    );
+    let shown = |client: &MockClient, id: &str, call: &str, words: &str| {
+        let updates = client.updates(id).into_iter();
+        let mut updates = updates.filter(|u| u["toolCallId"] == call);
+        updates.any(|u| u["content"].to_string().contains(words))
+    };
+    let client = world.client(json!({})).await;
+    let id = world.acp_session(&client, "work").await;
+    let load = json!({"sessionId": id, "cwd": world.path("work"), "mcpServers": []});
+    let turn = client.start_prompt(&id, "go");
+    client
+        .wait_until("the output", |_| shown(&client, &id, "c1", "ready"))
+        .await;
+    let second = world.client(json!({})).await;
+    second.request("session/load", load.clone()).await.unwrap();
+    second
+        .wait_until("what was written", |_| shown(&second, &id, "c1", "ready"))
+        .await;
+    assert!(!shown(&second, &id, "c1", "finished"));
+    world.put("work/go");
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "end_turn");
+    second
+        .wait_until("the rest", |_| shown(&second, &id, "c1", "finished"))
+        .await;
+    second.finish().await;
+
+    let _lost = client.start_prompt(&id, "again");
+    client
+        .wait_until("the output", |_| shown(&client, &id, "c2", "ready"))
+        .await;
+    world.crash();
+    let after = world.client(json!({})).await;
+    after.request("session/load", load).await.unwrap();
+    let calls = of_kind(&after.updates(&id), "tool_call_update");
+    let last = calls.iter().rfind(|u| u["toolCallId"] == "c2").unwrap();
+    assert_eq!(last["status"], "failed", "{last}");
+    let events = after.session_events(&id);
+    let ends = payloads(&events, "turn_end");
+    let reasons: Vec<_> = ends.iter().map(|end| &end["stop_reason"]).collect();
+    assert_eq!(reasons, ["end_turn", "interrupted"]);
+    world.put("work/go-again");
+    let answer = after.prompt(&id, "go on").await.unwrap();
+    assert_eq!(answer["stopReason"], "end_turn");
+    after.finish().await;
+}
+
+/// A server on stdin and stdout with one tool, `look`.
+fn docs_server(world: &World) -> Value {
+    let script = r#"import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m: continue
+    r = {}
+    if m["method"] == "initialize":
+        r = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "s", "version": "1"}}
+    elif m["method"] == "tools/list":
+        r = {"tools": [{"name": "look", "description": "d", "inputSchema": {"type": "object"}}]}
+    elif m["method"] == "tools/call":
+        r = {"content": [{"type": "text", "text": "seen by the server"}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": r}), flush=True)
+"#;
+    let file = world.path("data/docs.py");
+    std::fs::write(&file, script).unwrap();
+    json!({"name": "docs", "command": "python3", "args": [file], "env": []})
+}
+
+/// Two sessions of one client. The first has an MCP server, an added folder, a title of the user and is in plan mode; the
+/// second has none of it, and what it changed before a cancel is its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_one_session_has_and_changes_is_not_the_others() {
+    let world = World::new(vec![], json!({}));
+    std::fs::create_dir(world.path("extra")).unwrap();
+    let note = world.path("extra/note.txt");
+    std::fs::write(&note, "before\n").unwrap();
+    let client = world.client(json!({})).await;
+    let auto = async |id: &str| {
+        let mode = json!({"sessionId": id, "modeId": "auto"});
+        client.request("session/set_mode", mode).await.unwrap();
+    };
+    let new = json!({"cwd": world.path("work"), "mcpServers": [docs_server(&world)],
+                     "additionalDirectories": [world.path("extra")]});
+    let made = client.request("session/new", new).await.unwrap();
+    let first = made["sessionId"].as_str().unwrap().to_string();
+    auto(&first).await;
+    let second = world.acp_session(&client, "other").await;
+    let ask = async |method: &str, id: &str, mut members: Value| {
+        members["sessionId"] = json!(id);
+        let method = format!("_ish/session/{method}");
+        client.request(&method, members).await.unwrap()
+    };
+
+    // 18 and the server: only the first session has them
+    world.model.push([
+        response(
+            None,
+            vec![call(
+                "w1",
+                "write",
+                json!({"path": note, "content": "after\n"}),
+            )],
+        ),
+        response(None, vec![call("l1", "mcp__docs__look", json!({}))]),
+        response(Some("one"), vec![]),
+        response(Some("two"), vec![]),
+    ]);
+    client.prompt(&first, "The first").await.unwrap();
+    client.prompt(&second, "The second").await.unwrap();
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), "after\n");
+    let offered = |n: usize| world.model.seen.lock()[n].tools.clone();
+    assert!(world.model.seen.lock()[2]
+        .history
+        .contains("seen by the server"));
+    assert!(
+        offered(0).contains(&"mcp__docs__look".into()),
+        "{:?}",
+        offered(0)
+    );
+    assert!(
+        !offered(3).contains(&"mcp__docs__look".into()),
+        "{:?}",
+        offered(3)
+    );
+    let info = ask("info", &second, json!({})).await;
+    assert_eq!(info["folders"], json!([]), "{info}");
+
+    // 12: each has the title of its own first prompt, and a new one stays where it was set
+    let title = json!({"sessionId": first, "title": "Renamed"});
+    client.request("session/set_title", title).await.unwrap();
+    let titles = [&first, &second].map(|id| world.host.info(id).unwrap().title);
+    assert_eq!(titles, ["Renamed", "The second"].map(|t| Some(t.into())));
+
+    // 17: plan mode of the first
+    let plan = json!({"sessionId": first, "modeId": "plan"});
+    client.request("session/set_mode", plan).await.unwrap();
+    client.prompt(&first, "Plan it").await.unwrap();
+    client.prompt(&second, "Do it").await.unwrap();
+    let has = |n: usize, tool: &str| offered(n).iter().any(|name| name == tool);
+    assert_eq!([has(4, "present_plan"), has(4, "write")], [true, false]);
+    assert_eq!([has(5, "present_plan"), has(5, "write")], [false, true]);
+
+    // 11: what a cancelled turn changed is listed, in its own session
+    let kept = json!({"path": "kept.txt", "content": "kept"});
+    world.model.push([
+        response(None, vec![call("w2", "write", kept)]),
+        bash("b2", GATED),
+    ]);
+    let turn = client.start_prompt(&second, "Change it");
+    client
+        .wait_until("the running command", |_| {
+            let updates = of_kind(&client.updates(&second), "tool_call_update");
+            updates
+                .iter()
+                .any(|u| u["toolCallId"] == "b2" && u["content"].to_string().contains("ready"))
+        })
+        .await;
+    client.notify("session/cancel", json!({ "sessionId": second }));
+    assert_eq!(turn.wait().await.unwrap()["stopReason"], "cancelled");
+    let changed = ask("changes", &second, json!({})).await;
+    let files = changed["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{changed}");
+    assert!(files[0]["path"].as_str().unwrap().ends_with("kept.txt"));
+    assert_eq!(files[0]["status"], "added");
+    let changed = ask("changes", &first, json!({})).await;
+    let files = changed["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{changed}");
+    assert!(files[0]["path"].as_str().unwrap().ends_with("note.txt"));
+    assert_eq!(files[0]["attribution"], "tool", "{changed}");
+
+    // 10 in an added folder: its file goes back, and the other session's stays
+    let points = ask("checkpoints/list", &first, json!({})).await;
+    let points = points["checkpoints"].as_array().unwrap();
+    let oldest = points.iter().min_by_key(|point| point["number"].as_u64());
+    let point = &oldest.unwrap()["checkpoint_id"];
+    let back = json!({"checkpoint_id": point, "restore": "files"});
+    let done = ask("checkpoints/restore", &first, back).await;
+    assert_eq!(
+        std::fs::read_to_string(&note).unwrap(),
+        "before\n",
+        "{done}"
+    );
+    assert!(world.path("other/kept.txt").exists());
+    client.finish().await;
+}
+
+/// Feature 13 over HTTP: a copy up to a checkpoint has the conversation before it and none after.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_made_at_a_checkpoint_over_http_goes_on_from_there() {
+    let world = World::new(vec![], json!({}));
+    let api = world.api();
+    let options = json!({"cwd": world.path("work"), "mode": "auto"});
+    let id = create(&api, options).await;
+    let base = format!("/api/sessions/{id}");
+    for words in ["the first words", "the second words"] {
+        let body = json!({"parts": [{"type": "text", "text": words}]});
+        let mut turn = sse(&api, request("POST", &format!("{base}/prompt"), Some(body))).await;
+        frames(&mut turn, |_| {}).await;
+    }
+    let (_, points) = reply(&api, request("GET", &format!("{base}/checkpoints"), None)).await;
+    let points = points["checkpoints"].as_array().unwrap();
+    let last = points.iter().max_by_key(|point| point["number"].as_u64());
+    let at = json!({"checkpoint_id": last.unwrap()["checkpoint_id"]});
+    let (status, copy) = reply(&api, request("POST", &format!("{base}/fork"), Some(at))).await;
+    assert_eq!(status, 200, "{copy}");
+    let base = format!("/api/sessions/{}", copy["session_id"].as_str().unwrap());
+    let load = request("POST", &format!("{base}/load"), Some(json!({})));
+    assert_eq!(reply(&api, load).await.0, 200);
+    let body = json!({"parts": [{"type": "text", "text": "in the copy"}]});
+    let mut turn = sse(&api, request("POST", &format!("{base}/prompt"), Some(body))).await;
+    frames(&mut turn, |_| {}).await;
+    let heard = world.model.seen.lock().last().unwrap().history.clone();
+    assert!(heard.contains("the first words") && heard.contains("in the copy"));
+    assert!(!heard.contains("the second words"), "{heard}");
+}
+
+/// The calls of the model's one reply, with the files `x` and `z` in the workspace, run by ish's own tools in `mode`. As
+/// soon as the `n`th question is asked `asked(n)` runs, and what it returns is the answer; `None`: the test answers when
+/// all are asked. Returns the history the model reads afterwards, and the questions and answers in the log's order.
+async fn one_reply(
+    world: &World,
+    mode: &str,
+    mut asked: impl FnMut(usize) -> Option<&'static str>,
+) -> (String, Vec<String>) {
+    for name in ["x", "z"] {
+        std::fs::write(world.path("work").join(name), "before\n").unwrap();
+    }
+    let options = SessionOptions {
+        cwd: Some(world.path("work").to_string_lossy().into_owned()),
+        mode: Some(mode.into()),
+        settings: asking(),
+        ..SessionOptions::default()
+    };
+    let session = world.host.start_session(options).await.unwrap();
+    let mut turn = session.prompt(text("go")).await.unwrap();
+    let (mut count, mut open, mut told) = (0, Vec::new(), Vec::new());
+    loop {
+        let event = tokio::time::timeout(WAIT, turn.next()).await;
+        let Some(event) = event.expect("an event in time") else {
+            break;
+        };
+        if event.kind.as_str().starts_with("permission_") {
+            told.push(event.kind.as_str().to_owned());
+        }
+        if event.kind.as_str() != "permission_requested" {
+            continue;
+        }
+        open.push(event.payload_str("request_id").unwrap().to_owned());
+        if let Some(answer) = asked(count) {
+            for request in open.drain(..) {
+                session.answer_permission(&request, answer).unwrap();
+            }
+        }
+        count += 1;
+    }
+    let heard = world.model.seen.lock()[1].history.clone();
+    (heard, told)
+}
+
+fn read(id: &str, path: &str) -> ToolCall {
+    call(id, "read", json!({ "path": path }))
+}
+
+fn write(id: &str, path: &str) -> ToolCall {
+    call(id, "write", json!({"path": path, "content": id}))
+}
+
+fn edit(id: &str, path: &str, old: &str, new: &str) -> ToolCall {
+    let change = json!({"path": path, "old_string": old, "new_string": new});
+    call(id, "edit", change)
+}
+
+/// A changing call starts when the calls before it have ended, and the calls after it wait for it, also while it waits for
+/// the user: what the test writes while the question is open is not seen by the first read, and is by the second.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_waits_for_an_answer_holds_back_what_comes_after_it() {
+    let calls = vec![read("r1", "x"), write("w", "new"), read("r2", "z")];
+    let world = World::new(vec![response(None, calls)], json!({}));
+    let (heard, _) = one_reply(&world, "ask", |_| {
+        std::fs::write(world.path("work/x"), "too late for r1\n").unwrap();
+        std::fs::write(world.path("work/z"), "in time for r2\n").unwrap();
+        Some("allow_once")
+    })
+    .await;
+    assert!(!heard.contains("too late for r1"), "{heard}");
+    assert!(heard.contains("in time for r2"), "{heard}");
+    assert!(world.path("work/new").exists());
+}
+
+/// Two files by their names, and one in truth: the second edit finds only what the first one wrote.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn two_edits_run_one_after_the_other_whatever_their_paths() {
+    let calls = vec![
+        edit("a", "x", "before", "between"),
+        edit("b", "here/x", "between", "after"),
+    ];
+    let world = World::new(vec![response(None, calls)], json!({}));
+    std::os::unix::fs::symlink(".", world.path("work/here")).unwrap();
+    let (heard, _) = one_reply(&world, "auto", |_| None).await;
+    let now = std::fs::read_to_string(world.path("work/x")).unwrap();
+    assert_eq!(now, "after\n", "{heard}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_after_an_edit_of_the_same_reply_sees_the_edit() {
+    let edit = edit("e", "x", "before", "changed");
+    let calls = vec![read("r1", "x"), edit, read("r2", "x")];
+    let world = World::new(vec![response(None, calls)], json!({}));
+    let (heard, _) = one_reply(&world, "auto", |_| None).await;
+    let (first, second) = (heard.find("before"), heard.rfind("changed"));
+    assert!(first.is_some() && first < second, "{heard}");
+}
+
+/// Three reads that each need a yes: all three have asked before the first is answered, so none waits for another.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_reads_of_one_reply_run_together() {
+    let calls = vec![read("a", "x"), read("b", "z"), read("c", "x")];
+    let asks = json!({"rules": [{"kind": "tool", "tool": "read", "effect": "ask"}]});
+    let world = World::new(vec![response(None, calls)], asks);
+    let (heard, _) = one_reply(&world, "ask", |n| (n == 2).then_some("allow_once")).await;
+    assert_eq!(heard.matches("before").count(), 3, "{heard}");
+}
+
+/// The second write is asked about once the first was refused, and not before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_write_is_over_before_the_next_one_is_asked_about() {
+    let calls = vec![write("a", "one"), write("b", "two")];
+    let world = World::new(vec![response(None, calls)], json!({}));
+    let answers = ["reject_once", "allow_once"];
+    let (_, told) = one_reply(&world, "ask", |n| Some(answers[n])).await;
+    let one_by_one = ["permission_requested", "permission_resolved"].repeat(2);
+    assert_eq!(told, one_by_one);
+    assert!(!world.path("work/one").exists());
+    assert!(world.path("work/two").exists());
 }

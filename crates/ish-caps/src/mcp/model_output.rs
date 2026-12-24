@@ -144,7 +144,11 @@ impl McpOutputStore {
         Self {
             owner: Mutex::new(None),
             swept: Default::default(),
-            sandbox: LocalSandbox::new(&std::env::temp_dir().to_string_lossy()),
+            sandbox: LocalSandbox::new(
+                &std::env::temp_dir()
+                    .join("ish-model-output")
+                    .to_string_lossy(),
+            ),
             files: Mutex::new(None),
             limit: Some(limit),
             min_free: MIN_FREE_BYTES,

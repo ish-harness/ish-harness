@@ -26,42 +26,28 @@ final class Session implements Native.Sink {
     CompletableFuture<JsonNode> serve(String name, JsonNode arguments, Cancellation cancel, long id) throws Exception;
   }
 
-  /** The future of an asynchronous handler, or of an answer a blocking call refuses: a blocking call refuses it, whether or not it is done. Futures made from it stay pending. */
-  static class Pending<T> extends CompletableFuture<T> {
-    @Override
-    public <U> CompletableFuture<U> newIncompleteFuture() {
-      return new Pending<>();
+  /**
+   * The answer of a function whose type allows any value: a stage (a future) is asynchronous work, never a value of its own. Rust is told, and
+   * refuses it in a blocking call; the work runs already, so its request keeps its Cancellation until it ends, and Rust ignores the late answer.
+   */
+  static CompletableFuture<JsonNode> plain(long id, Object value) {
+    CompletionStage<?> later = Wire.later(value);
+    if (later == null) {
+      return CompletableFuture.completedFuture(Wire.fromPlain(value));
     }
-  }
-
-  /** The asynchronous work a function answered with: it runs already, so its request keeps its Cancellation until it ends. */
-  static final class Running extends Pending<JsonNode> {}
-
-  /** The answer of a function whose type allows any value: a stage (a future) is asynchronous work, never a value of its own. */
-  static CompletableFuture<JsonNode> plain(Object value) {
-    return value instanceof CompletionStage<?> later ? forward(later.toCompletableFuture().thenCompose(Session::plain), new Running()) : CompletableFuture.completedFuture(Wire.fromPlain(value));
+    Ish.library().callbackAnswersLater(id);
+    return later.toCompletableFuture().thenCompose(next -> plain(id, next));
   }
 
   /** The bit of the handlers argument that marks a blocking call: Rust then serves the call's handlers one at a time. */
   private static final int BLOCKING_CALL_MASK = %%BLOCKING_CALL_MASK%%;
 
-  /** Whether a handler registered as asynchronous is refused: the call is blocking (the refusal comes before the handler is invoked). */
-  private static boolean refused(Cancellation cancel, boolean asynchronous) {
-    return asynchronous && cancel.blocking();
-  }
-
-  /** The work of one request: a handler registered as asynchronous is not invoked in a blocking call (its pending marker is refused); otherwise it is invoked now. */
-  static CompletableFuture<JsonNode> work(Cancellation cancel, Callable<CompletableFuture<JsonNode>> invoke, boolean asynchronous) throws Exception {
-    return refused(cancel, asynchronous) ? new Pending<>() : settle(invoke.call(), asynchronous);
-  }
-
-  private static CompletableFuture<JsonNode> settle(CompletableFuture<JsonNode> result, boolean asynchronous) {
-    return asynchronous ? forward(result, new Pending<>()) : result;
-  }
-
-  private static CompletableFuture<JsonNode> forward(CompletableFuture<JsonNode> from, Pending<JsonNode> to) {
-    from.whenComplete((value, error) -> Optional.ofNullable(error).ifPresentOrElse(to::completeExceptionally, () -> to.complete(value)));
-    return to;
+  /**
+   * The work of one request. A handler registered as asynchronous is invoked only when Rust says that its call waits for it (0); any other answer
+   * means that Rust ended the request, and ignores what is sent for it.
+   */
+  static CompletableFuture<JsonNode> work(long id, Callable<CompletableFuture<JsonNode>> invoke, boolean asynchronous) throws Exception {
+    return asynchronous && Ish.library().callbackAnswersLater(id) != 0 ? CompletableFuture.completedFuture(NullNode.getInstance()) : invoke.call();
   }
 
   /** The key Rust keeps as user data. */
@@ -123,7 +109,7 @@ final class Session implements Native.Sink {
   public void notify(long id, String name, String arguments) {
     if (id != 0) {
       // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
-      Cancellation cancel = new Cancellation(callToken, !allowAsync);
+      Cancellation cancel = new Cancellation(callToken);
       pending.put(id, cancel);
       try {
         Thread.ofPlatform().daemon().start(() -> serve(id, name, arguments, cancel));
@@ -174,14 +160,6 @@ final class Session implements Native.Sink {
   }
 
   private void answer(long id, CompletableFuture<JsonNode> work, Cancellation cancel) throws Exception {
-    if (Pending.class.isInstance(work) && !allowAsync) {
-      Ish.library().callbackRejectAsync(id);
-      if (work instanceof Running) {
-        work.handle((value, error) -> null).get(); // for the request's __ish_cancel notice
-      }
-      cancel.release();
-      return;
-    }
     JsonNode result = work.get();
     cancel.release();
     Ish.library().callbackComplete(id, Wire.text(result == null ? NullNode.getInstance() : result));

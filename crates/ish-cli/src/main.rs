@@ -87,7 +87,7 @@ fn endpoint(env: &dyn Fn(&str) -> Option<String>) -> Result<(String, String), St
 }
 
 fn help_text() -> &'static str {
-    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n  ish code [run <prompt>|settings|eval <jsonl>|serve-acp|serve-mcp|login|logout|status] [options]   (coding agent; see `ish code --help`)\n  ish --version\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY or AZURE_AI_KEY; OPENAI_BASE_URL or AZURE_AI_ENDPOINT selects an OpenAI-compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
+    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n  ish code [run <prompt>|settings|eval <jsonl>|serve-acp|serve-mcp|login|logout|status|trust] [options]   (coding agent; see `ish code --help`)\n  ish --version\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY or AZURE_AI_KEY; OPENAI_BASE_URL or AZURE_AI_ENDPOINT selects an OpenAI-compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
 }
 
 fn read_task(options: &Options) -> Result<String, String> {

@@ -67,8 +67,8 @@ func agentPolicyForms() any {
 }
 
 // hostHandlerForms: every kind of host function, plain and asynchronous, in Run and in RunAsync: one run of an agent
-// that calls it per cell. "done" only when the run answered and that function ran. OnLifecycle, PolicyHandler and
-// PersistenceHooks have no asynchronous form.
+// that calls it per cell. "done" only when the run answered and that function ran. The asynchronous form of
+// OnLifecycle, PolicyHandler and PersistenceHooks is a function that answers with a Future.
 func hostHandlerForms() any {
 	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"}
 	out := map[string]any{"kinds": anys(kinds)}
@@ -77,11 +77,7 @@ func hostHandlerForms() any {
 		for _, asynchronous := range []bool{false, true} {
 			for _, blocking := range []bool{true, false} {
 				cell := map[bool]string{false: "sync", true: "async"}[asynchronous] + "_in_" + map[bool]string{false: "async", true: "blocking"}[blocking]
-				if asynchronous && (kind == "lifecycle" || kind == "policy" || kind == "persistence") {
-					cells[cell] = "no_such_form"
-				} else {
-					cells[cell] = handlerForm(kind, asynchronous, blocking)
-				}
+				cells[cell] = handlerForm(kind, asynchronous, blocking)
 			}
 		}
 		out[kind] = cells
@@ -98,6 +94,12 @@ func handlerForm(kind string, asynchronous, blocking bool) any {
 			ran.Add(1)
 			return value, nil
 		}
+	}
+	either := func(value any) (any, error) {
+		if asynchronous {
+			return core.Spawn(func() (any, error) { return answer(value)(nil, nil) }), nil
+		}
+		return answer(value)(nil, nil)
 	}
 	name := map[string]string{"tool": "echo", "policy": "echo", "workflow": "flow", "subagent": "task"}[kind]
 	arguments := map[string]any{"value": "x"}
@@ -133,13 +135,15 @@ func handlerForm(kind string, asynchronous, blocking bool) any {
 			agent.ModelHandler = counted
 		}
 	case "lifecycle":
-		agent.OnLifecycle = func(types.LifecycleRequest) (any, error) { ran.Add(1); return nil, nil }
+		agent.OnLifecycle = func(types.LifecycleRequest) (any, error) { return either(nil) }
 	case "policy":
 		agent.Tools = []ish.Tool{tool("echo", func(map[string]any, *ish.Cancellation) (any, error) { return "v", nil }, false)}
 		agent.SanitizeLiteralArguments = true
-		agent.PolicyHandler = func(any) (any, error) { ran.Add(1); return true, nil }
+		agent.PolicyHandler = func(any) (any, error) { return either(true) }
 	case "persistence":
-		agent.PersistenceHooks = map[string]func(map[string]any, *ish.Cancellation) (any, error){"start_trace": answer(nil)}
+		agent.PersistenceHooks = map[string]func(map[string]any, *ish.Cancellation) (any, error){
+			"start_trace": func(map[string]any, *ish.Cancellation) (any, error) { return either(nil) },
+		}
 	}
 	var response types.AgentRunResponse
 	var err error

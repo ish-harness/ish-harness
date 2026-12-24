@@ -213,7 +213,7 @@ fn approval_session_inspects_and_settles_its_claim_once() {
     );
     let session = handle(
         "approval.resume.session.begin",
-        json!({"persistence_handle": store, "snapshot_id": "snap"}),
+        json!({"persistence_handle": store, "snapshot_id": "snap", "approved": true}),
     );
     let inspected = data(
         "approval.resume.session.inspect",
