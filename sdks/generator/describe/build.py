@@ -35,6 +35,12 @@ from targets import native_library  # noqa: E402  (by package: the target module
 OUT = HERE / "api.json"
 
 
+def _asks_yes_no(t: dict) -> bool:
+    """Whether the caller of a request type answers a yes or no: a required boolean that the schema gives no default."""
+    return t.get("direction") == "request" and any(
+        f["type"]["k"] == "boolean" and f.get("required") and not f.get("nullable") and f.get("default") is None for f in t.get("fields") or [])
+
+
 def load(path: str):
     return json.loads((ROOT / path).read_text(encoding="utf-8"))
 
@@ -365,6 +371,9 @@ def build() -> dict:
                 f["render"] = "optional"
             elif t.get("direction") == "request":
                 f["render"] = "required" if f["required"] and not f["nullable"] else ("plain" if f.get("plain") else "optional")
+                # an object that asks the caller a yes or no has no value that stands for "absent": it is there or it is not
+                if f["render"] == "plain" and f["type"]["k"] == "type" and _asks_yes_no(M.types[f["type"]["name"]]):
+                    f["render"] = "optional"
             else:
                 f["render"] = "required" if f["required"] and not f["nullable"] else "optional"
 

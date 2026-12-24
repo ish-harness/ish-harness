@@ -1,5 +1,5 @@
 {
-  "api_item_count": 73687,
+  "api_item_count": 73677,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
   "public_member_count": 36801,
   "public_type_count": 10183,
@@ -34,10 +34,10 @@
       "types": 1832
     },
     "rust": {
-      "declarations": 15978,
+      "declarations": 15968,
       "lock": "sdks/generator/api/rust.txt",
       "members": 7510,
-      "sha256": "1b310f8358106daed24b5996a14876c60d948059d1a90097115b025c01057499",
+      "sha256": "408da00fee360a588f0e6001a3dbc5bfda82f33f9bcf354369bada192f254d2b",
       "types": 1676
     },
     "typescript": {

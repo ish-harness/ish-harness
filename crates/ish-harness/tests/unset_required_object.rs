@@ -5,8 +5,7 @@ use serde_json::json;
 
 #[test]
 fn an_unset_required_object_member_is_omitted_on_the_wire() {
-    let value =
-        serde_json::to_value(ApprovalResumeSessionBeginRequest::new().snapshot_id("snap")).unwrap();
-    assert_eq!(value, json!({"snapshot_id": "snap"}));
+    let value = serde_json::to_value(ApprovalResumeSessionBeginRequest::new("snap", true)).unwrap();
+    assert_eq!(value, json!({"snapshot_id": "snap", "approved": true}));
     assert!(value.get("persistence_handle").is_none());
 }

@@ -3167,7 +3167,7 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 73687,
+    "api_item_count": 73677,
     "public_type_count": 10183,
     "public_member_count": 36801
   },
@@ -3177,15 +3177,15 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21455,
-    "mapped_item_count": 21455,
+    "public_item_count": 21465,
+    "mapped_item_count": 21465,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "9fab898838a055173755493ff4fd64d83f3e61d5aa5efa18cd798fd77067000b",
+    "surface_fingerprint": "98be7f4b8dccb15cd70d687174811234321b5754ebb1798070773a797b8bcd67",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20076,
-    "rust_specific_item_count": 1379,
+    "portable_item_count": 20084,
+    "rust_specific_item_count": 1381,
     "classification_by_crate": {
       "ish_caps": {
         "portable": 922,
@@ -3207,8 +3207,8 @@
         "portable": 1877
       },
       "ish_engine": {
-        "portable": 1532,
-        "rust-specific": 213
+        "portable": 1540,
+        "rust-specific": 215
       },
       "ish_eval": {
         "portable": 5,
@@ -3244,7 +3244,7 @@
       "member": 8343,
       "namespace": 554,
       "operation": 1010,
-      "operation_group": 6126,
+      "operation_group": 6134,
       "runtime": 8,
       "type": 3079
     },
@@ -3253,9 +3253,9 @@
       "host-binding-error": 45,
       "internal-operation-type": 115,
       "model-http-transport": 45,
-      "native-constant": 344,
+      "native-constant": 345,
       "platform-path-normalization": 5,
-      "rust-module-path": 607,
+      "rust-module-path": 608,
       "test-support-crate": 46
     }
   },
