@@ -577,7 +577,7 @@ impl Session {
         plans.join("\n\n")
     }
 
-    fn status_text(&self) -> String {
+    pub(super) fn status_text(&self) -> String {
         let mut lines = Vec::new();
         if let Some(workspace) = self.cwd() {
             lines.push(format!("Workspace: {workspace}"));
@@ -599,6 +599,7 @@ impl Session {
             lines.push(format!("Model: {model}"));
         }
         lines.push(format!("Sandbox: {}", sandbox_text(&self.sandbox_state())));
+        lines.extend(self.programs_here().iter().map(|line| format!("- {line}")));
         let read = self.settings_read();
         for folder in read.iter().flat_map(|read| read.trust()) {
             if folder.state != TrustState::None {

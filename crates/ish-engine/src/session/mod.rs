@@ -54,6 +54,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
@@ -1155,7 +1156,8 @@ impl SessionHost {
 
     /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
     /// there from now on (its MCP servers start there), wherever it worked before, and keeps it. A
-    /// session that is live moves too; a turn that runs ends in the folder it began in. `cwd` is
+    /// session that is live moves too, unless its container has the folder it works in; a turn that
+    /// runs ends in the folder it began in. `cwd` is
     /// checked as [`Self::start_session`] checks it; a refused load changes nothing.
     pub async fn load_session_with(
         &self,
@@ -1339,6 +1341,7 @@ impl SessionHost {
                         |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
                     let before = may(&next);
                     self.apply_load(&mut next, &settings, origin.as_ref())?;
+                    session.keeps_mounted_folders(&state, &next)?;
                     let changed = settings != SettingsChange::default() || may(&next) != before;
                     if moved {
                         self.factory.session_opened(id, next.cwd.as_deref());
@@ -1493,6 +1496,9 @@ impl SessionHost {
         }
         state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
+        if !deleting {
+            in_force::refuse_own_files_inside(&*self.factory, &self.inner.store, id, &state)?;
+        }
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
         state.queue.no_turn();
@@ -1520,6 +1526,8 @@ impl SessionHost {
             let options = self.factory.config_options(&context);
             read.configure(&mut state, &options, &*self.factory);
         }
+        // A sandbox apart knows its folders before the session says what confines it.
+        self.inner.jobs.opened(id, &state.all_folders());
         let session = Session::new(
             self.inner.clone(),
             self.factory.clone(),
