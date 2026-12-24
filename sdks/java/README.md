@@ -59,7 +59,7 @@ Every SDK (Python, TypeScript, Go, C#, Java and Rust) is generated from the same
 - Enums are open string-backed value types and Rust validates them.
 - Cancellation is a `Cancellation` you create and `cancel()`; it is a member of the per-run request (`new AgentRunRequest().withCancellation(cancellation)`).
 - Tools, subagents, graph nodes and side effects are plain functions. Models, skills and MCP servers are strings on `Agent`; `Context`, `Memory`, `Sandbox`, `Plan`, `EventBus` and `Persistence` are objects passed as members.
-- A stream (`AgentStream`) is `Iterable` (synchronous iteration) and has `aiter()` (asynchronous iteration, a `Flow.Publisher`), `next`, `request`, `result` and `close`; each has an async form.
+- A stream (`AgentStream`) is `Iterable` (synchronous iteration) and has `aiter()` (asynchronous iteration, a `Flow.Publisher`), `next`, `request`, `result` and `close`; each has an async form. Open it in a try-with-resources statement: Java does not tell the stream that a `for` loop was left early, and without it the stream stays open until it is garbage-collected.
 - Errors are one hierarchy generated from Rust's error catalogue: `IshException` with `code`, `details` and Rust's message verbatim, and a subclass per error type (`ApprovalRequiredError`, ...); when a host function caused the failure, `getCause()` is the exception it threw.
 - Each object owns a Rust handle and `close()` releases it; closing twice does nothing.
 
@@ -73,9 +73,10 @@ import java.util.List;
 
 var cancellation = new Cancellation();
 var agent = new Agent().withModel("openai:gpt-4o");
-AgentStream stream = agent.stream("Plan a trip to Oslo.", new AgentRunRequest().withCancellation(cancellation));
-for (StreamEvent e : stream) System.out.println(e.getEventType());
-System.out.println(stream.result().getContent());
+try (AgentStream stream = agent.stream("Plan a trip to Oslo.", new AgentRunRequest().withCancellation(cancellation))) {
+    for (StreamEvent e : stream) System.out.println(e.getEventType());
+    System.out.println(stream.result().getContent());
+}
 
 var deleteFiles = new Tool("delete_files", "Delete files.", "path: string", (args, c) -> "deleted").withRequiresApproval(true);
 try {

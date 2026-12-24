@@ -17,7 +17,8 @@ applies your approval mode before it changes files or runs commands.
 
 The conversation is a session in ish's session store, the one `ish code serve-acp` uses (`sessions.db`, in
 `--config-dir` when it is given). When it ends, ish prints how to go on with it: `ish code --resume ID`, in the folder
-and mode it had. A session in which no turn was started (no prompt and no command such as `/status`) is not kept.
+and mode it had. The session starts at the first prompt, or at the first command that
+needs one (such as `/status`); its hooks and MCP servers start then. Opening and leaving `ish code` stores nothing.
 
 ## What the agent asks
 
