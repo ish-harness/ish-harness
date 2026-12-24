@@ -3,7 +3,7 @@
 
 use super::store::SessionState;
 use super::user_hooks::HookEntry;
-use super::{Session, SessionFiles, SessionHost};
+use super::{Session, SessionFiles};
 use crate::settings::file::SettingsFile;
 use crate::settings::resolve::Server;
 use ish_data_plane::events::{

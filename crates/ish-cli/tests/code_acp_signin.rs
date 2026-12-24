@@ -850,14 +850,16 @@ fn a_terminal_that_closes_during_the_login_ends_it_and_stores_nothing() {
 #[test]
 fn a_server_with_a_setting_that_is_not_valid_ends_with_the_reason() {
     let dir = Scratch::new("acp-not-valid");
-    for (flag, variable) in [
-        (Some("--effort"), None),
-        (None, Some("ISH_EFFORT")),
-        (Some("--provider-api"), None),
-        (None, Some("ISH_SANDBOX")),
+    // (Chat Completions and Responses take any effort, so the effort cases name a provider that does not.)
+    let anthropic: &[&str] = &["--provider-api", "anthropic"];
+    for (given, flag, variable) in [
+        (anthropic, Some("--effort"), None),
+        (anthropic, None, Some("ISH_EFFORT")),
+        (&[], Some("--provider-api"), None),
+        (&[], None, Some("ISH_SANDBOX")),
     ] {
         let mut cmd = ish(&dir.path("home"));
-        cmd.args(["code", "serve-acp"]);
+        cmd.args(["code", "serve-acp"]).args(given);
         if let Some(flag) = flag {
             cmd.args([flag, "no-such-value"]);
         }

@@ -321,7 +321,19 @@ mod tests {
             cwd: Some(folder("ccc")),
             ..LoadOptions::default()
         };
-        host.load_session_with(session.id(), moved).await.unwrap();
-        assert_eq!(has(), [folder("bb"), folder("ccc")]);
+        // An open session keeps the folders its container has; closed, it is loaded with others.
+        let refused = host.load_session_with(session.id(), moved.clone()).await;
+        let refused = refused.err().unwrap();
+        assert_eq!(
+            refused.details["reason"], "container_started",
+            "{refused:?}"
+        );
+        assert_eq!(has(), [folder("a"), folder("bb")]);
+        let id = session.id().to_string();
+        host.close_session(&id).await.unwrap();
+        host.load_session_with(&id, moved).await.unwrap();
+        let mounts = sandbox.mounts(Some(&id));
+        let mounts: Vec<String> = mounts.into_iter().map(|mount| mount.target).collect();
+        assert_eq!(mounts, [folder("bb"), folder("ccc")]);
     }
 }
