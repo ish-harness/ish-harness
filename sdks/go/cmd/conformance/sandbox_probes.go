@@ -224,7 +224,7 @@ func containerSession() (map[string]any, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(folder)
-	sandbox, err := ish.NewSandbox(ish.SandboxOptions{Container: &types.ContainerOptions{Image: "img:1", Engine: new(types.ContainerEnginePodman), MountWorkspace: new(true)}})
+	sandbox, err := ish.NewSandbox(ish.SandboxOptions{Container: types.ContainerOptions{Image: "img:1", Engine: new(types.ContainerEnginePodman), MountWorkspace: new(true)}})
 	if err != nil {
 		return nil, err
 	}
@@ -252,7 +252,7 @@ func containerSession() (map[string]any, error) {
 // simpleSandboxContainerOptions: what a container is refused for before any engine is asked.
 func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]any, error) {
 	refusal := func(options ish.SandboxOptions, container types.ContainerOptions) map[string]any {
-		options.Container = &container
+		options.Container = container
 		_, err := ish.NewSandbox(options)
 		return sandboxFailure(err)
 	}
