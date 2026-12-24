@@ -464,7 +464,7 @@ async fn a_copy_hides_what_a_restore_hid() {
     let first = log.prompt("needle two");
     log.end("end_turn", "2");
     let hidden = (first, log.last);
-    // the prompt that took the place of the second, which a later restore hid as well
+    // the prompt that took the place of the second: its checkpoint knows of that restore, and not of the later one
     let third = log.prompt("needle three");
     checkpoint(&log.store, "s", third, (0, 3));
     let undone = format!(
@@ -473,12 +473,17 @@ async fn a_copy_hides_what_a_restore_hid() {
     );
     log.store.execute_batch(&undone);
     log.end("end_turn", "3");
-    state.undone = vec![hidden, (third, log.last)];
+    let later = log.prompt("needle five");
+    log.end("end_turn", "5");
+    state.undone = vec![hidden, (later, log.last)];
     let last = log.prompt("needle four");
     log.end("end_turn", "4");
-    state
-        .history
-        .extend(values(&["user:needle four", "assistant:4"]));
+    state.history.extend(values(&[
+        "user:needle three",
+        "assistant:3",
+        "user:needle four",
+        "assistant:4",
+    ]));
     log.store.save_state("s", &state, HOST).unwrap();
     let model = ScriptModel::new(vec![]);
     let host = SessionHost::new(SessionHostConfig {
@@ -496,7 +501,11 @@ async fn a_copy_hides_what_a_restore_hid() {
     };
     let point = format!("c{third}");
     for (point, shown, sent) in [
-        (None, vec![1, last], vec!["needle one", "needle four"]),
+        (
+            None,
+            vec![1, third, last],
+            vec!["needle one", "needle three", "needle four"],
+        ),
         (Some(point.as_str()), vec![1], vec!["needle one"]),
     ] {
         let copy = host.fork("s", point).await.unwrap().session_id;
@@ -519,7 +528,13 @@ async fn a_copy_hides_what_a_restore_hid() {
         let page = host.history(&copy, Default::default()).unwrap();
         assert!(page.events.iter().any(|e| e.kind == "session_forked"));
         let seen = model.seen.lock().last().unwrap().history.clone();
-        for text in ["needle one", "needle two", "needle three", "needle four"] {
+        for text in [
+            "needle one",
+            "needle two",
+            "needle three",
+            "needle four",
+            "needle five",
+        ] {
             assert_eq!(seen.contains(text), sent.contains(&text), "{text}: {seen}");
         }
     }
