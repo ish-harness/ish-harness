@@ -724,8 +724,6 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
                 uses(blocked, json!({})),
                 uses("peek", json!({})),
                 json!({"content": "end"}),
-                uses(blocked, json!({})),
-                json!({"content": "end"}),
             ],
             |_, _| text("ran"),
         );
@@ -745,16 +743,24 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
             app.tool_result(1)
         );
         close(&session["handle"]);
+        // The functions served the open session and are released with it: a load names its own.
+        let again = App::new(
+            0,
+            vec![uses(blocked, json!({})), json!({"content": "end"})],
+            |_, _| text("ran"),
+        );
         let loaded = data(
             "session.load",
-            json!({"agent": agent.definition, "agent_host": app.handle(), "session_id": session["session_id"]}),
+            json!({"agent": agent.definition, "agent_host": again.handle(), "session_id": session["session_id"]}),
         );
         let (events, _) = turn(&loaded, "again", "allow_once");
         assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
-        assert_eq!(app.asked(), ["peek"]);
+        assert!(again.asked().is_empty(), "{:?}", again.asked());
         close(&loaded["handle"]);
-        app.release();
-        app.gone();
+        for app in [app, again] {
+            app.release();
+            app.gone();
+        }
     }
 }
 
@@ -1432,7 +1438,7 @@ fn a_fork_of_a_closed_session_is_refused_when_it_needs_the_apps_functions() {
 /// of the refused call.
 #[test]
 fn what_a_session_cannot_serve_is_refused_by_name() {
-    let refused = |member: &str, members: Value, app: Option<&App>| {
+    let refused = |member: &str, members: Value, functions: bool| {
         let agent = Agent::new(members);
         for op in [
             "session.start",
@@ -1440,31 +1446,35 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
             "session.serve_acp",
             "session.serve_http",
         ] {
-            let mut request =
-                json!({"agent": agent.definition, "agent_host": app.map(App::handle)});
+            // Each open names functions of its own: a refused one releases them.
+            let app = functions.then(|| App::new(0, Vec::new(), |_, _| text("")));
+            let mut request = json!({"agent": agent.definition, "agent_host": app.as_ref().map(|app| app.handle())});
             if op == "session.load" {
                 request["session_id"] = json!("x");
             }
             let out = call(op, request);
             assert_eq!(out["code"], "invalid_argument", "{op}: {out}");
             assert!(out["error"].as_str().unwrap().contains(member), "{out}");
+            if let Some(app) = app {
+                app.gone();
+            }
         }
     };
     let app = App::new(0, Vec::new(), |_, _| text(""));
     let hooks = json!({"host_persistence": {"hooks": ["load_history"]}});
-    refused("persistence_hooks", hooks, Some(&app));
+    refused("persistence_hooks", hooks, true);
     refused(
         "speculative_draft_model",
         json!({"speculative_draft_model": {"host": true}}),
-        Some(&app),
+        true,
     );
     // Without the functions of the host there is nobody to call.
-    refused("lookup_order", json!({"tools": [lookup()]}), None);
-    refused("workflows", json!({"workflows": [{"name": "w"}]}), None);
+    refused("lookup_order", json!({"tools": [lookup()]}), false);
+    refused("workflows", json!({"workflows": [{"name": "w"}]}), false);
     refused(
         "host_subagents",
         json!({"host_subagents": [{"name": "s", "description": "s"}]}),
-        None,
+        false,
     );
     // An empty member asks for nothing, whatever its shape: what is wrong with it is not that a session cannot serve it.
     for member in [
