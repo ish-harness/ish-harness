@@ -389,19 +389,43 @@ impl InForce {
         options: &[ConfigOption],
         factory: &dyn SessionFactory,
     ) -> Vec<String> {
+        let mut changed = Vec::new();
+        for (key, option, wanted) in self.of_files(state, options, factory) {
+            let wanted = wanted.filter(|value| option.validate(value).is_ok());
+            let wanted = wanted.unwrap_or_else(|| option.value.clone());
+            if state.config.get(&key) != Some(&wanted) {
+                state.config.insert(key.clone(), wanted);
+                changed.push(key);
+            }
+        }
+        changed
+    }
+
+    /// Each option the settings files may set in this session, as it is offered, with the value they have for it.
+    fn of_files(
+        &self,
+        state: &SessionState,
+        options: &[ConfigOption],
+        factory: &dyn SessionFactory,
+    ) -> Vec<(String, ConfigOption, Option<Value>)> {
         let Some(effective) = &self.effective else {
             return Vec::new();
         };
-        let mut changed = Vec::new();
+        let mut options = options.to_vec();
+        // (a list the program was started with counts before that of the files)
+        if !factory.given("models") {
+            self.offer_models(&mut options);
+        }
+        let mut found = Vec::new();
         for option in options {
-            let key = option.key.as_str();
+            let key = option.key.clone();
             // A sandbox apart is the agent's own: no settings file changes it.
             let fixed = key == "sandbox" && !matches!(factory.files(), SessionFiles::Machine);
-            let chosen = state.config_set.contains(key) || factory.given(key) || fixed;
-            if !OF_SETTINGS.contains(&key) || chosen {
+            let chosen = state.config_set.contains(&key) || factory.given(&key) || fixed;
+            if !OF_SETTINGS.contains(&key.as_str()) || chosen {
                 continue;
             }
-            let wanted = match key {
+            let wanted = match key.as_str() {
                 "model" => effective.model.as_ref().map(|model| json!(model)),
                 "effort" => effective.effort.as_ref().map(|effort| json!(effort)),
                 "planner" => Some(json!(effective.planner)),
@@ -411,14 +435,9 @@ impl InForce {
                     .map(|mode| json!(mode)),
                 _ => Some(json!(effective.skills)),
             };
-            let wanted = wanted.filter(|value| option.validate(value).is_ok());
-            let wanted = wanted.unwrap_or_else(|| option.value.clone());
-            if state.config.get(key) != Some(&wanted) {
-                state.config.insert(key.to_string(), wanted);
-                changed.push(key.to_string());
-            }
+            found.push((key, option, wanted));
         }
-        changed
+        found
     }
 
     /// The sandbox that holds in `mode` by the settings files and what counts before them, where the files could be read.
@@ -430,17 +449,27 @@ impl InForce {
         })
     }
 
-    /// The list of models of the settings files, as the values of the option `model`.
+    /// The list of models of the settings files, as the values of the option `model`; and their `model` among the
+    /// values of an option that lists some.
     pub fn offer_models(&self, options: &mut [ConfigOption]) {
-        let models = self.effective.as_ref().and_then(|e| e.models.as_ref());
-        let option = options.iter_mut().find(|option| option.key == "model");
-        if let (Some(models), Some(option)) = (models, option) {
+        let Some(effective) = &self.effective else {
+            return;
+        };
+        let Some(option) = options.iter_mut().find(|option| option.key == "model") else {
+            return;
+        };
+        if let Some(models) = &effective.models {
             let mut values: Vec<Value> = models.iter().map(|model| json!(model)).collect();
             if !values.contains(&option.value) && option.value.as_str() != Some("") {
                 values.insert(0, option.value.clone());
             }
             option.value_type = "enum".into();
             option.allowed_values = values;
+        }
+        if let Some(model) = effective.model.as_ref().map(|model| json!(model)) {
+            if option.value_type == "enum" && !option.allowed_values.contains(&model) {
+                option.allowed_values.push(model);
+            }
         }
     }
 }
@@ -486,6 +515,8 @@ struct Told {
     not_started: bool,
     /// What is wrong with the projects' files.
     problems: BTreeSet<String>,
+    /// The values of the files that no option takes.
+    refused: BTreeSet<String>,
 }
 
 /// The part of a session that [`InForce`] and what follows from it are kept in.
@@ -600,9 +631,39 @@ impl Session {
         Ok(changes)
     }
 
+    /// Says each value of the settings files that an option of the session does not take, once.
+    pub(super) fn tell_refused(&self) {
+        let Some(read) = self.settings.latest.lock().clone() else {
+            return;
+        };
+        let state = self.state.lock().clone();
+        let factory = self.factory();
+        let options = factory.config_options(&self.context_of(&state));
+        let now: BTreeSet<String> = read
+            .of_files(&state, &options, &*factory)
+            .into_iter()
+            .filter_map(|(key, option, wanted)| {
+                let wanted = wanted.filter(|value| option.validate(value).is_err())?;
+                Some(format!("`{key}` {wanted}"))
+            })
+            .collect();
+        let mut told = self.settings.told.lock();
+        let news: Vec<String> = now.difference(&told.refused).cloned().collect();
+        told.refused = now;
+        drop(told);
+        for refused in news {
+            let warning = Warning::new(
+                warning_code::SETTINGS_FILE_INVALID,
+                format!("The session does not take a value of a settings file, so it is not used: {refused}"),
+            );
+            self.emit(kind::WARNING, payload(&warning));
+        }
+    }
+
     /// Says what the client has not been told: a folder whose settings wait for an answer, or whose trust is another
     /// one now, that programs are not started, and what is wrong with a project's file.
     pub(super) fn tell_trust(&self) {
+        self.tell_refused();
         let Some(read) = self.settings.latest.lock().clone() else {
             return;
         };

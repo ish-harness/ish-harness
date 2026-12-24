@@ -713,8 +713,7 @@ class ClassesMixin:
                 layer = []
             else:
                 beside = [f"\tcore.SetMember(top, {json.dumps(o['key'])}, request.{self.fname(request, o['key'])})\n" for o in m["options"]["members"]] if with_options else []
-            closing = "core.CloseAfterMaking(host, &result, &err)" if result and m["result"]["kind"] != "whole" else "core.CloseAfter(host, &err)"
-            body = ("".join(layer) + f"\ttop, host, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n\tdefer {closing}\n"
+            body = ("".join(layer) + f"\ttop, err := c.openHost()\n\tif err != nil {{\n\t\t{zero}\n\t}}\n"
                     + "".join(top + beside) + "\tpayload := any(top)\n")
         else:
             build = f"core.SelfPayload(c, c.objects, {'layer' if with_options else 'nil'}, top)"

@@ -120,6 +120,9 @@ failed; the file may then be older than the end of the run.
 
 ## Trajectory
 
+The trajectory file is created with the permissions the umask of the process leaves; it holds what the model saw and
+said, so set the umask or the folder where others must not read it.
+
 `--trajectory` writes the run in the public Agent Trajectory Interchange Format, `schema_version` `ATIF-v1.7`:
 
 - One step per model reply: the reply's text, reasoning, all of its tool calls and their results are one `agent`

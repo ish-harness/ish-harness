@@ -377,7 +377,7 @@ class ClassesMixin:
             # as in every SDK: the composed agent and the handle of its functions set under their keys, the request's own fields beside them
             return ("        let (agent, host) = self.session_parts()?;\n"
                     f"        payload[{json.dumps(call['members_key'])}] = agent;\n"
-                    f"        payload[{json.dumps(call['host_key'])}] = Json::String(host.id()?);\n"), "payload"
+                    f"        payload[{json.dumps(call['host_key'])}] = Json::String(host);\n"), "payload"
         if not rows and not fixed:
             return "", "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
@@ -580,10 +580,6 @@ class ClassesMixin:
         if held:
             start = "        let mut request = request;\n" + "".join(held) + start
         end = f"        let response: {resp} = decode({answer})?;\n        {extract}\n"
-        if self.sends_agent(c, m):
-            # the answer becomes its class before the handle is closed: when only the close fails, that object is closed too
-            discard = "|_| ()" if rt == "()" or m["result"]["kind"] == "whole" else "|made| drop(made.close())"
-            end = f"        crate::runtime::closing(&host, || {{\n{end}        }}, {discard})\n"
         run = f"    fn {name}_run({recv}{run_params}) -> Result<{rt}, Error> {{\n{start}{puts}{pre}{before}{end}    }}\n\n"
         take = "".join(f"        let {o} = request.{o}.clone();\n" for o in opt_names)
         cancel_get = "        let cancel = request.cancellation.clone();\n" if (cancellable and has_cancel) else ("        let cancel: Option<Cancellation> = None;\n" if cancellable else "")

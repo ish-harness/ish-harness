@@ -735,14 +735,17 @@ impl SessionStore {
                 None => open_compaction(conn, id)?.unwrap_or(u64::MAX),
             },
             ForkPoint::Checkpoint(checkpoint) => {
-                let found: Option<(i64, i64, i64, String)> = conn
+                let found: Option<(i64, i64, i64, String, String)> = conn
                     .query_row(
-                        "SELECT before_sequence, history_epoch, history_len, undone_json FROM ui_checkpoints WHERE session_id=?1 AND checkpoint_id=?2",
+                        "SELECT before_sequence, history_epoch, history_len, undone_json, files_json FROM ui_checkpoints WHERE session_id=?1 AND checkpoint_id=?2",
                         [id, checkpoint],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                        |row| {
+                            let [before, of, messages] = [row.get(0)?, row.get(1)?, row.get(2)?];
+                            Ok((before, of, messages, row.get(3)?, row.get(4)?))
+                        },
                     )
                     .optional()?;
-                let Some((before, of, messages, undone)) = found else {
+                let Some((before, of, messages, undone, files)) = found else {
                     return Ok(Err(Copied::NoCheckpoint));
                 };
                 let before = u64::try_from(before).unwrap_or(0);
@@ -758,6 +761,9 @@ impl SessionStore {
                 let head = Self::history_head(conn, id, epoch, messages)?;
                 state.cut_to(head);
                 state.undone = serde_json::from_str(&undone)?;
+                // the files that had gone back and were still to be named there, not those of a later restore
+                let files: crate::changes::FilesMark = serde_json::from_str(&files)?;
+                state.restored_files = files.restored;
                 before
             }
         };

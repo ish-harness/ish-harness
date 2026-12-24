@@ -30,7 +30,11 @@ struct Client {
 
 impl Client {
     fn start(dir: &Scratch, stub: &Stub) -> Client {
-        let mut child = serve(dir, stub).spawn().unwrap();
+        Client::spawn(serve(dir, stub, Some("stub-model")))
+    }
+
+    fn spawn(mut command: Command) -> Client {
+        let mut child = command.spawn().unwrap();
         let stdin = child.stdin.take();
         let stdout = child.stdout.take().unwrap();
         let (tx, lines) = std::sync::mpsc::channel();
@@ -245,7 +249,7 @@ fn says(words: &str) -> Reply {
     Reply::Text(words.into())
 }
 
-fn serve(dir: &Scratch, stub: &Stub) -> Command {
+fn serve(dir: &Scratch, stub: &Stub, model: Option<&str>) -> Command {
     let mut cmd = ish(&dir.path("home"));
     cmd.args(["code", "serve-acp", "--skills", "--workspace"])
         .arg(dir.path("ws"))
@@ -253,7 +257,8 @@ fn serve(dir: &Scratch, stub: &Stub) -> Command {
         .arg(dir.path("config"))
         .arg("--db")
         .arg(dir.path("config").join("sessions.db"))
-        .args(["--model", "stub-model", "--base-url", &stub.base_url])
+        .args(model.iter().flat_map(|model| ["--model", *model]))
+        .args(["--base-url", &stub.base_url])
         .args(["--api-key-env", "STUB_KEY", "--context-window", "100000"])
         .stdin(Stdio::piped())
         .stderr(Stdio::null());
@@ -274,6 +279,33 @@ fn ids(list: &Value) -> Vec<&str> {
 fn option_names(request: &Value) -> Vec<&str> {
     let options = request["params"]["options"].as_array().unwrap().iter();
     options.map(|o| o["optionId"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn the_model_of_a_settings_file_is_the_one_called_unless_a_flag_names_one() {
+    for (flag, called) in [(None, "file-model"), (Some("flag-model"), "flag-model")] {
+        let dir = Scratch::new("acp-file-model");
+        std::fs::create_dir_all(dir.path("ws")).unwrap();
+        put(
+            &dir.path("config").join("settings.json"),
+            &json!({"model": "file-model"}).to_string(),
+        );
+        let stub = Stub::start(vec![says("done")]);
+        let mut client = Client::spawn(serve(&dir, &stub, flag));
+        let params = json!({"cwd": dir.path("ws"), "mcpServers": []});
+        let new = client.ok("session/new", params);
+        let option = new["configOptions"].as_array().unwrap().iter();
+        let option = option.clone().find(|o| o["id"] == "model").unwrap();
+        assert_eq!(option["currentValue"], called, "{new}");
+        let id = new["sessionId"].as_str().unwrap().to_string();
+        Session {
+            client: &mut client,
+            id,
+        }
+        .prompt("go");
+        assert_eq!(stub.requests()[0].body["model"], called);
+        client.leave();
+    }
 }
 
 #[test]

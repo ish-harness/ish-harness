@@ -1419,6 +1419,25 @@ async fn the_next_message_names_the_files_that_went_back() {
     assert_eq!(last_message(&session), told_again(&told, "fifth"));
 }
 
+/// A copy made at a checkpoint is told of no file that went back in its source after it.
+#[tokio::test]
+async fn a_copy_made_at_a_checkpoint_is_not_told_of_a_later_restore() {
+    let bench = Bench::new([write("a.txt", "one\n"), write("new.txt", "made\n")]);
+    let session = bench.session().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    session
+        .restore_checkpoint("cp-2", restore(RestoreScope::Files))
+        .await
+        .unwrap();
+    let forked = bench.host.fork(&id, Some("cp-2")).await.unwrap();
+    let loaded = bench.host.load_session(&forked.session_id, None).await;
+    let copy = loaded.unwrap().session;
+    turn(&copy, "third").await;
+    assert_eq!(last_message(&copy), ["third"]);
+}
+
 fn told_again(told: &[String], prompt: &str) -> [String; 2] {
     [told[0].clone(), prompt.to_string()]
 }
@@ -2085,6 +2104,26 @@ async fn an_undo_that_does_not_finish_says_so_and_the_next_one_finishes_it() {
         .unwrap();
     assert_eq!(bench.read("a.txt").unwrap(), "one\n");
     assert_eq!(users(&session).len(), 1);
+}
+
+/// Taking an `/undo` back hides the turn of that command too: left shown, it would have no answer.
+#[tokio::test]
+async fn taking_an_undo_back_leaves_no_command_without_an_answer() {
+    let bench = Bench::new([write("a.txt", "one\n")]);
+    let session = bench.commanded().await;
+    let id = session.id().to_string();
+    turn(&session, "first").await;
+    let said = undo(&session).await;
+    session
+        .restore_checkpoint(takes_back(&said), restore(RestoreScope::Both))
+        .await
+        .unwrap();
+    assert_eq!(bench.shown(&id), ["first"]);
+    let replayed = bench.host.load_session(&id, None).await.unwrap();
+    let history = bench.host.stored_history(replayed.session.id()).unwrap();
+    let starts = history.iter().filter(|event| event.kind == "turn_start");
+    let ends = history.iter().filter(|event| event.kind == "turn_end");
+    assert_eq!(starts.count(), ends.count());
 }
 
 /// A turn whose files could not be recorded goes back alone, and its files stay.

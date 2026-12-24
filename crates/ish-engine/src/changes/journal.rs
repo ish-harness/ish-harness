@@ -183,6 +183,8 @@ pub(crate) struct NewCheckpoint {
     pub(crate) prompt: Vec<ContentPart>,
     pub(crate) files: FilesMark,
     pub(crate) restore: Option<RestoreMark>,
+    /// Where it stands, if not at the first of the events written with it.
+    pub(crate) starts_at: Option<u64>,
 }
 
 impl NewCheckpoint {
@@ -195,6 +197,7 @@ impl NewCheckpoint {
             prompt: Vec::new(),
             files,
             restore,
+            starts_at: None,
         }
     }
 }
@@ -278,7 +281,7 @@ pub(crate) fn write_rows(
     for write in writes {
         match write {
             CheckpointWrite::Add(new) => {
-                let sequence = i64::try_from(first).unwrap_or(i64::MAX);
+                let sequence = i64::try_from(new.starts_at.unwrap_or(first)).unwrap_or(i64::MAX);
                 let source = if new.restore.is_some() {
                     "restore"
                 } else {

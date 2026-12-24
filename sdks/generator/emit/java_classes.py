@@ -384,16 +384,9 @@ class ClassesMixin(CallsMixin):
         if rt == "void" and not serves:
             lines[-1] = lines[-1].replace("    JsonNode data = ", "    ")
         if call.get("host_key"):
-            # the agent's functions are open for the call only; the sessions and servers it made keep their own share in Rust
+            # the agent's functions are opened for the call; Rust releases the handle, and the sessions and servers it made keep their own share
             start = next(i for i, line in enumerate(lines) if "Ish.call(operation, body" in line)
-            opened = ["    try (HandleCell host = openHost(composed)) {\n", f"      body.put({lit(call['host_key'])}, host.id());\n"]
-            sent = [f"  {line}" for line in lines[start:]]
-            if rt == "void" or m["result"]["kind"] == "whole":
-                lines[start:] = [*opened, *sent, "    }\n"]
-            else:
-                # the object is made before the handle is closed: when only the close fails, it is closed too
-                sent[-1] = sent[-1].replace("return ", "made = ", 1)
-                lines[start:] = [f"    {rt} made = null;\n", *opened, *sent, "    } catch (RuntimeException | Error error) {\n      Calls.discard(made);\n      throw error;\n    }\n    return made;\n"]
+            lines.insert(start, f"    body.put({lit(call['host_key'])}, openHost(composed));\n")
         self.performs = getattr(self, "performs", 0) + 1
         impl = f"perform{self.performs}"
         op_arg = lit(call["op"]) if call.get("op") else "null"

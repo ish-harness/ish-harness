@@ -270,8 +270,8 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
 
     def session_method_body(self, c: dict, m: dict, is_async: bool) -> str:
         """`start_session`, `load_session`, `serve_acp`, `serve_http`: the agent composed as a run composes it (no per-run options, no prompt) under
-        the call's `members_key` and the handle of its functions under `host_key`, with the method's own parameters and options. The handle is
-        closed when the operation ends (the sessions keep the functions); a handle answer is adopted into its class."""
+        the call's `members_key` and the handle of its functions under `host_key`, with the method's own parameters and options. Rust releases
+        the handle when the operation ends (the sessions keep the functions); a handle answer is adopted into its class."""
         aw = "await " if is_async else ""
         suffix = "Async" if is_async else ""
         call = m["call"]
@@ -288,12 +288,10 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         out += f"    request[{lit(call['members_key'])}] = composed.request;\n"
         out += f"    const host = openAgentHost({lit(sessions['entry'])}, {lit(sessions['closed_notice'])}, composed.routes, composed.mask);\n"
         out += f"    request[{lit(call['host_key'])}] = host;\n"
-        ack = m["result"]["kind"] == "ack"
         answer = f"callOp{suffix}({lit(call['op'])}, request)"
-        if ack:
-            return out + f"    {aw}withHandle{suffix}(host, () => {answer});\n"
-        # the answer becomes its class before the handle is closed: when only the close fails, `withHandle` closes that object too
-        return out + f"    return withHandle{suffix}(host, {'async ' if is_async else ''}() => {{\n      const response = {aw}{answer};\n  {self.result_tail(m)}    }});\n"
+        if m["result"]["kind"] == "ack":
+            return out + f"    {aw}{answer};\n"
+        return out + f"    const response = {aw}{answer};\n  {self.result_tail(m)}"
 
     def validate_op(self, c: dict, m: dict) -> str:
         return m["call"].get("op") or "agent.options.validate"

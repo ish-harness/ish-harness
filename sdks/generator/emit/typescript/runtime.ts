@@ -990,59 +990,6 @@ export function openAgentHost(open: string, closed: string, handlers: Handlers, 
   return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
 }
 
-/** What a call answers: an object with a close, or a plain answer. */
-type Answered = { close?(): void; closeAsync?(): Promise<void> } | undefined;
-
-/** The result of `work`; the handle is closed once it returned or failed, and its own error wins over an error of the close. When only the
- * close fails, the object `work` made is closed too: nobody gets it. */
-export function withHandle<T>(handle: string, work: () => T): T {
-  let result: T;
-  try {
-    result = work();
-  } catch (error) {
-    try {
-      core().call("@@CLOSE_OP@@", { handle });
-    } catch {
-      // The error being raised is the failure of the work, not of the close.
-    }
-    throw error;
-  }
-  try {
-    core().call("@@CLOSE_OP@@", { handle });
-  } catch (error) {
-    discard(result as Answered);
-    throw error;
-  }
-  return result;
-}
-
-/** Closes the object of a call whose own error is being raised. */
-function discard(made: Answered): void {
-  try {
-    made?.close?.();
-  } catch {
-    // The error being raised is the call's.
-  }
-}
-
-/** The asynchronous form of `withHandle`. */
-export async function withHandleAsync<T>(handle: string, work: () => Promise<T>): Promise<T> {
-  let result: T;
-  try {
-    result = await work();
-  } catch (error) {
-    await core().callAsync("@@CLOSE_OP@@", { handle }).catch(() => undefined);
-    throw error;
-  }
-  try {
-    await core().callAsync("@@CLOSE_OP@@", { handle });
-  } catch (error) {
-    await (result as Answered)?.closeAsync?.().catch(() => undefined);
-    throw error;
-  }
-  return result;
-}
-
 /** A call: its entry point, its payload, the handlers it serves and the callback kinds it announces. */
 export interface Call { entry: string; payload: string; session: Session; mask: number; events: boolean }
 

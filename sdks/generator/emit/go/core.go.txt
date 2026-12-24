@@ -563,23 +563,6 @@ func (c *HandleCell) Close() error {
 	return c.state.close()
 }
 
-// CloseAfter closes, deferred, the handle a call opened for itself: the call's own error wins over an error of the close.
-func CloseAfter(cell *HandleCell, err *error) {
-	if closing := cell.Close(); *err == nil {
-		*err = closing
-	}
-}
-
-// CloseAfterMaking is CloseAfter for a call that makes an object: when only the close fails, the object is closed too and none is answered.
-func CloseAfterMaking[T interface{ Close() error }](cell *HandleCell, made *T, err *error) {
-	failed := *err != nil
-	CloseAfter(cell, err)
-	if *err != nil && !failed {
-		_ = (*made).Close()
-		*made = *new(T)
-	}
-}
-
 // ---- the completion session ------------------------------------------------------------------------------------
 
 // work is what a route does with one request: a value or error now, or a future still pending.
