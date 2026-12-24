@@ -1189,7 +1189,7 @@ test("a tool that already runs and fails after its request is over is told once,
 });
 
 test("a tool that is not read-only and already runs when its request times out is told once", { timeout: TEST_TIMEOUT_MS }, async () => {
-  assert.equal(await told_after_the_request_is_over({ tool: {}, settle: (value) => value, over: () => undefined, timeout_ms: 2_000 }), "host_callback_failed");
+  assert.equal(await told_after_the_request_is_over({ tool: {}, settle: (value) => value, over: () => undefined, timeout_ms: 2_000 }), "handler_timeout");
 });
 
 test("a tool that already runs when Rust refuses its request for the event loop is told once", { timeout: TEST_TIMEOUT_MS }, async () => {
@@ -1232,7 +1232,7 @@ test("a tool whose request timed out while the event loop was busy never starts"
   const tool = new ish.Tool("work", "d", "text: string", () => String((started += 1)));
   const model_handler = () => (++turns === 1 ? { tool_calls: [{ id: "c1", name: "work", arguments: { text: "x" } }] } : { content: "done" });
   try {
-    await assert.rejects(new ish.Agent({ model_handler, tools: [tool], tool_errors: "raise" }).runAsync("x"), { code: "host_callback_failed", message: /HandlerTimeout.*2000 ms/ });
+    await assert.rejects(new ish.Agent({ model_handler, tools: [tool], tool_errors: "raise" }).runAsync("x"), { code: "handler_timeout", message: /HandlerTimeout.*2000 ms/ });
     assert.equal(started, 0);
   } finally {
     native.ish_ffi_callback_complete = complete;

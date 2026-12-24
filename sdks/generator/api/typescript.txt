@@ -594,7 +594,7 @@ index.types: AgentRequestComposeResponse.request: unknown
 index.types: AgentRequestComposeResponse.subagent_runs: SubagentRunPlan[]
 index.types: AgentRequestLayerRequest.layers: unknown[]
 index.types: AgentRequestLayerResponse.request: unknown
-index.types: AgentResumePlanRequest.approved?: boolean
+index.types: AgentResumePlanRequest.approved: boolean
 index.types: AgentResumePlanRequest.feedback?: string
 index.types: AgentResumePlanRequest.snapshot: unknown
 index.types: AgentResumePlanResponse.actions: unknown[]
@@ -815,7 +815,7 @@ index.types: ApprovalActionsValidateResponse.valid: boolean
 index.types: ApprovalRequest.action: ToolInvocation
 index.types: ApprovalRequest.reason: string
 index.types: ApprovalRequest.snapshot_id: string
-index.types: ApprovalResumeBeginRequest.approved?: boolean
+index.types: ApprovalResumeBeginRequest.approved: boolean
 index.types: ApprovalResumeBeginRequest.expected_revision?: number | bigint
 index.types: ApprovalResumeBeginRequest.feedback?: string
 index.types: ApprovalResumeBeginRequest.snapshot_id: string
@@ -853,7 +853,7 @@ index.types: ApprovalResumePersistReapprovalRequest.spent?: RunSpent
 index.types: ApprovalResumePersistReapprovalRequest.trace_id?: string
 index.types: ApprovalResumePersistReapprovalResponse.saved: unknown
 index.types: ApprovalResumePersistReapprovalResponse.snapshot_id: string
-index.types: ApprovalResumeSaveProgressRequest.approved?: boolean
+index.types: ApprovalResumeSaveProgressRequest.approved: boolean
 index.types: ApprovalResumeSaveProgressRequest.claim_token: string
 index.types: ApprovalResumeSaveProgressRequest.expected_revision: number | bigint
 index.types: ApprovalResumeSaveProgressRequest.history: ChatMessage[]
@@ -861,7 +861,7 @@ index.types: ApprovalResumeSaveProgressRequest.snapshot_id: string
 index.types: ApprovalResumeSaveProgressResponse.revision?: number | bigint
 index.types: ApprovalResumeSaveProgressResponse.saved: boolean
 index.types: ApprovalResumeSaveProgressResponse.snapshot?: unknown
-index.types: ApprovalResumeSessionBeginRequest.approved?: boolean
+index.types: ApprovalResumeSessionBeginRequest.approved: boolean
 index.types: ApprovalResumeSessionBeginRequest.expected_revision?: number | bigint
 index.types: ApprovalResumeSessionBeginRequest.feedback?: string
 index.types: ApprovalResumeSessionBeginRequest.persistence: Persistence
@@ -6929,7 +6929,7 @@ index: ApprovalSession.[Symbol.asyncDispose](): Promise<void>
 index: ApprovalSession.[Symbol.dispose](): void
 index: ApprovalSession.close(): void
 index: ApprovalSession.closeAsync(): Promise<void>
-index: ApprovalSession.constructor(persistence: Persistence, snapshotId: string, options?: ApprovalSessionOptions)
+index: ApprovalSession.constructor(persistence: Persistence, snapshotId: string, approved: boolean, options?: ApprovalSessionOptions)
 index: ApprovalSession.finish(options?: ApprovalSessionFinishOptions): boolean
 index: ApprovalSession.finishAsync(options?: ApprovalSessionFinishOptions): Promise<boolean>
 index: ApprovalSession.inspect(options?: ApprovalSessionInspectOptions): ApprovalResumeSessionInspectResponse
@@ -6943,7 +6943,6 @@ index: ApprovalSession.settle(outcome: ResumeOutcome, options?: ApprovalSessionS
 index: ApprovalSession.settleAsync(outcome: ResumeOutcome, options?: ApprovalSessionSettleOptions): Promise<ApprovalResumeSessionSettleResponse>
 index: ApprovalSession.state(): ApprovalResumeSessionStateResponse
 index: ApprovalSession.stateAsync(): Promise<ApprovalResumeSessionStateResponse>
-index: ApprovalSessionOptions.approved?: boolean
 index: ApprovalSessionOptions.expected_revision?: number | bigint
 index: ApprovalSessionOptions.feedback?: string
 index: AsyncSubagent.constructor(name: string, description: string, function_: (arguments_: JsonObject, cancellation: Cancellation) => Promise<unknown>, options?: AsyncSubagentOptions)

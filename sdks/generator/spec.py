@@ -93,6 +93,7 @@ COMPLETION_MODE_ENTRY_POINTS = {
     "ish_ffi_callback_cancel",
     "ish_ffi_callback_chunk",
     "ish_ffi_callback_reject_async",
+    "ish_ffi_callback_answers_later",
     # A host with event loops (Python, JavaScript) says which loop a thread runs and which loop serves a request; no operation, so no raw binding.
     "ish_ffi_thread_loop",
     "ish_ffi_callback_on_loop",

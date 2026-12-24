@@ -160,7 +160,7 @@ internal static class Leftovers
         var before = claim("snap_claim");
         var session = Js.Clone(Js.Get(Call(
             "approval.resume.session.begin",
-            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"))), "data", "handle"));
+            Js.Obj(("persistence_handle", store), ("snapshot_id", "snap_claim"), ("approved", true))), "data", "handle"));
         var sessionStateOk = Js.At(Call("approval.resume.session.state", Js.Obj(("handle", session))), "ok");
         Call("handle.close", Js.Obj(("handle", session)));
         var during = claim("snap_claim");
@@ -673,7 +673,7 @@ internal static class Leftovers
         var step = Js.Obj(("handle", Js.Clone(Js.At(Js.At(Host.CallEnvelope("persistence.create", Js.Obj(("mode", "memory"))), "data"), "handle"))),
             ("workflow_id", "refused"), ("step_name", "hold"), ("step_key", "k"), ("input", new JsonObject()));
         var call = new Prepared("ish_ffi_workflow_callback_step_run_completion", Codec.Encode(step), new Dictionary<string, Route> { ["hold"] = Hold }, null, 0);
-        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null, false)));
+        var answer = Host.Envelope(() => Js.FromEl(Core.RunEntryCall(call, null)));
         woke.Wait(10_000);
         running.SetResult("null");
         return Js.Obj(("code", Js.Clone(Js.At(answer, "code"))), ("told", Volatile.Read(ref told)));

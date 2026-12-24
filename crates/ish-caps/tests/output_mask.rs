@@ -141,6 +141,36 @@ async fn a_jobs_log_is_masked_when_the_job_has_ended_and_not_before() {
     assert_eq!(text(&log), masked);
 }
 
+/// A host whose store is held up keeps no other host's logs from being masked.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_store_that_is_held_up_holds_up_no_other_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let (entered, waits) = std::sync::mpsc::channel();
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    let find = move || {
+        entered.send(()).unwrap();
+        let _ = held.recv();
+        Vec::new()
+    };
+    ish_caps::output_mask::mask_left_behind(Vec::new(), Vec::new(), find, Redactor::default);
+    waits.recv().unwrap();
+    let log = dir.path().join("job.log");
+    std::fs::write(&log, format!("ghp_{}\n", "k".repeat(36))).unwrap();
+    let logs = vec![log.clone()];
+    ish_caps::output_mask::mask_left_behind(
+        Vec::new(),
+        Vec::new(),
+        move || logs,
+        Redactor::default,
+    );
+    until("the other log is masked", || {
+        text(&log) == format!("{}\n", "*".repeat(40))
+    })
+    .await;
+    go_on.send(()).unwrap();
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_output_of_a_cancelled_call_is_masked() {

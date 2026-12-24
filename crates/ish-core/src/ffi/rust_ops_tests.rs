@@ -585,7 +585,6 @@ fn a_declared_default_is_what_an_absent_member_does() {
         ("eval.run.prepare", "capture_inputs", json!(true)),
         ("subagent.task.prepare", "accepts_context", json!(false)),
         ("workflow.reconcile_claim", "process_stopped", json!(false)),
-        ("approval.resume.begin", "approved", json!(true)),
         ("agent.run", "circuit_breaker_threshold", json!(3)),
         ("events.create", "diagnostic_capacity", json!(128)),
         ("server.validate_bind", "max_body_bytes", json!(1_048_576)),

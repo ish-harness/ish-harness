@@ -1201,8 +1201,8 @@ mod usage_tests {
     struct ReadOnly;
 
     impl crate::access::ToolAccess for ReadOnly {
-        fn refusal(&self, tool: &dyn ToolBackend) -> Option<String> {
-            (!crate::access::reads_only(tool)).then(|| "refused".to_string())
+        fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String> {
+            (!crate::access::reads_only(tool.as_ref())).then(|| "refused".to_string())
         }
     }
 

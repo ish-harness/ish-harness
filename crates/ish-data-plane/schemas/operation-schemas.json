@@ -119,6 +119,7 @@
         "title": "ISH agent.resume.plan request payload",
         "type": "object",
         "required": [
+          "approved",
           "snapshot"
         ],
         "properties": {
@@ -128,7 +129,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "feedback": {
             "type": "string"
@@ -400,7 +401,8 @@
         }
       },
       "required_order": [
-        "snapshot"
+        "snapshot",
+        "approved"
       ],
       "internal": true
     },
@@ -2688,6 +2690,7 @@
         "title": "ISH approval.resume.begin request payload",
         "type": "object",
         "required": [
+          "approved",
           "handle",
           "snapshot_id"
         ],
@@ -2705,7 +2708,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "feedback": {
             "type": "string"
@@ -2745,7 +2748,8 @@
         "additionalProperties": false
       },
       "required_order": [
-        "snapshot_id"
+        "snapshot_id",
+        "approved"
       ],
       "internal": true
     },

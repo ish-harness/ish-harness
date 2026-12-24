@@ -90,9 +90,19 @@ impl SessionFiles {
 
     /// The `sandbox` option as this agent has it.
     pub(super) fn fix_option(&self, option: &mut ConfigOption) {
-        if let Some(fixed) = self.fixed_mode().filter(|_| option.key == "sandbox") {
-            option.value = json!(fixed);
-            option.allowed_values = vec![json!(fixed)];
+        if option.key != "sandbox" {
+            return;
+        }
+        match self.fixed_mode() {
+            Some(fixed) => {
+                option.value = json!(fixed);
+                option.allowed_values = vec![json!(fixed)];
+            }
+            // What `check_mode` refuses is not offered.
+            None => option.allowed_values.retain(|value| {
+                let mode = value.as_str().and_then(SandboxMode::parse);
+                !mode.is_some_and(SandboxMode::is_apart)
+            }),
         }
     }
 
@@ -380,7 +390,7 @@ mod tests {
             description: String::new(),
             value_type: "enum".into(),
             value: json!("workspace"),
-            allowed_values: vec![json!("workspace"), json!("off")],
+            allowed_values: SandboxMode::ALL.iter().map(|mode| json!(mode)).collect(),
             category: None,
         }];
         factory.files = files;
@@ -456,7 +466,12 @@ mod tests {
         assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
         let error = here.start_session(start(SandboxMode::Container)).await;
         assert_eq!(error.err().unwrap().code, UiErrorCode::InvalidArgument);
-        here.start_session(start(SandboxMode::Off)).await.unwrap();
+        let open = here.start_session(start(SandboxMode::Off)).await.unwrap();
+        let offered = &here.info(open.id()).unwrap().config[0].allowed_values;
+        assert_eq!(
+            json!(offered),
+            json!(["workspace", "workspace_network", "off"])
+        );
         there.load_session(&id, None).await.unwrap();
     }
 

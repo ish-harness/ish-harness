@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
 
 /// A background job recorded with its session (checked by pid and start token after a restart).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -686,8 +687,68 @@ pub(crate) const BUSY_WAIT: Duration = Duration::from_secs(5);
 const BUSY_STEP: Duration = Duration::from_secs(1);
 /// All the tries of one such write together.
 pub(crate) const BUSY_LIMIT: Duration = Duration::from_secs(10);
-/// The single try of a write once its session is closing (its last writes get [`BUSY_WAIT`]).
-pub(crate) const BUSY_CLOSING: Duration = Duration::from_secs(2);
+/// All the writes of a closing session together, before its last ones.
+const BUSY_CLOSING: Duration = Duration::from_secs(2);
+/// Its last writes together: its state, its `session_closed` and the release of its row.
+const BUSY_LAST: Duration = BUSY_WAIT;
+
+/// How long the writes of a session wait for a store that is locked, or used by its other sessions, once the
+/// session closes: one limit for all of them, so that a close ends in time for a server, however many writes
+/// it has and however many sessions close with it. A write that finds nothing left of it is tried once.
+pub(crate) struct CloseWaits {
+    closing: CancellationToken,
+    /// The close has come to its last writes.
+    last: AtomicBool,
+    /// When the close began: what a write that runs then has waited before does not count.
+    since: OnceLock<Instant>,
+    /// What the writes before the last ones have waited, and the last ones.
+    spent: Mutex<[Duration; 2]>,
+    /// [`BUSY_CLOSING`] and [`BUSY_LAST`].
+    limits: Mutex<[Duration; 2]>,
+}
+
+impl CloseWaits {
+    pub(crate) fn new(closing: CancellationToken) -> Self {
+        Self {
+            closing,
+            last: AtomicBool::new(false),
+            since: OnceLock::new(),
+            spent: Mutex::default(),
+            limits: Mutex::new([BUSY_CLOSING, BUSY_LAST]),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_limits(&self, limits: [Duration; 2]) {
+        *self.limits.lock() = limits;
+    }
+
+    pub(crate) fn close_begins(&self) {
+        self.since.get_or_init(Instant::now);
+    }
+
+    pub(crate) fn last_writes(&self) {
+        self.last.store(true, Ordering::SeqCst);
+    }
+
+    /// Run `write`, which asks what it may wait (`None`: the session does not close).
+    pub(crate) fn limited<T>(&self, write: impl FnOnce(&dyn Fn() -> Option<Duration>) -> T) -> T {
+        let begun = Instant::now();
+        let last = self.last.load(Ordering::SeqCst);
+        let limit = self.limits.lock()[usize::from(last)];
+        let written = write(&|| {
+            self.closing.is_cancelled().then(|| {
+                let since = *self.since.get_or_init(Instant::now);
+                let spent = self.spent.lock()[usize::from(last)];
+                limit.saturating_sub(spent + begun.max(since).elapsed())
+            })
+        });
+        if let Some(since) = self.since.get() {
+            self.spent.lock()[usize::from(last)] += begun.max(*since).elapsed();
+        }
+        written
+    }
+}
 
 pub(super) fn is_busy(error: &rusqlite::Error) -> bool {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
@@ -1021,9 +1082,19 @@ impl SessionStore {
     pub(crate) fn write<T>(
         &self,
         flushed: bool,
+        work: impl FnMut(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.write_unless(flushed, &|| None, work)
+    }
+
+    /// [`Self::write`] of a session that may be closing: `hurry` says so.
+    pub(crate) fn write_unless<T>(
+        &self,
+        flushed: bool,
+        hurry: &dyn Fn() -> Option<Duration>,
         mut work: impl FnMut(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        self.retry_busy(&|| None, |conn| {
+        self.retry_busy(hurry, |conn| {
             if flushed {
                 conn.pragma_update(None, "synchronous", "FULL")?;
             }
@@ -1390,8 +1461,11 @@ impl SessionStore {
             conn.busy_timeout(BUSY_WAIT)?;
             drop(conn);
             match outcome {
-                Err(error) if only.is_none() && started.elapsed() < limit && is_busy(&error) => {
+                Err(error) if is_busy(&error) => {
                     self.found_locked();
+                    if only.is_some() || started.elapsed() >= limit {
+                        return Err(error);
+                    }
                 }
                 other => return other,
             }
@@ -1881,7 +1955,17 @@ impl SessionStore {
 
     /// Give session `id` back, if `owner` holds it.
     pub fn release(&self, id: &str, owner: &SessionOwner) -> Result<(), StoreError> {
-        self.write(false, |conn| {
+        self.release_unless(id, owner, &|| None)
+    }
+
+    /// [`Self::release`] that waits as `hurry` says.
+    pub(crate) fn release_unless(
+        &self,
+        id: &str,
+        owner: &SessionOwner,
+        hurry: &dyn Fn() -> Option<Duration>,
+    ) -> Result<(), StoreError> {
+        self.write_unless(false, hurry, |conn| {
             conn.execute(
                 "DELETE FROM ui_session_owners WHERE session_id=?1 AND host=?2 AND pid=?3",
                 params![id, owner.host, owner.pid],

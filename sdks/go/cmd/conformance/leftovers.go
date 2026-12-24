@@ -60,7 +60,7 @@ func agentResumeClaim() any {
 	}
 	before := claim("snap_claim")
 	session := a_get(a_call("approval.resume.session.begin",
-		map[string]any{"persistence_handle": store, "snapshot_id": "snap_claim"}), "data", "handle")
+		map[string]any{"persistence_handle": store, "snapshot_id": "snap_claim", "approved": true}), "data", "handle")
 	sessionStateOk := a_call("approval.resume.session.state", map[string]any{"handle": session})["ok"]
 	a_call("handle.close", map[string]any{"handle": session})
 	during := claim("snap_claim")

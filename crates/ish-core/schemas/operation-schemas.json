@@ -1348,6 +1348,7 @@
         "title": "ISH agent.resume.plan request payload",
         "type": "object",
         "required": [
+          "approved",
           "snapshot"
         ],
         "properties": {
@@ -1357,7 +1358,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "feedback": {
             "type": "string"
@@ -1629,7 +1630,8 @@
         }
       },
       "required_order": [
-        "snapshot"
+        "snapshot",
+        "approved"
       ],
       "internal": true
     },
@@ -5309,6 +5311,7 @@
         "title": "ISH approval.resume.begin request payload",
         "type": "object",
         "required": [
+          "approved",
           "handle",
           "snapshot_id"
         ],
@@ -5326,7 +5329,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "feedback": {
             "type": "string"
@@ -5366,7 +5369,8 @@
         "additionalProperties": false
       },
       "required_order": [
-        "snapshot_id"
+        "snapshot_id",
+        "approved"
       ],
       "internal": true
     },
@@ -6190,7 +6194,8 @@
           "snapshot_id",
           "expected_revision",
           "claim_token",
-          "history"
+          "history",
+          "approved"
         ],
         "properties": {
           "handle": {
@@ -6211,7 +6216,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "history": {
             "type": "array",
@@ -6396,7 +6401,8 @@
         "snapshot_id",
         "expected_revision",
         "claim_token",
-        "history"
+        "history",
+        "approved"
       ],
       "internal": true
     },
@@ -6406,6 +6412,7 @@
         "title": "ISH approval.resume.session.begin request payload",
         "type": "object",
         "required": [
+          "approved",
           "persistence_handle",
           "snapshot_id"
         ],
@@ -6425,7 +6432,7 @@
           },
           "approved": {
             "type": "boolean",
-            "default": true
+            "description": "The answer: true runs the pending actions, false rejects them."
           },
           "feedback": {
             "type": "string"
@@ -6484,7 +6491,8 @@
       },
       "required_order": [
         "persistence_handle",
-        "snapshot_id"
+        "snapshot_id",
+        "approved"
       ]
     },
     "approval.resume.session.finish": {

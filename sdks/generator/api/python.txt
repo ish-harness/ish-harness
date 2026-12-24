@@ -1100,7 +1100,7 @@ ish.facades: def AguiStream.end(self) -> bool
 ish.facades: def AguiStream.receive(self, **options: Unpack[types._AguiStreamReceiveRequestOptions]) -> types.AguiStreamReceiveResponse
 ish.facades: def ApprovalSession.__enter__(self) -> Any
 ish.facades: def ApprovalSession.__exit__(self, *_exception: Any) -> None
-ish.facades: def ApprovalSession.__init__(self, persistence: Persistence, snapshot_id: str, /, **options: Unpack[types._ApprovalResumeSessionBeginRequestOptions]) -> None
+ish.facades: def ApprovalSession.__init__(self, persistence: Persistence, snapshot_id: str, approved: bool, /, **options: Unpack[types._ApprovalResumeSessionBeginRequestOptions]) -> None
 ish.facades: def ApprovalSession.close(self) -> None
 ish.facades: def ApprovalSession.finish(self, **options: Unpack[types._ApprovalResumeSessionFinishRequestOptions]) -> bool
 ish.facades: def ApprovalSession.inspect(self, **options: Unpack[types._ApprovalResumeSessionInspectRequestOptions]) -> types.ApprovalResumeSessionInspectResponse
@@ -4614,7 +4614,7 @@ ish.types: field AgentRequestComposeResponse.request: Any
 ish.types: field AgentRequestComposeResponse.subagent_runs: list[SubagentRunPlan]
 ish.types: field AgentRequestLayerRequest.layers: Required[list[Any]]
 ish.types: field AgentRequestLayerResponse.request: Any
-ish.types: field AgentResumePlanRequest.approved: bool
+ish.types: field AgentResumePlanRequest.approved: Required[bool]
 ish.types: field AgentResumePlanRequest.feedback: str
 ish.types: field AgentResumePlanRequest.snapshot: Required[Any]
 ish.types: field AgentResumePlanResponse.actions: list[Any]
@@ -4840,7 +4840,7 @@ ish.types: field ApprovalActionsValidateResponse.valid: bool
 ish.types: field ApprovalRequest.action: ToolInvocation
 ish.types: field ApprovalRequest.reason: str
 ish.types: field ApprovalRequest.snapshot_id: str
-ish.types: field ApprovalResumeBeginRequest.approved: bool
+ish.types: field ApprovalResumeBeginRequest.approved: Required[bool]
 ish.types: field ApprovalResumeBeginRequest.expected_revision: int
 ish.types: field ApprovalResumeBeginRequest.feedback: str
 ish.types: field ApprovalResumeBeginRequest.snapshot_id: Required[str]
@@ -4878,7 +4878,7 @@ ish.types: field ApprovalResumePersistReapprovalRequest.spent: RunSpent
 ish.types: field ApprovalResumePersistReapprovalRequest.trace_id: str
 ish.types: field ApprovalResumePersistReapprovalResponse.saved: Any
 ish.types: field ApprovalResumePersistReapprovalResponse.snapshot_id: str
-ish.types: field ApprovalResumeSaveProgressRequest.approved: bool
+ish.types: field ApprovalResumeSaveProgressRequest.approved: Required[bool]
 ish.types: field ApprovalResumeSaveProgressRequest.claim_token: Required[str]
 ish.types: field ApprovalResumeSaveProgressRequest.expected_revision: Required[int]
 ish.types: field ApprovalResumeSaveProgressRequest.history: Required[list[ChatMessage]]
@@ -4886,7 +4886,7 @@ ish.types: field ApprovalResumeSaveProgressRequest.snapshot_id: Required[str]
 ish.types: field ApprovalResumeSaveProgressResponse.revision: int | None = None
 ish.types: field ApprovalResumeSaveProgressResponse.saved: bool
 ish.types: field ApprovalResumeSaveProgressResponse.snapshot: Any | None = None
-ish.types: field ApprovalResumeSessionBeginRequest.approved: bool
+ish.types: field ApprovalResumeSessionBeginRequest.approved: Required[bool]
 ish.types: field ApprovalResumeSessionBeginRequest.expected_revision: int
 ish.types: field ApprovalResumeSessionBeginRequest.feedback: str
 ish.types: field ApprovalResumeSessionBeginRequest.persistence: Required[Persistence]
@@ -8649,7 +8649,6 @@ ish.types: field _AguiStreamReceiveRequestOptions.timeout_ms: int
 ish.types: field _ApprovalResumeHistoryRequestOptions.actions: list[PendingAction]
 ish.types: field _ApprovalResumeHistoryRequestOptions.extra: dict[str, Any]
 ish.types: field _ApprovalResumeHistoryRequestOptions.warning: str
-ish.types: field _ApprovalResumeSessionBeginRequestOptions.approved: bool
 ish.types: field _ApprovalResumeSessionBeginRequestOptions.expected_revision: int
 ish.types: field _ApprovalResumeSessionBeginRequestOptions.feedback: str
 ish.types: field _ApprovalResumeSessionFinishRequestOptions.status: ResumeFinishStatus

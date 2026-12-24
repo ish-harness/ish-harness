@@ -1328,7 +1328,6 @@ field ish.AgentsMdOptions.path: String
 field ish.AguiEvent.data: Json
 field ish.AguiEvent.event_type: Option<AguiEventType>
 field ish.AguiEvent.timestamp: Option<f64>
-field ish.ApprovalSessionOptions.approved: Option<bool>
 field ish.ApprovalSessionOptions.expected_revision: Option<i64>
 field ish.ApprovalSessionOptions.feedback: String
 field ish.BlobTableOptions.cache_capacity_bytes: Option<i64>
@@ -1900,7 +1899,7 @@ field ish.types.AgentRequestComposeResponse.request: Json
 field ish.types.AgentRequestComposeResponse.subagent_runs: Vec<SubagentRunPlan>
 field ish.types.AgentRequestLayerRequest.layers: Vec<Json>
 field ish.types.AgentRequestLayerResponse.request: Json
-field ish.types.AgentResumePlanRequest.approved: Option<bool>
+field ish.types.AgentResumePlanRequest.approved: bool
 field ish.types.AgentResumePlanRequest.feedback: String
 field ish.types.AgentResumePlanRequest.snapshot: Json
 field ish.types.AgentResumePlanResponse.actions: Vec<Json>
@@ -2126,7 +2125,7 @@ field ish.types.ApprovalActionsValidateResponse.valid: bool
 field ish.types.ApprovalRequest.action: ToolInvocation
 field ish.types.ApprovalRequest.reason: String
 field ish.types.ApprovalRequest.snapshot_id: String
-field ish.types.ApprovalResumeBeginRequest.approved: Option<bool>
+field ish.types.ApprovalResumeBeginRequest.approved: bool
 field ish.types.ApprovalResumeBeginRequest.expected_revision: Option<i64>
 field ish.types.ApprovalResumeBeginRequest.feedback: String
 field ish.types.ApprovalResumeBeginRequest.snapshot_id: String
@@ -2164,7 +2163,7 @@ field ish.types.ApprovalResumePersistReapprovalRequest.spent: RunSpent
 field ish.types.ApprovalResumePersistReapprovalRequest.trace_id: String
 field ish.types.ApprovalResumePersistReapprovalResponse.saved: Json
 field ish.types.ApprovalResumePersistReapprovalResponse.snapshot_id: String
-field ish.types.ApprovalResumeSaveProgressRequest.approved: Option<bool>
+field ish.types.ApprovalResumeSaveProgressRequest.approved: bool
 field ish.types.ApprovalResumeSaveProgressRequest.claim_token: String
 field ish.types.ApprovalResumeSaveProgressRequest.expected_revision: i64
 field ish.types.ApprovalResumeSaveProgressRequest.history: Vec<ChatMessage>
@@ -2172,7 +2171,7 @@ field ish.types.ApprovalResumeSaveProgressRequest.snapshot_id: String
 field ish.types.ApprovalResumeSaveProgressResponse.revision: Option<i64>
 field ish.types.ApprovalResumeSaveProgressResponse.saved: bool
 field ish.types.ApprovalResumeSaveProgressResponse.snapshot: Option<Json>
-field ish.types.ApprovalResumeSessionBeginRequest.approved: Option<bool>
+field ish.types.ApprovalResumeSessionBeginRequest.approved: bool
 field ish.types.ApprovalResumeSessionBeginRequest.expected_revision: Option<i64>
 field ish.types.ApprovalResumeSessionBeginRequest.feedback: String
 field ish.types.ApprovalResumeSessionBeginRequest.persistence: Persistence
@@ -6072,14 +6071,13 @@ fn ish.ApprovalSession::finish(&self) -> Result<bool, Error>
 fn ish.ApprovalSession::finish_with(&self, request: ApprovalResumeSessionFinishRequest) -> Result<bool, Error>
 fn ish.ApprovalSession::inspect(&self) -> Result<ApprovalResumeSessionInspectResponse, Error>
 fn ish.ApprovalSession::inspect_with(&self, request: ApprovalResumeSessionInspectRequest) -> Result<ApprovalResumeSessionInspectResponse, Error>
-fn ish.ApprovalSession::new(persistence: impl Into<Persistence>, snapshot_id: impl Into<String>, opts: ApprovalSessionOptions) -> Result<ApprovalSession, Error>
+fn ish.ApprovalSession::new(persistence: impl Into<Persistence>, snapshot_id: impl Into<String>, approved: impl Into<bool>, opts: ApprovalSessionOptions) -> Result<ApprovalSession, Error>
 fn ish.ApprovalSession::resume_history(&self, history: impl IntoIterator<Item = impl Into<ChatMessage>>, action_results: impl IntoIterator<Item = impl Into<ActionResult>>) -> Result<Vec<ChatMessage>, Error>
 fn ish.ApprovalSession::resume_history_with(&self, history: impl IntoIterator<Item = impl Into<ChatMessage>>, action_results: impl IntoIterator<Item = impl Into<ActionResult>>, request: ApprovalResumeHistoryRequest) -> Result<Vec<ChatMessage>, Error>
 fn ish.ApprovalSession::save_progress(&self, history: impl IntoIterator<Item = impl Into<ChatMessage>>) -> Result<ApprovalResumeSessionSaveProgressResponse, Error>
 fn ish.ApprovalSession::settle(&self, outcome: impl Into<ResumeOutcome>) -> Result<ApprovalResumeSessionSettleResponse, Error>
 fn ish.ApprovalSession::settle_with(&self, outcome: impl Into<ResumeOutcome>, request: ApprovalResumeSessionSettleRequest) -> Result<ApprovalResumeSessionSettleResponse, Error>
 fn ish.ApprovalSession::state(&self) -> Result<ApprovalResumeSessionStateResponse, Error>
-fn ish.ApprovalSessionOptions::approved(mut self, value: impl Into<bool>) -> ApprovalSessionOptions
 fn ish.ApprovalSessionOptions::expected_revision(mut self, value: impl Into<i64>) -> ApprovalSessionOptions
 fn ish.ApprovalSessionOptions::feedback(mut self, value: impl Into<String>) -> ApprovalSessionOptions
 fn ish.ApprovalSessionOptions::new() -> ApprovalSessionOptions

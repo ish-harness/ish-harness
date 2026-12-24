@@ -569,6 +569,9 @@ pub enum ToolCallError {
     /// observation and must not receive the runner's generic tool prefix.
     RecoverableObservation(String),
     Fatal(String),
+    /// The cancel of the run kept the call from starting: nothing of the tool ran. A state of its own, because a tool that
+    /// ran can fail with any text.
+    NotStarted(String),
 }
 
 /// How the text of a failure starts that ended a run because its sandbox cannot be used.
@@ -618,6 +621,7 @@ impl ToolCallError {
                 Self::RecoverableObservation(crate::callback_failure::strip_owned(message))
             }
             Self::Fatal(message) => Self::Fatal(message),
+            Self::NotStarted(message) => Self::NotStarted(message),
         }
     }
 }

@@ -316,6 +316,18 @@ mod tests {
         );
     }
 
+    /// An open that answers no new handle is counted like any other: its closed notice takes no count of another session.
+    #[test]
+    fn a_session_that_serves_no_handle_gives_back_only_its_own_count() {
+        let (host, stream) = ((71, 72), "uses_test_counted".to_owned());
+        serves(host, vec![stream.clone()]);
+        serves(host, Vec::new());
+        served(host);
+        assert!(needed(std::slice::from_ref(&stream), host));
+        served(host);
+        assert!(!needed(&[stream], host));
+    }
+
     /// A handle released while pinned is forgotten when its last pin drops and it closes.
     #[test]
     fn a_handle_that_closes_leaves_every_set() {

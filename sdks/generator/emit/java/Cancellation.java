@@ -25,20 +25,13 @@ public final class Cancellation {
   private long id;
   private Cleaner.Cleanable cleanable;
   private long parent;
-  private boolean blocking;
 
   /** A cancellation nobody has fired. */
   public Cancellation() {}
 
   /** The cancellation a handler receives: its own token (fired by the notice of its request) and the token of its call. */
-  Cancellation(long parent, boolean blocking) {
+  Cancellation(long parent) {
     this.parent = parent;
-    this.blocking = blocking;
-  }
-
-  /** Whether the call this handler's request belongs to is blocking. */
-  boolean blocking() {
-    return blocking;
   }
 
   /** The id of the Rust token, created on first use. */
