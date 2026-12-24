@@ -328,8 +328,8 @@ impl Observed {
             agent = agent.max_tool_result_chars(limit);
         }
         // tools Rust runs itself, as descriptors
-        if !spec["operation_tools"].is_null() {
-            agent = agent.context_tools(items(&spec["operation_tools"]).iter().cloned());
+        if let Some(tools) = spec["operation_tools"].as_array() {
+            agent = agent.context_tools(tools.iter().cloned());
         }
         if spec["persistence_hooks"] == true {
             // the crate exports no name for a hook's function type: a tool's function is one

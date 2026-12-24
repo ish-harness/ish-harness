@@ -4605,6 +4605,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -4657,6 +4658,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5033,6 +5035,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5049,6 +5052,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5093,6 +5097,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5109,6 +5114,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5405,6 +5411,7 @@
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5456,6 +5463,7 @@
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5541,6 +5549,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5557,6 +5566,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5574,6 +5584,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5618,6 +5629,7 @@
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5751,6 +5763,7 @@
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -5767,6 +5780,7 @@
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -6116,7 +6130,8 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "name",
@@ -6268,7 +6283,8 @@
      "nullable": false,
      "doc": "",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "max_depth",
@@ -6582,7 +6598,8 @@
      "nullable": false,
      "doc": "",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "expected_artifacts",
@@ -6596,7 +6613,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "artifact_barrier",
@@ -6634,7 +6652,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "inherited_source_data",
@@ -6648,7 +6667,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "worker_id",
@@ -6963,7 +6983,8 @@
      "required": false,
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "delegation",
@@ -7005,7 +7026,8 @@
      "required": false,
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_storage_dir",
@@ -7089,7 +7111,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_host_entries",
@@ -7103,7 +7126,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_projections",
@@ -7118,7 +7142,8 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "context_prompt",
@@ -7154,7 +7179,8 @@
      "required": false,
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "memory_handle",
@@ -7252,7 +7278,8 @@
      "nullable": true,
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "secret": true,
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "skill_paths",
@@ -7266,7 +7293,8 @@
      "required": false,
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
-     "plain": true
+     "plain": true,
+     "empty_is_a_value": true
     },
     {
      "key": "web",
@@ -8691,8 +8719,9 @@
      "required": false,
      "nullable": false,
      "doc": "Names of the parent tools the child may use. Omitted: the child inherits every parent tool except task. An empty list: the child has no tools.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "max_turns",
@@ -12446,6 +12475,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -13792,6 +13822,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -14170,6 +14201,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28250,6 +28282,7 @@
      "nullable": false,
      "doc": "Exact ordered sequence of tool calls expected in the run.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28266,6 +28299,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28570,6 +28604,7 @@
      "nullable": false,
      "doc": "Exact ordered sequence of tool calls expected in the run.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28586,6 +28621,7 @@
      "nullable": false,
      "doc": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28952,6 +28988,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -28967,6 +29004,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -30476,6 +30514,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -30491,6 +30530,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -32022,6 +32062,7 @@
      "nullable": false,
      "doc": "Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -39678,6 +39719,7 @@
      "doc": "Environment of a stdio server (stdio only).",
      "secret": true,
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -39694,6 +39736,7 @@
      "doc": "HTTP headers (HTTP only).",
      "secret": true,
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -40935,6 +40978,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -40951,6 +40995,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -42353,6 +42398,7 @@
      "nullable": false,
      "doc": "Required for type=choice.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -42368,6 +42414,7 @@
      "nullable": false,
      "doc": "Required for type=score.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -42642,6 +42689,7 @@
      "nullable": false,
      "doc": "Earlier chat messages that come before the prompt.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -42657,6 +42705,7 @@
      "nullable": false,
      "doc": "Tool schemas offered to the model.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -44572,6 +44621,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -44588,6 +44638,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -53841,8 +53892,9 @@
      "required": false,
      "nullable": true,
      "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "backend_handle",
@@ -58486,6 +58538,7 @@
      "nullable": true,
      "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -58667,6 +58720,7 @@
      "nullable": true,
      "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -62342,7 +62396,7 @@
   "SessionCompactRequest": {
    "kind": "struct",
    "name": "SessionCompactRequest",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "fields": [
     {
      "key": "handle",
@@ -67328,8 +67382,9 @@
      "required": false,
      "nullable": false,
      "doc": "Absent: the servers the session saved restart; the load is refused when one of them has environment variables, headers, or a URL with user information or a query: those values are not saved. An empty list: none. A list: it replaces the saved servers and is saved, without those values.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "interactive",
@@ -67391,8 +67446,9 @@
      "required": false,
      "nullable": false,
      "doc": "Absolute paths of further folders the session's tools may work in, beside cwd; at most 16. Absent: the stored folders stay. A list replaces them; an empty list: none.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "sandbox",
@@ -67729,8 +67785,9 @@
      "required": false,
      "nullable": false,
      "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     }
    ],
    "open": false,
@@ -68653,8 +68710,9 @@
      "required": false,
      "nullable": false,
      "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     }
    ],
    "open": false,
@@ -69308,7 +69366,7 @@
   "SessionSearchRequest": {
    "kind": "struct",
    "name": "SessionSearchRequest",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "fields": [
     {
      "key": "agent",
@@ -69802,7 +69860,7 @@
   "SessionServeHttpRequest": {
    "kind": "struct",
    "name": "SessionServeHttpRequest",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "fields": [
     {
      "key": "agent",
@@ -70084,6 +70142,18 @@
      "required": false,
      "nullable": true,
      "doc": "Clients may switch the sandbox of a session's commands off and approve a command that asks to run outside it; default false: switching it off is refused with 403 and the error code forbidden (details.option), and a command cannot ask.",
+     "plain": false,
+     "render": "optional"
+    },
+    {
+     "key": "allow_session_delete",
+     "name": "allow_session_delete",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": true,
+     "doc": "Clients may delete stored sessions (DELETE /api/sessions/{id}?stored=true) of the served agent, their own and others'; default false: refused with 403 and the error code forbidden (details.option). Closing a session needs no option.",
      "plain": false,
      "render": "optional"
     }
@@ -71029,8 +71099,9 @@
      "required": false,
      "nullable": false,
      "doc": "The new content; an empty list is refused.",
-     "plain": false,
-     "render": "optional"
+     "plain": true,
+     "empty_is_a_value": true,
+     "render": "plain"
     },
     {
      "key": "delivery",
@@ -74462,6 +74533,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -75097,6 +75169,7 @@
      "nullable": false,
      "doc": "Tool names to check for duplicates.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -75112,6 +75185,7 @@
      "nullable": false,
      "doc": "Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -77190,6 +77264,7 @@
      "nullable": false,
      "doc": "all and any: the conditions.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     },
     {
@@ -80957,6 +81032,7 @@
      "nullable": false,
      "doc": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.",
      "plain": true,
+     "empty_is_a_value": true,
      "render": "plain"
     }
    ],
@@ -94641,7 +94717,7 @@
   "session.compact": {
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "catalog_internal": false,
@@ -95098,7 +95174,7 @@
   "session.search": {
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -95137,7 +95213,7 @@
   "session.serve_http": {
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -101818,7 +101894,7 @@
    "op": "session.compact",
    "request": "SessionCompactRequest",
    "response": "SessionCompactResponse",
-   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+   "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
    "required_order": [],
    "any_of": [],
    "internal": false,
@@ -102125,7 +102201,7 @@
    "op": "session.search",
    "request": "SessionSearchRequest",
    "response": "SessionSearchResponse",
-   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+   "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
    "required_order": [
     "agent",
     "query"
@@ -102152,7 +102228,7 @@
    "op": "session.serve_http",
    "request": "SessionServeHttpRequest",
    "response": "SessionServeHttpResponse",
-   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+   "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
    "required_order": [
     "agent"
    ],
@@ -104224,6 +104300,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -104276,6 +104353,7 @@
      "nullable": true,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -104652,6 +104730,7 @@
      "doc": "",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -104668,6 +104747,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -104712,6 +104792,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -104728,6 +104809,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105000,6 +105082,7 @@
      "nullable": true,
      "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105047,6 +105130,7 @@
      "nullable": true,
      "doc": "Context keys projected into the system prompt instead of the full context block.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105132,6 +105216,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105148,6 +105233,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105165,6 +105251,7 @@
      "nullable": false,
      "doc": "",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105209,6 +105296,7 @@
      "nullable": true,
      "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105319,6 +105407,7 @@
      "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105335,6 +105424,7 @@
      "nullable": true,
      "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -105676,6 +105766,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -105728,6 +105819,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106104,6 +106196,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106120,6 +106213,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106164,6 +106258,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106180,6 +106275,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106452,6 +106548,7 @@
         "nullable": true,
         "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106499,6 +106596,7 @@
         "nullable": true,
         "doc": "Context keys projected into the system prompt instead of the full context block.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106584,6 +106682,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106600,6 +106699,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106617,6 +106717,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106661,6 +106762,7 @@
         "nullable": true,
         "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106771,6 +106873,7 @@
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -106787,6 +106890,7 @@
         "nullable": true,
         "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107330,6 +107434,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107382,6 +107487,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107758,6 +107864,7 @@
         "doc": "",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107774,6 +107881,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107818,6 +107926,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -107834,6 +107943,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108106,6 +108216,7 @@
         "nullable": true,
         "doc": "Tool names the host tool callback can service. When present, Rust fails with \"no callback registered for tool '<name>'\" before the first model call if a planned tool without an `operation` is not listed (the host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty result reports the same text. Omit it when the host answers every name. A tool whose name is listed here is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error 'Duplicate tool name: <name>').",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108153,6 +108264,7 @@
         "nullable": true,
         "doc": "Context keys projected into the system prompt instead of the full context block.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108238,6 +108350,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108254,6 +108367,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108271,6 +108385,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108315,6 +108430,7 @@
         "nullable": true,
         "doc": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108425,6 +108541,7 @@
         "doc": "MCP servers as strings: a command line (`npx -y mcp-server-time`) or an http(s) URL. Rust starts each one for the run, adds its tools and stops it when the run ends.",
         "plain": true,
         "secret": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -108441,6 +108558,7 @@
         "nullable": true,
         "doc": "Skill directories. Rust builds a skill catalog from them for the run and releases it when the run ends. Refused beside skill_catalog_handle.",
         "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
         "render": "plain"
        },
@@ -109132,9 +109250,10 @@
         "required": false,
         "nullable": false,
         "doc": "Absent: the servers the session saved restart; the load is refused when one of them has environment variables, headers, or a URL with user information or a query: those values are not saved. An empty list: none. A list: it replaces the saved servers and is saved, without those values.",
-        "plain": false,
+        "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
-        "render": "optional"
+        "render": "plain"
        },
        {
         "key": "interactive",
@@ -109200,9 +109319,10 @@
         "required": false,
         "nullable": false,
         "doc": "Absolute paths of further folders the session's tools may work in, beside cwd; at most 16. Absent: the stored folders stay. A list replaces them; an empty list: none.",
-        "plain": false,
+        "plain": true,
+        "empty_is_a_value": true,
         "positional": false,
-        "render": "optional"
+        "render": "plain"
        },
        {
         "key": "sandbox",
@@ -109440,7 +109560,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
+     "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
      "carried": []
     },
     {
@@ -109814,6 +109934,20 @@
         "positional": false,
         "wire_parent": "options",
         "render": "optional"
+       },
+       {
+        "key": "allow_session_delete",
+        "name": "allow_session_delete",
+        "type": {
+         "k": "boolean"
+        },
+        "required": false,
+        "nullable": true,
+        "doc": "Clients may delete stored sessions (DELETE /api/sessions/{id}?stored=true) of the served agent, their own and others'; default false: refused with 403 and the error code forbidden (details.option). Closing a session needs no option.",
+        "plain": false,
+        "positional": false,
+        "wire_parent": "options",
+        "render": "optional"
        }
       ],
       "names": [
@@ -109834,7 +109968,8 @@
        "webhook_timeout_seconds",
        "webhook_max_redirects",
        "allow_private_webhooks",
-       "allow_unconfined"
+       "allow_unconfined",
+       "allow_session_delete"
       ]
      },
      "result": {
@@ -109844,7 +109979,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
+     "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
      "carried": []
     }
    ],
@@ -110790,6 +110925,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -110984,6 +111120,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -116324,6 +116461,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [
          [
           "cases",
@@ -116345,6 +116483,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [
          [
           "cases",
@@ -116899,6 +117038,7 @@
         "nullable": false,
         "doc": "Exact ordered sequence of tool calls expected in the run.",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [],
         "render": "plain"
        },
@@ -116916,6 +117056,7 @@
         "nullable": false,
         "doc": "Exact ordered tool call names and JSON arguments; generated call IDs are ignored.",
         "plain": true,
+        "empty_is_a_value": true,
         "either_of": [],
         "render": "plain"
        },
@@ -117135,6 +117276,7 @@
         "nullable": false,
         "doc": "Exact ordered sequence of tool calls expected in the run.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -117151,6 +117293,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -117397,6 +117540,7 @@
         "nullable": false,
         "doc": "Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -117787,6 +117931,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       },
       {
@@ -117803,6 +117948,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       }
      ],
@@ -118129,6 +118275,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       },
       {
@@ -118145,6 +118292,7 @@
        "nullable": false,
        "doc": "",
        "plain": true,
+       "empty_is_a_value": true,
        "render": "required"
       }
      ],
@@ -121973,6 +122121,7 @@
      "doc": "Environment of a stdio server (stdio only).",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -121990,6 +122139,7 @@
      "doc": "HTTP headers (HTTP only).",
      "plain": true,
      "secret": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -123582,6 +123732,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -123598,6 +123749,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -123723,6 +123875,7 @@
      "nullable": false,
      "doc": "Earlier chat messages that come before the prompt.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -123739,6 +123892,7 @@
      "nullable": false,
      "doc": "Tool schemas offered to the model.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     },
@@ -123828,6 +123982,7 @@
         "nullable": false,
         "doc": "Earlier chat messages that come before the prompt.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -123843,6 +123998,7 @@
         "nullable": false,
         "doc": "Tool schemas offered to the model.",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -124566,6 +124722,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -124582,6 +124739,7 @@
         "nullable": true,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -125166,6 +125324,7 @@
      "nullable": false,
      "doc": "Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.",
      "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
      "render": "plain"
     }
@@ -128645,9 +128804,10 @@
      "required": false,
      "nullable": true,
      "doc": "Run the tools in a container on this machine instead of in a folder of it. Not together with root_dir, backend or the limits and isolation options of a folder.",
-     "plain": false,
+     "plain": true,
+     "empty_is_a_value": true,
      "positional": false,
-     "render": "optional"
+     "render": "plain"
     },
     {
      "key": "backend_handle",
@@ -131755,6 +131915,7 @@
         "nullable": true,
         "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -132050,6 +132211,7 @@
         "nullable": true,
         "doc": "Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        },
        {
@@ -142464,6 +142626,7 @@
         "nullable": false,
         "doc": "",
         "plain": true,
+        "empty_is_a_value": true,
         "render": "plain"
        }
       ],
@@ -143742,8 +143905,9 @@
         "required": false,
         "nullable": false,
         "doc": "The new content; an empty list is refused.",
-        "plain": false,
-        "render": "optional"
+        "plain": true,
+        "empty_is_a_value": true,
+        "render": "plain"
        },
        {
         "key": "delivery",
@@ -144412,8 +144576,9 @@
         "required": false,
         "nullable": false,
         "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`.",
-        "plain": false,
-        "render": "optional"
+        "plain": true,
+        "empty_is_a_value": true,
+        "render": "plain"
        }
       ],
       "names": [
@@ -144502,8 +144667,9 @@
         "required": false,
         "nullable": false,
         "doc": "Only these files, absolute or in the session's working directory (absolute when it has none), which the session changed after the checkpoint; absent: all of them. Not with restore `conversation`. A file named here is restored even when it changed while a command ran.",
-        "plain": false,
-        "render": "optional"
+        "plain": true,
+        "empty_is_a_value": true,
+        "render": "plain"
        }
       ],
       "names": [
@@ -144855,7 +145021,7 @@
      },
      "cancellable": false,
      "short_form": true,
-     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact) or no model for the summary (no_model), and with model_failure or auth_required when the summary fails; nothing changes then.",
+     "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
      "carried": []
     },
     {
@@ -148192,7 +148358,7 @@
     "codes": [
      "unavailable"
     ],
-    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+    "doc": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
     "details": {
      "reason": {
       "type": "string"

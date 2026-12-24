@@ -172,6 +172,16 @@ mod platform {
     }
 }
 
+/// Holds `folder` when no process uses it, so that none does until the answer is dropped (it is `None` inside
+/// when the folder has no lock file). `None`: it is in use.
+pub(crate) fn take_unused(folder: &Path) -> Option<Option<File>> {
+    match platform::take_unheld(&folder.join(LOCK_FILE)) {
+        Ok(lock) => Some(Some(lock)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(None),
+        Err(_) => None,
+    }
+}
+
 /// Removes the output folders nobody uses, the first time this process calls it. It reports nothing: a folder
 /// that cannot be removed now is left for a later process.
 pub(crate) fn sweep_once(base: impl FnOnce() -> io::Result<Option<PathBuf>>) {

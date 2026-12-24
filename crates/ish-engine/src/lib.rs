@@ -12,6 +12,7 @@ pub mod async_delegation;
 pub use async_delegation::AsyncDelegationFleet;
 pub mod acp;
 pub mod approval_resume;
+pub mod blocking;
 pub(crate) mod changes;
 pub mod http_api;
 pub mod session;
@@ -87,6 +88,7 @@ pub use crate::data_plane::tool_backend::{
 pub mod batch;
 pub(crate) use batch::*;
 pub mod turn_loop;
+pub use turn_loop::{CompactReport, CompactRequest};
 
 pub mod config;
 pub mod workplace;

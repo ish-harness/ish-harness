@@ -26,12 +26,23 @@ HERE = Path(__file__).resolve().parent
 class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
     def __init__(self, d: dict):
         self.d = d
-        self.T = copy.deepcopy(d["types"])
+        self.offer_empty_lists()
+        self.T = copy.deepcopy(self.d["types"])
         self.add_host_options()
         self.settle_agent_requests()
         self.settle_names()
         self.ops = d["operations"]
         self.recursive = self._recursive()
+
+    def offer_empty_lists(self) -> None:
+        """An unset `Vec` or map is an empty one, so a member whose empty list Rust tells from a missing one (`empty_is_a_value`) is an `Option`."""
+        self.d = d = {**self.d, "types": copy.deepcopy(self.d["types"]), "classes": copy.deepcopy(self.d["classes"])}
+        members = [f for t in d["types"].values() for f in t.get("fields") or []]
+        for c in d["classes"].values():
+            members += c["members"] + [o for m in c["methods"] + c["internal_methods"] for o in m["options"]["members"]]
+        for m in members:
+            if m.get("empty_is_a_value") and m["render"] == "plain":
+                m["render"], m["plain"] = "optional", False
 
     def settle_names(self) -> None:
         """A member whose wire key is another member's name (`subagents`: the definitions of a request that also has the host `subagents`) lives under its own name."""

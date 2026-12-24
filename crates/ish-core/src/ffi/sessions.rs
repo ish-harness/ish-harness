@@ -9,11 +9,13 @@
 //! full session log (`session_events_*`), read with `session.events.advance`.
 
 use super::agent_host::{self, AgentHost, TurnHost};
+use super::agent_request::{context_handle, skill_handle};
 use super::handles::UniversalHandleRegistry;
 use super::{
     agent_definition, coded_error, coded_error_with_details, completion, invalid_argument, loops,
     stream,
 };
+use crate::engine::session::commands::{SkillInfo, WorkspaceCommands};
 use crate::engine::session::{
     CommandPlaces, EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionFiles,
     SessionHost, SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
@@ -123,6 +125,31 @@ struct HttpEntry {
     port: u16,
 }
 
+/// The agent's skills and context store, as its handles have them when a command asks.
+struct AgentWorkspace(Arc<Value>);
+
+impl WorkspaceCommands for AgentWorkspace {
+    fn skills(&self) -> Vec<SkillInfo> {
+        let catalog = skill_handle(&self.0).and_then(|handle| {
+            let found = super::global_registry().skills.get(handle)?;
+            Some(found.clone())
+        });
+        let skills = catalog.map(|catalog| catalog.list()).unwrap_or_default();
+        let info = |(name, description)| SkillInfo { name, description };
+        skills.into_iter().map(info).collect()
+    }
+
+    fn context(&self) -> Vec<(String, Value)> {
+        let store = context_handle(&self.0).and_then(|handle| {
+            let found = super::global_registry().contexts.get(handle)?;
+            Some(found.clone())
+        });
+        let entries = store.map(|store| store.list()).unwrap_or_default();
+        let entry = entries.into_iter().map(|entry| (entry.key, entry.value));
+        entry.collect()
+    }
+}
+
 /// What the turns of an agent's sessions are built from.
 struct Definition {
     prepared: Arc<Value>,
@@ -153,6 +180,7 @@ impl Definition {
         });
         let prepared = self.prepared.clone();
         factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
+        factory.workspace = Arc::new(AgentWorkspace(self.prepared.clone()));
         factory.options = self.options.clone();
         factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
@@ -1484,6 +1512,7 @@ fn serve_http(args: &Value) -> Result<Value, String> {
                 limits.allow_trust = limits.allow_stdio_mcp_servers;
             }
             "allow_unconfined" => limits.allow_unconfined = flag(key, value)?,
+            "allow_session_delete" => limits.allow_session_delete = flag(key, value)?,
             "allow_private_mcp_servers" => limits.allow_private_mcp_servers = flag(key, value)?,
             "allow_session_cwd" => limits.allow_cwd = flag(key, value)?,
             key if webhook.set(key, value)? => {}

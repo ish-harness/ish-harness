@@ -314,6 +314,7 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "side_effect_idempotency" => side_effect_idempotency,
         "workflow_run_graph" => workflow_run_graph,
         "optional_function_option" => optional_function_option,
+        "sandbox_call_of_a_host_tool" => sandbox_call_of_a_host_tool,
         "first_use_error" => first_use_error,
         _ => return None,
     };
@@ -865,6 +866,45 @@ const HOST_MEMBERS: [&str; 12] = [
     "policy_handler",
     "persistence_hooks",
 ];
+
+fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
+    let failed = |error: std::io::Error| InvokeError::new(error.to_string());
+    let secret = "correct-horse-battery";
+    let line = format!("found {secret} {}\n", "word ".repeat(30));
+    let sandbox = sandbox_of(case)?;
+    sandbox.write_file("log.txt", line.repeat(100))?;
+    let shown = Arc::new(Mutex::new(String::new()));
+    let seen = shown.clone();
+    let look = Tool::new(
+        "look",
+        "Look.",
+        "city: string",
+        move |_arguments: Map<String, Value>, _cancel: Cancellation| {
+            *seen.lock() = sandbox.grep("found")?;
+            Ok::<Value, Error>(json!("looked"))
+        },
+    );
+    let masker = SecretMasker::new(SecretMaskerOptions::new().known_secrets([secret]))?;
+    let agent = Agent::new()
+        .tools([look])
+        .model_handler(Scripted::new(Some("look".into())).function())
+        .secret_masker(masker);
+    let content = agent.run(prompt_of(case))?.content;
+    let shown = shown.lock().clone();
+    // the answer names the file with all of the output
+    let named = shown
+        .split(|c: char| c.is_whitespace() || "\"'`[](),;".contains(c))
+        .map(|word| word.trim_end_matches('.'))
+        .find(|word| word.ends_with(".out"))
+        .ok_or_else(|| InvokeError::new("the answer names no file"))?;
+    let stored = fs::read_to_string(named).map_err(failed)?;
+    let masked = format!("found {} word", "*".repeat(secret.len()));
+    Ok(json!({
+        "content": content,
+        "secret_stored": stored.contains(secret),
+        "masked_lines": stored.matches(&masked).count(),
+    }))
+}
 
 fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {
     let before = trace_rows().len();

@@ -828,19 +828,23 @@ impl CoreRunner {
                 // starts below this run.
                 crate::subagents::within_delegation(
                     Some(crate::subagents::starting_delegation(&self.config)),
-                    // Boxed: a run's state is large, and every nesting would copy it.
-                    Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
-                        trace_id: trace_id.clone(),
-                        system_prompt,
-                        user_prompt,
-                        existing_history,
-                        on_event: event_callback,
-                        cancellation,
-                        checkpoint: checkpoint_request,
-                        run_span_id: run_span_id.clone(),
-                        run_usage: run_usage.clone(),
-                        archives: archives.clone(),
-                    })),
+                    // What its calls leave in files is masked as their results are.
+                    ish_caps::jobs::with_output_masker(
+                        self.config.secret_masker.clone().map(Arc::new),
+                        // Boxed: a run's state is large, and every nesting would copy it.
+                        Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
+                            trace_id: trace_id.clone(),
+                            system_prompt,
+                            user_prompt,
+                            existing_history,
+                            on_event: event_callback,
+                            cancellation,
+                            checkpoint: checkpoint_request,
+                            run_span_id: run_span_id.clone(),
+                            run_usage: run_usage.clone(),
+                            archives: archives.clone(),
+                        })),
+                    ),
                 ),
             )
             .await;
@@ -1537,14 +1541,7 @@ impl CoreRunner {
             if archive_reader_available {
                 tool_schemas.push(context_archive_tool_schema());
             }
-            tool_schemas.sort_by(|a, b| {
-                a.pointer("/function/name")
-                    .and_then(serde_json::Value::as_str)
-                    .cmp(
-                        &b.pointer("/function/name")
-                            .and_then(serde_json::Value::as_str),
-                    )
-            });
+            sort_schemas(&mut tool_schemas);
             tools_bytes = serde_json::to_string(&tool_schemas).map_or(0, |s| s.len() as i64);
             summarizer.tools.clone_from(&tool_schemas);
             window.set_tools_bytes(tools_bytes);
@@ -3524,6 +3521,14 @@ impl CoreRunner {
     }
 }
 
+/// Tool definitions in the order every request sends them in: by name.
+fn sort_schemas(schemas: &mut [serde_json::Value]) {
+    fn name(schema: &serde_json::Value) -> Option<&str> {
+        schema.pointer("/function/name")?.as_str()
+    }
+    schemas.sort_by(|a, b| name(a).cmp(&name(b)));
+}
+
 /// Keep a compaction's archive where the reader tool finds it: in this run's source data, and in
 /// the store later runs of the conversation start from.
 fn keep_context_archive(
@@ -3683,7 +3688,191 @@ async fn compact_until_cancelled(
     (outcome, finished)
 }
 
+/// A compaction asked for between runs.
+#[derive(Debug, Clone, Default)]
+pub struct CompactRequest {
+    /// The system prompt of the conversation's runs, put in front of a history that has none.
+    pub system_prompt: Option<String>,
+    pub history: Vec<ChatMessage>,
+    /// What the user wants of the summary.
+    pub instructions: Option<String>,
+    /// What the provider counted for the history: the prompt of its last request and the reply.
+    pub reported_tokens: Option<u64>,
+}
+
+/// What a compaction asked for did.
+#[derive(Debug, Clone, Default)]
+pub struct CompactReport {
+    /// False when the conversation is too short for a summary to make it shorter: no model was
+    /// called and the history is as it was.
+    pub compacted: bool,
+    pub messages_before: usize,
+    pub messages_after: usize,
+    pub removed_messages: usize,
+    pub kept_messages: usize,
+    pub summary_calls: usize,
+    /// An estimate, in tokens, of the next request without its prompt, before the compaction and
+    /// after it. It starts from the provider's count of the last request when there is one.
+    pub context_used_before: u64,
+    pub context_used: u64,
+    /// What the summary calls used, and cost when all of them have a price.
+    pub prompt_tokens: u64,
+    pub completion_tokens: u64,
+    pub cost_usd: Option<f64>,
+    pub summary: Option<String>,
+    pub history: Vec<ChatMessage>,
+    /// The removed messages, under the key the summary names. It is also put in the runner's
+    /// `context_archives`, where the next run finds it.
+    pub archive: Option<(String, String)>,
+    pub warnings: Vec<Warning>,
+}
+
+/// The longest instructions a compaction takes, in characters.
+pub const MAX_COMPACT_INSTRUCTIONS: usize =
+    ish_data_plane::events::limits::COMPACT_INSTRUCTIONS_CHARS;
+
 impl CoreRunner {
+    /// Compact a conversation on request, as a run compacts its own (the summary call with the
+    /// run's model and tools, the same history afterwards), whatever its size and also where
+    /// automatic compaction is off. The summary calls are in the events, as `usage`, before the
+    /// `compaction` that ends them.
+    ///
+    /// The history is replaced only by a usable summary: an error, a cancel included
+    /// ([`CoreRunnerError::is_cancelled`]), leaves the conversation as it was.
+    pub async fn compact_on_request(
+        &self,
+        request: CompactRequest,
+        on_event: &mut (dyn FnMut(crate::types::StreamEvent) + Send),
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<CompactReport, CoreRunnerError> {
+        let instructions = request.instructions.as_deref().map(str::trim);
+        if instructions.is_some_and(|text| text.chars().count() > MAX_COMPACT_INSTRUCTIONS) {
+            return Err(CoreRunnerError::Other(format!(
+                "the instructions of a compaction have at most {MAX_COMPACT_INSTRUCTIONS} characters"
+            )));
+        }
+        if let Some(text) = instructions {
+            self.config
+                .guardrails
+                .check_typed("input", text)
+                .map_err(CoreRunnerError::GuardrailViolation)?;
+        }
+        let mut history = request.history;
+        let messages_before = history.len();
+        let archives = self.config.context_archives.clone().unwrap_or_default();
+        let mut on_event = Some(on_event);
+        let mut warnings = Vec::new();
+        let (resolved_window, resolved_reply_limit, limits) =
+            crate::model_adapter::resolve_limits(&self.config, &self.model.resolved_limits());
+        let mut window = WindowRuntime::with_limits(
+            &self.config,
+            resolved_window,
+            resolved_reply_limit.map(u64::from),
+            limits,
+        );
+        let mut summarizer = ModelSummarizer::new(self.model.clone());
+        summarizer.tools = self.schemas_between_runs(!archives.lock().is_empty());
+        window.set_tools_bytes(
+            serde_json::to_string(&summarizer.tools).map_or(0, |text| text.len() as i64),
+        );
+        // on a copy: a conversation with nothing to compact goes back as it came
+        let mut sealed = history.clone();
+        seal_history(&mut sealed);
+        if let Some(prompt) = request.system_prompt.filter(|prompt| !prompt.is_empty()) {
+            if sealed.first().is_some_and(|first| first.role != "system") {
+                sealed.insert(0, ChatMessage::system(prompt));
+            }
+        }
+        let worth_it = window.begin_request(&sealed, request.reported_tokens, instructions);
+        let tokens = |window: &WindowRuntime, history: &[ChatMessage]| {
+            u64::try_from(window.count(history).tokens).unwrap_or(0)
+        };
+        let context_used_before = tokens(&window, &sealed);
+        if !worth_it {
+            return Ok(CompactReport {
+                messages_before,
+                messages_after: messages_before,
+                kept_messages: messages_before,
+                context_used_before,
+                context_used: context_used_before,
+                history,
+                ..Default::default()
+            });
+        }
+        let mut ledger = UsageLedger::new(RunUsage::begin(BudgetLimits::of(&self.config), None));
+        let mut data = None;
+        let outcome = {
+            // the numbers of the compaction are those of its event
+            let mut watch = |event: crate::types::StreamEvent| {
+                if event.event_type == "compaction" {
+                    data = Some(event.data.clone());
+                }
+                if let Some(on_event) = on_event.as_deref_mut() {
+                    on_event(event);
+                }
+            };
+            let mut watch: Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)> =
+                Some(&mut watch);
+            self.compact_history(
+                &mut window,
+                &sealed,
+                &summarizer,
+                None,
+                false,
+                &mut ledger,
+                &mut watch,
+                &mut warnings,
+                cancellation,
+            )
+            .await?
+        };
+        let Some((compacted, archive)) = outcome else {
+            return Err(CoreRunnerError::HostHandleAccess(
+                crate::HostHandleAccessError::Cancelled,
+            ));
+        };
+        history = compacted;
+        if let Some((key, archive)) = &archive {
+            archives.lock().insert(key.clone(), archive.clone());
+        }
+        let data = data.unwrap_or_default();
+        let number = |key: &str| data[key].as_u64().unwrap_or(0) as usize;
+        let usage = ledger.final_totals();
+        Ok(CompactReport {
+            compacted: true,
+            messages_before,
+            messages_after: history.len(),
+            removed_messages: number("removed_messages"),
+            kept_messages: number("kept_messages"),
+            summary_calls: number("summary_calls"),
+            context_used_before,
+            context_used: tokens(&window, &history),
+            prompt_tokens: usage.prompt_tokens,
+            completion_tokens: usage.completion_tokens,
+            cost_usd: usage.cost_estimate_complete.then_some(usage.cost_usd),
+            summary: data["summary"].as_str().map(str::to_string),
+            history,
+            archive,
+            warnings,
+        })
+    }
+
+    /// The tool definitions the conversation's next run would send.
+    fn schemas_between_runs(&self, archives: bool) -> Vec<serde_json::Value> {
+        let mut schemas: Vec<serde_json::Value> = self
+            .tools
+            .values()
+            .filter(|tool| tool.exposed_to_model() && tool.available_to_model())
+            .filter_map(|tool| tool.openai_schema_json())
+            .collect();
+        let named = |name: &String| name.eq_ignore_ascii_case(CONTEXT_ARCHIVE_TOOL_NAME);
+        if archives && !self.tools.keys().any(named) {
+            schemas.push(context_archive_tool_schema());
+        }
+        sort_schemas(&mut schemas);
+        schemas
+    }
+
     /// A call's result as the model gets it. A result over the tool's limit, or the run's
     /// (`max_tool_result_chars`), is cut and kept whole in the run's archive, which the archive
     /// reader pages through. It is left whole when that reader is not there: its name is taken by
@@ -3723,38 +3912,16 @@ impl CoreRunner {
         }
     }
 
-    /// One compaction (A.8): the summary call(s) with the run's own model, the
-    /// ledger rebuilt for the new prefix, and the events that say so. Returns
-    /// the new history and the archive to store under its `source_data` key.
-    #[allow(clippy::too_many_arguments)]
-    async fn compact_history(
+    /// Record the summary calls of a compaction that finished. Every one was billed, whether the
+    /// compaction ends, fails or is cancelled: it is recorded like a call of the loop, with the
+    /// same price and checks, and each before the first error among them is returned.
+    fn record_summary_calls(
         &self,
-        window: &mut WindowRuntime,
-        history: &[ChatMessage],
         summarizer: &ModelSummarizer,
-        failed_count: Option<i64>,
-        deterministic_only: bool,
+        finished: SummaryBilling,
         ledger: &mut UsageLedger,
         on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
-        warnings: &mut Vec<Warning>,
-        cancellation: Option<&CancellationToken>,
-    ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
-        let before = history.len();
-        // What the request held, as the trigger or the failed request counted it. Both `context_used` members are ish's
-        // own estimates; a name that ends in `_tokens` is a count the provider reported.
-        let context_used_before = failed_count.unwrap_or_else(|| window.count(history).tokens);
-        let (outcome, finished) = compact_until_cancelled(
-            window,
-            history.to_vec(),
-            summarizer,
-            failed_count,
-            deterministic_only,
-            cancellation,
-        )
-        .await;
-        // Every summary call that finished was billed, whether the compaction ends, fails or is
-        // cancelled: it is recorded like a call of the loop, with the same price and checks.
-        // Each finished call is recorded before the first error among them is returned.
+    ) -> Result<(), CoreRunnerError> {
         let mut pricing_error = None;
         for call in summarizer.take_dropped_calls() {
             if let Err(error) = self.record_dropped_call(ledger, &call, on_event) {
@@ -3778,15 +3945,58 @@ impl CoreRunner {
                 }
             }
         }
-        if let Some(error) = pricing_error {
-            return Err(error);
+        pricing_error.map_or(Ok(()), Err)
+    }
+}
+
+impl CoreRunner {
+    /// One compaction (A.8): the summary call(s) with the run's own model, the
+    /// ledger rebuilt for the new prefix, and the events that say so. Returns
+    /// the new history and the archive to store under its `source_data` key.
+    #[allow(clippy::too_many_arguments)]
+    async fn compact_history(
+        &self,
+        window: &mut WindowRuntime,
+        history: &[ChatMessage],
+        summarizer: &ModelSummarizer,
+        failed_count: Option<i64>,
+        deterministic_only: bool,
+        ledger: &mut UsageLedger,
+        on_event: &mut Option<&mut (dyn FnMut(crate::types::StreamEvent) + Send)>,
+        warnings: &mut Vec<Warning>,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<Option<(Vec<ChatMessage>, Option<(String, String)>)>, CoreRunnerError> {
+        let before = history.len();
+        // What the request held, as the trigger or the failed request counted it. Both `context_used` members are ish's
+        // own estimates; a name that ends in `_tokens` is a count the provider reported.
+        let context_used_before = failed_count.unwrap_or_else(|| window.count(history).tokens);
+        // Only the run of a session says that one begins.
+        if let (Some(_), Some(callback)) = (&self.config.meter, on_event.as_deref_mut()) {
+            callback(crate::types::StreamEvent {
+                event_type: "compaction_started".to_string(),
+                data: serde_json::json!({ "context_used_before": context_used_before }),
+                ..Default::default()
+            });
         }
+        let (outcome, finished) = compact_until_cancelled(
+            window,
+            history.to_vec(),
+            summarizer,
+            failed_count,
+            deterministic_only,
+            cancellation,
+        )
+        .await;
+        self.record_summary_calls(summarizer, finished, ledger, on_event)?;
         let Some(outcome) = outcome else {
             return Ok(None);
         };
         let (new_history, outcome, new_warnings) = outcome.map_err(|error| match error {
             CompactionError::ContextOverflow(message) => window.overflow(history, &message),
             CompactionError::Model(error) => CoreRunnerError::ModelFailure(error),
+            CompactionError::NoSummary(message) => {
+                CoreRunnerError::ModelFailure(crate::models::ModelError::Other(message))
+            }
         })?;
         ledger.run.note_compaction();
         if let Some(meter) = &self.config.meter {
@@ -3796,27 +4006,28 @@ impl CoreRunner {
             emit_warning(on_event, warnings, warning);
         }
         if let Some(callback) = on_event.as_deref_mut() {
+            let data = serde_json::json!({
+                "kind": match outcome.kind {
+                    crate::compaction::CompactionKind::Summary => "summary",
+                    crate::compaction::CompactionKind::Chunked => "chunked",
+                    crate::compaction::CompactionKind::Deterministic => "deterministic",
+                },
+                "messages_before": before,
+                "messages_after": new_history.len(),
+                "context_used_before": context_used_before,
+                "context_used": window.count(&new_history).tokens,
+                "removed_messages": outcome.removed_messages,
+                "kept_messages": outcome.kept_messages,
+                "summary_calls": outcome.summary_calls,
+                "archive_id": outcome.archive.as_ref().map(|(key, _)| key),
+                "summary": window
+                    .layout
+                    .and_then(|layout| new_history.get(layout.task_index + 1))
+                    .map(|message| message.text()),
+            });
             callback(crate::types::StreamEvent {
                 event_type: "compaction".to_string(),
-                data: serde_json::json!({
-                    "kind": match outcome.kind {
-                        crate::compaction::CompactionKind::Summary => "summary",
-                        crate::compaction::CompactionKind::Chunked => "chunked",
-                        crate::compaction::CompactionKind::Deterministic => "deterministic",
-                    },
-                    "messages_before": before,
-                    "messages_after": new_history.len(),
-                    "context_used_before": context_used_before,
-                    "context_used": window.count(&new_history).tokens,
-                    "removed_messages": outcome.removed_messages,
-                    "kept_messages": outcome.kept_messages,
-                    "summary_calls": outcome.summary_calls,
-                    "archive_id": outcome.archive.as_ref().map(|(key, _)| key),
-                    "summary": window
-                        .layout
-                        .and_then(|layout| new_history.get(layout.task_index + 1))
-                        .map(|message| message.text()),
-                }),
+                data,
                 ..Default::default()
             });
         }

@@ -187,6 +187,7 @@ impl AsyncDelegationFleet {
         // And what the turn may use binds the job's tools too, also once the turn has ended.
         let access = crate::access::current_detached();
         let reach = ish_caps::session_reach::carried();
+        let masker = ish_caps::jobs::current_run_masker();
         let mut task_map = self.tasks.lock();
         let task = tokio::spawn(ish_caps::session_reach::within(
             reach,
@@ -196,14 +197,17 @@ impl AsyncDelegationFleet {
                     owner,
                     ish_caps::jobs::with_job_run(
                         run,
-                        within_run_usage(
-                            usage,
-                            within_delegation(
-                                parent,
-                                Box::pin(agent.run_with_trace_id(
-                                    format!("async-subagent-{task_job_id}"),
-                                    task_prompt,
-                                )),
+                        ish_caps::jobs::with_output_masker(
+                            masker,
+                            within_run_usage(
+                                usage,
+                                within_delegation(
+                                    parent,
+                                    Box::pin(agent.run_with_trace_id(
+                                        format!("async-subagent-{task_job_id}"),
+                                        task_prompt,
+                                    )),
+                                ),
                             ),
                         ),
                     ),
@@ -1092,10 +1096,11 @@ mod usage_tests {
         fleet.close().await;
     }
 
-    /// The job's tool: records the owner its shell calls would give their jobs.
+    /// The job's tool: records the owner its shell calls would give their jobs, and what masks their files.
     use ish_caps::jobs::JobOwner;
 
-    struct Owner(Arc<parking_lot::Mutex<Option<Option<JobOwner>>>>);
+    #[allow(clippy::type_complexity)]
+    struct Owner(Arc<parking_lot::Mutex<Option<(Option<JobOwner>, Option<String>)>>>);
 
     #[async_trait::async_trait]
     impl ToolBackend for Owner {
@@ -1109,13 +1114,18 @@ mod usage_tests {
             Some(json!({"type":"object","properties":{}}))
         }
         async fn call(&self, _arguments: Value) -> Result<String, String> {
-            *self.0.lock() = Some(ish_caps::jobs::current_job_owner());
+            let masker = ish_caps::jobs::current_run_masker();
+            *self.0.lock() = Some((
+                ish_caps::jobs::current_job_owner(),
+                masker.map(|masker| masker.mask_in_place("a given-secret")),
+            ));
             Ok("recorded".into())
         }
     }
 
     /// A background subagent's shell calls start jobs owned by the launching run's owner (its session), so the
-    /// session lists them and ends them at its close, and confined as the session's.
+    /// session lists them and ends them at its close, and confined as the session's; what they leave in files is
+    /// masked as that run masks.
     #[tokio::test]
     async fn a_background_jobs_shell_calls_keep_the_launching_runs_job_owner() {
         let fleet = Arc::new(AsyncDelegationFleet::new(None).unwrap());
@@ -1152,7 +1162,12 @@ mod usage_tests {
             &parent_script,
             &fleet,
             Arc::new(WaitForEnd(Arc::clone(&fleet))),
-            dollar_rates(),
+            crate::RunnerConfig {
+                secret_masker: Some(ish_data_plane::masking::SecretMasker::new(vec![
+                    "given-secret".into(),
+                ])),
+                ..dollar_rates()
+            },
         );
         let sandbox = ish_caps::confine::SessionSandbox::new(
             ish_data_plane::events::SandboxMode::Workspace,
@@ -1171,8 +1186,11 @@ mod usage_tests {
         .await
         .unwrap();
         assert_eq!(result.content, "parent done");
-        let had = seen.lock().clone().flatten().expect("an owner");
+        let (had, masked) = seen.lock().clone().expect("a call");
+        let had = had.expect("an owner");
         assert_eq!(had.id, "session-1");
+        // The job's agent has no masker of its own.
+        assert_eq!(masked.as_deref(), Some("a ************"));
         // The session's own, so a later change holds for the job's next command too.
         let (had, given) = (had.sandbox.expect("a sandbox"), owner.sandbox.unwrap());
         assert!(Arc::ptr_eq(&had, &given));

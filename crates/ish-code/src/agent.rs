@@ -57,11 +57,11 @@ pub struct CodingAgentOptions {
     /// `secret_env_vars`, but, like the standard provider key variables, a placeholder value
     /// shorter than a real key (`ollama`, `1`) removes no other variable.
     pub provider_key_vars: Vec<String>,
-    /// The session this agent serves, when one session builds a new agent for each turn: all of
-    /// its turns store tool output in one folder, so a path stored in one turn is readable in the
-    /// next, and again after a restart that loads the same session id. The folder is not removed
-    /// when the session ends. `None`: a folder of its own for this agent.
-    pub session_id: Option<String>,
+    /// The folder of the session this agent serves, when one session builds a new agent for each turn: all
+    /// of its turns store tool output in it, so a path stored in one turn is readable in the next, and
+    /// again after a restart that loads the same session. It is not removed when the session ends. `None`:
+    /// a folder of its own for this agent.
+    pub session_outputs: Option<ish_caps::session_outputs::SessionOutputs>,
     /// A folder the caller chose for the stored full tool outputs (and the background-job logs),
     /// which is kept after the run. `None`: the session's folder, else a per-user temp folder of
     /// this agent's own, removed when the agent is dropped.
@@ -94,8 +94,6 @@ pub struct CodingAgent {
     /// The job supervisor behind `bash`: background jobs are listed and ended through it.
     pub jobs: ish_caps::jobs::JobController,
     launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
-    /// What the `write` and `edit` calls created since the latest `/undo` checkpoint.
-    pub(crate) created: crate::undo::Recorder,
 }
 
 impl Deref for CodingAgent {
@@ -159,45 +157,44 @@ impl CodingAgent {
             eprintln!("ish code: could not remove the commands' temporary folder: {error}");
         }
     }
-
-    /// Expands safe `@path` mentions from the configured workspace into the
-    /// prompt. References that are missing or resolve outside the workspace
-    /// remain literal so the agent can explain them without granting access.
-    pub fn expand_mentions(&self, prompt: &str) -> String {
-        let mut expanded = String::with_capacity(prompt.len());
-        let mut cursor = 0;
-        for (start, _) in prompt.match_indices('@') {
-            if start < cursor {
-                continue;
-            }
-            expanded.push_str(&prompt[cursor..start]);
-            let end = prompt[start + 1..]
-                .find(char::is_whitespace)
-                .map(|offset| start + 1 + offset)
-                .unwrap_or(prompt.len());
-            let mention = &prompt[start..end];
-            let relative = &prompt[start + 1..end];
-            let candidate = self.workspace.join(relative);
-            let referenced = candidate
-                .canonicalize()
-                .ok()
-                .filter(|path| path.starts_with(&self.workspace) && path.is_file())
-                .and_then(|path| std::fs::read_to_string(path).ok());
-            if let Some(contents) = referenced {
-                expanded.push_str(&format!(
-                    "Referenced workspace file {}:\n{}",
-                    mention, contents
-                ));
-            } else {
-                expanded.push_str(mention);
-            }
-            cursor = end;
-        }
-        expanded.push_str(&prompt[cursor..]);
-        expanded
-    }
 }
 
+/// Expands safe `@path` mentions from the workspace, a canonical path, into the
+/// prompt. References that are missing or resolve outside the workspace
+/// remain literal so the agent can explain them without granting access.
+pub(crate) fn expand_mentions(workspace: &Path, prompt: &str) -> String {
+    let mut expanded = String::with_capacity(prompt.len());
+    let mut cursor = 0;
+    for (start, _) in prompt.match_indices('@') {
+        if start < cursor {
+            continue;
+        }
+        expanded.push_str(&prompt[cursor..start]);
+        let end = prompt[start + 1..]
+            .find(char::is_whitespace)
+            .map(|offset| start + 1 + offset)
+            .unwrap_or(prompt.len());
+        let mention = &prompt[start..end];
+        let relative = &prompt[start + 1..end];
+        let candidate = workspace.join(relative);
+        let referenced = candidate
+            .canonicalize()
+            .ok()
+            .filter(|path| path.starts_with(workspace) && path.is_file())
+            .and_then(|path| std::fs::read_to_string(path).ok());
+        if let Some(contents) = referenced {
+            expanded.push_str(&format!(
+                "Referenced workspace file {}:\n{}",
+                mention, contents
+            ));
+        } else {
+            expanded.push_str(mention);
+        }
+        cursor = end;
+    }
+    expanded.push_str(&prompt[cursor..]);
+    expanded
+}
 impl Default for CodingAgentOptions {
     fn default() -> Self {
         Self {
@@ -219,7 +216,7 @@ impl Default for CodingAgentOptions {
             database: None,
             secret_env_vars: Vec::new(),
             provider_key_vars: Vec::new(),
-            session_id: None,
+            session_outputs: None,
             output_dir: None,
             full_tool_results: false,
             job_controller: None,
@@ -243,6 +240,28 @@ pub fn permission_mode(text: &str) -> Result<&'static str, String> {
 
 /// What changes how commands are confined, for the texts that name it.
 pub(crate) const SANDBOX_SETTING: &str = "`--sandbox` or `ISH_SANDBOX` (workspace_network or off)";
+
+/// What the context store of a new agent holds.
+pub(crate) fn first_context(workspace: &str, mode: &str) -> ContextStore {
+    let context = ContextStore::new();
+    let set = |key: &str, value: &str, description: &str| {
+        context.set(key, json!(value), "coding_agent", description, None);
+    };
+    set("workspace", workspace, "Coding workspace");
+    set("mode", mode, "Coding permission mode");
+    context
+}
+
+pub(crate) fn workspace_skills(workspace: &Path) -> SkillCatalog {
+    let catalog = SkillCatalog::new();
+    for relative in WORKSPACE_SKILL_FOLDERS {
+        let path = workspace.join(relative);
+        if path.exists() {
+            let _ = catalog.add_search_path(&path.to_string_lossy());
+        }
+    }
+    catalog
+}
 
 pub fn create_coding_agent(
     model: Arc<dyn ModelBackend>,
@@ -289,8 +308,8 @@ pub fn create_coding_agent(
     if let Some(confinement) = confinement {
         base_sandbox = base_sandbox.with_confinement(confinement);
     }
-    if let Some(id) = options.session_id.as_deref() {
-        base_sandbox = base_sandbox.with_session_output_dir(id);
+    if let Some(folder) = &options.session_outputs {
+        base_sandbox = folder.sandbox(base_sandbox);
     }
     if let Some(dir) = &options.output_dir {
         base_sandbox = base_sandbox.with_output_dir(dir.clone());
@@ -365,29 +384,14 @@ pub fn create_coding_agent(
         }
         config.wal_logger = Some(logger);
     }
-    let context = ContextStore::new();
-    context.set(
-        "workspace",
-        json!(workspace_text),
-        "coding_agent",
-        "Coding workspace",
-        None,
-    );
-    context.set(
-        "mode",
-        json!(mode),
-        "coding_agent",
-        "Coding permission mode",
-        None,
-    );
+    let context = first_context(&workspace_text, &mode);
 
-    let created = crate::undo::Recorder::default();
     // The one place the agent's tools are made from.
     let place = match &container {
         Some(container) => ish_caps::Sandbox::from(container.clone()),
         None => ish_caps::Sandbox::from(&*sandbox),
     };
-    let mut tools = workspace_tools(&place, &sandbox, &mode, &created)?;
+    let mut tools = workspace_tools(&place, &sandbox, &mode)?;
     let plan = mounted("planner").then(PlanState::new);
     if let Some(state) = plan.clone() {
         tools.push(Arc::new(CodingPlanTool { state }));
@@ -416,15 +420,11 @@ pub fn create_coding_agent(
             tools.push(dispatch);
         }
     }
-    let catalog = SkillCatalog::new();
-    if mounted("skills") {
-        for relative in WORKSPACE_SKILL_FOLDERS {
-            let path = workspace.join(relative);
-            if path.exists() {
-                let _ = catalog.add_search_path(&path.to_string_lossy());
-            }
-        }
-    }
+    let catalog = if mounted("skills") {
+        workspace_skills(&workspace)
+    } else {
+        SkillCatalog::new()
+    };
     let workspace_files = read_workspace_instructions(&workspace);
     let mut instructions = assemble_prompt(
         PRESET,
@@ -458,18 +458,15 @@ pub fn create_coding_agent(
         container,
         jobs,
         launcher,
-        created,
     })
 }
 
 /// The preset's tools bound to `place`, from ish-caps; `sandbox` is the workspace on this machine, for its paths. Read-only mode mounts `read`, `grep` and `glob`; in `ask`
 /// mode every `bash`, `write` and `edit` call goes through the terminal approval prompt first. What a `write` or
-/// `edit` call creates is recorded in `created`.
 fn workspace_tools(
     place: &ish_caps::Sandbox,
     sandbox: &Arc<ish_caps::LocalSandbox>,
     mode: &str,
-    created: &crate::undo::Recorder,
 ) -> Result<Vec<Arc<dyn ToolBackend>>, String> {
     // ish-setting: tools
     let selection = ToolSelection {
@@ -483,15 +480,6 @@ fn workspace_tools(
     Ok(mounted
         .into_iter()
         .map(|tool| {
-            let tool = if matches!(tool.name(), "write" | "edit") {
-                Arc::new(RecordedTool {
-                    inner: tool,
-                    sandbox: Arc::clone(sandbox),
-                    created: created.clone(),
-                }) as Arc<dyn ToolBackend>
-            } else {
-                tool
-            };
             if mode == "ask" && matches!(tool.name(), "bash" | "write" | "edit") {
                 Arc::new(ApprovedTool {
                     inner: tool,
@@ -504,82 +492,6 @@ fn workspace_tools(
             }
         })
         .collect())
-}
-
-/// A `write` or `edit` tool whose calls record, for `/undo`, the file and folders they create.
-struct RecordedTool {
-    inner: Arc<dyn ToolBackend>,
-    sandbox: Arc<ish_caps::LocalSandbox>,
-    created: crate::undo::Recorder,
-}
-
-#[async_trait::async_trait]
-impl ToolBackend for RecordedTool {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-    fn description(&self) -> &str {
-        self.inner.description()
-    }
-    fn schema_json(&self) -> Option<Value> {
-        self.inner.schema_json()
-    }
-    fn read_only(&self) -> bool {
-        self.inner.read_only()
-    }
-    fn declared_read_only(&self) -> bool {
-        self.inner.declared_read_only()
-    }
-    fn mutates(&self) -> bool {
-        self.inner.mutates()
-    }
-    fn own_confinement(&self) -> Option<ish_data_plane::events::CallConfinement> {
-        self.inner.own_confinement()
-    }
-    fn own_tool(&self) -> bool {
-        self.inner.own_tool()
-    }
-    fn named_by_ish(&self) -> bool {
-        self.inner.named_by_ish()
-    }
-    fn output_reader(&self) -> Option<Arc<dyn ToolBackend>> {
-        self.inner.output_reader()
-    }
-    fn result_limit(&self) -> ish_data_plane::tool_backend::ResultLimit {
-        self.inner.result_limit()
-    }
-    fn parallel_safe(&self) -> bool {
-        self.inner.parallel_safe()
-    }
-    async fn call(&self, args: Value) -> Result<String, String> {
-        let _watch = self.watch(&args);
-        self.inner.call(args).await
-    }
-    async fn call_parts(
-        &self,
-        args: Value,
-        context: ToolCallContext<'_>,
-    ) -> Result<ToolOutput, ToolCallError> {
-        let _watch = self.watch(&args);
-        self.inner.call_parts(args, context).await
-    }
-}
-
-impl RecordedTool {
-    /// Watches the file the call names, as the tool itself reads and resolves the path; a call
-    /// the tool will refuse has none.
-    fn watch(&self, args: &Value) -> Option<crate::undo::Watch> {
-        use ish_caps::coding_tools::{mutating_call, MutatingCall};
-        let root = &self.sandbox.root_dir;
-        let file = match mutating_call(self.inner.name(), args) {
-            Ok(MutatingCall::Write { path, .. } | MutatingCall::Edit { path, .. }) => {
-                self.sandbox.tool_path(&path).ok()
-            }
-            _ => None,
-        }?;
-        ish_data_plane::paths::strip_canonical_prefix(&file, root)
-            .map(|relative| self.created.watch(root, relative))
-    }
 }
 
 /// Asks the person at the terminal before a mutating call runs.
@@ -670,7 +582,7 @@ impl ToolBackend for ApprovedTool {
 /// the call as the tool itself parses it (`ish_caps::coding_tools::mutating_call`), so every
 /// argument name the tool accepts is shown; a call the tool would refuse for its arguments, its
 /// path or an unreadable file has no preview and is not offered for approval.
-fn approval_preview(
+pub(crate) fn approval_preview(
     tool: &str,
     sandbox: &ish_caps::LocalSandbox,
     args: &Value,
@@ -695,7 +607,7 @@ fn thousands(n: usize) -> String {
 
 /// `text` with each run of more than 20 blanks counted instead of printed: it would push what
 /// follows it out of sight.
-fn collapsed_blanks(text: &str) -> String {
+pub(crate) fn collapsed_blanks(text: &str) -> String {
     const LONGEST: usize = 20;
     let blank = |character: char| character == ' ' || character == '\t';
     let mut shown = String::with_capacity(text.len());
@@ -861,7 +773,7 @@ pub(crate) fn visible(text: &str) -> String {
 
 /// The lines of `text`, each as [`visible`] shows it. A line ends at `\n` only, so a carriage
 /// return inside a line is shown as `\r`.
-fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn visible_lines(text: &str) -> impl Iterator<Item = String> + '_ {
     let text = text.strip_suffix('\n').unwrap_or(text);
     (!text.is_empty())
         .then(|| text.split('\n').map(visible))
@@ -1075,7 +987,9 @@ impl ToolBackend for CodingPlanTool {
 
 #[cfg(test)]
 mod preview_tests {
-    use super::{approval_preview, create_coding_agent, whole_preview, CodingAgentOptions};
+    use super::{
+        approval_preview, create_coding_agent, expand_mentions, whole_preview, CodingAgentOptions,
+    };
     use super::{collapsed_blanks, edit_preview, thousands, write_preview, Current};
     use serde_json::json;
     use std::sync::Arc;
@@ -1533,19 +1447,13 @@ mod preview_tests {
     }
 
     #[test]
-    fn an_approved_or_recorded_tool_says_of_itself_what_its_tool_does() {
-        use super::{ApprovedTool, RecordedTool};
+    fn an_approved_tool_says_of_itself_what_its_tool_does() {
+        use super::ApprovedTool;
         let workspace = Workspace::new("wrapped-tool");
         let sandbox = Arc::new(workspace.sandbox());
-        let recorded = RecordedTool {
-            inner: Arc::new(Telling),
-            sandbox: sandbox.clone(),
-            created: crate::undo::Recorder::default(),
-        };
-        assert_eq!(told(&recorded), told(&Telling));
         let approved = ApprovedTool {
             in_container: false,
-            inner: Arc::new(recorded),
+            inner: Arc::new(Telling),
             sandbox,
             confirm: |_, _| true,
         };
@@ -1573,8 +1481,8 @@ mod preview_tests {
     }
 
     #[test]
-    fn an_approved_or_recorded_call_runs_as_the_tools_own_call() {
-        use super::{ApprovedTool, RecordedTool, DECLINED};
+    fn an_approved_call_runs_as_the_tools_own_call() {
+        use super::{ApprovedTool, DECLINED};
         use ish_data_plane::tool_backend::{ToolCallContext, ToolOutput};
         use ish_engine::ToolBackend;
         let workspace = Workspace::new("wrapped-call");
@@ -1591,11 +1499,6 @@ mod preview_tests {
             sandbox: sandbox.clone(),
             confirm: answer,
         };
-        let recorded = RecordedTool {
-            inner: write.clone(),
-            sandbox: sandbox.clone(),
-            created: crate::undo::Recorder::default(),
-        };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
@@ -1611,11 +1514,9 @@ mod preview_tests {
         };
         let yes: fn(&str, &str) -> bool = |_, _| true;
         let no: fn(&str, &str) -> bool = |_, _| false;
-        for tool in [&approved(yes) as &dyn ToolBackend, &recorded] {
-            let outcome = runtime.block_on(tool.call_parts(args(), context(Some(&cancelled))));
-            assert!(outcome.is_err(), "{outcome:?}");
-            assert_eq!(text(), "old line\n");
-        }
+        let outcome = runtime.block_on(approved(yes).call_parts(args(), context(Some(&cancelled))));
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(text(), "old line\n");
         let declined = runtime
             .block_on(approved(no).call_parts(args(), context(None)))
             .unwrap();
@@ -1655,15 +1556,8 @@ mod preview_tests {
         std::fs::write(root.join("notes.txt"), "local note").unwrap();
         let outside = base.join("ish-code-outside.txt");
         std::fs::write(&outside, "outside note").unwrap();
-        let coding_agent = create_coding_agent(
-            Arc::new(ish_models::MockModel::new(Vec::new())),
-            &root,
-            CodingAgentOptions {
-                ..CodingAgentOptions::default()
-            },
-        )
-        .unwrap();
-        let expanded = coding_agent.expand_mentions("Read @notes.txt and @../ish-code-outside.txt");
+        let workspace = root.canonicalize().unwrap();
+        let expanded = expand_mentions(&workspace, "Read @notes.txt and @../ish-code-outside.txt");
         assert!(expanded.contains("local note"));
         assert!(expanded.contains("@../ish-code-outside.txt"));
         std::fs::remove_dir_all(base).unwrap();

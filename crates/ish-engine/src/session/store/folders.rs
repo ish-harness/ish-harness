@@ -93,8 +93,7 @@ impl SessionStore {
     /// rejects.
     pub(crate) fn project_rules(&self, project: &str) -> Result<Vec<Rule>, StoreError> {
         let rows: Vec<String> = self
-            .conn
-            .lock()
+            .connection()
             .prepare_cached(
                 "SELECT rule_json FROM ui_project_rules WHERE project_key=?1
                  ORDER BY created_ms, rule_id",
@@ -112,8 +111,7 @@ impl SessionStore {
         content: &str,
     ) -> Result<Option<TrustDecision>, StoreError> {
         let word: Option<String> = self
-            .conn
-            .lock()
+            .connection()
             .query_row(
                 "SELECT decision FROM ui_trusted_folders WHERE project_key=?1 AND content_hash=?2",
                 [project, content],
@@ -127,10 +125,7 @@ impl SessionStore {
     #[cfg(test)]
     pub(crate) fn write_folder(&self, write: &FolderWrite) -> Result<bool, StoreError> {
         Ok(self.retry_busy(&|| None, |conn| {
-            let tx = rusqlite::Transaction::new_unchecked(
-                conn,
-                rusqlite::TransactionBehavior::Immediate,
-            )?;
+            let tx = super::immediate(conn)?;
             let done = write.put(&tx)?;
             if done {
                 tx.commit()?;

@@ -7921,6 +7921,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms" => leftovers::agent_stream_forms(),
         "agent_policy_forms" => leftovers::agent_policy_forms(),
         "host_handler_forms" => leftovers::host_handler_forms(),
+        "refused_handler_notice" => leftovers::refused_handler_notice(),
         "callable_requirements" => leftovers::callable_requirements(),
         "host_argument_checks" => leftovers::host_argument_checks(),
         "required_member_missing" => leftovers::required_member_missing(),
@@ -8014,6 +8015,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "agent_stream_forms_results": leftover_result("agent_stream_forms"),
         "agent_policy_forms_results": leftover_result("agent_policy_forms"),
         "host_handler_forms_results": leftover_result("host_handler_forms"),
+        "refused_handler_notice_results": leftover_result("refused_handler_notice"),
         "callable_requirements_results": leftover_result("callable_requirements"),
         "host_argument_checks_results": leftover_result("host_argument_checks"),
         "required_member_missing_results": leftover_result("required_member_missing"),
@@ -8230,6 +8232,14 @@ fn latin1(text: &str) -> Vec<u8> {
 }
 
 /// Send raw bytes and read until the server closes the connection (5 s at most).
+/// A string, or a list of strings put together (so that one can name an earlier answer).
+fn joined(value: &Value) -> String {
+    match value.as_array() {
+        Some(parts) => parts.iter().filter_map(Value::as_str).collect(),
+        None => value.as_str().unwrap_or_default().to_string(),
+    }
+}
+
 fn socket_exchange(port: u64, raw: &[u8]) -> String {
     use std::io::{Read, Write};
     let mut socket = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();

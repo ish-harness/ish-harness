@@ -209,7 +209,13 @@ async fn load_and_end_the_whole_job(
     assert!(listed[0].log_path.is_some(), "{listed:?}");
     assert!(!listed[0].command.is_empty());
     let end = loaded.session.end_job(&listed[0].job_id).await.unwrap();
-    assert!(end.signal.is_some(), "{end:?}");
+    // How a job ended by ish is reported does not depend on who controls it, or on which of its processes still ran.
+    let killed = if cfg!(windows) {
+        (Some(1), Some("TERMINATE"))
+    } else {
+        (Some(137), Some("SIGKILL"))
+    };
+    assert_eq!((end.exit_code, end.signal.as_deref()), killed, "{end:?}");
     wait_for(
         "every process of the job is gone",
         Duration::from_secs(10),
@@ -376,6 +382,7 @@ async fn a_recorded_pid_reused_by_an_unrelated_process_is_never_signalled() {
             tracking: None,
             control: Some(serde_json::to_value(&control).unwrap()),
             procs: Vec::new(),
+            log_path: None,
         });
         s.create_session(id, &state).unwrap();
     }
@@ -494,6 +501,7 @@ fn a_restarted_session_checks_process_group_jobs_by_their_recorded_identity() {
         tracking: Some("process_group".into()),
         control: None,
         procs,
+        log_path: None,
     };
     let jobs = SupervisedJobs::new();
     let checked = jobs.adopt(
@@ -1141,6 +1149,7 @@ fn a_job_that_ended_while_ish_was_away_keeps_its_exit_code() {
         tracking: None,
         control: Some(serde_json::to_value(&saved[0]).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let checked = SupervisedJobs::new().adopt("s", &[record]);
     assert_eq!(checked[0].state, "exited", "{checked:?}");
@@ -1200,6 +1209,7 @@ fn a_job_of_this_process_is_running_when_its_session_is_loaded_again() {
         tracking: None,
         control: Some(serde_json::to_value(control).unwrap()),
         procs: Vec::new(),
+        log_path: None,
     };
     let states = |host: &SupervisedJobs| {
         let checked = host.adopt("s", std::slice::from_ref(&record));

@@ -2,16 +2,19 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{create_coding_agent, CodingAgentOptions};
+use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
+use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
 use crate::container::{Container, Wanted};
 use crate::model::build_model;
+use crate::terminal::Shared;
 use ish_caps::confine::SandboxMode;
 use ish_data_plane::events::{
     ConfigOption, McpServerSpec, Mode, SessionSettings, UiError, UiErrorCode,
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
+use ish_engine::session::commands::WorkspaceCommands;
 use ish_engine::session::{
     sandbox_option, CommandPlaces, SandboxJobs, SessionContext, SessionFactory, SessionFiles,
     SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
@@ -39,6 +42,8 @@ struct CodingSessionFactory {
     folders: std::sync::Mutex<std::collections::HashMap<String, PathBuf>>,
     /// The key the last turn was built with, which may come from the credential store.
     turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
+    /// What the turns share when the sessions are the terminal's.
+    terminal: Option<Shared>,
     /// Set once the key was asked for ahead of the turns: one time only, whatever came of it.
     asked: std::sync::OnceLock<()>,
 }
@@ -186,6 +191,15 @@ impl CodingSessionFactory {
     }
 }
 
+/// The mode a turn's agent is built in: the session itself does the rest of its mode.
+fn agent_mode(mode: Mode) -> &'static str {
+    if mode == Mode::Readonly {
+        "readonly"
+    } else {
+        "auto"
+    }
+}
+
 impl SessionFactory for CodingSessionFactory {
     /// Reads the key before the session's MCP servers start: what was read is kept out of the
     /// environment a server gets, whatever variable has a copy of it. A key that cannot be read
@@ -251,7 +265,7 @@ impl SessionFactory for CodingSessionFactory {
             }
         };
         // a second session that opens meanwhile waits for the same answer
-        crate::credentials::unblocked(|| self.asked.get_or_init(ask));
+        ish_engine::blocking::off_the_worker(|| self.asked.get_or_init(ask));
         let mut keys: Vec<String> = self.auth_env_names().into_iter().filter_map(read).collect();
         let turn_key = self
             .turn_key
@@ -349,17 +363,12 @@ impl SessionFactory for CodingSessionFactory {
         // The session wraps the tools itself (mode availability and the `ask` permission pause), so the agent is
         // built as `auto`, or `readonly` which mounts only `read`, `grep` and `glob`.
         let mut options: CodingAgentOptions = agent_options(&self.options, &settings);
-        options.mode = if build.mode == Mode::Readonly {
-            "readonly"
-        } else {
-            "auto"
-        }
-        .into();
+        options.mode = agent_mode(build.mode).into();
         let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
         options.planner = on("planner").unwrap_or(options.planner);
         options.subagents = on("subagents").unwrap_or(options.subagents);
         options.skills = on("skills").unwrap_or(options.skills);
-        options.session_id = Some(build.session_id.to_string());
+        options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         // Those of a container are confined there. On this machine the session confines its commands itself, as it
         // says at each of them.
@@ -376,6 +385,8 @@ impl SessionFactory for CodingSessionFactory {
         };
         options.confined_by_session = options.container.is_none();
         let model = self.model.clone().unwrap_or_else(|| build_model(&settings));
+        let shared = self.terminal.clone().unwrap_or_default();
+        options.output_dir = shared.output_dir;
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
         let runner = agent.runner();
         let mut tools: Vec<_> = runner.tools.values().cloned().collect();
@@ -403,6 +414,21 @@ impl SessionFactory for CodingSessionFactory {
                 .unwrap_or_default(),
             sandbox: self.sandbox(settings.as_ref()),
         }
+    }
+
+    /// Each turn's agent starts with a new context store, so what a new one holds is what there is.
+    fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
+        let folder = context.cwd.as_ref().map(PathBuf::from);
+        let folder = folder.unwrap_or_else(|| self.options.workspace.clone());
+        let folder = folder.canonicalize().unwrap_or(folder);
+        let mode = agent_mode(context.mode.unwrap_or(self.mode));
+        // A read-only turn has no tool to activate one with.
+        let skills = self.options.skills && mode != "readonly";
+        let skills = skills.then(|| workspace_skills(&folder));
+        Arc::new(FolderCommands {
+            context: first_context(&folder.to_string_lossy(), mode),
+            skills: skills.unwrap_or_default(),
+        })
     }
 
     fn auth_env_names(&self) -> Vec<String> {
@@ -465,16 +491,6 @@ impl SessionFactory for CodingSessionFactory {
             }
         }
     }
-
-    /// Removes the deleted session's stored tool-output folder. Kept when the session's
-    /// background jobs outlive it (isolated), since their logs live there.
-    fn session_deleted(&self, id: &str) {
-        if self.end_jobs_on_close() {
-            if let Err(error) = ish_caps::LocalSandbox::remove_session_output_dir(id) {
-                eprintln!("ish code: could not remove the output folder of session {id}: {error}");
-            }
-        }
-    }
 }
 
 /// Where the host's job controller keeps background logs: in ish's per-user temp folder, so users who share
@@ -521,11 +537,12 @@ fn container(
         .transpose()
 }
 
-fn host(
+pub(crate) fn host(
     options: &Options,
     env: EnvFn,
     store: SessionStore,
     model: Option<Arc<dyn ish_models::ModelBackend>>,
+    terminal: Option<Shared>,
 ) -> Result<SessionHost, String> {
     let mode = start_mode(options)?;
     // One job controller for every session of this host: the host lists and ends each session's background
@@ -560,6 +577,7 @@ fn host(
             mode,
             model,
             turn_key: Default::default(),
+            terminal,
             asked: Default::default(),
         }),
         jobs,
@@ -581,7 +599,7 @@ fn say_sandbox(options: &Options, env: &EnvFn) {
     }
 }
 
-fn open_store(options: &Options) -> Result<SessionStore, String> {
+pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
     // `SessionStore::open` creates the folder itself, readable by its owner only.
     let path = match &options.flags.config_dir {
         Some(dir) => dir.join("sessions.db"),
@@ -598,7 +616,7 @@ fn open_store(options: &Options) -> Result<SessionStore, String> {
 /// How long closing the sessions may take once the client has left. All sessions close at the same
 /// time; a close waits up to 12 seconds for its cancelled turn to end, then ends the session's
 /// background jobs and stops its MCP servers. Past this the server returns anyway.
-const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+pub(crate) const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Serves ACP until the client disconnects, then closes every session it opened: their background
 /// jobs end (unless the sandbox is isolated, where they outlive the session) and their MCP servers
@@ -616,8 +634,22 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
-    let host = host(options, Arc::clone(&env), store, model)?;
+    let host = host(options, Arc::clone(&env), store, model, None)?;
     serve_host(reader, writer, host, env, CLOSE_DEADLINE).await
+}
+
+/// Closes the sessions of `host`.
+pub(crate) async fn close(host: &SessionHost, deadline: std::time::Duration) {
+    if tokio::time::timeout(deadline, host.shutdown())
+        .await
+        .is_err()
+    {
+        eprintln!(
+            "ish code: sessions were still closing after {} s; \
+             a background job of theirs may still run",
+            deadline.as_secs_f64()
+        );
+    }
 }
 
 /// [`serve_on`] over `host`, whose sessions get `close_deadline` to close after the client left.
@@ -635,16 +667,7 @@ where
     let config =
         AcpServerConfig::new(host.clone()).with_env_lookup(Arc::new(move |name| env(name)));
     let served = serve_acp(reader, writer, config).await;
-    if tokio::time::timeout(close_deadline, host.shutdown())
-        .await
-        .is_err()
-    {
-        eprintln!(
-            "ish code: sessions were still closing {} s after the client disconnected; \
-             a background job of theirs may still run",
-            close_deadline.as_secs_f64()
-        );
-    }
+    close(&host, close_deadline).await;
     served.map_err(|e| e.to_string())
 }
 
@@ -714,6 +737,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             folders: Default::default(),
+            terminal: None,
             turn_key: Default::default(),
         };
         let dir = tempfile::tempdir().unwrap();
@@ -755,6 +779,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             folders: Default::default(),
+            terminal: None,
             turn_key: Default::default(),
         });
         let dir = tempfile::tempdir().unwrap();
@@ -802,6 +827,7 @@ mod tests {
             let factory = CodingSessionFactory {
                 asked: Default::default(),
                 folders: Default::default(),
+                terminal: None,
                 turn_key: Default::default(),
                 options: crate::cli::parse_options_from(args).unwrap(),
                 env: Arc::new(|_| None),
@@ -1023,6 +1049,7 @@ mod tests {
             model: None,
             turn_key: Default::default(),
             folders: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let known = factory.secrets();
@@ -1050,6 +1077,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let key = "key-from-the-store-3".to_string();
@@ -1088,6 +1116,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         });
         let opened: Vec<_> = (0..4)
@@ -1130,6 +1159,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let names = factory.auth_env_names();
@@ -1147,6 +1177,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let default_names = default_factory.auth_env_names();
@@ -1171,6 +1202,7 @@ mod tests {
             let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
             CodingSessionFactory {
                 folders: Default::default(),
+                terminal: None,
                 options: parse_options_from(args).unwrap(),
                 env: env_of(env),
                 container: None,
@@ -1238,6 +1270,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let mut bad_effort = std::collections::BTreeMap::new();
@@ -1282,6 +1315,7 @@ mod tests {
             mode: Mode::Auto,
             model: None,
             turn_key: Default::default(),
+            terminal: None,
             asked: Default::default(),
         };
         let session_id = format!("acp-test-{unique}");

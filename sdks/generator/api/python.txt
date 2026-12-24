@@ -7733,6 +7733,7 @@ ish.types: field SessionHttpAddressResponse.url: str
 ish.types: field SessionHttpServerOptions.allow_private_mcp_servers: bool | None
 ish.types: field SessionHttpServerOptions.allow_private_webhooks: bool | None
 ish.types: field SessionHttpServerOptions.allow_session_cwd: bool | None
+ish.types: field SessionHttpServerOptions.allow_session_delete: bool | None
 ish.types: field SessionHttpServerOptions.allow_stdio_mcp_servers: bool | None
 ish.types: field SessionHttpServerOptions.allow_unconfined: bool | None
 ish.types: field SessionHttpServerOptions.auth_token: str | None
@@ -8145,7 +8146,7 @@ ish.types: field SubagentDefinition.name: Required[str]
 ish.types: field SubagentDefinition.pass_by_reference: bool
 ish.types: field SubagentDefinition.return_direct: bool
 ish.types: field SubagentDefinition.subagents: list[Any]
-ish.types: field SubagentDefinition.tools: list[str] | None
+ish.types: field SubagentDefinition.tools: list[str]
 ish.types: field SubagentDefinitionNormalizeRequest.definition: Required[Any]
 ish.types: field SubagentDefinitionNormalizeResponse.definition: Any
 ish.types: field SubagentGuardCheckRequest.chain: Required[list[str]]
@@ -9140,6 +9141,7 @@ ish.types: field _SessionServeAcpRequestOptions.auth_env_names: list[str]
 ish.types: field _SessionServeHttpRequestOptions.allow_private_mcp_servers: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_private_webhooks: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_session_cwd: bool
+ish.types: field _SessionServeHttpRequestOptions.allow_session_delete: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_stdio_mcp_servers: bool
 ish.types: field _SessionServeHttpRequestOptions.allow_unconfined: bool
 ish.types: field _SessionServeHttpRequestOptions.auth_token: str

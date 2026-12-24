@@ -29,7 +29,7 @@ struct Coding {
     offered: Arc<Mutex<Vec<Value>>>,
 }
 
-struct Offered(Arc<ScriptModel>, Arc<Mutex<Vec<Value>>>);
+struct Offered(Arc<dyn crate::models::ModelBackend>, Arc<Mutex<Vec<Value>>>);
 
 #[async_trait]
 impl crate::models::ModelBackend for Offered {
@@ -433,13 +433,14 @@ async fn a_turn_says_first_what_confines_its_commands_now() {
     turn(&session).await;
     assert_eq!(state(&host, &id).write_roots.len(), 2);
     let kinds = host.stored_events(&id, 0).unwrap();
-    let kinds: Vec<&str> = kinds.iter().take(4).map(|e| e.kind.as_str()).collect();
+    let kinds: Vec<&str> = kinds.iter().take(5).map(|e| e.kind.as_str()).collect();
     assert_eq!(
         kinds,
         [
             "sandbox_state",
             "turn_start",
             "checkpoint_created",
+            "session_info_changed",
             "sandbox_state"
         ]
     );

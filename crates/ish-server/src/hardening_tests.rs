@@ -127,6 +127,20 @@ fn state_with_keys(
     state
 }
 
+/// The one HTTP client of these tests. Making a client can read every certificate of the system on
+/// the calling thread (it does on Linux), so a client per request would hold up a server that runs
+/// on the same thread, and a time limit would measure that instead of the server. It keeps no idle
+/// connection: every request opens its own, and none outlives its test's runtime.
+fn client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .pool_max_idle_per_host(0)
+            .build()
+            .unwrap()
+    });
+    &CLIENT
+}
+
 /// `serve` on the current runtime: its base URL, the stop signal and its task.
 struct Served {
     base: String,
@@ -137,6 +151,8 @@ struct Served {
 
 impl Served {
     fn start(state: Arc<AppState>) -> Self {
+        // made before anything is timed
+        client();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
@@ -157,7 +173,7 @@ impl Served {
 }
 
 async fn post(base: &str, key: &str, path: &str, body: Value) -> (u16, Value) {
-    let response = reqwest::Client::new()
+    let response = client()
         .post(format!("{base}{path}"))
         .bearer_auth(key)
         .json(&body)
@@ -169,7 +185,7 @@ async fn post(base: &str, key: &str, path: &str, body: Value) -> (u16, Value) {
 }
 
 async fn get(base: &str, key: &str, path: &str) -> (u16, Value) {
-    let response = reqwest::Client::new()
+    let response = client()
         .get(format!("{base}{path}"))
         .bearer_auth(key)
         .send()
@@ -310,13 +326,11 @@ fn a_full_blocking_pool_and_hanging_decide_calls_hold_up_neither_status_nor_ui_f
             .expect("the status route answers while the blocking pool is full");
         assert_eq!(status, 200, "{body}");
         for path in ["/", "/app.js"] {
-            let response = tokio::time::timeout(
-                bound,
-                reqwest::Client::new().get(format!("{base}{path}")).send(),
-            )
-            .await
-            .expect("a UI file loads while the blocking pool is full")
-            .unwrap();
+            let response =
+                tokio::time::timeout(bound, client().get(format!("{base}{path}")).send())
+                    .await
+                    .expect("a UI file loads while the blocking pool is full")
+                    .unwrap();
             assert_eq!(response.status(), 200, "{path}");
         }
         // the first call's reply is a timeout at the server's deadline
@@ -482,7 +496,7 @@ async fn connections_over_the_cap_are_refused_and_slow_heads_and_bodies_time_out
             .expect("the server closes an idle connection");
         assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
     }
-    let client = reqwest::Client::new();
+    let client = client();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let status = client
@@ -1001,11 +1015,7 @@ async fn otlp_ingest_waits_for_the_database_off_the_async_worker() {
     })
     .await;
     // this runtime has one thread: it still answers while the ingest waits
-    let response = reqwest::Client::new()
-        .get(format!("{base}/"))
-        .send()
-        .await
-        .unwrap();
+    let response = client().get(format!("{base}/")).send().await.unwrap();
     assert_eq!(response.status(), 200);
     writer.execute_batch("COMMIT").unwrap();
     let (status, body) = ingest.await.unwrap();
@@ -1535,7 +1545,7 @@ async fn a_tenants_read_has_a_deadline_and_the_administrators_has_none() {
         assert_eq!(status, 200, "{path}: {body}");
     }
     // a read thread's deadline ends with its request: the next job on that thread has none
-    let client = reqwest::Client::new();
+    let client = client();
     for _ in 0..2 * DB_READ_THREADS {
         let metrics = client
             .get(format!("{base}/metrics"))
@@ -1982,7 +1992,7 @@ async fn a_client_that_stops_reading_loses_its_connection() {
     stalled.read_exact(&mut first).await.unwrap();
     assert_eq!(&first, b"HTTP/1.1 200");
     // ...and reads no further: the only slot comes back
-    let client = reqwest::Client::new();
+    let client = client();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         let status = client
@@ -2221,7 +2231,7 @@ async fn close_for_a_client_that_left(held: Duration, audit_held: Option<Duratio
     .await;
     assert_eq!(status, 200, "{body}");
     let id = body["session_id"].as_str().unwrap().to_string();
-    let mut stream = reqwest::Client::new()
+    let mut stream = client()
         .post(format!("{base}/api/sessions/{id}/prompt"))
         .bearer_auth(ADMIN)
         .json(&json!({"text": "go"}))
@@ -2543,8 +2553,8 @@ async fn a_score_that_cannot_be_read_is_an_error_reply() {
     server.stop().await;
 }
 
-#[tokio::test]
-async fn every_routes_database_work_waits_off_the_async_worker() {
+#[test]
+fn every_routes_database_work_waits_off_the_async_worker() {
     let root = Root::new("db-threads");
     let state = Arc::new(state_with_keys(
         &root,
@@ -2555,19 +2565,38 @@ async fn every_routes_database_work_waits_off_the_async_worker() {
             ("auditor-key-a", "a", UserRole::Auditor),
         ],
     ));
-    let server = Served::start(state.clone());
+    // The server has a runtime of its own with one worker, and its callers run on this thread: what
+    // holds that worker is the server's own work.
+    let one_worker = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let server = {
+        let _on_it = one_worker.enter();
+        Served::start(state.clone())
+    };
+    let callers = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    callers.block_on(database_work_leaves_the_worker_free(&state, server));
+}
+
+/// The requests of [`every_routes_database_work_waits_off_the_async_worker`].
+async fn database_work_leaves_the_worker_free(state: &AppState, server: Served) {
     let base = server.base.clone();
     let (status, body) = post(&base, ADMIN, "/api/sessions", json!({})).await;
     assert_eq!(status, 200, "{body}");
     // Another process holds the database for itself: every read and every write has to wait.
-    let holder = lock_out_everyone(&state);
+    let holder = lock_out_everyone(state);
     let call = |key: &'static str, path: &'static str, body: Option<Value>| {
         let base = base.clone();
         tokio::spawn(async move {
             match body {
                 Some(body) => post(&base, key, path, body).await.0,
                 None => {
-                    let request = reqwest::Client::new().get(format!("{base}{path}"));
+                    let request = client().get(format!("{base}{path}"));
                     request
                         .bearer_auth(key)
                         .send()
@@ -2601,18 +2630,21 @@ async fn every_routes_database_work_waits_off_the_async_worker() {
             Some(otlp("t1", "s1", "x", 0, 1)),
         ),
     ];
-    // This runtime has one thread. It goes on answering while those requests wait: for a second,
-    // every request that needs no database is answered at once.
+    // The server's one worker goes on answering while those requests wait: for a second, every
+    // request that needs no database is answered at once. (Three at least: those that wait were
+    // sent before the first of them, so the server has them by then.)
     let until = Instant::now() + Duration::from_secs(1);
-    while Instant::now() < until {
+    let mut answers = 0;
+    while Instant::now() < until || answers < 3 {
         let answered = tokio::time::timeout(
             Duration::from_secs(2),
-            reqwest::Client::new().get(format!("{base}/")).send(),
+            client().get(format!("{base}/")).send(),
         )
         .await
         .expect("the server answers while database work waits")
         .unwrap();
         assert_eq!(answered.status(), 200);
+        answers += 1;
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(waiting.iter().all(|request| !request.is_finished()));
@@ -2623,6 +2655,40 @@ async fn every_routes_database_work_waits_off_the_async_worker() {
     }
     assert_eq!(statuses, [200, 200, 200, 200, 200, 200, 200, 202]);
     server.stop().await;
+}
+
+/// The turn of a session prompt opens the database for its log: that wait, too, leaves the worker
+/// to the other requests.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn building_a_turn_does_not_hold_the_worker_while_the_database_is_locked() {
+    use ish_engine::session::{SessionFactory, TurnBuild};
+    let root = Root::new("turn-database");
+    let database = root.join("control.sqlite3");
+    let factory = ServerSessionFactory::new(
+        root.to_path_buf(),
+        database.clone(),
+        ResolvedSettings::default(),
+    );
+    let holder = Connection::open(&database).unwrap();
+    holder.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let (building, begun) = oneshot::channel();
+    let turn = tokio::spawn(async move {
+        let config = std::collections::BTreeMap::new();
+        let agent = json!({"provider": "mock"});
+        building.send(()).unwrap();
+        let turn = factory.build_turn(&TurnBuild {
+            agent: Some(&agent),
+            ..TurnBuild::new("s", ish_data_plane::events::Mode::Auto, &config)
+        });
+        turn.unwrap().config.wal_logger.is_some()
+    });
+    // Another task lets go of the database. It needs the worker the turn is built on.
+    let other = tokio::spawn(async move {
+        begun.await.unwrap();
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    other.await.unwrap();
+    assert!(turn.await.unwrap(), "the turn has its log");
 }
 
 #[tokio::test]
@@ -3166,7 +3232,7 @@ async fn a_closed_mock_session_leaves_no_script_behind_and_a_prompt_takes_eight_
     let root = Root::new("scripts");
     let (mut server, state) = control_plane(&root, ADMIN);
     let base = server.url();
-    let client = reqwest::Client::new();
+    let client = client();
     let (status, body) = post(
         &base,
         ADMIN,
@@ -3256,7 +3322,7 @@ async fn shutdown_returns_once_the_live_sessions_are_closed() {
     .await;
     assert_eq!(status, 200, "{body}");
     let id = body["session_id"].as_str().unwrap().to_string();
-    let mut stream = reqwest::Client::new()
+    let mut stream = client()
         .post(format!("{base}/api/sessions/{id}/prompt"))
         .bearer_auth(ADMIN)
         .json(&json!({"text": "go"}))

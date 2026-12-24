@@ -70,6 +70,35 @@ fn attach_prompt(base: &str, block: &str) -> Result<String, String> {
         .to_string())
 }
 
+/// The handle of the agent's context store.
+pub(super) fn context_handle(args: &Value) -> Option<&str> {
+    handle(args, "context_handle", &["context.blackboard.action"])
+}
+
+/// The handle of the agent's skill catalog.
+pub(super) fn skill_handle(args: &Value) -> Option<&str> {
+    let operations = ["skills.activate", "skills.get"];
+    handle(args, "skill_catalog_handle", &operations)
+}
+
+/// `member` of the request, or else the handle a tool of one of `operations` works on.
+fn handle<'a>(args: &'a Value, member: &str, operations: &[&str]) -> Option<&'a str> {
+    let named = args.get(member).and_then(Value::as_str);
+    let of_tool = || {
+        let tools = args.get("tools").and_then(Value::as_array);
+        tools
+            .into_iter()
+            .flatten()
+            .find(|tool| {
+                let operation = tool.get("operation").and_then(Value::as_str);
+                operation.is_some_and(|operation| operations.contains(&operation))
+            })
+            .and_then(|tool| tool.pointer("/base_payload/handle"))
+            .and_then(Value::as_str)
+    };
+    named.or_else(of_tool).filter(|handle| !handle.is_empty())
+}
+
 /// The handle of the sandbox the agent works in: the one it takes, else the one its first sandbox
 /// tool is bound to.
 pub(super) fn workspace_sandbox(args: &Value) -> Option<&str> {
@@ -307,40 +336,8 @@ pub(super) fn plan_agent_request_in_mode(
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .unwrap_or(super::DEFAULT_AGENT_NAME);
-    let context_handle = args
-        .get("context_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| {
-                    tool.get("operation").and_then(Value::as_str)
-                        == Some("context.blackboard.action")
-                })
-                .and_then(|tool| tool.pointer("/base_payload/handle"))
-                .and_then(Value::as_str)
-        })
-        .filter(|handle| !handle.is_empty());
-    let skill_handle = args
-        .get("skill_catalog_handle")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            args.get("tools")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|tool| {
-                    matches!(
-                        tool.get("operation").and_then(Value::as_str),
-                        Some("skills.activate" | "skills.get")
-                    )
-                })
-                .and_then(|tool| tool.pointer("/base_payload/handle"))
-                .and_then(Value::as_str)
-        })
-        .filter(|handle| !handle.is_empty());
+    let context_handle = context_handle(args);
+    let skill_handle = skill_handle(args);
 
     let mut tools = args
         .get("tools")

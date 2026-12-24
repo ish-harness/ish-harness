@@ -1044,7 +1044,7 @@
     },
     "unavailable": {
       "type": "Unavailable",
-      "description": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_model: the agent has no model for the summary; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
+      "description": "The feature cannot work here. details.reason is one word that says why. nothing_to_compact: the conversation cannot be made shorter; no_log: the job has no log; restore_incomplete: a restore was cut short and it cannot be told what it left, so the session is not deleted; not_built: this version does not have the feature. When files are asked for and none are recorded, it is the reason the checkpoint has: too_many_files, too_large, too_slow, disk_full, git_failed, read_only, forked, cleared or folder_missing.",
       "details": {
         "reason": {
           "type": "string"

@@ -1,25 +1,21 @@
 //! The session operations as every adapter (ACP, HTTP, the SDKs) calls them: one method each, on
 //! [`Session`] or, where no session has to be open, on [`SessionHost`].
 
+use super::checkpoints::no_conversation;
+use super::fork::{Copied, ForkPoint};
 use super::permissions::trust_refusal;
-use super::{Session, SessionHost};
+use super::{shutting_down, ui_store_error, Session, SessionHost};
 use ish_data_plane::events::{
     ChangesRequest, CheckpointFilesCleared, CheckpointPreview, CheckpointRestored, Checkpoints,
-    Compacted, EnqueueRequest, Enqueued, FolderTrust, FoldersView, Forked, HistoryPage,
-    HistoryRequest, JobOutput, JobOutputRequest, PlanAnswer, PlanOutcome, PreviewRequest,
-    QuestionAnswer, QuestionOutcome, QueueResumed, QueueView, QueuedChange, QueuedMessage,
-    RestoreRequest, Rule, SearchPage, SearchRequest, SessionChanges, SetTrust, UiError,
+    EnqueueRequest, Enqueued, FolderTrust, FoldersView, Forked, ItemKind, PlanAnswer, PlanOutcome,
+    PreviewRequest, QuestionAnswer, QuestionOutcome, QueueResumed, QueueView, QueuedChange,
+    QueuedMessage, RestoreRequest, Rule, SessionChanges, SetTrust, UiError,
 };
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// The operations below that have no body yet. An adapter that lists what it serves leaves them out.
-const NOT_BUILT: &[&str] = &[
-    "session.compact",
-    "session.job_output",
-    "session.set_title",
-    "session.history",
-    "session.search",
-];
+const NOT_BUILT: &[&str] = &[];
 
 /// `name` is an operation of a session that works.
 pub(crate) fn built(name: &str) -> bool {
@@ -159,48 +155,38 @@ impl Session {
     ) -> Result<SessionChanges, UiError> {
         self.list_changes(request).await
     }
-
-    // ----- the session itself -----
-
-    pub async fn compact(
-        self: &Arc<Self>,
-        _instructions: Option<&str>,
-    ) -> Result<Compacted, UiError> {
-        Err(UiError::not_built("session.compact"))
-    }
-
-    pub async fn job_output(
-        &self,
-        _job_id: &str,
-        _request: JobOutputRequest,
-    ) -> Result<JobOutput, UiError> {
-        Err(UiError::not_built("session.job_output"))
-    }
 }
 
 impl SessionHost {
-    /// Name the session `id`, which need not be open; `conflict` when another host has it open.
-    /// The answer is the title as it was stored.
-    pub fn set_title(&self, id: &str, _title: &str) -> Result<String, UiError> {
-        self.summary(id)?;
-        Err(UiError::not_built("session.set_title"))
-    }
-
-    /// The newest events of session `id` before a sequence.
-    pub fn history(&self, _id: &str, _request: HistoryRequest) -> Result<HistoryPage, UiError> {
-        Err(UiError::not_built("session.history"))
-    }
-
-    pub async fn search(&self, _request: SearchRequest) -> Result<SearchPage, UiError> {
-        Err(UiError::not_built("session.search"))
-    }
-
     /// Copy the stored session `id`, whole or up to a checkpoint. The copy is not open.
     pub async fn fork(&self, id: &str, checkpoint_id: Option<&str>) -> Result<Forked, UiError> {
-        if checkpoint_id.is_some() {
-            return Err(UiError::not_built("session.fork"));
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let (host, source) = (self.clone(), id.to_string());
+        let (copy, checkpoint) = (session_id.clone(), checkpoint_id.map(str::to_string));
+        // a caller that stops waiting stops the copy
+        let stop = CancellationToken::new();
+        let _gone = stop.clone().drop_guard();
+        let copied = tokio::task::spawn_blocking(move || {
+            host.known(&source)?;
+            let point = match &checkpoint {
+                Some(id) => ForkPoint::Checkpoint(id),
+                None => ForkPoint::Whole,
+            };
+            (host.store().fork_until(&source, &copy, point, &stop)).map_err(ui_store_error)
+        });
+        let copied = copied.await.map_err(|_| shutting_down())?;
+        match copied? {
+            Copied::Made => {}
+            Copied::NoSession => return Err(UiError::session_not_found(id)),
+            Copied::NoConversation => {
+                let checkpoint = checkpoint_id.unwrap_or_default();
+                return Err(no_conversation(checkpoint));
+            }
+            Copied::NoCheckpoint => {
+                let checkpoint = checkpoint_id.unwrap_or_default();
+                return Err(UiError::item_not_found(ItemKind::Checkpoint, checkpoint));
+            }
         }
-        let session_id = self.fork_session(id)?;
         let title = self.summary(&session_id)?.title;
         Ok(Forked {
             session_id,

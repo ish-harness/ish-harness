@@ -336,6 +336,49 @@ impl TokenLedger {
         raise
     }
 
+    /// Take in a finished conversation that no request of this ledger has carried. `reported` is
+    /// what the provider counted for it (its last request and the reply to that), when it did:
+    /// the count is spread over the messages by their bytes. Without it everything counts by
+    /// bytes. Each reply after the task is a turn of its own, with its tool results.
+    pub(crate) fn begin_with(
+        &mut self,
+        history: &[ChatMessage],
+        layout: Layout,
+        reported: Option<u64>,
+    ) {
+        let all = messages_upper_bound(history, &self.framing) + self.tools_bytes;
+        let reported = reported
+            .and_then(|n| i64::try_from(n).ok())
+            .filter(|n| *n > 0)
+            .map(|n| n.min(all));
+        let share = |bytes: i64| match reported {
+            Some(n) => (bytes as f64 * n as f64 / all.max(1) as f64).ceil() as i64,
+            None => bytes,
+        };
+        self.entries.clear();
+        for (index, message) in history.iter().enumerate().skip(layout.system_len) {
+            if index == layout.task_index {
+                continue;
+            }
+            let tokens = share(message_upper_bound(message, &self.framing));
+            match self.entries.last_mut() {
+                Some(turn) if index > layout.task_index + 1 && message.role != "assistant" => {
+                    turn.messages += 1;
+                    turn.tokens += tokens;
+                }
+                _ => self.entries.push(Entry {
+                    messages: 1,
+                    tokens,
+                    bounded: reported.is_none(),
+                }),
+            }
+        }
+        self.mandatory = None;
+        self.mandatory = Some(share(self.mandatory_or_bound(history, layout)));
+        self.last_reported = reported;
+        self.last_len = history.len();
+    }
+
     /// The count `C` of the request that would be sent now with `history`.
     pub fn current(&self, history: &[ChatMessage]) -> Count {
         if let Some(c) = self.after_compaction {
@@ -470,6 +513,28 @@ mod tests {
             tool_calls: None,
             tool_call_id: None,
         }
+    }
+
+    #[test]
+    fn a_finished_conversation_is_counted_as_its_provider_did_and_by_bytes_without_that() {
+        let history = vec![
+            msg("system", "SYSTEM"),
+            msg("user", "task"),
+            msg("assistant", &"a".repeat(3_000)),
+            msg("tool", &"t".repeat(1_000)),
+            msg("assistant", "done"),
+        ];
+        let framing = Framing::verified(4, 1_600);
+        let mut ledger = TokenLedger::new(framing);
+        ledger.begin_with(&history, LAY, Some(1_000));
+        assert_eq!(ledger.current(&history).tokens, 1_000);
+        let mut ledger = TokenLedger::new(framing);
+        ledger.begin_with(&history, LAY, None);
+        let bytes = messages_upper_bound(&history, &framing);
+        assert_eq!(ledger.current(&history).tokens, bytes);
+        // a count above the bytes is of another conversation
+        ledger.begin_with(&history, LAY, Some(1_000_000));
+        assert_eq!(ledger.current(&history).tokens, bytes);
     }
 
     #[test]

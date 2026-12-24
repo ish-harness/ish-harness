@@ -554,3 +554,146 @@ async fn two_senders_at_the_same_instant_each_get_their_own_turn() {
         assert_eq!(shape(&session.history()).len(), 4);
     }
 }
+
+/// What a search of the sessions finds, by session.
+async fn found(world: &World, word: &str) -> usize {
+    let ask = ish_data_plane::events::SearchRequest {
+        query: word.into(),
+        ..Default::default()
+    };
+    world.host.search(ask).await.unwrap().results.len()
+}
+
+/// A message that waits is in no turn: the search does not find it, and a copy of the session does
+/// not take it. Once its turn starts it is found.
+#[tokio::test]
+async fn a_waiting_message_is_not_searched_and_not_copied() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let go = model.hold(0);
+    enqueue(&session, "first", "m1").await;
+    asked(&model, 1).await;
+    enqueue(&session, "zebra", "m2").await;
+    assert_eq!(found(&world, "zebra").await, 0);
+
+    let copy = world
+        .host
+        .fork(session.id(), None)
+        .await
+        .unwrap()
+        .session_id;
+    assert_eq!(ids(&session.queue().unwrap()), ["m2"]);
+    let loaded = world.host.load_session(&copy, None).await.unwrap().session;
+    assert!(ids(&loaded.queue().unwrap()).is_empty());
+    assert!(!loaded.queue().unwrap().held);
+
+    go.notify_one();
+    world.quiet(&session, 2).await;
+    assert_eq!(found(&world, "zebra").await, 1);
+    let prompts = prompts(&world.events(&loaded));
+    assert!(!prompts.contains(&"zebra".to_string()), "{prompts:?}");
+}
+
+/// The first message of a session gives it its title once, also when it came through the queue.
+#[tokio::test]
+async fn a_first_message_from_the_queue_names_the_session_once() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let go = model.hold(0);
+    enqueue(&session, "Port the parser", "m1").await;
+    asked(&model, 1).await;
+    enqueue(&session, "Then the lexer", "m2").await;
+    go.notify_one();
+    world.quiet(&session, 2).await;
+    let events = world.events(&session);
+    let titles: Vec<_> = (events.iter())
+        .filter(|e| e.kind == "session_info_changed")
+        .map(|e| e.payload["title"].clone())
+        .collect();
+    assert_eq!(titles, ["Port the parser"]);
+}
+
+/// The waiting messages and the hold, as a client builds them from the log.
+fn told_queue(events: &[CoreEvent]) -> (Vec<String>, bool) {
+    let (mut waiting, mut held) = (Vec::new(), false);
+    for event in events.iter().filter(|e| e.kind == "queue_changed") {
+        let p = &event.payload;
+        let id = p["message_id"].as_str().map(str::to_string);
+        match (p["change"].as_str().unwrap(), id) {
+            ("added", Some(id)) => waiting.push(id),
+            ("delivered" | "removed", Some(id)) => waiting.retain(|w| *w != id),
+            _ => {}
+        }
+        held = p["held"].as_bool().unwrap();
+    }
+    (waiting, held)
+}
+
+/// A copy of an idle session with waiting messages and a held queue tells of neither: its log, read
+/// as a client reads it, agrees with its queue, also after a load.
+#[tokio::test]
+async fn a_copys_log_tells_of_no_message_that_waits_in_the_source() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let _go = model.hold(1);
+    enqueue(&session, "first", "m1").await;
+    world.quiet(&session, 1).await;
+    enqueue(&session, "second", "m2").await;
+    asked(&model, 2).await;
+    enqueue(&session, "third", "m3").await;
+    enqueue(&session, "fourth", "m4").await;
+    session.cancel();
+    world.quiet(&session, 2).await;
+    let queue = session.queue().unwrap();
+    assert_eq!((ids(&queue), queue.held), (vec!["m3", "m4"], true));
+    let source = world.events(&session);
+    assert_eq!(told_queue(&source), (vec!["m3".into(), "m4".into()], true));
+
+    let id = world
+        .host
+        .fork(session.id(), None)
+        .await
+        .unwrap()
+        .session_id;
+    let copy = world.host.load_session(&id, None).await.unwrap().session;
+    let queue = copy.queue().unwrap();
+    assert!(ids(&queue).is_empty() && !queue.held);
+    let events = world.events(&copy);
+    assert_eq!(
+        told_queue(&events),
+        (Vec::<String>::new(), false),
+        "{events:?}"
+    );
+    let text = format!("{events:?}");
+    assert!(
+        !text.contains("third") && !text.contains("fourth"),
+        "{text}"
+    );
+    // what was delivered is told as before
+    assert_eq!(prompts(&events), ["first", "second"]);
+    let delivered = |e: &&CoreEvent| e.payload["change"] == "delivered";
+    assert_eq!(events.iter().filter(delivered).count(), 2);
+}
+
+/// A delete takes the waiting messages of the session with it, rows and all.
+#[tokio::test]
+async fn a_deleted_session_leaves_no_row_of_its_queue() {
+    let model = Script::play(vec![]);
+    let world = World::new(&model, RunnerConfig::default());
+    let session = world.session().await;
+    let _go = model.hold(0);
+    enqueue(&session, "first", "m1").await;
+    asked(&model, 1).await;
+    enqueue(&session, "second", "m2").await;
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    let rows = || -> i64 {
+        let count = "SELECT COUNT(*) FROM ui_queue WHERE session_id=?1";
+        conn.query_row(count, [session.id()], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(rows(), 2);
+    world.host.delete_session(session.id()).await.unwrap();
+    assert_eq!(rows(), 0);
+}

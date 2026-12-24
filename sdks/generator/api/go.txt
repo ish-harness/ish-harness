@@ -1271,7 +1271,7 @@ field ish.RemoteAgent.ApiKey string `json:"api_key,omitzero"`
 field ish.RemoteAgent.Timeout *float64 `json:"timeout,omitzero"`
 field ish.RemoteAgent.URL *string `json:"url,omitzero"`
 field ish.Sandbox.Backend *SandboxBackend `json:"-"`
-field ish.Sandbox.Container *types.ContainerOptions `json:"container,omitzero"`
+field ish.Sandbox.Container types.ContainerOptions `json:"container,omitzero"`
 field ish.Sandbox.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.Sandbox.Isolated bool `json:"isolated,omitzero"`
 field ish.Sandbox.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -1296,7 +1296,7 @@ field ish.SandboxBackendOptions.Scope *types.SandboxScope `json:"scope,omitzero"
 field ish.SandboxBackendOptions.UploadFiles func(types.SandboxUpload) ([]types.SandboxFile, error) `json:"-"`
 field ish.SandboxBackendOptions.WorkingDir string `json:"working_dir,omitzero"`
 field ish.SandboxOptions.Backend *SandboxBackend `json:"-"`
-field ish.SandboxOptions.Container *types.ContainerOptions `json:"container,omitzero"`
+field ish.SandboxOptions.Container types.ContainerOptions `json:"container,omitzero"`
 field ish.SandboxOptions.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.SandboxOptions.Isolated bool `json:"isolated,omitzero"`
 field ish.SandboxOptions.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -4163,7 +4163,7 @@ field types.SandboxCommandResult.ExitCode int `json:"exit_code"`
 field types.SandboxCommandResult.Output string `json:"output"`
 field types.SandboxCommandResult.Truncated *bool `json:"truncated,omitzero"`
 field types.SandboxCreateRequest.Backend core.SandboxBackend `json:"-"`
-field types.SandboxCreateRequest.Container *ContainerOptions `json:"container,omitzero"`
+field types.SandboxCreateRequest.Container ContainerOptions `json:"container,omitzero"`
 field types.SandboxCreateRequest.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field types.SandboxCreateRequest.Isolated bool `json:"isolated,omitzero"`
 field types.SandboxCreateRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -4592,6 +4592,7 @@ field types.SessionHttpAddressResponse.URL string `json:"url"`
 field types.SessionHttpServerOptions.AllowPrivateMcpServers *bool `json:"allow_private_mcp_servers,omitzero"`
 field types.SessionHttpServerOptions.AllowPrivateWebhooks *bool `json:"allow_private_webhooks,omitzero"`
 field types.SessionHttpServerOptions.AllowSessionCwd *bool `json:"allow_session_cwd,omitzero"`
+field types.SessionHttpServerOptions.AllowSessionDelete *bool `json:"allow_session_delete,omitzero"`
 field types.SessionHttpServerOptions.AllowStdioMcpServers *bool `json:"allow_stdio_mcp_servers,omitzero"`
 field types.SessionHttpServerOptions.AllowUnconfined *bool `json:"allow_unconfined,omitzero"`
 field types.SessionHttpServerOptions.AuthToken string `json:"auth_token,omitzero"`
@@ -4648,12 +4649,12 @@ field types.SessionListRequest.Cwd string `json:"cwd,omitzero"`
 field types.SessionListRequest.Limit *int `json:"limit,omitzero"`
 field types.SessionListResponse.NextCursor *string `json:"next_cursor,omitzero"`
 field types.SessionListResponse.Sessions []ListedSession `json:"sessions"`
-field types.SessionLoadRequest.AdditionalFolders *[]string `json:"additional_folders,omitzero"`
+field types.SessionLoadRequest.AdditionalFolders []string `json:"additional_folders,omitzero"`
 field types.SessionLoadRequest.AnswerTimeoutSeconds *float64 `json:"answer_timeout_seconds,omitzero"`
 field types.SessionLoadRequest.Commands *bool `json:"commands,omitzero"`
 field types.SessionLoadRequest.Cwd string `json:"cwd,omitzero"`
 field types.SessionLoadRequest.Interactive *bool `json:"interactive,omitzero"`
-field types.SessionLoadRequest.McpServers *[]McpServerSpec `json:"mcp_servers,omitzero"`
+field types.SessionLoadRequest.McpServers []McpServerSpec `json:"mcp_servers,omitzero"`
 field types.SessionLoadRequest.Sandbox *SandboxMode `json:"sandbox,omitzero"`
 field types.SessionLoadRequest.SessionID string `json:"session_id"`
 field types.SessionLoadRequest.SettingsFiles *bool `json:"settings_files,omitzero"`
@@ -4673,7 +4674,7 @@ field types.SessionPlan.State PlanState `json:"state"`
 field types.SessionPlan.Text string `json:"text"`
 field types.SessionPlan.UpdatedAt string `json:"updated_at"`
 field types.SessionPreviewCheckpointRequest.CheckpointID string `json:"checkpoint_id"`
-field types.SessionPreviewCheckpointRequest.Paths *[]string `json:"paths,omitzero"`
+field types.SessionPreviewCheckpointRequest.Paths []string `json:"paths,omitzero"`
 field types.SessionPreviewCheckpointRequest.Restore RestoreScope `json:"restore"`
 field types.SessionPreviewCheckpointResponse.CheckpointID string `json:"checkpoint_id"`
 field types.SessionPreviewCheckpointResponse.Conversation *PreviewedConversation `json:"conversation,omitzero"`
@@ -4695,7 +4696,7 @@ field types.SessionRemoveQueuedRequest.MessageID string `json:"message_id"`
 field types.SessionRemoveRuleRequest.RuleID string `json:"rule_id"`
 field types.SessionRestoreCheckpointRequest.CheckpointID string `json:"checkpoint_id"`
 field types.SessionRestoreCheckpointRequest.IncludeCommandChanges bool `json:"include_command_changes,omitzero"`
-field types.SessionRestoreCheckpointRequest.Paths *[]string `json:"paths,omitzero"`
+field types.SessionRestoreCheckpointRequest.Paths []string `json:"paths,omitzero"`
 field types.SessionRestoreCheckpointRequest.Restore RestoreScope `json:"restore"`
 field types.SessionResumeQueueResponse.Held bool `json:"held"`
 field types.SessionResumeQueueResponse.TurnID *string `json:"turn_id,omitzero"`
@@ -4761,7 +4762,7 @@ field types.SessionTrajectoryResponse.Trajectory any `json:"trajectory"`
 field types.SessionTrustResponse.Folders []FolderTrust `json:"folders"`
 field types.SessionUpdateQueuedRequest.Delivery *MessageDelivery `json:"delivery,omitzero"`
 field types.SessionUpdateQueuedRequest.MessageID string `json:"message_id"`
-field types.SessionUpdateQueuedRequest.Parts *[]ContentPart `json:"parts,omitzero"`
+field types.SessionUpdateQueuedRequest.Parts []ContentPart `json:"parts,omitzero"`
 field types.SessionUpdateQueuedRequest.Position *int `json:"position,omitzero"`
 field types.SessionUpdateQueuedResponse.CreatedAt string `json:"created_at"`
 field types.SessionUpdateQueuedResponse.Delivery MessageDelivery `json:"delivery"`
@@ -5010,7 +5011,7 @@ field types.SubagentDefinition.Name string `json:"name"`
 field types.SubagentDefinition.PassByReference bool `json:"pass_by_reference,omitzero"`
 field types.SubagentDefinition.ReturnDirect bool `json:"return_direct,omitzero"`
 field types.SubagentDefinition.Subagents []any `json:"subagents,omitzero"`
-field types.SubagentDefinition.Tools *[]string `json:"tools,omitzero"`
+field types.SubagentDefinition.Tools []string `json:"tools,omitzero"`
 field types.SubagentDefinitionNormalizeRequest.Definition any `json:"definition"`
 field types.SubagentDefinitionNormalizeResponse.Definition any `json:"definition"`
 field types.SubagentGuardCheckRequest.Chain []string `json:"chain"`

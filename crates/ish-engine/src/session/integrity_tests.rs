@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicUsize;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::broadcast;
 
-fn host_on(store: &Arc<SessionStore>, factory: Arc<dyn SessionFactory>) -> SessionHost {
+pub(super) fn host_on(store: &Arc<SessionStore>, factory: Arc<dyn SessionFactory>) -> SessionHost {
     SessionHost::new(SessionHostConfig {
         store: store.clone(),
         factory,
@@ -61,7 +61,16 @@ fn a_reader_of_a_closed_session_ends_when_the_store_holds_less_than_the_log_had(
         session.close().await;
         // the rows are gone after the close (a delete elsewhere): both readers are behind the
         // log's last sequence for good
-        host.store().delete_events(session.id()).unwrap();
+        let elsewhere = super::store::SessionOwner {
+            host: "elsewhere".into(),
+            pid: 1,
+            start_token: None,
+        };
+        let store = host.store();
+        let held = store.claim(session.id(), &elsewhere, |_| false).unwrap();
+        assert!(held.is_none());
+        store.delete_record(session.id(), "elsewhere").unwrap();
+        store.delete_events(session.id()).unwrap();
         let mut kinds = Vec::new();
         while let Some(event) = early.next().await {
             kinds.push(event.kind);
@@ -465,7 +474,7 @@ async fn a_delete_the_store_refuses_is_reported_and_leaves_the_session_whole() {
     let id = session.id().to_string();
     session.set_mode("ask").unwrap();
     host.store().execute_batch(
-        "CREATE TRIGGER keep_sessions BEFORE DELETE ON ui_sessions \
+        "CREATE TRIGGER keep_sessions BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
          BEGIN SELECT RAISE(ABORT, 'read-only'); END;",
     );
     let error = host.delete_session(&id).await.expect_err("reported");
@@ -565,6 +574,7 @@ async fn ending_a_job_and_checking_recorded_jobs_run_off_the_runtime_threads() {
         tracking: None,
         control: None,
         procs: Vec::new(),
+        log_path: None,
     });
     session.end_job("j1").await.unwrap();
     session.state.lock().jobs[0].state = "running".into();
@@ -1091,7 +1101,8 @@ async fn a_load_ends_an_interrupted_turn_longer_than_a_page_of_the_store() {
     assert_eq!(largest(), STORED_PAGE);
     second.stored_history(&id).unwrap();
     assert_eq!(largest(), STORED_PAGE);
-    assert!(store.fork(&id, "copy").unwrap());
+    let forked = store.fork(&id, "copy", super::fork::ForkPoint::Whole);
+    assert_eq!(forked.unwrap(), super::fork::Copied::Made);
     assert!(largest() <= STORED_PAGE);
     let appended: Vec<(String, Value)> = second
         .stored_events(&id, before)
@@ -2399,9 +2410,10 @@ async fn a_session_whose_open_turn_cannot_be_read_can_be_deleted() {
     assert!(!store.exists(&id).unwrap());
 }
 
+/// The store refuses to say that a delete was begun, which is written before the first file goes.
 fn refuse_delete(store: &SessionStore) {
     store.execute_batch(
-        "CREATE TRIGGER refuse_delete BEFORE DELETE ON ui_sessions \
+        "CREATE TRIGGER refuse_delete BEFORE UPDATE ON ui_sessions WHEN NEW.closed_reason='deleted' \
          BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
     );
 }

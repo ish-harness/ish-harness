@@ -50,7 +50,7 @@ fn check_public_url_with(
             std::thread::spawn(move || {
                 let _ = answer.send(resolve(&name, port));
             });
-            off_the_worker(|| answered.recv_timeout(limit))
+            ish_engine::blocking::off_the_worker(|| answered.recv_timeout(limit))
                 .ok()
                 .and_then(Result::ok)
                 .ok_or_else(|| format!("the host '{host}' could not be resolved"))?
@@ -66,17 +66,6 @@ fn check_public_url_with(
         ));
     }
     Ok(addresses)
-}
-
-/// Run `work`, which blocks, with the other tasks of this runtime worker moved off it.
-fn off_the_worker<T>(work: impl FnOnce() -> T) -> T {
-    use tokio::runtime::{Handle, RuntimeFlavor};
-    match Handle::try_current() {
-        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(work)
-        }
-        _ => work(),
-    }
 }
 
 #[cfg(test)]

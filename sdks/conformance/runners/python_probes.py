@@ -998,6 +998,27 @@ def host_handler_forms() -> dict:
     return out
 
 
+def refused_handler_notice() -> dict:
+    """`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once."""
+    told: list[bool] = []
+    loop = asyncio.new_event_loop()
+    running = loop.create_future()
+
+    def hold(_name: str, _args: Any, cancel: Cancellation, _rid: int) -> Any:
+        cancel.on_cancel(lambda: told.append(True))
+        return running
+
+    step = {"handle": _get(_call("persistence.create", {"mode": "memory"}), "data", "handle"),
+            "workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": {}}
+    out = host.envelope(lambda: _kernel.run_call("ish_ffi_workflow_callback_step_run_completion", step, None, {"hold": hold}, None, None))
+    deadline = time.monotonic() + 10
+    while not told and time.monotonic() < deadline:
+        time.sleep(0.01)
+    running.set_result(None)
+    loop.close()
+    return {"code": out.get("code"), "told": len(told)}
+
+
 def callable_requirements() -> dict:
     """`callable_requirements`: what Rust answers when the host reports it was given no callable handler or generate
     function (operation host.value.require, rule callable); every SDK reports the same fact and raises this error."""
@@ -1299,6 +1320,7 @@ LEFTOVER_PROBES: dict[str, Callable[[], Any]] = {
     "agent_stream_forms": agent_stream_forms,
     "agent_policy_forms": agent_policy_forms,
     "host_handler_forms": host_handler_forms,
+    "refused_handler_notice": refused_handler_notice,
     "callable_requirements": callable_requirements,
     "host_argument_checks": host_argument_checks,
     "required_member_missing": required_member_missing,
@@ -1982,6 +2004,26 @@ def _simple_optional_function_option(test_case: dict) -> dict:
     }
 
 
+def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
+    secret = "correct-horse-battery"
+    sandbox = Sandbox(root_dir=_simple_storage(test_case))
+    sandbox.write_file("log.txt", f"found {secret} {'word ' * 30}\n" * 100)
+    shown: list[str] = []
+
+    def look(_arguments: Any, _cancellation: Any) -> str:
+        shown.append(sandbox.grep("found"))
+        return "looked"
+
+    agent = Agent(tools=[Tool("look", "Look.", "city: string", look)], model_handler=_simple_Scripted("look"),
+                  secret_masker=SecretMasker(known_secrets=[secret]))
+    content = agent.run(_simple_prompt_of(test_case)).content
+    # the answer names the file with all of the output
+    named = next(word for word in re.split(r"[\s\"'`\[\](),;]+", shown[0]) if word.rstrip(".").endswith(".out"))
+    stored = Path(named.rstrip(".")).read_text(encoding="utf-8")
+    sandbox.close()
+    return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
+
+
 def _simple_names(member: str, error: dict) -> Any:
     message = error.get("message") or ""
     return member if member in message else message
@@ -2545,6 +2587,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "side_effect_idempotency": _simple_side_effect_idempotency,
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
+    "sandbox_call_of_a_host_tool": _simple_sandbox_call_of_a_host_tool,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
     "host_subagent_usage": _simple_host_subagent_usage,

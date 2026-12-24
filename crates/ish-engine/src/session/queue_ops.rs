@@ -1,10 +1,11 @@
 //! The operations on the messages that wait, and who a turn is for.
 
+use super::commands::{parse_message, Asked, WorkspaceCommands};
 use super::queue::{waiting, Edit, Gone, NewMessage, QueueError, QueueState, QueuedMessage};
 use super::Session;
 use ish_data_plane::events::{
-    kind, CoreEvent, Delivery, EnqueueRequest, EnqueueState, Enqueued, ItemKind, QueueChange,
-    QueueResumed, QueuedChange, QueuedMessage as WaitingMessage, UiError, UiErrorCode,
+    kind, ContentPart, CoreEvent, Delivery, EnqueueRequest, EnqueueState, Enqueued, ItemKind,
+    QueueChange, QueueResumed, QueuedChange, QueuedMessage as WaitingMessage, UiError, UiErrorCode,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -62,6 +63,11 @@ fn delivery(wanted: Delivery, sender: Option<&Value>, turn: Option<&TurnOwner>) 
     }
 }
 
+/// A command is a turn of its own: no running turn takes it.
+fn is_command(parts: &[ContentPart], commands: Option<&dyn WorkspaceCommands>) -> bool {
+    commands.is_some_and(|workspace| parse_message(parts, workspace).is_some())
+}
+
 impl Session {
     /// The one place every change of the queue is told: its events are stored with it, before
     /// those of what it led to.
@@ -88,6 +94,9 @@ impl Session {
     ) -> Result<Arc<QueuedMessage>, QueueError> {
         self.refuse_closed()?;
         new.parts = self.accepted_parts(new.parts, new.origin.as_ref()).await?;
+        if !matches!(self.asked(&new.parts), Asked::Text) {
+            new.delivery = Delivery::Queue;
+        }
         self.change_queue_of(|queue, turn| {
             new.delivery = delivery(new.delivery, new.origin.as_ref(), turn);
             queue.send(new)
@@ -104,6 +113,7 @@ impl Session {
             let parts = self.accepted_parts(parts, edit.origin.as_ref()).await?;
             edit.parts = Some(parts);
         }
+        let commands = self.workspace_commands();
         self.change_queue_of(|queue, turn| {
             let message = queue.messages().iter().find(|m| m.id == id);
             if let Some(message) = message {
@@ -112,7 +122,11 @@ impl Session {
                     None => message.origin.as_ref(),
                 };
                 // (Also of one that is steered already: the running turn may not be its new sender's.)
-                let wanted = edit.delivery.unwrap_or(message.delivery);
+                let mut wanted = edit.delivery.unwrap_or(message.delivery);
+                let parts = edit.parts.as_ref().unwrap_or(&message.parts);
+                if is_command(parts, commands.as_deref()) {
+                    wanted = Delivery::Queue;
+                }
                 edit.delivery = Some(delivery(wanted, sender, turn));
             }
             let changed = queue.change(id, edit)?;

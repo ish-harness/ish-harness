@@ -14,8 +14,10 @@ pub fn rfc3339(ms: i64) -> String {
 
 /// The limits of the session operations.
 pub mod limits {
-    /// Events of one `session.history` page.
+    /// The most events of one `session.history` page.
     pub const HISTORY_PAGE: u64 = 1_000;
+    /// How many events a page has when no number is named.
+    pub const HISTORY_PAGE_DEFAULT: u64 = 200;
     /// Sessions of one `session.list` page.
     pub const LIST_PAGE: u64 = 100;
     /// Sessions of one `session.search` page, and how many it has when none are named.

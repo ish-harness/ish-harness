@@ -143,6 +143,31 @@ func TestABlockingHandlerThatReturnsAFutureIsRefused(t *testing.T) {
 	}
 }
 
+// The work of the returned future runs on after the refusal: it is told once, and its Cancellation works until it ends.
+func TestAFutureRefusedInABlockingCallIsToldOfTheCancelOnce(t *testing.T) {
+	var told atomic.Int64
+	woke, seen := make(chan struct{}, 9), make(chan bool, 1)
+	probe := func(_ map[string]any, cancellation *ish.Cancellation) (any, error) {
+		cancellation.OnCancel(func() { told.Add(1); woke <- struct{}{} })
+		return core.Spawn(func() (any, error) {
+			select {
+			case <-woke:
+				seen <- cancellation.IsCancelled()
+			case <-time.After(10 * time.Second):
+				seen <- false
+			}
+			return nil, nil
+		}), nil
+	}
+	_, err := runGraph(t, twoSteps(t), map[string]any{}, probe, nil, false)
+	if code := codeOf(t, err); code != "async_handler_in_sync_call" {
+		t.Fatalf("code %s", code)
+	}
+	if !<-seen || told.Load() != 1 {
+		t.Fatalf("the running future was told %d times", told.Load())
+	}
+}
+
 // A handler's Cancellation reads Rust's state: a cancel of the call's Cancellation made inside the handler is seen at once by polling.
 func TestAHandlerPollsRustsCancelStateAndAnUncancelledCallSeesNone(t *testing.T) {
 	for _, cancelled := range []bool{true, false} {

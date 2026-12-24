@@ -1,5 +1,6 @@
 //! `session.info` and `session.list`: what a session is now, open or only stored.
 
+use super::open_mark;
 use super::pause::Ask;
 use super::store::{CheckpointFiles, SessionState, SessionSummary};
 use super::{ui_store_error, Session, SessionContext, SessionFiles, SessionHost};
@@ -60,6 +61,7 @@ pub(super) fn context(
         session_id: id.map(str::to_string),
         cwd: state.cwd.clone(),
         folders: super::in_force::present_folders(&state.folders),
+        mode: ish_data_plane::events::Mode::parse(&state.mode),
         config: state.config.clone(),
         settings: state.options.clone(),
         sandbox: state.sandbox,
@@ -89,11 +91,6 @@ fn usage(state: &SessionState) -> SessionUsage {
 
 fn files_bytes(files: CheckpointFiles) -> u64 {
     files.bytes
-}
-
-/// The size of the stored tool output of session `id`.
-fn outputs_bytes(_id: &str) -> u64 {
-    0
 }
 
 impl SessionHost {
@@ -142,17 +139,27 @@ impl SessionHost {
                     .iter_mut()
                     .for_each(|option| files.fix_option(option));
                 // what this machine can confine may be tried out here for the first time, by a process
-                let of_settings = off_the_worker(|| {
+                let of_settings = crate::blocking::off_the_worker(|| {
                     ish_caps::confine::status();
                     self.sandbox_of_stored(id, &state)
                 });
-                let sandbox =
-                    super::sandbox::of_stored(&**self.factory(), &context, &state, of_settings);
+                let sandbox = super::sandbox::of_stored(
+                    &**self.factory(),
+                    self.store(),
+                    &context,
+                    &state,
+                    of_settings,
+                );
                 (state, Live::default(), options, sandbox)
             }
         };
+        let outputs = open_mark::outputs(self.store(), id).bytes();
+        let stored = Stored {
+            outputs_bytes: outputs + open_mark::mcp_outputs(self.store(), id).bytes(),
+            summary,
+        };
         let files = self.factory().files();
-        Ok(described(&files, summary, &state, live, options, sandbox))
+        Ok(described(&files, stored, &state, live, options, sandbox))
     }
 
     /// The stored sessions, the most recently used first.
@@ -208,14 +215,22 @@ impl SessionHost {
     }
 }
 
+/// What the store says of a session beside its state.
+struct Stored {
+    summary: SessionSummary,
+    /// The size of its stored tool output.
+    outputs_bytes: u64,
+}
+
 fn described(
     files: &SessionFiles,
-    summary: SessionSummary,
+    stored: Stored,
     state: &SessionState,
     live: Live,
     config: Vec<ish_data_plane::events::ConfigOption>,
     sandbox: SandboxState,
 ) -> SessionInfo {
+    let summary = stored.summary;
     let id = &summary.session_id;
     let folders = folders_view(files, id, state).folders;
     SessionInfo {
@@ -236,7 +251,7 @@ fn described(
         plan: state.plan.clone(),
         usage: usage(state),
         files_bytes: files_bytes(state.checkpoint_files),
-        outputs_bytes: outputs_bytes(&summary.session_id),
+        outputs_bytes: stored.outputs_bytes,
         command_rules: if live.reads_commands {
             CommandRules::Matched
         } else {
@@ -250,30 +265,5 @@ fn described(
         },
         sandbox,
         session_id: summary.session_id,
-    }
-}
-
-/// Runs `work`, which blocks, without holding up a runtime's worker: the other tasks move to another one. A runtime
-/// of one thread has none to move them to.
-fn off_the_worker<T>(work: impl FnOnce() -> T) -> T {
-    use tokio::runtime::{Handle, RuntimeFlavor};
-    match Handle::try_current() {
-        Ok(runtime) if runtime.runtime_flavor() == RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(work)
-        }
-        _ => work(),
-    }
-}
-
-#[cfg(test)]
-mod off_the_worker_tests {
-    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-    async fn the_only_worker_goes_on_while_the_work_blocks() {
-        let on_the_worker = tokio::spawn(async {
-            let (ran, seen) = std::sync::mpsc::channel();
-            tokio::spawn(async move { ran.send(()) });
-            super::off_the_worker(|| seen.recv_timeout(std::time::Duration::from_secs(5)))
-        });
-        assert_eq!(on_the_worker.await.unwrap(), Ok(()));
     }
 }

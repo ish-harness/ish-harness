@@ -249,14 +249,7 @@ async fn authenticate_with_no_credential_variables_succeeds() {
 
 #[tokio::test]
 async fn session_new_returns_modes_and_config_and_announces_commands() {
-    let s = setup(
-        vec![],
-        vec![],
-        Options {
-            commands: vec![json!({"name": "help", "description": "Show help"})],
-            ..defaults()
-        },
-    );
+    let s = setup(vec![], vec![], defaults());
     s.client.initialize(no_caps()).await;
     let result = s
         .client
@@ -287,7 +280,7 @@ async fn session_new_returns_modes_and_config_and_announces_commands() {
         .wait_until("available_commands_update", |_| {
             s.client.updates(&id).iter().any(|u| {
                 u["sessionUpdate"] == "available_commands_update"
-                    && u["availableCommands"][0]["name"] == "help"
+                    && u["availableCommands"][0]["name"] == "undo"
             })
         })
         .await;
@@ -1376,22 +1369,30 @@ async fn a_failing_model_is_a_model_failure_error_and_the_session_survives() {
     let id = client.new_session(json!([])).await;
     let error = client.prompt(&id, "x").await.unwrap_err();
     assert_eq!(error_code(&error), (-32603, "model_failure".to_string()));
-    // the turn's events that no update carried come with the error
-    let ext: Vec<(&str, u64)> = error["data"]["details"]["ext"]
-        .as_array()
-        .unwrap()
+    // the turn's start comes with the update that names the session (event 5; 2 lists the commands), and those of its events that no
+    // update carried come with the error
+    let ext = |of: &Value| -> Vec<(String, u64)> {
+        let events = of["ext"].as_array().unwrap().iter();
+        let events = events.map(|event| {
+            let kind = event["kind"].as_str().unwrap().to_string();
+            (kind, event["sequence"].as_u64().unwrap())
+        });
+        events.collect()
+    };
+    let updates = client.updates(&id);
+    let named = updates
         .iter()
-        .map(|event| {
-            (
-                event["kind"].as_str().unwrap(),
-                event["sequence"].as_u64().unwrap(),
-            )
-        })
-        .collect();
+        .find(|update| update["sessionUpdate"] == "session_info_update")
+        .unwrap();
     assert_eq!(
-        ext,
-        [("turn_start", 2), ("checkpoint_created", 3), ("error", 4)]
+        ext(&named["_meta"]["ish"]),
+        [
+            ("turn_start".to_string(), 3),
+            ("checkpoint_created".to_string(), 4)
+        ]
     );
+    let details = &error["data"]["details"];
+    assert_eq!(ext(details), [("error".to_string(), 6)]);
     // the next prompt runs (and fails the same way): the session and the server are alive
     let again = client.prompt(&id, "y").await.unwrap_err();
     assert_eq!(error_code(&again), (-32603, "model_failure".to_string()));

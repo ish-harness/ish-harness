@@ -160,6 +160,7 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
     let reach = crate::caps::session_reach::carried();
     let owner = crate::caps::jobs::current_job_owner().or(session.as_deref().map(Into::into));
     let run = crate::caps::jobs::current_job_run();
+    let masker = crate::caps::jobs::current_run_masker();
     let live = crate::caps::live_output::current();
     let separate = sandbox.separate().is_some();
     if tool == "read" || separate {
@@ -220,9 +221,12 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
         owner,
         crate::caps::jobs::with_job_run(
             run,
-            crate::caps::live_output::with_live_output(live, async move {
-                backend.call(arguments).await
-            }),
+            crate::caps::jobs::with_output_masker(
+                masker,
+                crate::caps::live_output::with_live_output(live, async move {
+                    backend.call(arguments).await
+                }),
+            ),
         ),
     );
     let call = crate::caps::session_reach::within(reach, call);

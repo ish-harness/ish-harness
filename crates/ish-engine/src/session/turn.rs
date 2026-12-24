@@ -2,6 +2,7 @@
 //! translate the loop's [`StreamEvent`]s into core events, and end the turn with `turn_end`.
 
 use super::checkpoints::{Before, TurnCheckpoint};
+use super::commands::{Asked, BuiltIn};
 use super::gate::GatedTool;
 use super::queue::{HoldReason, QueueError, QueueState, QueuedMessage};
 use super::queue_ops::TurnOwner;
@@ -13,8 +14,9 @@ use crate::CoreRunner;
 use futures::FutureExt;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
-    kind, payload, tool_locations, ContentPart, ForkedFiles, PermissionResolved, RefusedBy,
-    SessionMeter, StopReason, ToolKind, TurnSource, TurnStart, UiError,
+    kind, payload, tool_locations, CompactStatus, CompactionTrigger, ContentPart, ForkedFiles,
+    PermissionResolved, RefusedBy, SessionMeter, StopReason, ToolKind, TurnSource, TurnStart,
+    UiError,
 };
 use ish_data_plane::masking::SecretMasker;
 use ish_data_plane::redact::{Redactor, StreamRedactor};
@@ -50,6 +52,13 @@ pub struct SessionScope {
 }
 
 impl SessionScope {
+    pub(super) fn of(session: &Arc<Session>) -> Self {
+        Self {
+            session: session.clone(),
+            call: Vec::new(),
+        }
+    }
+
     pub(crate) fn session(&self) -> &Arc<Session> {
         &self.session
     }
@@ -147,6 +156,8 @@ impl Drop for Preparing {
 pub(super) enum Message {
     /// A prompt whose start is recorded.
     Started(Box<StartedTurn>),
+    /// The same for one that is a command.
+    Command(Box<CommandTurn>),
     /// The next message of the queue.
     Waiting,
 }
@@ -175,6 +186,43 @@ pub(super) struct StartedTurn {
     agent: Built,
 }
 
+/// A turn that runs a command and asks no model.
+pub(super) struct CommandTurn {
+    turn_id: String,
+    /// The message, for the log.
+    parts: Vec<ContentPart>,
+    origin: TurnOrigin,
+    command: BuiltIn,
+    arguments: Result<String, String>,
+}
+
+impl CommandTurn {
+    /// Start the turn in `state`. The conversation has nothing of it.
+    fn record(&self, state: &mut SessionState, events: &mut Vec<(String, Value)>) {
+        mark_prompt(state, &self.turn_id);
+        events.push(start_event(&self.turn_id, &self.parts, &self.origin));
+    }
+}
+
+fn mark_prompt(state: &mut SessionState, turn_id: &str) {
+    state.prompt_mark = Some(super::fork::PromptMark {
+        turn_id: turn_id.to_string(),
+        epoch: state.history_epoch,
+        messages: state.history.len(),
+    });
+}
+
+fn start_event(turn_id: &str, parts: &[ContentPart], origin: &TurnOrigin) -> (String, Value) {
+    let start = TurnStart {
+        turn_id: turn_id.to_string(),
+        prompt: parts.to_vec(),
+        source: origin.source,
+        message_id: origin.message_id.clone(),
+        command: origin.command.clone(),
+    };
+    (kind::TURN_START.to_string(), payload(&start))
+}
+
 /// A message as the model gets it, with the turn it starts.
 struct Opening {
     turn_id: String,
@@ -196,12 +244,28 @@ pub(super) struct TurnOrigin {
     pub(super) command: Option<String>,
 }
 
-impl Default for TurnOrigin {
-    fn default() -> Self {
+impl TurnOrigin {
+    fn prompt() -> Self {
         Self {
             source: TurnSource::Prompt,
             message_id: None,
             command: None,
+        }
+    }
+
+    fn queued(message: &QueuedMessage) -> Self {
+        Self {
+            source: TurnSource::Queue,
+            message_id: Some(message.id.clone()),
+            command: None,
+        }
+    }
+
+    fn command(self, name: &str) -> Self {
+        Self {
+            source: TurnSource::Command,
+            command: Some(name.to_string()),
+            ..self
         }
     }
 }
@@ -283,7 +347,7 @@ impl Opening {
             message,
             system_prompt,
             files_stay_behind: false,
-            origin: TurnOrigin::default(),
+            origin: TurnOrigin::prompt(),
         }
     }
 
@@ -313,6 +377,7 @@ impl Opening {
                 }
             }
             let restored = std::mem::take(&mut state.restored_files);
+            mark_prompt(state, &self.turn_id);
             let mut message = told_of(&restored, message);
             let copied = state.forked_from.as_ref().map(|from| &from.session_id);
             if self.files_stay_behind && copied != state.told_of_files.as_ref() {
@@ -324,18 +389,12 @@ impl Opening {
             }
             state.history.push(json!(message));
         }
-        events.push((
-            kind::TURN_START.to_string(),
-            payload(&TurnStart {
-                turn_id: self.turn_id.clone(),
-                prompt: self.parts.clone(),
-                source: self.origin.source,
-                message_id: self.origin.message_id.clone(),
-                command: self.origin.command.clone(),
-            }),
-        ));
+        events.push(start_event(&self.turn_id, &self.parts, &self.origin));
         if let Some(checkpoint) = checkpoint {
             checkpoint.record(&self.turn_id, &self.parts, before, state, events);
+        }
+        if self.origin.command.is_none() {
+            state.title_from(&self.parts, events);
         }
     }
 
@@ -623,13 +682,13 @@ impl SafePoints for TurnPoints {
 /// Hides secrets in the session's conversation: what the run's own masker knows gets its names, all
 /// else is redacted.
 #[derive(Clone)]
-struct Hider {
+pub(super) struct Hider {
     masker: Option<SecretMasker>,
     redactor: Redactor,
 }
 
 impl Hider {
-    fn mask(&self, text: &str) -> String {
+    pub(super) fn mask(&self, text: &str) -> String {
         match &self.masker {
             Some(masker) => self.redactor.mask(&masker.mask(text)),
             None => self.redactor.mask(text),
@@ -691,6 +750,28 @@ fn mark_secret(part: &mut MessagePart) {
     }
 }
 
+/// A whole conversation as it is stored.
+pub(super) fn masked_history(history: &[ChatMessage], masker: &Hider) -> Vec<Value> {
+    let stored = history.iter().map(|message| {
+        let mut message = message.clone();
+        mask_message(&mut message, masker);
+        drop_secret_reasoning(&mut message, masker);
+        json!(message)
+    });
+    stored.collect()
+}
+
+pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
+    match value {
+        Value::String(text) => *text = masker.mask(text),
+        Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
+        Value::Object(members) => members
+            .values_mut()
+            .for_each(|member| mask_value(member, masker)),
+        _ => {}
+    }
+}
+
 fn built(agent: Built) -> Result<TurnAgent, UiError> {
     agent.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
@@ -722,6 +803,32 @@ fn input_refusal(agent: &Built, parts: &[ContentPart]) -> Option<UiError> {
         )
         .with_details(details),
     )
+}
+
+/// `parts` as the message `agent` gets, with `skill` in their place when they are the command of
+/// one. `Err`: the `input` guardrail does not let it through.
+fn opening(
+    agent: &Built,
+    parts: Vec<ContentPart>,
+    skill: Option<Vec<ContentPart>>,
+    origin: TurnOrigin,
+    masker: Hider,
+) -> Result<impl std::future::Future<Output = Opening> + Send + 'static, UiError> {
+    // What is hidden is hidden from the check too.
+    let parts = masked_parts(parts, &masker);
+    let read = skill.map(|skill| masked_parts(skill, &masker));
+    let read = read.as_deref().unwrap_or(&parts);
+    if let Some(refused) = input_refusal(agent, read) {
+        return Err(refused);
+    }
+    let opening = Opening::new(agent, read, masker);
+    Ok(async move {
+        Opening {
+            parts,
+            origin,
+            ..opening.await
+        }
+    })
 }
 
 /// Senders whose secrets are remembered for the messages they leave (the last ones a turn was built for).
@@ -1017,7 +1124,7 @@ impl Session {
 
     /// Loop event → core events `(kind, payload)`. `track` records the call for diffs and the
     /// permission gate (the session's own calls, not a subagent's).
-    fn translate(&self, event: StreamEvent, track: bool) -> Vec<(String, Value)> {
+    pub(super) fn translate(&self, event: StreamEvent, track: bool) -> Vec<(String, Value)> {
         let data = event.data;
         match event.event_type.as_str() {
             "token" | "thought" | "thinking" | "reasoning" => {
@@ -1199,6 +1306,14 @@ impl Session {
             }
             // the loop's final event: the session ends the turn itself with `turn_end`
             "done" | "approval_required" => Vec::new(),
+            // (a subagent's concerns no conversation a client shows)
+            kind::COMPACTION_STARTED => {
+                if track && self.compaction.lock().is_none() {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    self.start_compaction(&id, CompactionTrigger::Automatic);
+                }
+                Vec::new()
+            }
             other => {
                 if other == kind::USAGE {
                     self.usage_streamed.store(true, Ordering::SeqCst);
@@ -1212,8 +1327,12 @@ impl Session {
                     self.add_meter(&mut payload);
                 }
                 if other == kind::COMPACTION {
+                    if !track {
+                        return Vec::new();
+                    }
+                    let open = self.compaction.lock().take();
                     if let Some(event) = payload.as_object_mut() {
-                        let id = uuid::Uuid::new_v4().to_string();
+                        let id = open.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
                         event.entry("compaction_id").or_insert(json!(id));
                         event.entry("status").or_insert(json!("completed"));
                     }
@@ -1309,16 +1428,27 @@ impl Session {
         turn_id: String,
         origin: Option<Value>,
     ) -> Result<(Message, u64), UiError> {
+        let (begins, skill) = match self.asked(&parts) {
+            Asked::Text => (TurnOrigin::prompt(), None),
+            Asked::Skill { name, parts } => (TurnOrigin::prompt().command(&name), Some(parts)),
+            Asked::BuiltIn { command, arguments } => {
+                self.turn_owner.lock().origin = origin;
+                let mut turn = self.command_turn(parts, TurnOrigin::prompt(), command, arguments);
+                turn.turn_id = turn_id;
+                let (_, events) = self.commit(|state, events| {
+                    if cancel.is_cancelled() {
+                        return Err(prompt_cancelled());
+                    }
+                    turn.record(state, events);
+                    Ok(())
+                })?;
+                return Ok((Message::Command(Box::new(turn)), events[0].sequence));
+            }
+        };
         let ready = Box::pin(self.ready_agent(origin.as_ref(), cancel));
         let (settings, agent) = self.scoped(ready).await;
         self.turn_owner.lock().origin = origin;
-        let masker = self.hider();
-        // As a message that waited is checked: what is hidden is hidden from the check too.
-        let parts = masked_parts(parts, &masker);
-        if let Some(refused) = input_refusal(&agent, &parts) {
-            return Err(refused);
-        }
-        let mut opening = Opening::new(&agent, &parts, masker).await;
+        let mut opening = opening(&agent, parts, skill, begins, self.hider())?.await;
         opening.turn_id = turn_id;
         let checkpoint = self.prepare_checkpoint(&agent).await;
         let (_, events) = self.commit(|state, events| {
@@ -1350,44 +1480,70 @@ impl Session {
                 *begun.lock() = Some(started.turn_id.clone());
                 self.run_turn(*started, slot).await;
             }
+            Message::Command(turn) => {
+                *begun.lock() = Some(turn.turn_id.clone());
+                self.run_command(*turn, slot).await;
+            }
             Message::Waiting => {
                 while let Some(message) = self.next_waiting(slot) {
                     self.turn_owner.lock().origin = message.origin.clone();
+                    let begins = TurnOrigin::queued(&message);
+                    let (begins, skill) = match self.asked(&message.parts) {
+                        Asked::Text => (begins, None),
+                        Asked::Skill { name, parts } => (begins.command(&name), Some(parts)),
+                        Asked::BuiltIn { command, arguments } => {
+                            let parts = message.parts.clone();
+                            let turn = self.command_turn(parts, begins, command, arguments);
+                            let start = self.commit::<_, UiError>(|state, events| {
+                                let taken =
+                                    !slot.cancel.is_cancelled() && state.queue.take(&message);
+                                if taken {
+                                    turn.record(state, events);
+                                }
+                                Ok(taken)
+                            });
+                            match start {
+                                Ok((false, _)) => continue,
+                                Ok((true, _)) => {
+                                    *begun.lock() = Some(turn.turn_id.clone());
+                                    self.run_command(turn, slot).await;
+                                }
+                                Err(_) => {}
+                            }
+                            return;
+                        }
+                    };
                     let origin = message.origin.as_ref();
                     let ready = Box::pin(self.ready_agent(origin, &slot.cancel));
                     let (settings, agent) = ready.await;
-                    let masker = self.hider();
-                    let parts = masked_parts(message.parts.clone(), &masker);
-                    let refused = input_refusal(&agent, &parts);
-                    let mut opening = Opening::new(&agent, &parts, masker).await;
-                    opening.origin = TurnOrigin {
-                        source: TurnSource::Queue,
-                        message_id: Some(message.id.clone()),
-                        command: None,
+                    let parts = message.parts.clone();
+                    let opening = match opening(&agent, parts, skill, begins, self.hider()) {
+                        Ok(opening) => Some(opening.await),
+                        Err(_) => None,
                     };
                     // a message the guardrails refuse starts no turn
-                    let checkpoint = match &refused {
-                        Some(_) => None,
-                        None => self.prepare_checkpoint(&agent).await,
+                    let checkpoint = match &opening {
+                        None => None,
+                        Some(_) => self.prepare_checkpoint(&agent).await,
                     };
                     let start = self.commit::<_, UiError>(|state, events| {
                         // Changed, removed or cancelled meanwhile: look again.
                         if slot.cancel.is_cancelled() {
-                            return Ok(false);
+                            return Ok(None);
                         }
-                        if refused.is_some() {
+                        let Some(opening) = opening else {
                             state.queue.block(&message);
-                            return Ok(false);
-                        }
+                            return Ok(None);
+                        };
                         if !state.queue.take(&message) {
-                            return Ok(false);
+                            return Ok(None);
                         }
                         opening.record(state, events, checkpoint.as_ref());
-                        Ok(true)
+                        Ok(Some(opening))
                     });
                     match start {
-                        Ok((false, _)) => continue,
-                        Ok((true, _)) => {
+                        Ok((None, _)) => continue,
+                        Ok((Some(opening), _)) => {
                             *begun.lock() = Some(opening.turn_id.clone());
                             self.checkpoint_begun(checkpoint.as_ref()).await;
                             self.run_turn(opening.started(agent, settings), slot).await;
@@ -1398,6 +1554,43 @@ impl Session {
                 }
             }
         }
+    }
+
+    fn command_turn(
+        &self,
+        parts: Vec<ContentPart>,
+        begins: TurnOrigin,
+        command: BuiltIn,
+        arguments: Result<String, String>,
+    ) -> CommandTurn {
+        CommandTurn {
+            turn_id: uuid::Uuid::new_v4().to_string(),
+            parts: masked_parts(parts, &self.hider()),
+            origin: begins.command(command.name()),
+            command,
+            arguments,
+        }
+    }
+
+    /// Run a command whose start is recorded. It says why when it fails: only a cancel ends the
+    /// turn in another way.
+    async fn run_command(self: &Arc<Self>, turn: CommandTurn, slot: &Slot) {
+        let said = self.run_built_in(turn.command, turn.arguments, &slot.cancel);
+        let text = said.await;
+        self.emit(kind::TOKEN, json!({"text": text, "attempt": 1}));
+        let reason = if slot.cancel.is_cancelled() {
+            StopReason::Cancelled
+        } else {
+            StopReason::EndTurn
+        };
+        self.end_turn(
+            &turn.turn_id,
+            TurnOutcome {
+                partial_text: text,
+                ..TurnOutcome::new(reason)
+            },
+        )
+        .await;
     }
 
     /// The message to start with. A cancel that came before any started holds the queue.
@@ -1471,7 +1664,8 @@ impl Session {
         self.refuse_closed()?;
         let out = {
             let active = self.active.lock();
-            let owner = active.is_some().then(|| self.turn_owner.lock().clone());
+            let turn = active.as_ref().filter(|turn| !turn.compaction);
+            let owner = turn.map(|_| self.turn_owner.lock().clone());
             self.commit(|state, _| change(&mut state.queue, owner.as_ref()))?
                 .0
         };
@@ -1488,7 +1682,7 @@ impl Session {
         self.rebuild.store(true, Ordering::SeqCst);
     }
 
-    fn hider(&self) -> Hider {
+    pub(super) fn hider(&self) -> Hider {
         Hider {
             masker: self.masker.lock().clone(),
             redactor: self.redactor.clone(),
@@ -1515,6 +1709,12 @@ impl Session {
         }
     }
 
+    /// The agent of a run that is no message's: a compaction, or one that only says what to mask.
+    pub(super) fn agent_now(&self, cancel: &CancellationToken) -> Result<TurnAgent, UiError> {
+        let origin = self.turn_owner.lock().origin.clone();
+        built(self.build_turn_agent(&self.turn_settings(), origin.as_ref(), cancel))
+    }
+
     /// The agent for a turn that starts, or goes on, now. What the session stores is masked with
     /// what it knows from here on.
     pub(super) fn build_turn_agent(
@@ -1533,7 +1733,15 @@ impl Session {
                 })
             });
         if let Ok(Ok(agent)) = &agent {
-            *self.masker.lock() = agent.config.secret_masker.clone();
+            let masker = agent.config.secret_masker.clone();
+            // What is read later of a job's output, and what stays of any output in files, is masked as
+            // this run masks its results.
+            let outputs = Arc::new(masker.clone().unwrap_or_default());
+            ish_caps::jobs::set_output_masker(&self.id, &outputs);
+            *self.masker.lock() = masker;
+            if (self.output_masker.lock().replace(outputs.clone())).is_none() {
+                self.mask_earlier_outputs(outputs);
+            }
         }
         agent
     }
@@ -1558,6 +1766,7 @@ impl Session {
         let folders = self.factory().files().present(&settings.folders);
         let build = TurnBuild {
             session_id: &self.id,
+            outputs: self.outputs.clone(),
             mode: self.mode(),
             config: &settings.config,
             cwd: settings.cwd.as_deref(),
@@ -1578,11 +1787,60 @@ impl Session {
         self.redactor.learn(self.factory().secrets());
         self.redactor
             .learn(masker.iter().flat_map(SecretMasker::known_secrets));
-        let mut maskers = self.maskers.lock();
-        maskers.retain(|(who, _)| who.as_ref() != origin);
-        maskers.insert(0, (origin.cloned(), masker));
-        maskers.truncate(MASKERS);
+        // What is read later of a job's output, and what stays of any output in files, is masked as
+        // this run masks its results.
+        let outputs = Arc::new(masker.clone().unwrap_or_default());
+        ish_caps::jobs::set_output_masker(&self.id, &outputs);
+        {
+            let mut maskers = self.maskers.lock();
+            maskers.retain(|(who, _)| who.as_ref() != origin);
+            maskers.insert(0, (origin.cloned(), masker));
+            maskers.truncate(MASKERS);
+        }
+        if (self.output_masker.lock().replace(outputs.clone())).is_none() {
+            self.mask_earlier_outputs(outputs);
+        }
         Ok(agent)
+    }
+
+    /// The tools of a run of the session: those its agent has and the MCP servers', behind the
+    /// permission gate.
+    pub(super) async fn run_tools(
+        self: &Arc<Self>,
+        mut tools: Vec<Arc<dyn ToolBackend>>,
+        cwd: Option<String>,
+    ) -> Vec<Arc<dyn ToolBackend>> {
+        for asking in super::plan::asking_tools(self) {
+            // (A tool the host brought under this name is the one it wants.)
+            if !tools.iter().any(|tool| tool.name() == asking.name()) {
+                tools.push(asking);
+            }
+        }
+        // MCP tools get names that are unique and short enough for every provider
+        let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
+        let servers: BTreeMap<_, _> = {
+            let connections = self.mcp.lock().await;
+            tools.extend(super::mcp::session_tools(&connections, &taken));
+            connections.iter().flat_map(|c| c.calls()).collect()
+        };
+        let delegation = if self.factory().wraps_client_tools() {
+            self.client_backend()
+                .map(|client| super::delegate::Delegation {
+                    client,
+                    session_id: self.id.clone(),
+                    cwd: cwd.clone(),
+                })
+        } else {
+            None
+        };
+        tools
+            .into_iter()
+            .map(|inner| {
+                let server = servers.get(inner.name());
+                let gated = GatedTool::new(inner, self.clone(), delegation.clone());
+                Arc::new(gated.of_server(server)) as Arc<dyn ToolBackend>
+            })
+            .collect()
     }
 
     /// Run a turn whose start is recorded; it always ends with exactly one `turn_end`.
@@ -1770,31 +2028,7 @@ impl Session {
             }
         }
         self.turn_has_tools(&tools);
-        // MCP tools get names that are unique and short enough for every provider
-        let taken = tools.iter().map(|tool| tool.name().to_string()).collect();
-        let servers: BTreeMap<_, _> = {
-            let connections = self.mcp.lock().await;
-            tools.extend(super::mcp::session_tools(&connections, &taken));
-            connections.iter().flat_map(|c| c.calls()).collect()
-        };
-        let delegation = if self.factory().wraps_client_tools() {
-            self.client_backend()
-                .map(|client| super::delegate::Delegation {
-                    client,
-                    session_id: self.id.clone(),
-                    cwd: cwd.clone(),
-                })
-        } else {
-            None
-        };
-        let gated: Vec<Arc<dyn ToolBackend>> = tools
-            .into_iter()
-            .map(|inner| {
-                let server = servers.get(inner.name());
-                let gated = GatedTool::new(inner, self.clone(), delegation.clone());
-                Arc::new(gated.of_server(server)) as Arc<dyn ToolBackend>
-            })
-            .collect();
+        let gated = self.run_tools(tools, cwd.clone()).await;
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
         // The session keeps its compaction archives: a summary in the stored history points at
         // them, and every turn can read them.
@@ -1898,6 +2132,11 @@ impl Session {
     /// Calls the loop started and never ended (a cancel aborted them): end them.
     pub(super) fn end_open_calls(&self, status: &str) {
         self.call_hooks.clear();
+        let compaction = match status {
+            "cancelled" => CompactStatus::Cancelled,
+            _ => CompactStatus::Failed,
+        };
+        self.end_compaction(compaction, "the turn ended before it was done");
         self.live_calls.end_all();
         let open: Vec<InFlightCall> = self.in_flight.lock().drain(..).collect();
         let result = crate::history_shape::unfinished_call_result(status);

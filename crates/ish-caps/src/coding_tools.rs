@@ -545,6 +545,7 @@ impl CodingTool {
         };
         let (mut sandbox, arguments) = self.reaching(arguments, names);
         sandbox.interrupt = Interrupt::default();
+        sandbox.output_masker = crate::jobs::current_output_masker();
         let guard = RaiseOnDrop(sandbox.interrupt.clone());
         (Arc::new(sandbox), arguments, guard)
     }

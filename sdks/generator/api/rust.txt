@@ -1233,12 +1233,12 @@ field ish.Agent.compaction_ceiling: Option<i64>
 field ish.Agent.completion_cost_per_million_tokens: Option<f64>
 field ish.Agent.context: Option<Context>
 field ish.Agent.context_default_key: String
-field ish.Agent.context_host_entries: Vec<Json>
-field ish.Agent.context_keys: Vec<String>
-field ish.Agent.context_projections: Vec<ContextBinding>
+field ish.Agent.context_host_entries: Option<Vec<Json>>
+field ish.Agent.context_keys: Option<Vec<String>>
+field ish.Agent.context_projections: Option<Vec<ContextBinding>>
 field ish.Agent.context_prompt: String
 field ish.Agent.context_storage_dir: String
-field ish.Agent.context_tools: Vec<Json>
+field ish.Agent.context_tools: Option<Vec<Json>>
 field ish.Agent.context_window_tokens: Option<i64>
 field ish.Agent.cost_rate_provenance: CostRateProvenance
 field ish.Agent.data_plane_policy: Json
@@ -1247,15 +1247,15 @@ field ish.Agent.delegation: Json
 field ish.Agent.enable_circuit_breaker: Option<bool>
 field ish.Agent.event_bus: Option<EventBus>
 field ish.Agent.execution_fingerprint: Option<String>
-field ish.Agent.expected_artifacts: Vec<String>
+field ish.Agent.expected_artifacts: Option<Vec<String>>
 field ish.Agent.finish_gate: bool
 field ish.Agent.guardrails: GuardrailSet
-field ish.Agent.host_warnings: Vec<String>
-field ish.Agent.inherited_source_data: BTreeMap<String, String>
-field ish.Agent.initial_source_data: BTreeMap<String, String>
+field ish.Agent.host_warnings: Option<Vec<String>>
+field ish.Agent.inherited_source_data: Option<BTreeMap<String, String>>
+field ish.Agent.initial_source_data: Option<BTreeMap<String, String>>
 field ish.Agent.instructions: Option<String>
-field ish.Agent.known_secrets: Vec<String>
-field ish.Agent.lifecycle_observers: Vec<LifecycleObserver>
+field ish.Agent.known_secrets: Option<Vec<String>>
+field ish.Agent.lifecycle_observers: Option<Vec<LifecycleObserver>>
 field ish.Agent.max_active_skills: Option<i64>
 field ish.Agent.max_artifact_retries: Option<i64>
 field ish.Agent.max_cost_usd: Option<f64>
@@ -1266,7 +1266,7 @@ field ish.Agent.max_total_tokens: Option<i64>
 field ish.Agent.max_turns: Option<i64>
 field ish.Agent.max_unfolded_calls: Option<i64>
 field ish.Agent.mcp_clients: Option<Vec<McpClient>>
-field ish.Agent.mcp_servers: Vec<String>
+field ish.Agent.mcp_servers: Option<Vec<String>>
 field ish.Agent.memory: Option<Memory>
 field ish.Agent.model: String
 field ish.Agent.model_config: Json
@@ -1279,13 +1279,13 @@ field ish.Agent.plan: Option<Plan>
 field ish.Agent.preset: String
 field ish.Agent.prompt_cost_per_million_tokens: Option<f64>
 field ish.Agent.reasoning_effort: Option<String>
-field ish.Agent.registered_tools: Vec<String>
+field ish.Agent.registered_tools: Option<Vec<String>>
 field ish.Agent.resolve_source_data_in_rust: Option<bool>
 field ish.Agent.sandbox: Option<Sandbox>
 field ish.Agent.sanitize_literal_arguments: bool
 field ish.Agent.secret_masker: Option<SecretMasker>
 field ish.Agent.session_id: Option<String>
-field ish.Agent.skill_paths: Vec<String>
+field ish.Agent.skill_paths: Option<Vec<String>>
 field ish.Agent.skill_prompt: String
 field ish.Agent.skills: Option<Skills>
 field ish.Agent.skip_rust_deref: bool
@@ -1295,7 +1295,7 @@ field ish.Agent.speculative_gate: Option<String>
 field ish.Agent.spent: RunSpent
 field ish.Agent.structured_output_retries: Option<i64>
 field ish.Agent.structured_output_schema: Json
-field ish.Agent.subagent_definitions: Vec<SubagentDefinition>
+field ish.Agent.subagent_definitions: Option<Vec<SubagentDefinition>>
 field ish.Agent.subagents: Option<Vec<Subagent>>
 field ish.Agent.timeout: Option<f64>
 field ish.Agent.tool_errors: Option<ToolErrorPolicy>
@@ -1400,8 +1400,8 @@ field ish.McpClientOptions.client_name: String
 field ish.McpClientOptions.client_version: String
 field ish.McpClientOptions.command: Option<String>
 field ish.McpClientOptions.cwd: String
-field ish.McpClientOptions.env: BTreeMap<String, String>
-field ish.McpClientOptions.headers: BTreeMap<String, String>
+field ish.McpClientOptions.env: Option<BTreeMap<String, String>>
+field ish.McpClientOptions.headers: Option<BTreeMap<String, String>>
 field ish.McpClientOptions.max_catalog_pages: Option<i64>
 field ish.McpClientOptions.timeout: Option<f64>
 field ish.McpClientOptions.url: Option<String>
@@ -1412,11 +1412,11 @@ field ish.McpServerOptions.server_version: String
 field ish.MemoryOptions.default_scope: Option<String>
 field ish.MemoryOptions.namespace: Option<String>
 field ish.MemoryOptions.persistence: Option<Persistence>
-field ish.Model.messages: Vec<ChatMessage>
+field ish.Model.messages: Option<Vec<ChatMessage>>
 field ish.Model.model: Option<String>
 field ish.Model.model_config: Json
 field ish.Model.timeout: Option<f64>
-field ish.Model.tools: Vec<Json>
+field ish.Model.tools: Option<Vec<Json>>
 field ish.ModelConfig.anthropic_prompt_caching: Option<bool>
 field ish.ModelConfig.api_key: Option<String>
 field ish.ModelConfig.base_url: Option<String>
@@ -1463,7 +1463,7 @@ field ish.PermissionsOptions.default_mode: Option<String>
 field ish.PermissionsOptions.root_dir: String
 field ish.PermissionsOptions.rules: Vec<PermissionRule>
 field ish.PersistenceOptions.capacity: Option<i64>
-field ish.PersistenceOptions.connector_methods: Vec<StorageMethod>
+field ish.PersistenceOptions.connector_methods: Option<Vec<StorageMethod>>
 field ish.PersistenceOptions.mode: Option<WalMode>
 field ish.PersistenceOptions.overflow_policy: Option<WalOverflowPolicy>
 field ish.PersistenceOptions.path: String
@@ -1926,12 +1926,12 @@ field ish.types.AgentRunRequest.compaction_ceiling: Option<i64>
 field ish.types.AgentRunRequest.completion_cost_per_million_tokens: Option<f64>
 field ish.types.AgentRunRequest.context: Context
 field ish.types.AgentRunRequest.context_default_key: String
-field ish.types.AgentRunRequest.context_host_entries: Vec<Json>
-field ish.types.AgentRunRequest.context_keys: Vec<String>
-field ish.types.AgentRunRequest.context_projections: Vec<ContextBinding>
+field ish.types.AgentRunRequest.context_host_entries: Option<Vec<Json>>
+field ish.types.AgentRunRequest.context_keys: Option<Vec<String>>
+field ish.types.AgentRunRequest.context_projections: Option<Vec<ContextBinding>>
 field ish.types.AgentRunRequest.context_prompt: String
 field ish.types.AgentRunRequest.context_storage_dir: String
-field ish.types.AgentRunRequest.context_tools: Vec<Json>
+field ish.types.AgentRunRequest.context_tools: Option<Vec<Json>>
 field ish.types.AgentRunRequest.context_window_tokens: Option<i64>
 field ish.types.AgentRunRequest.cost_rate_provenance: CostRateProvenance
 field ish.types.AgentRunRequest.data_plane_policy: Json
@@ -1941,17 +1941,17 @@ field ish.types.AgentRunRequest.draft_model_handler: Option<ModelHandler>
 field ish.types.AgentRunRequest.enable_circuit_breaker: Option<bool>
 field ish.types.AgentRunRequest.event_bus: EventBus
 field ish.types.AgentRunRequest.execution_fingerprint: Option<String>
-field ish.types.AgentRunRequest.expected_artifacts: Vec<String>
+field ish.types.AgentRunRequest.expected_artifacts: Option<Vec<String>>
 field ish.types.AgentRunRequest.extra: BTreeMap<String, Json>
 field ish.types.AgentRunRequest.finish_gate: bool
 field ish.types.AgentRunRequest.guardrails: GuardrailSet
 field ish.types.AgentRunRequest.history: Vec<ChatMessage>
-field ish.types.AgentRunRequest.host_warnings: Vec<String>
-field ish.types.AgentRunRequest.inherited_source_data: BTreeMap<String, String>
-field ish.types.AgentRunRequest.initial_source_data: BTreeMap<String, String>
+field ish.types.AgentRunRequest.host_warnings: Option<Vec<String>>
+field ish.types.AgentRunRequest.inherited_source_data: Option<BTreeMap<String, String>>
+field ish.types.AgentRunRequest.initial_source_data: Option<BTreeMap<String, String>>
 field ish.types.AgentRunRequest.instructions: Option<String>
-field ish.types.AgentRunRequest.known_secrets: Vec<String>
-field ish.types.AgentRunRequest.lifecycle_observers: Vec<LifecycleObserver>
+field ish.types.AgentRunRequest.known_secrets: Option<Vec<String>>
+field ish.types.AgentRunRequest.lifecycle_observers: Option<Vec<LifecycleObserver>>
 field ish.types.AgentRunRequest.max_active_skills: Option<i64>
 field ish.types.AgentRunRequest.max_artifact_retries: Option<i64>
 field ish.types.AgentRunRequest.max_cost_usd: Option<f64>
@@ -1962,7 +1962,7 @@ field ish.types.AgentRunRequest.max_total_tokens: Option<i64>
 field ish.types.AgentRunRequest.max_turns: Option<i64>
 field ish.types.AgentRunRequest.max_unfolded_calls: Option<i64>
 field ish.types.AgentRunRequest.mcp_clients: Vec<McpClient>
-field ish.types.AgentRunRequest.mcp_servers: Vec<String>
+field ish.types.AgentRunRequest.mcp_servers: Option<Vec<String>>
 field ish.types.AgentRunRequest.memory: Memory
 field ish.types.AgentRunRequest.model: String
 field ish.types.AgentRunRequest.model_config: Json
@@ -1981,14 +1981,14 @@ field ish.types.AgentRunRequest.policy_handler: Option<PolicyDecisionHandler>
 field ish.types.AgentRunRequest.preset: String
 field ish.types.AgentRunRequest.prompt_cost_per_million_tokens: Option<f64>
 field ish.types.AgentRunRequest.reasoning_effort: Option<String>
-field ish.types.AgentRunRequest.registered_tools: Vec<String>
+field ish.types.AgentRunRequest.registered_tools: Option<Vec<String>>
 field ish.types.AgentRunRequest.resolve_source_data_in_rust: Option<bool>
 field ish.types.AgentRunRequest.resume_checkpoint: bool
 field ish.types.AgentRunRequest.sandbox: Sandbox
 field ish.types.AgentRunRequest.sanitize_literal_arguments: bool
 field ish.types.AgentRunRequest.secret_masker: SecretMasker
 field ish.types.AgentRunRequest.session_id: Option<String>
-field ish.types.AgentRunRequest.skill_paths: Vec<String>
+field ish.types.AgentRunRequest.skill_paths: Option<Vec<String>>
 field ish.types.AgentRunRequest.skill_prompt: String
 field ish.types.AgentRunRequest.skills: Skills
 field ish.types.AgentRunRequest.skip_rust_deref: bool
@@ -1999,7 +1999,7 @@ field ish.types.AgentRunRequest.spent: RunSpent
 field ish.types.AgentRunRequest.stream_handle: String
 field ish.types.AgentRunRequest.structured_output_retries: Option<i64>
 field ish.types.AgentRunRequest.structured_output_schema: Json
-field ish.types.AgentRunRequest.subagent_definitions: Vec<SubagentDefinition>
+field ish.types.AgentRunRequest.subagent_definitions: Option<Vec<SubagentDefinition>>
 field ish.types.AgentRunRequest.subagents: Option<Vec<Subagent>>
 field ish.types.AgentRunRequest.timeout: Option<f64>
 field ish.types.AgentRunRequest.tool_errors: Option<ToolErrorPolicy>
@@ -2138,7 +2138,7 @@ field ish.types.ApprovalResumeFinishRequest.snapshot_id: String
 field ish.types.ApprovalResumeFinishRequest.status: Json
 field ish.types.ApprovalResumeFinishResponse.finished: bool
 field ish.types.ApprovalResumeHistoryRequest.action_results: Vec<ActionResult>
-field ish.types.ApprovalResumeHistoryRequest.actions: Vec<PendingAction>
+field ish.types.ApprovalResumeHistoryRequest.actions: Option<Vec<PendingAction>>
 field ish.types.ApprovalResumeHistoryRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeHistoryRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalResumeHistoryRequest.warning: String
@@ -2197,7 +2197,7 @@ field ish.types.ApprovalResumeSessionSaveProgressResponse.revision: Option<i64>
 field ish.types.ApprovalResumeSessionSaveProgressResponse.saved: bool
 field ish.types.ApprovalResumeSessionSaveProgressResponse.snapshot: Option<Json>
 field ish.types.ApprovalResumeSessionSettleRequest.action: ToolInvocation
-field ish.types.ApprovalResumeSessionSettleRequest.history: Vec<ChatMessage>
+field ish.types.ApprovalResumeSessionSettleRequest.history: Option<Vec<ChatMessage>>
 field ish.types.ApprovalResumeSessionSettleRequest.inherited_source_data: Json
 field ish.types.ApprovalResumeSessionSettleRequest.next_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.outcome: ResumeOutcome
@@ -2217,7 +2217,7 @@ field ish.types.ApprovalResumeSessionStateResponse.snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.action: ToolInvocation
 field ish.types.ApprovalResumeSettleRequest.claim_token: String
 field ish.types.ApprovalResumeSettleRequest.extra: BTreeMap<String, Json>
-field ish.types.ApprovalResumeSettleRequest.history: Vec<ChatMessage>
+field ish.types.ApprovalResumeSettleRequest.history: Option<Vec<ChatMessage>>
 field ish.types.ApprovalResumeSettleRequest.inherited_source_data: Json
 field ish.types.ApprovalResumeSettleRequest.next_snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.outcome: ResumeOutcome
@@ -2859,9 +2859,9 @@ field ish.types.DecisionAnswer.answer: Json
 field ish.types.DecisionAnswer.confidence: Option<f64>
 field ish.types.DecisionAnswer.name: String
 field ish.types.DecisionAnswer.probabilities: Option<Json>
-field ish.types.DecisionQuestion.choices: Vec<String>
+field ish.types.DecisionQuestion.choices: Option<Vec<String>>
 field ish.types.DecisionQuestion.instructions: String
-field ish.types.DecisionQuestion.levels: Vec<String>
+field ish.types.DecisionQuestion.levels: Option<Vec<String>>
 field ish.types.DecisionQuestion.name: String
 field ish.types.DecisionQuestion.type: QuestionType
 field ish.types.DelegationState.chain: Vec<String>
@@ -2965,8 +2965,8 @@ field ish.types.EvalAssertRequest.content: String
 field ish.types.EvalAssertRequest.expected_output_contains: String
 field ish.types.EvalAssertRequest.expected_output_schema: Json
 field ish.types.EvalAssertRequest.expected_regex: String
-field ish.types.EvalAssertRequest.expected_tool_calls: Vec<ToolInvocation>
-field ish.types.EvalAssertRequest.expected_tool_sequence: Vec<String>
+field ish.types.EvalAssertRequest.expected_tool_calls: Option<Vec<ToolInvocation>>
+field ish.types.EvalAssertRequest.expected_tool_sequence: Option<Vec<String>>
 field ish.types.EvalAssertRequest.expected_tools: Vec<String>
 field ish.types.EvalAssertRequest.extra: BTreeMap<String, Json>
 field ish.types.EvalAssertRequest.forbidden_tools: Vec<String>
@@ -3003,8 +3003,8 @@ field ish.types.EvalCaseRequest.execution_error: String
 field ish.types.EvalCaseRequest.expected_output_contains: String
 field ish.types.EvalCaseRequest.expected_output_schema: Json
 field ish.types.EvalCaseRequest.expected_regex: String
-field ish.types.EvalCaseRequest.expected_tool_calls: Vec<ToolInvocation>
-field ish.types.EvalCaseRequest.expected_tool_sequence: Vec<String>
+field ish.types.EvalCaseRequest.expected_tool_calls: Option<Vec<ToolInvocation>>
+field ish.types.EvalCaseRequest.expected_tool_sequence: Option<Vec<String>>
 field ish.types.EvalCaseRequest.expected_tools: Vec<String>
 field ish.types.EvalCaseRequest.extra: BTreeMap<String, Json>
 field ish.types.EvalCaseRequest.forbidden_tools: Vec<String>
@@ -3027,9 +3027,9 @@ field ish.types.EvalCaseResponse.tokens: Option<i64>
 field ish.types.EvalCaseResponse.tools_called: Option<Vec<String>>
 field ish.types.EvalCaseResponse.turns: Option<i64>
 field ish.types.EvalDiffRequest.after_artifact: EvalArtifact
-field ish.types.EvalDiffRequest.after_cases: Vec<Json>
+field ish.types.EvalDiffRequest.after_cases: Option<Vec<Json>>
 field ish.types.EvalDiffRequest.before_artifact: EvalArtifact
-field ish.types.EvalDiffRequest.before_cases: Vec<Json>
+field ish.types.EvalDiffRequest.before_cases: Option<Vec<Json>>
 field ish.types.EvalDiffResponse.added: Vec<CaseOutcome>
 field ish.types.EvalDiffResponse.after_input_sha256: Option<String>
 field ish.types.EvalDiffResponse.after_report_sha256: Option<String>
@@ -3078,8 +3078,8 @@ field ish.types.EvalRunClaimResponse.claimed: bool
 field ish.types.EvalRunClaimResponse.run_id: String
 field ish.types.EvalRunFinishRequest.capture_artifact: bool
 field ish.types.EvalRunFinishRequest.capture_inputs: Option<bool>
-field ish.types.EvalRunFinishRequest.captures: Vec<Json>
-field ish.types.EvalRunFinishRequest.cases: Vec<Json>
+field ish.types.EvalRunFinishRequest.captures: Option<Vec<Json>>
+field ish.types.EvalRunFinishRequest.cases: Option<Vec<Json>>
 field ish.types.EvalRunFinishRequest.extra: BTreeMap<String, Json>
 field ish.types.EvalRunFinishRequest.persistence: Persistence
 field ish.types.EvalRunFinishRequest.run_id: String
@@ -3146,7 +3146,7 @@ field ish.types.EvalRunSummary.run_id: String
 field ish.types.EvalRunSummary.total: i64
 field ish.types.EvalSuiteRequest.capture_artifact: bool
 field ish.types.EvalSuiteRequest.capture_inputs: Option<bool>
-field ish.types.EvalSuiteRequest.captures: Vec<CaseCapture>
+field ish.types.EvalSuiteRequest.captures: Option<Vec<CaseCapture>>
 field ish.types.EvalSuiteRequest.cases: Vec<EvalArtifactCase>
 field ish.types.EvalSuiteRequest.handle: String
 field ish.types.EvalSuiteRequest.run_id: Option<String>
@@ -3727,8 +3727,8 @@ field ish.types.McpTransportStartRequest.client_name: String
 field ish.types.McpTransportStartRequest.client_version: String
 field ish.types.McpTransportStartRequest.command: Option<String>
 field ish.types.McpTransportStartRequest.cwd: String
-field ish.types.McpTransportStartRequest.env: BTreeMap<String, String>
-field ish.types.McpTransportStartRequest.headers: BTreeMap<String, String>
+field ish.types.McpTransportStartRequest.env: Option<BTreeMap<String, String>>
+field ish.types.McpTransportStartRequest.headers: Option<BTreeMap<String, String>>
 field ish.types.McpTransportStartRequest.max_catalog_pages: Option<i64>
 field ish.types.McpTransportStartRequest.timeout: Option<f64>
 field ish.types.McpTransportStartRequest.url: Option<String>
@@ -3766,8 +3766,8 @@ field ish.types.MemoryStoreRequest.content: String
 field ish.types.MemoryStoreRequest.key: String
 field ish.types.MemoryStoreRequest.scope: Option<String>
 field ish.types.MemoryStoreResponse.ok: bool
-field ish.types.MetricsObserverRequest.entity_types: Vec<ObservedEntityType>
-field ish.types.MetricsObserverRequest.events: Vec<ObservedEvent>
+field ish.types.MetricsObserverRequest.entity_types: Option<Vec<ObservedEntityType>>
+field ish.types.MetricsObserverRequest.events: Option<Vec<ObservedEvent>>
 field ish.types.MetricsObserverResponse.observer: LifecycleObserver
 field ish.types.MetricsOnLifecycleRequest.request: Json
 field ish.types.MetricsOnLifecycleResponse.recorded: bool
@@ -3873,12 +3873,12 @@ field ish.types.ModelDecideResponse.output_tokens: i64
 field ish.types.ModelDecideResponse.provider: String
 field ish.types.ModelDecideResponse.warnings: Vec<Warning>
 field ish.types.ModelGenerateRequest.cancellation: Option<Cancellation>
-field ish.types.ModelGenerateRequest.messages: Vec<ChatMessage>
+field ish.types.ModelGenerateRequest.messages: Option<Vec<ChatMessage>>
 field ish.types.ModelGenerateRequest.model: Option<String>
 field ish.types.ModelGenerateRequest.model_config: Json
 field ish.types.ModelGenerateRequest.prompt: String
 field ish.types.ModelGenerateRequest.timeout: Option<f64>
-field ish.types.ModelGenerateRequest.tools: Vec<Json>
+field ish.types.ModelGenerateRequest.tools: Option<Vec<Json>>
 field ish.types.ModelGenerateResponse.cache_write_tokens: Option<i64>
 field ish.types.ModelGenerateResponse.cached_prompt_tokens: Option<i64>
 field ish.types.ModelGenerateResponse.completion_tokens: Option<i64>
@@ -4100,8 +4100,8 @@ field ish.types.OtelExporterDescribeResponse.headers: BTreeMap<String, String>
 field ish.types.OtelExporterDescribeResponse.preset: Option<String>
 field ish.types.OtelExporterDescribeResponse.service_name: String
 field ish.types.OtelExporterDescribeResponse.trace_export_data: String
-field ish.types.OtelExporterObserverRequest.entity_types: Vec<ObservedEntityType>
-field ish.types.OtelExporterObserverRequest.events: Vec<ObservedEvent>
+field ish.types.OtelExporterObserverRequest.entity_types: Option<Vec<ObservedEntityType>>
+field ish.types.OtelExporterObserverRequest.events: Option<Vec<ObservedEvent>>
 field ish.types.OtelExporterObserverResponse.observer: LifecycleObserver
 field ish.types.OtelExporterOnLifecycleRequest.request: Json
 field ish.types.OtelExporterOnLifecycleResponse.recorded: Option<bool>
@@ -4242,7 +4242,7 @@ field ish.types.PersistenceIntentUpdateRequest.status: SideEffectStatus
 field ish.types.PersistenceIntentUpdateResponse.sequence: i64
 field ish.types.PersistenceLatencySamplesResponse.samples: Vec<f64>
 field ish.types.PersistenceOpenConnectorRequest.capacity: Option<i64>
-field ish.types.PersistenceOpenConnectorRequest.connector_methods: Vec<StorageMethod>
+field ish.types.PersistenceOpenConnectorRequest.connector_methods: Option<Vec<StorageMethod>>
 field ish.types.PersistenceOpenConnectorRequest.mode: Option<WalMode>
 field ish.types.PersistenceOpenConnectorRequest.overflow_policy: Option<WalOverflowPolicy>
 field ish.types.PersistenceOpenConnectorRequest.scan_mode: bool
@@ -4817,7 +4817,7 @@ field ish.types.SecurityMaskerUnmaskNestedHostRequest.fail_closed: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.host_sanitize: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.opaque_paths: Vec<Vec<Json>>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.principal: Option<String>
-field ish.types.SecurityMaskerUnmaskNestedHostRequest.secret_input_paths: Vec<String>
+field ish.types.SecurityMaskerUnmaskNestedHostRequest.secret_input_paths: Option<Vec<String>>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.skip_plain_policy_sanitization: bool
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedHostRequest.tool_schema: Json
@@ -4829,7 +4829,7 @@ field ish.types.SecurityMaskerUnmaskNestedRequest.fail_closed: bool
 field ish.types.SecurityMaskerUnmaskNestedRequest.opaque_paths: Vec<Vec<Json>>
 field ish.types.SecurityMaskerUnmaskNestedRequest.policy: DataPolicy
 field ish.types.SecurityMaskerUnmaskNestedRequest.principal: Option<String>
-field ish.types.SecurityMaskerUnmaskNestedRequest.secret_input_paths: Vec<String>
+field ish.types.SecurityMaskerUnmaskNestedRequest.secret_input_paths: Option<Vec<String>>
 field ish.types.SecurityMaskerUnmaskNestedRequest.skip_plain_policy_sanitization: bool
 field ish.types.SecurityMaskerUnmaskNestedRequest.target_tool: Option<String>
 field ish.types.SecurityMaskerUnmaskNestedRequest.tool_schema: Json
@@ -5029,6 +5029,7 @@ field ish.types.SessionHttpAddressResponse.url: String
 field ish.types.SessionHttpServerOptions.allow_private_mcp_servers: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_private_webhooks: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_session_cwd: Option<bool>
+field ish.types.SessionHttpServerOptions.allow_session_delete: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_stdio_mcp_servers: Option<bool>
 field ish.types.SessionHttpServerOptions.allow_unconfined: Option<bool>
 field ish.types.SessionHttpServerOptions.auth_token: String
@@ -5540,8 +5541,8 @@ field ish.types.ToolInvocation.id: Option<String>
 field ish.types.ToolInvocation.name: String
 field ish.types.ToolLocation.line: Option<i64>
 field ish.types.ToolLocation.path: String
-field ish.types.ToolNamesValidateRequest.names: Vec<String>
-field ish.types.ToolNamesValidateRequest.tools: Vec<Json>
+field ish.types.ToolNamesValidateRequest.names: Option<Vec<String>>
+field ish.types.ToolNamesValidateRequest.tools: Option<Vec<Json>>
 field ish.types.ToolNamesValidateResponse.valid: bool
 field ish.types.ToolOpenaiToolRequest.description: String
 field ish.types.ToolOpenaiToolRequest.minify: Option<bool>
@@ -5716,7 +5717,7 @@ field ish.types.WorkflowCallbackStepRunResponse.output: Option<Json>
 field ish.types.WorkflowCallbackStepRunResponse.snapshot_id: Option<String>
 field ish.types.WorkflowCallbackStepRunResponse.status: String
 field ish.types.WorkflowConditionBuildRequest.condition: Json
-field ish.types.WorkflowConditionBuildRequest.conditions: Vec<Json>
+field ish.types.WorkflowConditionBuildRequest.conditions: Option<Vec<Json>>
 field ish.types.WorkflowConditionBuildRequest.op: ConditionOperator
 field ish.types.WorkflowConditionBuildRequest.path: Option<String>
 field ish.types.WorkflowConditionBuildRequest.value: Json
@@ -11512,6 +11513,7 @@ fn ish.types.SessionHttpAddressResponse::url(mut self, value: impl Into<String>)
 fn ish.types.SessionHttpServerOptions::allow_private_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_private_webhooks(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_session_cwd(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
+fn ish.types.SessionHttpServerOptions::allow_session_delete(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_stdio_mcp_servers(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::allow_unconfined(mut self, value: impl Into<bool>) -> types.SessionHttpServerOptions
 fn ish.types.SessionHttpServerOptions::auth_token(mut self, value: impl Into<String>) -> types.SessionHttpServerOptions

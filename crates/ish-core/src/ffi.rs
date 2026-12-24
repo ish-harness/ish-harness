@@ -17,6 +17,7 @@ use crate::runner::{
 };
 use crate::search::{capture_environment_fingerprint, verify_environment_integrity, Bm25Index};
 use async_trait::async_trait;
+use ish_engine::blocking::off_the_worker;
 use parking_lot::Mutex as ParkingMutex;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -43,26 +44,13 @@ fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
 }
 
 /// Worker threads of the shared runtime: one per available CPU, at least 4. No worker ever blocks
-/// waiting for runtime work ([`off_runtime_worker`]), so the count only sets how much runs at once; the
+/// waiting for runtime work ([`off_the_worker`]), so the count only sets how much runs at once; the
 /// floor keeps a small container (1 or 2 CPUs) serving a few sessions' model streams while others
 /// wait on host callbacks.
 fn shared_runtime_workers() -> usize {
     std::thread::available_parallelism()
         .map_or(4, std::num::NonZeroUsize::get)
         .max(4)
-}
-
-/// Run blocking `work` (a synchronous operation, a wait for a task or a thread) without holding a
-/// runtime worker: on a worker of a multi-thread runtime the worker hands its queued tasks to another
-/// thread first (`block_in_place`), so the work it waits for (often a task of that same runtime) runs.
-/// Anywhere else `work` simply runs.
-fn off_runtime_worker<R>(work: impl FnOnce() -> R) -> R {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(work)
-        }
-        _ => work(),
-    }
 }
 
 /// `future`, to be run by another thread or task, for the session the calling task works for: what it starts belongs to
@@ -79,7 +67,7 @@ where
     T: Send,
     F: Future<Output = T> + Send,
 {
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         std::thread::scope(|scope| {
             let future = for_the_same_owner(future);
             let task = scope.spawn(move || shared_ffi_runtime().block_on(future));
@@ -123,7 +111,7 @@ where
     // On a worker of this runtime (a session's turn calling an operation tool) the wait is made off the
     // worker: the worker's queued tasks move to another thread first, so neither the task spawned here
     // (which would otherwise sit in this worker's own next-task slot) nor any other task waits behind it.
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         let task = shared_ffi_runtime().spawn(for_the_same_owner(future));
         let Some(token) = call_cancellation() else {
             return futures::executor::block_on(task)
@@ -162,7 +150,7 @@ fn wait_for_close<T>(close: tokio::task::JoinHandle<T>) {
     let caller = CLOSE_CALLER
         .with(|slot| slot.borrow().clone())
         .or_else(call_cancellation);
-    off_runtime_worker(move || match caller {
+    off_the_worker(move || match caller {
         None => drop(futures::executor::block_on(close)),
         Some(token) => {
             let cancelled = Box::pin(token.cancelled_owned());
@@ -234,7 +222,7 @@ where
     T: Send,
     F: Future<Output = T> + Send,
 {
-    off_runtime_worker(move || {
+    off_the_worker(move || {
         std::thread::scope(|scope| {
             let future = for_the_same_owner(future);
             let task = scope.spawn(move || {
@@ -256,9 +244,11 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
+            let _at_work = at_work;
             let _ = result_tx.send(callback());
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
@@ -387,9 +377,13 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
+    let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
     std::thread::Builder::new()
         .name(name.into())
-        .spawn(callback)
+        .spawn(move || {
+            let _at_work = at_work;
+            callback()
+        })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?
         .join()
         .map_err(|_| format!("{name} thread panicked"))
@@ -430,6 +424,25 @@ mod host_callback_thread_tests {
         assert!(started.elapsed() >= Duration::from_millis(150));
         releaser.join().unwrap();
         drop(outer);
+    }
+
+    /// Whatever function of the host a run calls (a tool, a hook, an approval), a sandbox call it makes is
+    /// masked with that run's secrets.
+    #[tokio::test]
+    async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
+        use crate::caps::jobs::{current_run_masker, with_output_masker};
+        let secret = "correct-horse-battery";
+        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
+        let run = async {
+            let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);
+            let tool = run_on_host_callback_thread("test-tool", shown);
+            let approval = run_on_host_callback_thread_sync("test-approval", shown);
+            [hook.await, tool.await, approval]
+        };
+        for shown in with_output_masker(Some(std::sync::Arc::new(masker)), run).await {
+            assert_eq!(shown.unwrap().unwrap(), "*".repeat(secret.len()));
+        }
     }
 
     #[test]
@@ -3246,13 +3259,13 @@ impl ToolBackend for JsonOperationTool {
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        off_runtime_worker(|| self.invoke(&arguments)).map_err(|(message, _)| message)
+        off_the_worker(|| self.invoke(&arguments)).map_err(|(message, _)| message)
     }
 
     /// A failed operation ends the run when the operation's error code says so (a fatal tool code
     /// or `permission_denied`), whatever its text says; any other failure is shown to the model.
     async fn call_classified(&self, arguments: Value) -> Result<String, ToolCallError> {
-        off_runtime_worker(|| self.invoke(&arguments)).map_err(classify_operation_failure)
+        off_the_worker(|| self.invoke(&arguments)).map_err(classify_operation_failure)
     }
 
     /// With a `result_parts_field`, the operation's parts (images included) reach the model as
@@ -3269,7 +3282,7 @@ impl ToolBackend for JsonOperationTool {
     ) -> Result<ish_data_plane::tool_backend::ToolOutput, ToolCallError> {
         use ish_data_plane::tool_backend::ToolOutput;
         let cancellation = context.cancellation.cloned().or_else(call_cancellation);
-        let data = off_runtime_worker(|| {
+        let data = off_the_worker(|| {
             with_call_cancellation(cancellation.clone(), || self.invoke_data(&arguments))
         });
         let data = match data {
@@ -4260,7 +4273,7 @@ impl PolicyDecisions for CJsonDataPlaneAccessControl {
             result_text.map(|text| (status, Some(text), failure))
         };
         // A session turn asks from a worker of the runtime, which other turns need meanwhile.
-        let (status, result_text, failure) = off_runtime_worker(|| {
+        let (status, result_text, failure) = off_the_worker(|| {
             run_on_host_callback_thread_sync("ish-policy-decision-callback", ask)
         })??;
         if status != 0 {
@@ -4897,7 +4910,7 @@ impl ClassicCallbacksReturned {
 impl Drop for ClassicCallbacksReturned {
     fn drop(&mut self) {
         if !self.user_data.is_empty() {
-            off_runtime_worker(|| host_callback_threads::wait_for(&self.user_data, self.since));
+            off_the_worker(|| host_callback_threads::wait_for(&self.user_data, self.since));
         }
     }
 }
@@ -5533,6 +5546,8 @@ impl<'a> RunJobs<'a> {
             jobs.extend(end.jobs.iter().map(job_json));
             left.extend(end.left);
         }
+        // also what its other tools stored
+        let _ = run_on_shared_ffi_runtime(ish_caps::output_mask::run_masked(&self.run_id));
         (jobs, ish_caps::jobs::survivors_warning(&left))
     }
 }
@@ -9992,6 +10007,43 @@ mod host_subagent_run_tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What a sandbox tool stores of its output is masked in its file with the run's own masker, although
+    /// the call runs on another runtime's task.
+    #[test]
+    fn the_stored_output_of_a_sandbox_tool_is_masked_with_the_runs_secrets() {
+        const SECRET: &str = "correct-horse-battery";
+        let root = tempfile::tempdir().unwrap();
+        let line = format!("found {SECRET} {}\n", "word ".repeat(30));
+        // as many matches as a search gives, and more text than a result shows
+        std::fs::write(root.path().join("log.txt"), line.repeat(100)).unwrap();
+        let (_, tools) = sandbox_tool_descriptors(root.path(), &["grep"]);
+        assert_eq!(tools.len(), 1, "{tools:?}");
+        let created = json!({"known_secrets": [SECRET]}).to_string();
+        let masker: Value =
+            serde_json::from_str(&ish_invoke_json("security.masker.create", &created)).unwrap();
+        let harness = Harness::new(
+            vec![
+                json!({"tool_calls": [
+                    {"id": "call_1", "name": "grep", "arguments": {"pattern": "found"}}]}),
+                json!({"content": "done"}),
+            ],
+            Box::new(|_, _| (1, "no host tools here".into())),
+        );
+        let request = json!({"user_prompt": "go", "tools": tools,
+            "secret_masker_handle": masker["data"]["handle"]});
+        assert_eq!(harness.run(&request).unwrap()["content"], "done");
+        let shown = harness.last_tool_messages().remove(0);
+        // The marker of what was left out names the file.
+        let path = shown
+            .split(|c: char| c.is_whitespace() || "\"'`[](),;".contains(c))
+            .find(|word| word.trim_end_matches('.').ends_with(".out"))
+            .unwrap_or_else(|| panic!("no file is named: {shown}"));
+        let stored = std::fs::read_to_string(path.trim_end_matches('.')).unwrap();
+        assert!(!stored.contains(SECRET));
+        let masked = format!("found {} word", "*".repeat(SECRET.len()));
+        assert_eq!(stored.matches(&masked).count(), 100);
     }
 
     #[test]

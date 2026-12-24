@@ -205,7 +205,7 @@ async fn without_an_engine_nothing_runs(place: Place) {
             text("done"),
         ]));
         let input = std::io::Cursor::new(input);
-        let code = ish_code::cli::run_with_model(options, Some(model), input, &env).await;
+        let code = ish_code::cli::run_with_model(options, Some(model), input, Arc::new(env)).await;
         assert_ne!(code, 0);
     }
     assert!(!made.exists());

@@ -2625,3 +2625,16 @@ func numberKinds(value any) any {
 	}
 	return value
 }
+
+// joinedString is a string, or a list of strings put together (so that one can name an earlier answer).
+func joinedString(value any) string {
+	parts, isList := value.([]any)
+	if !isList {
+		return asString(value)
+	}
+	joined := ""
+	for _, part := range parts {
+		joined += asString(part)
+	}
+	return joined
+}

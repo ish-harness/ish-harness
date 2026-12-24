@@ -605,7 +605,10 @@ impl SessionFactory for ServerSessionFactory {
             .unwrap_or_else(|| DEFAULT_MODEL.to_string());
         let model = self.model_for(build, &options, &model_name)?;
         let tools = self.tools_for(build, &options)?;
-        let wal_logger = ish_storage::wal::SqliteWalLogger::new(&self.db_path).ok();
+        // Opening the log waits for the database, and a turn is built on an async worker.
+        let wal_logger = ish_engine::blocking::off_the_worker(|| {
+            ish_storage::wal::SqliteWalLogger::new(&self.db_path).ok()
+        });
         let config = RunnerConfig {
             wal_logger,
             agent_name: "studio-chat".into(),

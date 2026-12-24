@@ -840,15 +840,23 @@ function serve(host: Host, session: Session, id: Id, name: string, argsText: str
   }
 }
 
-/** One request served on the calling thread (a blocking call): a later answer is rejected, Rust words the error. */
+/**
+ * One request served on the calling thread (a blocking call): a later answer is rejected, Rust words the error. A function that runs already
+ * keeps its Cancellation until its promise ends: the request's __ish_cancel notice is still to come.
+ */
 function serveInline(host: Host, session: Session, id: Id, name: string, argsText: string): void {
+  const end = (): void => session.settle(id);
   try {
     const work = session.work(name, decode(argsText), id);
-    work.later === undefined ? host.complete(id, work.value) : host.native.ish_ffi_callback_reject_async(id);
+    if (work.later === undefined) {
+      host.complete(id, work.value);
+      return end();
+    }
+    host.native.ish_ffi_callback_reject_async(id);
+    work.dropped(true) ? end() : work.later().then(end, end);
   } catch (error) {
     host.fail(session, id, error);
-  } finally {
-    session.settle(id);
+    end();
   }
 }
 

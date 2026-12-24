@@ -13,10 +13,14 @@ pub mod live_output;
 pub mod mcp;
 pub mod os_sandbox;
 pub mod output_cap;
+pub mod output_fork;
+mod output_gone;
 mod output_lock;
+pub mod output_mask;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;
+pub mod session_outputs;
 pub mod session_reach;
 pub mod shell;
 #[cfg(feature = "wasm")]

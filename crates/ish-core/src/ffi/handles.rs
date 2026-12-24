@@ -807,7 +807,7 @@ pub(super) fn close_off_thread(close: impl FnOnce() + Send + 'static) {
             .is_ok();
     if !spawned {
         if let Some(close) = work.lock().take() {
-            super::off_runtime_worker(close);
+            super::off_the_worker(close);
         }
     }
 }

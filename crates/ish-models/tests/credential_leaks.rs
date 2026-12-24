@@ -8,6 +8,15 @@ use serde_json::json;
 const KEY: &str = "fake-gemini-key-0123456789";
 const URL_SECRET: &str = "fake-url-secret-9876";
 
+/// A port that refuses connections for as long as the socket is kept: it is bound, so nobody else can
+/// have the port, and does not listen.
+fn refusing_port() -> (tokio::net::TcpSocket, u16) {
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    (socket, port)
+}
+
 #[tokio::test]
 async fn gemini_sends_its_key_in_a_header_and_never_in_the_url() {
     let server = StubServer::start(vec![gemini_stop("hi")]).await;
@@ -23,10 +32,7 @@ async fn gemini_sends_its_key_in_a_header_and_never_in_the_url() {
 
 #[tokio::test]
 async fn a_gemini_transport_failure_does_not_carry_the_key_or_base_url_secrets() {
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let (_held, port) = refusing_port();
     let base = format!("http://user:{URL_SECRET}@127.0.0.1:{port}/v1beta");
     let mut m = ProviderModel::new("gemini".into(), "g".into(), base, KEY.into(), None);
     m.retry_attempts = 0;
@@ -80,10 +86,7 @@ async fn a_tls_failure_names_its_cause_and_the_url_once() {
 
 #[tokio::test]
 async fn a_base_url_query_is_dropped_from_transport_errors() {
-    let port = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.local_addr().unwrap().port()
-    };
+    let (_held, port) = refusing_port();
     let base = format!("http://127.0.0.1:{port}/v1");
     let mut m = ProviderModel::new(
         "openai_chat".into(),

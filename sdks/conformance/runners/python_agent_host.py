@@ -128,6 +128,11 @@ def _str(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _joined(value: Any) -> str:
+    """A string, or a list of strings put together (so that one can name an earlier answer)."""
+    return "".join(map(_str, value)) if isinstance(value, list) else _str(value)
+
+
 def _to_string(value: Any) -> str:
     """serde_json's compact `Value::to_string()`."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)

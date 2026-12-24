@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -91,6 +93,28 @@ func callableRequirements() any {
 		return map[string]any{"code": out["code"], "message": out["error"]}
 	}
 	return map[string]any{"handler": refused("handler"), "generate": refused("generate")}
+}
+
+// refusedHandlerNotice: a function that still runs when a blocking call refuses its request is told so once.
+func refusedHandlerNotice() any {
+	var told atomic.Int64
+	woke, ended := make(chan struct{}, 9), make(chan struct{})
+	hold := func(_ string, _ []byte, _ uint64, cancellation *core.Cancellation) core.Work {
+		cancellation.OnCancel(func() { told.Add(1); woke <- struct{}{} })
+		return core.Done(core.Spawn(func() (any, error) {
+			select {
+			case <-woke:
+			case <-time.After(10 * time.Second):
+			}
+			close(ended)
+			return nil, nil
+		}), nil)
+	}
+	step := map[string]any{"handle": a_get(a_call("persistence.create", map[string]any{"mode": "memory"}), "data", "handle"),
+		"workflow_id": "refused", "step_name": "hold", "step_key": "k", "input": map[string]any{}}
+	_, err := core.RunEntryAs[any](nil, "ish_ffi_workflow_callback_step_run_completion", step, nil, map[string]core.Route{"hold": hold}, false, 0)
+	<-ended
+	return map[string]any{"code": a_envelope(nil, err)["code"], "told": told.Load()}
 }
 
 // hostArgumentChecks: what Rust answers when the host reports a value it cannot hand over (a wrong sandbox, a host

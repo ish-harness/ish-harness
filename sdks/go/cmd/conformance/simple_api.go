@@ -269,35 +269,36 @@ func simpleKindResults(client *IshClient, testCase map[string]any) map[string]an
 }
 
 var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, error){
-	"agent_run_options":          runOptionsCoverage,
-	"agent_run_host_overrides":   agentRunHostOverrides,
-	"fleet_registered_order":     fleetRegisteredOrder,
-	"fleet_drains_to_completed":  fleetCoverage,
-	"wasi_module_bytes":          wasiBytesCoverage,
-	"stream_result_early":        simpleStreamResultEarly,
-	"agent_run_forms":            simpleAgentRunForms,
-	"agent_stream_definition":    simpleAgentStreamDefinition,
-	"async_tool_blocking_run":    simpleAsyncToolBlockingRun,
-	"agent_borrows_context":      simpleAgentBorrowsContext,
-	"agent_skill_paths":          simpleAgentSkillPaths,
-	"facade_required_positional": simpleFacadeRequiredPositional,
-	"facade_bare_result":         simpleFacadeBareResult,
-	"mailbox_path":               simpleMailboxPath,
-	"store_warnings":             simpleStoreWarnings,
-	"public_surface":             publicSurface,
-	"public_runs":                simplePublicRuns,
-	"side_effect_idempotency":    simpleSideEffectIdempotency,
-	"workflow_run_graph":         simpleWorkflowRunGraph,
-	"optional_function_option":   simpleOptionalFunctionOption,
-	"first_use_error":            simpleFirstUseError,
-	"filled_members":             simpleFilledMembers,
-	"host_subagent_usage":        simpleHostSubagentUsage,
-	"fleet_job_usage":            simpleFleetJobUsage,
-	"stream_attempts":            simpleStreamAttempts,
-	"chunk_refused":              simpleChunkRefused,
-	"pinned_close":               simplePinnedClose,
-	"sandbox_backend":            simpleSandboxBackend,
-	"sandbox_container_options":  simpleSandboxContainerOptions,
+	"agent_run_options":           runOptionsCoverage,
+	"agent_run_host_overrides":    agentRunHostOverrides,
+	"fleet_registered_order":      fleetRegisteredOrder,
+	"fleet_drains_to_completed":   fleetCoverage,
+	"wasi_module_bytes":           wasiBytesCoverage,
+	"stream_result_early":         simpleStreamResultEarly,
+	"agent_run_forms":             simpleAgentRunForms,
+	"agent_stream_definition":     simpleAgentStreamDefinition,
+	"async_tool_blocking_run":     simpleAsyncToolBlockingRun,
+	"agent_borrows_context":       simpleAgentBorrowsContext,
+	"agent_skill_paths":           simpleAgentSkillPaths,
+	"facade_required_positional":  simpleFacadeRequiredPositional,
+	"facade_bare_result":          simpleFacadeBareResult,
+	"mailbox_path":                simpleMailboxPath,
+	"store_warnings":              simpleStoreWarnings,
+	"public_surface":              publicSurface,
+	"public_runs":                 simplePublicRuns,
+	"side_effect_idempotency":     simpleSideEffectIdempotency,
+	"workflow_run_graph":          simpleWorkflowRunGraph,
+	"optional_function_option":    simpleOptionalFunctionOption,
+	"first_use_error":             simpleFirstUseError,
+	"filled_members":              simpleFilledMembers,
+	"host_subagent_usage":         simpleHostSubagentUsage,
+	"fleet_job_usage":             simpleFleetJobUsage,
+	"stream_attempts":             simpleStreamAttempts,
+	"chunk_refused":               simpleChunkRefused,
+	"pinned_close":                simplePinnedClose,
+	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
+	"sandbox_backend":             simpleSandboxBackend,
+	"sandbox_container_options":   simpleSandboxContainerOptions,
 }
 
 // ---- the kinds --------------------------------------------------------------------------------------------------------
@@ -1096,6 +1097,61 @@ func simpleStreamResultEarly(_ *IshClient, testCase map[string]any) (map[string]
 
 var simpleHostMembers = []string{"cancellation", "engine", "fallback", "status_lookup", "model_handler", "async_model_handler",
 	"draft_model_handler", "on_event", "on_lifecycle", "on_tool_stage", "policy_handler", "persistence_hooks"}
+
+func simpleSandboxCallOfAHostTool(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	secret := "correct-horse-battery"
+	lines := strings.Repeat("found "+secret+" "+strings.Repeat("word ", 30)+"\n", 100)
+	sandbox, err := simpleSandboxOf(testCase)
+	if err != nil {
+		return nil, err
+	}
+	defer sandbox.Close()
+	if _, err := sandbox.WriteFile("log.txt", lines); err != nil {
+		return nil, err
+	}
+	masker, err := ish.NewSecretMasker(ish.SecretMaskerOptions{KnownSecrets: []string{secret}})
+	if err != nil {
+		return nil, err
+	}
+	defer masker.Close()
+	var mu sync.Mutex
+	shown := ""
+	look := func(map[string]any, *ish.Cancellation) (any, error) {
+		found, err := sandbox.Grep("found")
+		mu.Lock()
+		defer mu.Unlock()
+		shown = found
+		return "looked", err
+	}
+	model := &simpleScripted{tool: "look"}
+	agent := ish.Agent{
+		Tools:        []ish.Tool{{Name: "look", Description: "Look.", Parameters: "city: string", Function: look}},
+		ModelHandler: model.handle,
+		SecretMasker: masker,
+	}
+	response, err := agent.Run(simplePrompt(testCase))
+	if err != nil {
+		return nil, err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// the answer names the file with all of the output
+	named := ""
+	for _, word := range strings.FieldsFunc(shown, func(r rune) bool { return strings.ContainsRune(" \t\r\n\"'`[](),;", r) }) {
+		if word = strings.TrimRight(word, "."); named == "" && strings.HasSuffix(word, ".out") {
+			named = word
+		}
+	}
+	stored, err := os.ReadFile(named)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"content":       response.Content,
+		"secret_stored": strings.Contains(string(stored), secret),
+		"masked_lines":  strings.Count(string(stored), "found "+strings.Repeat("*", len(secret))+" word"),
+	}, nil
+}
 
 func simpleOptionalFunctionOption(_ *IshClient, testCase map[string]any) (map[string]any, error) {
 	before := len(simpleTraceRows())

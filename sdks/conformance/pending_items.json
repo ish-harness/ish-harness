@@ -1,12 +1,6 @@
 {
   "schema_version": 1,
   "pending": [
-    "session.compact",
-    "session.fork",
-    "session.history",
-    "session.job_output",
-    "session.search",
-    "session.set_title"
   ],
   "cases": []
 }
