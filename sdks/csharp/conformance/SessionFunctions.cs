@@ -111,6 +111,7 @@ internal sealed class ObservedAgent
         return new ModelResponse
         {
             Content = Js.Str(reply["content"]),
+            PromptTokens = reply["prompt_tokens"]?.GetValue<long>(),
             ToolCalls = SessionCases.Items(reply["tool_calls"]).Select(call => new ToolCall
             {
                 Id = Js.Str(call!["id"])!, Name = Js.Str(call["name"])!, Arguments = Given((JsonObject)call["arguments"]!),
@@ -342,6 +343,56 @@ internal static class SessionCases
         return output;
     }
 
+    /// <summary>A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only then the job's
+    /// function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet says of it.</summary>
+    private static JsonObject DriveFleetJob(JsonNode spec, Persistence store)
+    {
+        using var closed = new ManualResetEventSlim();
+        var copy = (JsonObject)spec.DeepClone();
+        var observed = new ObservedAgent(copy);
+        var permissions = new JsonArray();
+        object Work(JsonObject args, Cancellation cancellation)
+        {
+            if (!closed.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("the session was never closed");
+            var agent = observed.Agent(null, spec["tools"]);
+            agent.Name = "worker";
+            agent.Delegation = Js.Clone(Js.At(args, "delegation"));
+            return agent.Run(Js.Str(Js.At(args, "prompt"))!).Content!;
+        }
+        var fleet = new Fleet([new Subagent("worker", "Works", Work)]);
+        var turns = new JsonArray();
+        JsonObject job;
+        try
+        {
+            var tools = (JsonArray)Js.At(Host.Call("async_fleet.tool_definitions", Js.Obj(("handle", fleet.Handle()))), "tools")!;
+            copy["operation_tools"] = Js.Arr(Js.Clone(tools.First(tool => Js.Str(Js.At(tool, "name")) == "launch_subagent")));
+            var session = StartSession(observed, store, copy);
+            try
+            {
+                foreach (var prompt in Items(spec["prompts"])) turns.Add((JsonNode)Turn(observed, session, prompt, new Queue<string>(), permissions));
+            }
+            finally
+            {
+                session.Close();
+            }
+            closed.Set();
+            fleet.Drain(timeoutSeconds: 30);
+            var done = fleet.List()[0];
+            job = Js.Obj(("status", done.Status), ("result", done.Result), ("prompt_tokens", done.Usage!.Total.PromptTokens));
+        }
+        finally
+        {
+            closed.Set();
+            fleet.Close();
+        }
+        var output = observed.Report();
+        output["function_cancelled"] = false;
+        output["permissions"] = permissions;
+        output["turns"] = turns;
+        output["job"] = job;
+        return output;
+    }
+
     /// <summary>The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other
     /// prompts.</summary>
     private static JsonObject DriveStopped(JsonNode spec, Persistence store)
@@ -567,6 +618,7 @@ internal static class SessionCases
         if (name == "moved_folder") return DriveMovedFolder(spec, folder);
         Func<JsonNode, Persistence, JsonObject> drive = name switch
         {
+            "fleet_job" => DriveFleetJob,
             "session" => DriveSession,
             "cancel" or "close" => DriveStopped,
             "two_sessions" => DriveTwoSessions,

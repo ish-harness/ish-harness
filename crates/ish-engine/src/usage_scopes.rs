@@ -7,17 +7,83 @@
 //! child of that run, so its usage adds to the enclosing run's totals and the enclosing
 //! run's budgets bound it, exactly as for a subagent run on the same task.
 //!
+//! A run that a session's turn delegated is held to that session wherever it runs: an id given out under a
+//! session also names what the turn may use ([`Carried`]), and the run that joins by it runs under that.
+//!
 //! The registry holds no run alive: an id is valid while its run (or the job that holds the
 //! scope) is, and until that run has taken its final totals. Ids mean nothing in another process.
 
+use crate::access::ToolAccess;
 use crate::async_delegation::{JobUsage, UsageCounts};
 use crate::turn_loop::{current_run_usage, RunUsage};
-use parking_lot::Mutex;
+use ish_caps::jobs::JobOwner;
+use ish_caps::session_reach::Reach;
+use ish_data_plane::redact::Redactor;
+use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, LazyLock, Weak};
 
 static USAGE_SCOPES: LazyLock<Mutex<HashMap<String, Weak<RunUsage>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// What a turn gives the work it delegates, so that it binds also off the turn's task: the session's mode,
+/// rules and questions, what it reaches, and whose its shell jobs are.
+pub(crate) struct Carried {
+    access: Arc<dyn ToolAccess>,
+    reach: Arc<RwLock<Reach>>,
+    owner: Option<JobOwner>,
+    run: Option<String>,
+    masker: Option<Arc<Redactor>>,
+}
+
+static CARRIED: LazyLock<Mutex<HashMap<String, Weak<Carried>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+impl Carried {
+    /// That of the running task; `None` where nothing binds its tools.
+    fn current() -> Option<Self> {
+        Some(Self {
+            access: crate::access::current_detached()?,
+            reach: ish_caps::session_reach::carried(),
+            owner: ish_caps::jobs::current_job_owner(),
+            run: ish_caps::jobs::current_job_run(),
+            masker: ish_caps::jobs::current_run_masker(),
+        })
+    }
+
+    /// Say that the runs which join by `id` are held to `self`, as long as it is kept.
+    fn name(self: &Arc<Self>, id: &str) {
+        let mut carried = CARRIED.lock();
+        carried.retain(|_, entry| entry.strong_count() > 0);
+        carried.insert(id.to_string(), Arc::downgrade(self));
+    }
+
+    /// Run `future`, a run that joins by the id `scope`, under what that id carries. One on the task of its
+    /// turn has it already.
+    pub(crate) async fn joined<F: Future>(scope: Option<&str>, future: F) -> F::Output {
+        let carried = scope
+            .filter(|_| crate::access::current().is_none())
+            .and_then(|id| CARRIED.lock().get(id)?.upgrade());
+        let Some(carried) = carried else {
+            return future.await;
+        };
+        ish_caps::session_reach::within(
+            Arc::clone(&carried.reach),
+            crate::access::within(
+                Some(Arc::clone(&carried.access)),
+                ish_caps::jobs::with_job_owner(
+                    carried.owner.clone(),
+                    ish_caps::jobs::with_job_run(
+                        carried.run.clone(),
+                        ish_caps::jobs::with_output_masker(carried.masker.clone(), future),
+                    ),
+                ),
+            ),
+        )
+        .await
+    }
+}
 
 /// Register `scope` and return its id (`us_` and 32 hex digits). Entries whose scope is gone are
 /// removed on the way.
@@ -39,7 +105,12 @@ pub(crate) fn usage_scope(id: &str) -> Option<Arc<RunUsage>> {
 /// The id of the run being executed on this task (registered now), if any: what a host subagent
 /// invocation carries as `delegation.usage_scope`.
 pub(crate) fn current_usage_scope_id() -> Option<String> {
-    current_run_usage().map(|usage| register_usage_scope(&usage))
+    let usage = current_run_usage()?;
+    let id = register_usage_scope(&usage);
+    if let Some(carried) = Carried::current() {
+        usage.carried.get_or_init(|| Arc::new(carried)).name(&id);
+    }
+    Some(id)
 }
 
 /// The usage scope of one background job: created when the job is launched, it collects what
@@ -48,6 +119,8 @@ pub(crate) fn current_usage_scope_id() -> Option<String> {
 pub struct JobUsageScope {
     id: String,
     spend: Mutex<JobSpend>,
+    /// Kept after the job ended too: a run that joins it late is held as much.
+    _carried: Option<Arc<Carried>>,
 }
 
 /// A job's usage: its live scope while it runs (which holds the launching run's chain), and just
@@ -61,9 +134,15 @@ impl JobUsageScope {
     /// A scope for a job launched now, under the run being executed on this task, if any.
     pub fn launch() -> Self {
         let scope = RunUsage::detached_scope(current_run_usage());
+        let id = register_usage_scope(&scope);
+        let carried = Carried::current().map(Arc::new);
+        if let Some(carried) = &carried {
+            carried.name(&id);
+        }
         Self {
-            id: register_usage_scope(&scope),
+            id,
             spend: Mutex::new(JobSpend::Live(scope)),
+            _carried: carried,
         }
     }
 

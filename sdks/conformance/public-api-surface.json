@@ -37,7 +37,7 @@
       "declarations": 15970,
       "lock": "sdks/generator/api/rust.txt",
       "members": 7511,
-      "sha256": "cdb38cd5398f1789edb2d6a50f4810b03db6880021d88350d7d727b7fb7223c6",
+      "sha256": "daf79103885ff26b8082aaad3f9a88661f61cd53135897f78186e6665cb0ef0d",
       "types": 1676
     },
     "typescript": {

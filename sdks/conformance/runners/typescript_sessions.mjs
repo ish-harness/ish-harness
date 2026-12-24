@@ -6,8 +6,9 @@ import { dirname, join } from "node:path";
 import { setImmediate as nextRound, setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { Agent, AsyncTool, Persistence, Sandbox, SecretMasker, Subagent, Tool } from "../../typescript/dist/index.js";
+import { Agent, AsyncSubagent, AsyncTool, Fleet, Persistence, Sandbox, SecretMasker, Subagent, Tool } from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
+import { core, HANDLE } from "../../typescript/dist/runtime.js";
 
 const WAIT = 30; // seconds: the longest any wait takes before the case fails
 const BEHAVIOURS = ["answer", "meet", "wait_for_cancel", "throw", "call_session", "hold"]; // what a function of the case does; `answer` when it names none
@@ -97,7 +98,7 @@ export class Observed {
     const reply = this.spec.model.find((entry) => text.includes(entry.match) && text.includes(entry.requires ?? ""));
     if (reply.throw !== undefined) throw new Error(reply.throw);
     const given = (args) => Object.fromEntries(Object.entries(args).map(([name, value]) => [name, value === "$secret" ? this.token : value]));
-    return { content: reply.content, tool_calls: (reply.tool_calls ?? []).map((call) => ({ ...call, arguments: given(call.arguments) })) };
+    return { content: reply.content, prompt_tokens: reply.prompt_tokens, tool_calls: (reply.tool_calls ?? []).map((call) => ({ ...call, arguments: given(call.arguments) })) };
   }
 
   decide(request) {
@@ -472,7 +473,41 @@ function driveFolders(spec, folder) {
   return { sessions, files: readFiles(spec, root), model_requests: observed.requests.length, tool_results: observed.report().tool_results };
 }
 
-const DRIVES = { session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions };
+/** A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only then the job's
+ * function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet says of it. */
+async function driveFleetJob(spec, store) {
+  const observed = new Observed(spec);
+  const permissions = [];
+  const closed = new Latch();
+  const fleet = new Fleet([new AsyncSubagent("worker", "Works", async (args) => {
+    await closed.reached("the session was never closed");
+    return (await observed.agent(undefined).runAsync(args.prompt, { name: "worker", delegation: args.delegation })).content;
+  })]);
+  let turns;
+  let job;
+  try {
+    const { tools } = await core().callAsync("async_fleet.tool_definitions", { handle: fleet[HANDLE]() }, undefined, undefined);
+    observed.spec = { ...spec, operation_tools: tools.filter((tool) => tool.name === "launch_subagent") };
+    const session = startSession(observed, store, observed.spec);
+    try {
+      turns = [];
+      for (const prompt of spec.prompts) turns.push(await turnAsync(observed, session, prompt));
+    } finally {
+      // a blocking close would refuse the answer of the job's asynchronous function, which is still pending
+      await session.closeAsync();
+    }
+    closed.open();
+    await fleet.drainAsync({ timeout_seconds: WAIT });
+    [job] = await fleet.listAsync();
+  } finally {
+    closed.open();
+    await fleet.closeAsync();
+  }
+  return { turns, permissions, function_cancelled: false, ...observed.report(),
+    job: { status: job.status, result: job.result, prompt_tokens: job.usage.total.prompt_tokens } };
+}
+
+const DRIVES = { fleet_job: driveFleetJob, session: driveSession, cancel: driveStopped, close: driveStopped, two_sessions: driveTwoSessions };
 
 async function drive(spec, folder) {
   const path = join(folder, "sessions.db");

@@ -48858,6 +48858,96 @@
       }
     },
     {
+      "id": "a_job_a_sessions_turn_launched_is_held_to_the_session",
+      "kind": "session_functions",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "A turn of a session launches a job of a Fleet. The job's function runs the agent with the job's `delegation` after the session was closed: the model asks for a tool that changes something, the function behind it is not called, the model is told why, and Fleet.get shows the job's usage.",
+      "session": {
+        "drive": "fleet_job",
+        "tools": [
+          {
+            "name": "record_order",
+            "description": "Records an order.",
+            "read_only": false
+          }
+        ],
+        "prompts": [
+          "Launch the work."
+        ],
+        "model": [
+          {
+            "match": "job_id",
+            "content": "Launched."
+          },
+          {
+            "match": "Record order A1",
+            "requires": "call_record",
+            "content": "Told.",
+            "prompt_tokens": 2
+          },
+          {
+            "match": "Launch the work",
+            "tool_calls": [
+              {
+                "id": "call_launch",
+                "name": "launch_subagent",
+                "arguments": {
+                  "subagent_name": "worker",
+                  "prompt": "Record order A1."
+                }
+              }
+            ]
+          },
+          {
+            "match": "Record order A1",
+            "tool_calls": [
+              {
+                "id": "call_record",
+                "name": "record_order",
+                "arguments": {
+                  "order": "A1"
+                }
+              }
+            ],
+            "prompt_tokens": 5
+          }
+        ]
+      },
+      "expected": {
+        "request_temperature": null,
+        "model_calls": 0,
+        "session_functions_results": {
+          "turns": [
+            {
+              "content": "Launched.",
+              "stop_reason": "end_turn"
+            }
+          ],
+          "permissions": [],
+          "function_cancelled": false,
+          "calls": [],
+          "policy": [],
+          "offered": [
+            "launch_subagent",
+            "record_order"
+          ],
+          "tool_results": [
+          "Tool 'record_order' is not available in read-only mode."
+        ],
+          "event_types": [],
+          "session_calls": [],
+          "job": {
+            "status": "completed",
+            "result": "Told.",
+            "prompt_tokens": 7
+          }
+        }
+      }
+    },
+    {
       "id": "a_session_delegates_to_the_agents_host_subagent",
       "kind": "session_functions",
       "level": "sdk",
