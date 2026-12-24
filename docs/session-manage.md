@@ -25,7 +25,8 @@ server's address, and a server with a token also wants `-H "Authorization: Beare
 A session is loaded by an agent whose tools work where the session's did: on this machine, in a container, or in a sandbox
 the application supplies. Another agent is refused with `conflict` (`details.reason` is `sandbox`), whatever `sandbox` the
 load names, and nothing stored changes: load it with an agent of the first kind, or start a new session. It makes no
-difference whether the sandbox is one for each session or one for all. ish tells the kinds apart, not two sandboxes of one
+difference whether the sandbox is one for each session or one for all. A container with the network and one without are the
+same kind: the session then has the network when its present agent gives it, and not otherwise. ish tells the kinds apart, not two sandboxes of one
 kind: whether a sandbox of the application is still the same one is the application's to know, and a container that is not
 there any more says so with `sandbox_gone` at the first call.
 

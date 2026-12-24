@@ -61740,7 +61740,7 @@
       "id": "a_session_is_loaded_only_where_its_tools_worked",
       "kind": "basic",
       "level": "sdk",
-      "description": "A session of an agent in a container is refused with conflict by the same agent without one, and the other way round, although no option named a sandbox. The refusal changes nothing: each is then loaded by an agent of its own kind. No container engine is asked.",
+      "description": "A session of an agent in a container is refused with conflict by the same agent without one, and the other way round, although no option named a sandbox. The refusal changes nothing: each is then loaded by an agent of its own kind. No container engine is asked. A container with the network and one without are one kind: the session has the network when the agent that loads it does, and not afterwards with the other one.",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -61925,6 +61925,112 @@
           "record": false
         },
         {
+          "key": "online_sandbox",
+          "operation": "sandbox.create",
+          "payload": {
+            "container": {
+              "image": "img:1",
+              "engine": "podman",
+              "network": true
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "online_tools",
+          "operation": "sandbox.tools",
+          "payload": {
+            "handle": "$ref:online_sandbox.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "online",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:online_tools.tools"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "with_network",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:online.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.network"
+          ]
+        },
+        {
+          "key": "online_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:online.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "offline",
+          "operation": "session.load",
+          "payload": {
+            "agent": {
+              "name": "conformance-session",
+              "instructions": "answer briefly",
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "gpt-4.1",
+                "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+                "api_key": "conformance-test-key"
+              },
+              "persistence_handle": "$ref:store.handle",
+              "tools": "$ref:tools.tools"
+            },
+            "session_id": "$ref:inside.session_id"
+          },
+          "record": false
+        },
+        {
+          "key": "without_network",
+          "operation": "session.info",
+          "payload": {
+            "handle": "$ref:offline.handle"
+          },
+          "fields": [
+            "sandbox.mode",
+            "sandbox.network"
+          ]
+        },
+        {
+          "key": "offline_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:offline.handle"
+          },
+          "record": false
+        },
+        {
+          "key": "online_sandbox_closed",
+          "operation": "handle.close",
+          "payload": {
+            "handle": "$ref:online_sandbox.handle"
+          },
+          "record": false
+        },
+        {
           "key": "sandbox_closed",
           "operation": "handle.close",
           "payload": {
@@ -61955,6 +62061,14 @@
             "error_contains": "start a new session",
             "code": "conflict",
             "error_type": "Conflict"
+          },
+          "with_network": {
+            "sandbox.mode": "container_network",
+            "sandbox.network": "allowed"
+          },
+          "without_network": {
+            "sandbox.mode": "container",
+            "sandbox.network": "delegated"
           }
         }
       }

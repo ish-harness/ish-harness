@@ -88,6 +88,21 @@ impl SessionFiles {
         .with_details(json!({"reason": "sandbox"})))
     }
 
+    /// Gives `state`, which can go on here ([`Self::check_place`]), the sandbox this agent has now: whether a container has
+    /// the network is the agent's present setting, not what the session once asked for or had.
+    pub(super) fn take_place(&self, state: &mut SessionState) {
+        let Some(fixed) = self.fixed_mode() else {
+            return;
+        };
+        state.apart = Some(fixed);
+        if let Some(asked) = &mut state.sandbox {
+            *asked = fixed;
+        }
+        if let Some(option) = state.config.get_mut("sandbox") {
+            *option = json!(fixed);
+        }
+    }
+
     /// The `sandbox` option as this agent has it.
     pub(super) fn fix_option(&self, option: &mut ConfigOption) {
         if option.key != "sandbox" {
@@ -327,16 +342,6 @@ impl Session {
     }
 }
 
-impl SessionHost {
-    /// Whether `state`, stored before and now loaded, can go on with this agent: a session that asked for a sandbox apart
-    /// does not go on without one, nor in another kind. ([`SessionFiles::check_place`] is for one that named none.)
-    pub(super) fn check_stored_mode(&self, state: &SessionState) -> Result<(), UiError> {
-        self.factory()
-            .files()
-            .check_mode(state.sandbox.filter(|mode| mode.is_apart()))
-    }
-}
-
 /// The choice of a `sandbox` value a client sends.
 pub(super) fn asked_mode(value: &Value) -> Option<SandboxMode> {
     value.as_str().and_then(SandboxMode::parse)
@@ -463,7 +468,7 @@ mod tests {
         // It asked for a container: an agent that works on this machine does not take it over.
         let here = host(&store, SessionFiles::Machine, &model);
         let error = here.load_session(&id, None).await.err().unwrap();
-        assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
+        assert_eq!(error.code, UiErrorCode::Conflict, "{error:?}");
         let error = here.start_session(start(SandboxMode::Container)).await;
         assert_eq!(error.err().unwrap().code, UiErrorCode::InvalidArgument);
         let open = here.start_session(start(SandboxMode::Off)).await.unwrap();
@@ -556,6 +561,44 @@ mod tests {
             }
             let again = host(&store, taken, &model);
             again.load_session(&id, None).await.unwrap();
+        }
+    }
+
+    /// With and without the network a container is one kind of place. The network is what the agent of the load has, and
+    /// what the session says of itself is that too, also when it had asked for the other.
+    #[tokio::test]
+    async fn a_loaded_session_has_the_network_its_agent_has_now() {
+        let with = |network| SessionFiles::Sandbox(sandbox(|options| options.network = network));
+        let modes = [SandboxMode::Container, SandboxMode::ContainerNetwork];
+        for (before, now) in [(false, true), (true, false)] {
+            for asked in [None, Some(modes[usize::from(before)])] {
+                let (store, model) = (store(), ScriptModel::new(Vec::new()));
+                let first = host(&store, with(before), &model);
+                let mut options = SessionOptions::default();
+                options.settings.sandbox = asked;
+                let session = first.start_session(options).await.unwrap();
+                let id = session.id().to_string();
+                if let Some(asked) = asked {
+                    session.set_config("sandbox", json!(asked)).unwrap();
+                }
+                first.shutdown().await;
+                let other = host(&store, with(now), &model);
+                // The one it had is not to be had by asking for it.
+                let mut named = LoadOptions::default();
+                named.settings.sandbox = Some(modes[usize::from(before)]);
+                let refused = other.load_session_with(&id, named).await.err().unwrap();
+                assert_eq!(refused.code, UiErrorCode::InvalidArgument);
+                other.load_session(&id, None).await.unwrap();
+                let info = other.info(&id).unwrap();
+                let (mode, network) = match now {
+                    true => (modes[1], NetworkConfinement::Allowed),
+                    false => (modes[0], NetworkConfinement::Delegated),
+                };
+                assert_eq!((info.sandbox.mode, info.sandbox.network), (mode, network));
+                assert_eq!(info.options.sandbox, mode);
+                assert_eq!(info.config[0].value, json!(mode));
+                assert_eq!(store.load_state(&id).unwrap().unwrap().apart, Some(mode));
+            }
         }
     }
 

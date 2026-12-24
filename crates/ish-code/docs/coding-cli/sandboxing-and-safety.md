@@ -84,6 +84,7 @@ download once. An image that already has your project's tools saves installing t
   says `selinux_labels_off`.
 - A session goes on where it was started: one whose commands ran on this machine is refused with a container, and one of a
   container is refused without. Nothing stored changes. Go on as it was started, or start a new session.
+  `container` and `container_network` go on with each other; the network is what you ask for now.
 - Put no secret into a container: a command in it can read it and, with `container_network`, send it.
 
 The boundary is the container engine's; `ish` does not test attempts to break out of it. Containers are tested with real

@@ -1250,7 +1250,7 @@ impl SessionHost {
                 *option = json!(sandbox);
             }
         }
-        self.check_stored_mode(state)?;
+        files.take_place(state);
         Ok(())
     }
 
