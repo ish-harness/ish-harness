@@ -437,3 +437,30 @@ async fn status_names_the_servers_and_hooks_of_this_machine() {
         }
     }
 }
+
+/// `session/mod.rs`: the container of an open session has the folder it was opened with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_session_is_not_loaded_with_another_folder() {
+    let place = place(1, vec![], json!({}));
+    let other = place.root.join("other");
+    std::fs::create_dir(&other).unwrap();
+    let session = place.session("auto").await;
+    let id = session.id().to_string();
+    let load = |folder: &Path| {
+        let options = LoadOptions {
+            cwd: Some(folder.to_string_lossy().into_owned()),
+            ..LoadOptions::default()
+        };
+        place.host.load_session_with(&id, options)
+    };
+    let mounted = || place.host.info(&id).unwrap().sandbox.write_roots;
+    let before = mounted();
+    assert_eq!(before, [place.project().to_string_lossy()]);
+    let refused = load(&other).await.err().expect("refused");
+    assert_eq!(refused.details["reason"], "container_started");
+    assert_eq!(mounted(), before);
+    load(&place.project()).await.unwrap();
+    session.close().await;
+    load(&other).await.unwrap();
+    assert_eq!(mounted(), [other.to_string_lossy()]);
+}

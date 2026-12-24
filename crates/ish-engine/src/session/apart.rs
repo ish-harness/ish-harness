@@ -294,6 +294,29 @@ impl Session {
 }
 
 impl Session {
+    /// A session that is open keeps the folders its container has: with others the next call would get a new container,
+    /// and what was installed or runs in this one would be gone.
+    pub(super) fn keeps_mounted_folders(
+        &self,
+        now: &SessionState,
+        next: &SessionState,
+    ) -> Result<(), UiError> {
+        let files = self.factory().files();
+        let mounted = match &files {
+            SessionFiles::Machine => false,
+            SessionFiles::Sandbox(sandbox) => sandbox.mounts_workspace(),
+            SessionFiles::Several(sandboxes) => sandboxes.iter().any(|s| s.mounts_workspace()),
+        };
+        if !mounted || now.all_folders() == next.all_folders() {
+            return Ok(());
+        }
+        Err(UiError::unavailable(
+            "container_started",
+            "the session is open, and its container has the folders it was opened with: close it before you load it with \
+             others",
+        ))
+    }
+
     /// What of this session runs on this machine although its commands and files are in a sandbox: a line for each MCP
     /// server and hook. Empty when the commands run on this machine too.
     pub fn programs_here(&self) -> Vec<String> {

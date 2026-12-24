@@ -70,7 +70,7 @@ download once. An image that already has your project's tools saves installing t
 - The container goes when the run or the session is over, with what was installed or written outside the workspace and
   with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
-  refused. So is a workspace that holds your keys and logins.
+  refused. So is a workspace that holds your keys and logins. An open session is not loaded with another folder.
 - A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
   read-only there.
 - Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
