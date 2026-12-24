@@ -703,11 +703,42 @@ struct CallRec {
     abandoned: bool,
     /// How long stopping the call can take (the timeout's grace period and the supervisor's deadlines).
     stop_bound: Duration,
+    /// Jobs ish is killing: one that a look finds ended, with no exit code, was ended by that kill.
+    killing: Vec<String>,
+    /// Ends of the whole call that are running now. They look themselves: the poller leaves the call to them.
+    ending: u32,
     /// Masks the call's files once its last job has ended; taken then. None for a call of no session.
     masker: Option<OutputMasker>,
     /// The call's Job Object. Its name is gone with its last handle, so ish holds one of its own.
     #[cfg(windows)]
     job: WholeCall,
+}
+
+/// Marks the calls an end of the whole call is working on ([`CallRec::ending`]) for as long as it lives.
+struct Ending<'a>(&'a JobController, Vec<String>);
+
+impl<'a> Ending<'a> {
+    fn of(controller: &'a JobController, pick: impl Fn(&CallRec) -> bool) -> Self {
+        let mut calls = controller.inner.calls.lock();
+        let mut keys = Vec::new();
+        for rec in calls.values_mut().filter(|c| !c.pending && pick(c)) {
+            rec.ending += 1;
+            keys.push(rec.key.clone());
+        }
+        drop(calls);
+        Ending(controller, keys)
+    }
+}
+
+impl Drop for Ending<'_> {
+    fn drop(&mut self) {
+        let mut calls = self.0.inner.calls.lock();
+        for key in &self.1 {
+            if let Some(rec) = calls.get_mut(key) {
+                rec.ending = rec.ending.saturating_sub(1);
+            }
+        }
+    }
 }
 
 /// What ends all of a call without its supervisor: its Job Object on Windows, nothing elsewhere.
@@ -1094,6 +1125,8 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            killing: Vec::new(),
+            ending: 0,
             masker: req.masker(),
             #[cfg(windows)]
             job: lost::job(&server).map(Arc::new),
@@ -1223,6 +1256,8 @@ impl JobController {
             pending: true,
             abandoned: false,
             stop_bound: stop_bound(&req),
+            killing: Vec::new(),
+            ending: 0,
             masker: req.masker(),
             #[cfg(windows)]
             job: None,
@@ -1668,7 +1703,7 @@ impl JobController {
         *p = Some(runtime.spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(200)).await;
-                me.refresh_now().await;
+                me.refresh_now(true).await;
                 // Decided with the poller's slot held and emptied at once: a call that adds a job after this
                 // look finds no poller and starts one.
                 let mut slot = me.inner.poller.lock();
@@ -1695,14 +1730,15 @@ impl JobController {
     /// whose caller went away is waited for first, so the jobs that survived it are seen.
     pub async fn refresh(&self) {
         self.settle_abandoned(None).await;
-        self.refresh_now().await;
+        self.refresh_now(false).await;
     }
 
-    async fn refresh_now(&self) {
+    async fn refresh_now(&self, polling: bool) {
         let targets: Vec<(String, Option<client::Server>)> = {
             let calls = self.inner.calls.lock();
             calls
                 .values()
+                .filter(|c| !(polling && c.ending > 0))
                 .filter(|c| {
                     c.started_announced && c.jobs.iter().any(|j| j.state != JobState::Exited)
                 })
@@ -1757,6 +1793,13 @@ impl JobController {
                                 let tracking = old.tracking;
                                 *old = new.clone();
                                 old.tracking = tracking;
+                                if old.state == JobState::Exited
+                                    && old.exit_code.is_none()
+                                    && rec.killing.contains(&old.id)
+                                {
+                                    old.signal.get_or_insert(9);
+                                    old.mark_exited();
+                                }
                                 if was_running && old.state == JobState::Exited {
                                     ended.push(JobEvent::Ended {
                                         job_id: old.id.clone(),
@@ -1930,17 +1973,22 @@ impl JobController {
                     }
                     Err(_) => {
                         // Supervisor gone, unreachable or not answering: fall through to identity control.
+                        self.killing(&key, &[job_id.to_string()]);
                         pids_left = kill_identity(ident, whole).await;
                         by_identity = true;
                     }
                 }
             }
             None => {
+                self.killing(&key, &[job_id.to_string()]);
                 pids_left = kill_identity(ident, whole).await;
                 by_identity = true;
             }
         }
         if !pids_left.is_empty() {
+            if let Some(rec) = self.inner.calls.lock().get_mut(&key) {
+                rec.killing.retain(|id| id != job_id);
+            }
             return Err(JobError::NotEnded(format!(
                 "processes could not be ended: {pids_left:?}"
             )));
@@ -2005,6 +2053,14 @@ impl JobController {
         self.forget_finished(key);
     }
 
+    /// Notes, before they are killed, that ish is killing `jobs` of call `key`, so a look made meanwhile records
+    /// the signal with the end it finds.
+    fn killing(&self, key: &str, jobs: &[String]) {
+        if let Some(rec) = self.inner.calls.lock().get_mut(key) {
+            rec.killing.extend_from_slice(jobs);
+        }
+    }
+
     /// Records the signal ish sent to `jobs` (of call `key`), each running when the end started and signalled
     /// by it, on those that have exited. A job that ended by itself keeps no signal.
     fn mark_signalled(&self, key: &str, jobs: &[String], sig: i32) {
@@ -2026,6 +2082,9 @@ impl JobController {
         if let Some(rec) = calls.get_mut(key) {
             for j in rec.jobs.iter_mut().filter(|j| jobs.contains(&j.id)) {
                 j.signal.get_or_insert(sig);
+                if j.state == JobState::Exited {
+                    j.mark_exited();
+                }
             }
         }
     }
@@ -2079,6 +2138,7 @@ impl JobController {
     /// End-all for each returned call `pick` selects that has a running job, or whose supervisor still runs
     /// (it tracks a process ish has not listed). Returns the processes that survived.
     async fn end_where(&self, pick: impl Fn(&CallRec) -> bool) -> Vec<u32> {
+        let _ending = Ending::of(self, &pick);
         self.refresh().await;
         let calls: Vec<EndAllCall> = {
             let calls = self.inner.calls.lock();
@@ -2105,6 +2165,9 @@ impl JobController {
         };
         let mut all_left = Vec::new();
         let mut signalled: Vec<(String, Vec<String>)> = Vec::new();
+        for call in &calls {
+            self.killing(&call.0, &call.3);
+        }
         let replies = at_once(calls.iter().map(|call| call.1.clone()), |server| {
             client::request(server, "ENDALL", Some(Duration::from_secs(15)))
         })
@@ -2250,6 +2313,8 @@ impl JobController {
                 pending: false,
                 abandoned: false,
                 stop_bound: Duration::ZERO,
+                killing: Vec::new(),
+                ending: 0,
                 masker: output_masker(p.owner.as_deref(), None),
                 #[cfg(windows)]
                 job: None,
@@ -2765,6 +2830,9 @@ fn refresh_by_identity(rec: &mut CallRec, ended: &mut Vec<JobEvent>) {
         j.procs
             .retain(|(pid, start)| procid::may_be_alive(*pid, *start));
         if j.procs.is_empty() {
+            if rec.killing.contains(&j.id) {
+                j.signal.get_or_insert(9);
+            }
             j.mark_exited();
             ended.push(JobEvent::Ended {
                 job_id: j.id.clone(),
@@ -3152,6 +3220,8 @@ mod controller_tests {
             pending: false,
             abandoned: false,
             stop_bound: Duration::ZERO,
+            killing: Vec::new(),
+            ending: 0,
             masker: None,
             #[cfg(windows)]
             job: None,
@@ -3270,11 +3340,28 @@ mod controller_tests {
             start,
         };
         controller.inner.calls.lock().insert("broken".into(), rec);
-        controller.refresh_now().await;
+        controller.refresh_now(false).await;
         assert_eq!(controller.snapshot()[0].state, JobState::Running);
         std::fs::remove_file(&endpoint).unwrap();
-        controller.refresh_now().await;
+        controller.refresh_now(false).await;
         assert_eq!(controller.snapshot()[0].state, JobState::Exited);
+    }
+
+    /// A look made while ish kills a job, before the kill has returned, records the kill with the end it finds.
+    #[cfg(unix)]
+    #[test]
+    fn a_look_during_a_kill_records_the_signal_and_the_code() {
+        let pid = std::process::id();
+        let start = procid::start_time(pid).unwrap();
+        for (killing, outcome) in [(true, (Some(137), Some(9))), (false, (None, None))] {
+            let mut rec = call("k", job("k", 1, vec![(pid, start + 1)]));
+            if killing {
+                rec.killing.push(rec.jobs[0].id.clone());
+            }
+            let mut ended = Vec::new();
+            refresh_by_identity(&mut rec, &mut ended);
+            assert_eq!((rec.jobs[0].exit_code, rec.jobs[0].signal), outcome);
+        }
     }
 
     /// A recorded pid that now belongs to another process is not read: the job does not take its command.
