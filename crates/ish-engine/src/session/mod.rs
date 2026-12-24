@@ -282,6 +282,11 @@ pub trait SessionFactory: Send + Sync {
     fn given(&self, _key: &str) -> bool {
         false
     }
+    /// Whether the values of the option `model` are only what the program knows by itself, so that the `model` of a
+    /// settings file is offered beside them. `false` leaves the list closed.
+    fn takes_file_model(&self) -> bool {
+        false
+    }
     /// Variables that hold a secret besides [`Self::auth_env_names`]: no hook and no command gets them.
     fn secret_env_names(&self) -> Vec<String> {
         Vec::new()
@@ -3211,7 +3216,7 @@ impl Session {
         let mut options = options_of(&*factory, &self.context_of(state), state);
         // (a list the program was started with counts before that of the files)
         if let (Some(read), false) = (self.settings_read(), factory.given("models")) {
-            read.offer_models(&mut options);
+            read.offer_models(&mut options, &*factory);
         }
         options
     }
