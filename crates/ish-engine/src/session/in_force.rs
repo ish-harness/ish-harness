@@ -2,7 +2,7 @@
 //! turn, and after an operation that changes one of them. A turn keeps what it began with, except that a no about a
 //! folder, and every rule an answer adds or takes away, count at once.
 
-use super::rules::{Effect, Rule, RuleSource};
+use super::rules::{under, Effect, Rule, RuleSource};
 use super::store::{SessionState, SessionStore};
 use super::trust::FolderStore;
 use super::user_hooks::{Hook, HookRunner};
@@ -125,15 +125,55 @@ pub(super) fn present_folders(folders: &[String]) -> Vec<String> {
 
 const APART: &str = "the files of this session are in a sandbox, not on this machine";
 
+/// The refusal of a sandbox apart in which commands can change one of `own`, ish's own files: hooks, MCP servers and
+/// rules come from them, and act on this machine. Else [`SessionFiles::writable_here`].
+pub(super) fn refuse_own_files_inside(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    id: &str,
+    state: &SessionState,
+) -> Result<Option<Vec<PathBuf>>, UiError> {
+    let Some(changeable) = factory.files().writable_here(id, state) else {
+        return Ok(None);
+    };
+    let settings = settings_file(factory, store);
+    let mut own = own_files(store, &settings);
+    if !state.options.settings_files {
+        own.retain(|file| *file != settings && *file != hook_copies(&settings));
+    }
+    let settled = ish_caps::confine::settled;
+    for file in &own {
+        // Where a link leads, and the link itself, which could be put to lead elsewhere.
+        let named = match (file.parent(), file.file_name()) {
+            (Some(folder), Some(name)) => settled(folder).join(name),
+            _ => file.clone(),
+        };
+        let places = [settled(file), named];
+        for folder in &changeable {
+            let mount = settled(folder);
+            let about = |place: &PathBuf| under(place, &mount) || under(&mount, place);
+            if places.iter().any(about) {
+                return Err(UiError::invalid_argument(format!(
+                    "{} is ish's own and lies in {}, which the commands of the sandbox can change: hooks and MCP servers \
+                     would start on this machine as a command wrote them. Mount another folder, mount it read-only, or \
+                     keep the session store and the settings elsewhere",
+                    file.display(),
+                    folder.display()
+                )));
+            }
+        }
+    }
+    Ok(Some(changeable))
+}
+
 /// Where the programs of the user's own settings start for the session `id`, whose files are apart. `None`: it works on
 /// this machine.
 fn starts_apart(
     files: &SessionFiles,
-    id: &str,
-    state: &SessionState,
+    changeable: Option<Vec<PathBuf>>,
     settings: &std::path::Path,
 ) -> Option<Result<FolderSet, String>> {
-    let changeable = files.writable_here(id, state)?;
+    let changeable = changeable?;
     if matches!(files, SessionFiles::Several(sandboxes) if sandboxes.is_empty()) {
         return Some(Err("the agent's sandboxes work in different folders".into()));
     }
@@ -189,7 +229,8 @@ impl InForce {
     ) -> Result<Self, UiError> {
         let settings = settings_file(factory, store);
         let folders = folders_of(factory, store, state);
-        let apart = starts_apart(&factory.files(), id, state, &settings);
+        let changeable = refuse_own_files_inside(factory, store, id, state)?;
+        let apart = starts_apart(&factory.files(), changeable, &settings);
         // Nobody can trust a folder that this session does not read.
         let brings = apart.is_none();
         let starts = apart.unwrap_or_else(|| folders.clone());
@@ -435,7 +476,6 @@ fn defaults(factory: &dyn SessionFactory, state: &SessionState) -> Defaults {
     }
 }
 
-/// The part of a session that [`InForce`] and what follows from it are kept in.
 /// What the client was told last.
 #[derive(Default)]
 struct Told {
@@ -447,6 +487,7 @@ struct Told {
     problems: BTreeSet<String>,
 }
 
+/// The part of a session that [`InForce`] and what follows from it are kept in.
 #[derive(Default)]
 pub(crate) struct Kept {
     latest: Mutex<Option<Arc<InForce>>>,

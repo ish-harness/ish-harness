@@ -3177,15 +3177,15 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21451,
-    "mapped_item_count": 21451,
+    "public_item_count": 21455,
+    "mapped_item_count": 21455,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "d3a17091d28c8bca754193910a68877eb7f3c647fbab65e8512383367b81d301",
+    "surface_fingerprint": "9fab898838a055173755493ff4fd64d83f3e61d5aa5efa18cd798fd77067000b",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20074,
-    "rust_specific_item_count": 1377,
+    "portable_item_count": 20076,
+    "rust_specific_item_count": 1379,
     "classification_by_crate": {
       "ish_caps": {
         "portable": 922,
@@ -3200,22 +3200,22 @@
       },
       "ish_core": {
         "rust-specific": 167,
-        "portable": 202
+        "portable": 203
       },
       "ish_data_plane": {
-        "rust-specific": 261,
-        "portable": 1876
+        "rust-specific": 262,
+        "portable": 1877
       },
       "ish_engine": {
-        "portable": 1530,
-        "rust-specific": 212
+        "portable": 1532,
+        "rust-specific": 213
       },
       "ish_eval": {
         "portable": 5,
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 14329,
+        "portable": 14327,
         "rust-specific": 160
       },
       "ish_models": {
@@ -3242,9 +3242,9 @@
       "class": 144,
       "error": 812,
       "member": 8343,
-      "namespace": 555,
+      "namespace": 554,
       "operation": 1010,
-      "operation_group": 6123,
+      "operation_group": 6126,
       "runtime": 8,
       "type": 3079
     },
@@ -3253,9 +3253,9 @@
       "host-binding-error": 45,
       "internal-operation-type": 115,
       "model-http-transport": 45,
-      "native-constant": 343,
+      "native-constant": 344,
       "platform-path-normalization": 5,
-      "rust-module-path": 606,
+      "rust-module-path": 607,
       "test-support-crate": 46
     }
   },

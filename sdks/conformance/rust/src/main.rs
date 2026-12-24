@@ -8082,6 +8082,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "chunk_refused" => Some(usage_021::chunk_refused(&test_case)),
         "pinned_close" => Some(usage_021::pinned_close(&test_case)),
         "sandbox_backend" => Some(sandboxes::sandbox_backend(&test_case)),
+        "sandbox_backend_sessions" => Some(sandboxes::sandbox_backend_sessions(&test_case)),
         "sandbox_container_options" => Some(sandboxes::sandbox_container_options(&test_case)),
         _ => None,
     };

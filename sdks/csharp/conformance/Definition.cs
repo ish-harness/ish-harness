@@ -225,6 +225,7 @@ internal static class Definition
                 "chunk_refused" => UsageProbes.ChunkRefused(testCase),
                 "pinned_close" => UsageProbes.PinnedClose(testCase),
                 "sandbox_backend" => SandboxProbes.SandboxBackend(testCase),
+                "sandbox_backend_sessions" => SandboxProbes.SandboxBackendSessions(testCase),
                 "sandbox_container_options" => SandboxProbes.SandboxContainerOptions(testCase),
                 "wasi_module_bytes" => Coverage020.Wasi(testCase),
                 "agent_stream_definition" => StreamDefinition(testCase),

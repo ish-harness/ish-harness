@@ -7,10 +7,13 @@ use super::in_subagent;
 use crate::batch::mask_texts;
 use crate::session::in_force::InForce;
 use crate::session::pause::{no_answer, Ask, PauseError, PauseRequest, Settled};
-use crate::session::rules::{Call, Effect, Place, Rule, RuleSource, Target, ToolOwner};
+use crate::session::rules::{
+    restricts_by_name, Call, Effect, Place, Rule, RuleSource, Target, ToolOwner,
+};
 use crate::session::store::SessionStore;
 use crate::session::{pause, turn, Session, NOT_INTERACTIVE};
 use ish_caps::change_preview::ChangePreview;
+use ish_caps::command_rule::Match;
 use ish_caps::os_sandbox::LocalSandbox;
 use ish_data_plane::events::{
     self, kind, payload, rfc3339, tool_locations, DiffOmitted, Mode, PermissionAsk, PermissionDiff,
@@ -399,7 +402,8 @@ const NOT_OUTSIDE: &str =
      `unconfined`.";
 
 /// The decision where no path can be judged (the session works in no folder of its own, such as the root of the file
-/// system): no rule allows anything, and where a rule asks or rejects, each call that is not read-only is asked about.
+/// system): no rule allows anything. One that asks about or rejects a server or a tool by its name counts as it does
+/// everywhere; where one asks about or rejects commands or files, each call that is not read-only is asked about.
 fn without_folders(
     call: &Call,
     mode: Mode,
@@ -408,9 +412,23 @@ fn without_folders(
     rules: &[Rule],
 ) -> Decision {
     let own_change = call.owner == ToolOwner::Ish && !call.read_only();
-    let restricted = rules.iter().any(|rule| rule.effect != Effect::Allow);
+    let named = |effect: Effect| {
+        let about = |rule: &&Rule| restricts_by_name(rule, call) == Some(Match::Yes);
+        rules.iter().filter(move |r| r.effect == effect).find(about)
+    };
+    if let Some(rule) = named(Effect::Reject) {
+        return Decision::Refuse {
+            by: Refused::Rule(rule.id()),
+            message: format!("Refused by a rule: {}.", rule.describe()),
+        };
+    }
+    let restricted = rules
+        .iter()
+        .any(|rule| rule.effect != Effect::Allow && restricts_by_name(rule, call).is_none());
     let reason = if *policy != Policy::Pass {
         Reason::Policy
+    } else if let Some(rule) = named(Effect::Ask) {
+        Reason::Rule(rule.id())
     } else if call.read_only() {
         return Decision::Run { allowed_by: vec![] };
     } else if call.unconfined && own_change {
@@ -436,5 +454,64 @@ fn without_folders(
         reason,
         answers: vec![once(true, "Allow once"), once(false, "Reject once")],
         masked: call.secret,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::rules::{McpCall, ServerOrigin};
+
+    /// An MCP server acts on this machine, also for a session whose commands are in a sandbox.
+    #[test]
+    fn a_rule_about_a_server_counts_where_no_path_can_be_judged() {
+        let decided = |rule: Value, read_only: bool, interactive: bool| {
+            let called = McpCall {
+                server: "deploy".into(),
+                tool: "run".into(),
+                origin: ServerOrigin::User,
+                identity: "deploy-1".into(),
+                read_only_hint: read_only,
+            };
+            let owner = ToolOwner::Mcp(called);
+            let call = Call::new("mcp__deploy__run", &json!({}), owner, false);
+            let rule = Rule::from_json(&rule, RuleSource::Session).unwrap();
+            without_folders(&call, Mode::Auto, interactive, &Policy::Pass, &[rule])
+        };
+        let server =
+            |name: &str, effect: &str| json!({"kind": "server", "server": name, "effect": effect});
+        for read_only in [false, true] {
+            let refused = decided(server("deploy", "reject"), read_only, true);
+            let by_rule = matches!(
+                refused,
+                Decision::Refuse {
+                    by: Refused::Rule(_),
+                    ..
+                }
+            );
+            assert!(by_rule, "{read_only}");
+        }
+        assert!(matches!(
+            decided(server("deploy", "ask"), false, true),
+            Decision::Ask {
+                reason: Reason::Rule(_),
+                ..
+            }
+        ));
+        assert!(matches!(
+            decided(server("deploy", "ask"), false, false),
+            Decision::Refuse {
+                by: Refused::NobodyToAsk(_),
+                ..
+            }
+        ));
+        let runs = decided(server("other", "reject"), false, true);
+        assert!(matches!(runs, Decision::Run { .. }));
+        // One about commands cannot be judged here.
+        let command = json!({"kind": "command_prefix", "words": ["ls"], "effect": "reject"});
+        assert!(matches!(
+            decided(command, false, true),
+            Decision::Ask { .. }
+        ));
     }
 }

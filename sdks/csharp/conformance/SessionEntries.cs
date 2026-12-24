@@ -69,7 +69,8 @@ internal sealed class SessionEntries
         string Text(string member) => (string)call[member]!;
         switch (Text("do"))
         {
-            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>()));
+            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>(),
+                additionalFolders: call["additional_folders"]?.AsArray().Select(folder => (string)folder!).ToList()));
             case "load": return Opened(_agent.LoadSession(Text("session_id")));
             case "event": return _events!.Next();
             case "prompt": _turn = _session!.Prompt(Text("text")); return null;
