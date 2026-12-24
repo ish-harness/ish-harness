@@ -259,7 +259,7 @@ async fn run_admitted(
         return ToolPartsCompletion::Cancelled { started: false };
     }
     // Asked again here: the calls of a reply may wait for each other, and the answer can change.
-    if let Some(refusal) = crate::access::refusal(&*tool) {
+    if let Some(refusal) = crate::access::refusal(&tool) {
         return ToolPartsCompletion::Completed(Err(ToolCallError::RecoverableObservation(refusal)));
     }
     if tool.uses_staged_invocation() {
@@ -477,7 +477,7 @@ impl CoreRunner {
         let mut names: Vec<String> = self
             .tools
             .values()
-            .filter(|tool| tool.exposed_to_model() && crate::access::offered(&***tool))
+            .filter(|tool| tool.exposed_to_model() && crate::access::offered(tool))
             .map(|tool| tool.name().to_string())
             .collect();
         names.sort();
@@ -498,20 +498,20 @@ impl CoreRunner {
         let tool = self
             .tools
             .get(&call.name)
-            .filter(|tool| crate::access::offered(&***tool))
+            .filter(|tool| crate::access::offered(tool))
             .cloned()
             .or_else(|| {
                 self.tools
                     .iter()
                     .find(|(name, tool)| {
-                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(&***tool)
+                        name.eq_ignore_ascii_case(&call.name) && crate::access::offered(tool)
                     })
                     .map(|(_, tool)| tool.clone())
             });
         let Some(tool) = tool else {
             let mut there = self.tools.iter();
             let there = there.find(|(name, _)| name.eq_ignore_ascii_case(&call.name));
-            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(&**tool)) {
+            if let Some(message) = there.and_then(|(_, tool)| crate::access::hidden(tool)) {
                 return Precheck::Reject {
                     by: RefusedBy::Mode,
                     message,
