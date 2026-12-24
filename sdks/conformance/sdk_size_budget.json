@@ -14,13 +14,13 @@
     "templates": {
       "go": 2294,
       "csharp": 1070,
-      "java": 1556,
+      "java": 1550,
       "python": 1208,
       "typescript": 1118,
       "rust": 1006
     },
     "emitters": {
-      "go": 2871,
+      "go": 2849,
       "csharp": 1693,
       "java": 1699,
       "python": 1072,

@@ -71,7 +71,7 @@ where
 {
     off_the_worker(move || {
         std::thread::scope(|scope| {
-            let future = for_the_same_owner(future);
+            let future = for_the_same_owner(Box::pin(future));
             let task = scope.spawn(move || shared_ffi_runtime().block_on(future));
             task.join()
                 .map_err(|_| "Tokio FFI task panicked".to_string())
@@ -114,7 +114,7 @@ where
     // worker: the worker's queued tasks move to another thread first, so neither the task spawned here
     // (which would otherwise sit in this worker's own next-task slot) nor any other task waits behind it.
     off_the_worker(move || {
-        let task = shared_ffi_runtime().spawn(for_the_same_owner(future));
+        let task = shared_ffi_runtime().spawn(for_the_same_owner(Box::pin(future)));
         let Some(token) = call_cancellation() else {
             return futures::executor::block_on(task)
                 .map_err(|error| format!("Tokio FFI task failed: {error}"));
@@ -226,7 +226,7 @@ where
 {
     off_the_worker(move || {
         std::thread::scope(|scope| {
-            let future = for_the_same_owner(future);
+            let future = for_the_same_owner(Box::pin(future));
             let task = scope.spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -5572,7 +5572,8 @@ impl<'a> RunJobs<'a> {
         &self,
         future: F,
     ) -> impl std::future::Future<Output = F::Output> {
-        ish_caps::jobs::with_job_run(Some(self.run_id.clone()), future)
+        // Boxed: a run's future is large, and each scope around it holds it by value.
+        ish_caps::jobs::with_job_run(Some(self.run_id.clone()), Box::pin(future))
     }
 
     /// The run ended: end its jobs in every sandbox it used (a tool, a subagent's too, names its own sandbox),

@@ -1397,7 +1397,10 @@ impl Session {
             .spawn(async move {
                 let _life = life;
                 let begun = Mutex::new(None);
-                let turn = Box::pin(session.scoped(session.turn(&slot, message, &begun)));
+                // Boxed before the scopes too: each layer holds the future it wraps by value, and a turn's is large enough
+                // for those copies to fill a worker thread's stack in a debug build.
+                let turn = Box::pin(session.turn(&slot, message, &begun));
+                let turn = Box::pin(session.scoped(turn));
                 // A turn that panics (a tool, a model backend, the loop itself) still ends: its open
                 // calls and its `turn_end` are logged, the turn slot is freed and the session takes
                 // the next prompt. Only where panics unwind (debug and test builds): a release

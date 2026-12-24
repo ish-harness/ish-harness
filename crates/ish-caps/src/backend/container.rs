@@ -758,6 +758,8 @@ fn checked_folder(folder: &str, refused: &[Refused]) -> Result<PathBuf, String> 
 
 /// The name of a folder of this machine inside a container: its own path, and for `C:\a\b` `/c/a/b`.
 fn inside_name(folder: &str) -> Result<String, String> {
+    // Windows also names `C:\a` as `\\?\C:\a` (what `std::fs::canonicalize` returns).
+    let folder = &*ish_data_plane::paths::simplify_windows_verbatim_str(folder);
     if folder.starts_with('/') {
         return super::path::checked("a folder", folder);
     }
