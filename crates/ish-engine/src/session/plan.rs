@@ -429,6 +429,7 @@ impl Session {
             PauseError::InvalidAnswer { message, allowed } => UiError::invalid_argument(message)
                 .with_details(json!({"request_id": request_id, "allowed": allowed})),
             PauseError::Unstored => self.unstored_error(),
+            PauseError::Overtaken => UiError::conflict(error.to_string()),
             // settled just now by someone else
             _ => UiError::item_not_found(kind, request_id),
         })

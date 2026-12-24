@@ -1933,15 +1933,16 @@ impl pause::PauseObserver for RequestLog {
         !event.event_id.is_empty()
     }
 
-    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
+        let stored = |stored: bool| stored.then_some(()).ok_or(PauseError::Unstored);
         let Some(session) = self.0.upgrade() else {
-            return false;
+            return stored(false);
         };
         let (_, settled) = request.kinds();
         if !matches!(request.ask, Ask::Plan(_)) {
             let parent = request.parent_call.clone();
             let event = session.emit_with(settled, request.resolution(how), parent, None);
-            return !event.event_id.is_empty();
+            return stored(!event.event_id.is_empty());
         }
         let approved = match how {
             Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
@@ -1950,7 +1951,7 @@ impl pause::PauseObserver for RequestLog {
         // In one write: the session is never in the new mode without the approval, nor the
         // other way round.
         let (mut late, cancelled) = (false, Settled::Cancelled);
-        let stored = session.commit::<_, UiError>(|state, events| {
+        let written = session.commit::<_, UiError>(|state, events| {
             // The mode was changed just now: that is what holds, and the plan is not approved.
             late = approved.is_some() && Mode::parse(&state.mode) != Some(Mode::Plan);
             let (how, approved) = match late {
@@ -1972,11 +1973,15 @@ impl pause::PauseObserver for RequestLog {
             }
             Ok(())
         });
-        if stored.is_ok() && approved.is_some() && !late {
+        stored(written.is_ok())?;
+        if late {
+            return Err(PauseError::Overtaken);
+        }
+        if approved.is_some() {
             session.sandbox_changed();
             session.rebuild_turn();
         }
-        stored.is_ok() && !late
+        Ok(())
     }
 
     fn mask(&self, text: &str) -> String {
@@ -3103,8 +3108,11 @@ impl Session {
         };
         let approves = matches!(decision, PlanDecision::Approved { .. });
         let decided = self.pauses.decide_plan(decision);
-        if decided.map_err(|_| self.unstored_error())? && approves {
-            return Ok(());
+        match decided {
+            Ok(true) if approves => return Ok(()),
+            // Another switch came first; this one is the later.
+            Ok(_) | Err(PauseError::Overtaken) => {}
+            Err(_) => return Err(self.unstored_error()),
         }
         self.commit(|state, events| {
             state.mode = parsed.as_str().to_string();

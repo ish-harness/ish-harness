@@ -1,7 +1,8 @@
 //! What the modes refuse, in the session's own run and in every run nested in it.
 
 use super::pause::{
-    Answer, Ask, PauseObserver, PauseRequest, Pauses, PlanDecision, Settled, MAX_PLAN_BYTES,
+    Answer, Ask, PauseError, PauseObserver, PauseRequest, Pauses, PlanDecision, Settled,
+    MAX_PLAN_BYTES,
 };
 use super::plan::{self, Limits, PlanHost, PresentPlanTool};
 use super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
@@ -322,17 +323,17 @@ impl PauseObserver for User {
         self.0.opened.notify_one();
         true
     }
-    fn settled(&self, _request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, _request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
         if let Settled::Answered(Answer::Plan(PlanDecision::Approved { .. })) = how {
             if self.0.fails_to_start.load(Ordering::SeqCst) {
-                return false;
+                return Err(PauseError::Unstored);
             }
             *self.0.limits.lock() = Limits::None;
         }
         let mut plan = self.0.last_plan().unwrap();
         plan::decided(&mut plan, how);
         self.0.keep(plan);
-        true
+        Ok(())
     }
     fn mask(&self, text: &str) -> String {
         text.replace("swordfish", "[hidden]")

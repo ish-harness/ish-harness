@@ -619,8 +619,8 @@ pub(crate) trait PauseObserver: Send + Sync {
     /// [`Self::settled`] is not called for it.
     fn opened(&self, request: &PauseRequest) -> bool;
     /// `request` ended; called once, after [`Self::opened`] returned, before its call goes on.
-    /// False when that could not be stored: an answer then counts for nothing.
-    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool;
+    /// An error when that could not be stored, or came too late: an answer then counts for nothing.
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> Result<(), PauseError>;
     /// `text` with the secrets in it masked.
     fn mask(&self, text: &str) -> String;
 }
@@ -635,6 +635,9 @@ pub(crate) enum PauseError {
     Closed,
     #[error("the request could not be stored")]
     Unstored,
+    /// The request ended as cancelled, not with the answer.
+    #[error("the mode was changed: the plan is not approved")]
+    Overtaken,
     #[error("no open request '{0}'")]
     Unknown(String),
     #[error("{message} (allowed: {allowed})")]
@@ -765,14 +768,14 @@ impl Pauses {
         };
         let stored = self.observer.settled(&open.request, &how);
         // An answer the store does not have was not given.
-        let lost = !stored && matches!(how, Settled::Answered(_));
+        let told = match (&stored, &how) {
+            (Err(PauseError::Overtaken), _) => Settled::Cancelled,
+            (Err(_), Settled::Answered(_)) => Settled::Closed,
+            _ => how,
+        };
         // Nobody waits any more when the call was dropped just now.
-        let _ = open.tx.send(if lost { Settled::Closed } else { how });
-        if stored {
-            Ok(())
-        } else {
-            Err(PauseError::Unstored)
-        }
+        let _ = open.tx.send(told);
+        stored
     }
 
     /// Answer request `id`. A question takes `{selected: [option ids], text?}`, a plan
