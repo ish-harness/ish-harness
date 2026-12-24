@@ -138,6 +138,17 @@ async fn a_database_in_the_workspace_has_all_its_files() {
         let model = std::sync::Arc::new(ish_models::MockModel::new(vec![]));
         let agent = ish_code::agent::create_coding_agent(model, &work, options.clone()).unwrap();
         assert!(sides.iter().all(|file| file.exists()));
+        // Linux without a mount namespace keeps no file of a writable folder: then ish says that these are open.
+        let writes = confine::ConfinementSettings {
+            folders: vec![work.clone()],
+            ..Default::default()
+        };
+        let limits = confine::describe(&writes, &options.own_folders).1.limits;
+        let open = limits.contains(&confine::Limit::CredentialsReadable);
+        assert_eq!(open, !confine::keeps_files(), "{limits:?}");
+        if open {
+            return;
+        }
         let bash = &agent.runner().tools["bash"];
         let script = "for end in '' -wal -shm -journal; do echo planted > run.db$end; done; true";
         bash.call(serde_json::json!({"command": script}))

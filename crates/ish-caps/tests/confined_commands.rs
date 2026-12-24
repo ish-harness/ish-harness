@@ -247,7 +247,10 @@ mod unix {
                 let hook = "echo x > .git/hooks/pre-commit; echo x > .git/other; true";
                 sandbox.tool_bash(hook, None, None).await.unwrap();
                 let made = |file: &str| place.work.join(".git").join(file).exists();
-                assert!(!made("hooks/pre-commit") && made("other"), "{name}, {way}");
+                assert!(made("other"), "{name}, {way}");
+                // Linux without a mount namespace keeps no file of a writable folder: then the call says so.
+                let open = status.limits.contains(&Limit::GitConfigWritable);
+                assert_eq!(made("hooks/pre-commit"), open, "{name}, {way}: {status:?}");
             }
         }
     }
