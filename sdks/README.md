@@ -145,14 +145,15 @@ usage: see [Sessions while a turn runs](https://github.com/ish-harness/ish-harne
 
 A `Fleet` is the application's object, not a session's. A job that a session's model launches through the fleet's
 launch tool is that turn's subagent: a run your function starts with the job's `delegation` passes the session's mode,
-rules and sandbox with its model and tool calls and its subagents, counts in the session's usage, and after the session
-is closed runs no tool that changes something.
+rules and sandbox with its model and tool calls and its subagents, and counts in the session's usage. A job a session's
+turn launched ends when that session is closed or deleted: it makes no more model requests, starts no tool, and fails at
+its next step with what it used; the fleet and other jobs go on.
 
 What your function does otherwise is your application's code and is not held to the session. A job your own code starts
 with `Fleet.launch`, also from a tool of a session, belongs to no session.
 
-Closing or deleting a session cancels none of its jobs and does not close the fleet, which other sessions may share: end
-jobs with `Fleet.cancel`, `drain` or `close`. A fleet job is not a background job: `jobs`, `end_job` and `job_output`
+Closing or deleting a session does not close the fleet, which other sessions may share; to end jobs before their next step
+use `Fleet.cancel`, `drain` or `close`. A fleet job is not a background job: `jobs`, `end_job` and `job_output`
 list the commands the session's tools started, nothing else. Fleet jobs are not stored with a session, and a load
 resumes none.
 

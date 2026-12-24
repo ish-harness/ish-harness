@@ -184,7 +184,13 @@ fn a_file_that_is_written_is_left_alone_until_its_writer_ends() {
     assert_eq!(call.mask(), Masked::Written);
     assert!(call.text(OUT).contains(KNOWN) && call.text(LOG).contains(KNOWN));
     // The output file has no writer any more.
-    mask_unwritten(&call.output(), &masker(), Reach::Session, &Marks::default());
+    mask_unwritten(
+        &call.output(),
+        &masker(),
+        Reach::Session,
+        &Marks::default(),
+        Trust::Process,
+    );
     assert_eq!(call.text(OUT), format!("{} out\n", stars(KNOWN.len())));
     assert_eq!(call.text(LOG), KNOWN);
     drop(writer);
@@ -347,7 +353,7 @@ fn a_link_is_not_followed_and_files_are_the_owners_alone() {
     ] {
         fs::set_permissions(path, fs::Permissions::from_mode(open)).unwrap();
     }
-    mask_folder(call.dir.path(), &masker(), Reach::Forms);
+    mask_folder(call.dir.path(), &masker(), Reach::Forms, Trust::Process);
     assert_eq!(fs::read_to_string(&theirs).unwrap(), secret);
     assert_eq!(call.text(OUT), stars(40));
     assert_eq!(mode(call.dir.path()), 0o700);
@@ -408,7 +414,7 @@ fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
 fn a_removed_log_leaves_no_mark_behind() {
     let call = Call::new("out", "old", "log");
     fs::write(call.dir.path().join("grep-2.out"), "other").unwrap();
-    mask_folder(call.dir.path(), &masker(), Reach::Session);
+    mask_folder(call.dir.path(), &masker(), Reach::Session, Trust::Process);
     crate::jobs::output::remove_log(&call.path(LOG)).unwrap();
     let marks = || fs::read_to_string(call.dir.path().join(MARKS));
     assert_eq!(marks().unwrap(), "s 5 grep-2.out\n");
@@ -589,7 +595,7 @@ fn a_mark_left_by_one_that_knew_other_secrets_is_not_trusted() {
     for reach in [Reach::Forms, Reach::Session] {
         fs::write(&out, format!("{first} {later}")).unwrap();
         let one = Redactor::new([first.to_string()]);
-        mask_folder(dir.path(), &one, reach);
+        mask_folder(dir.path(), &one, reach, Trust::Process);
         assert_eq!(
             fs::read_to_string(&out).unwrap(),
             format!("{} {later}", stars(16))
@@ -597,7 +603,7 @@ fn a_mark_left_by_one_that_knew_other_secrets_is_not_trusted() {
         // the same one has learnt more; another knows only its own
         for more in [one, Redactor::new([later.to_string()])] {
             more.learn([later.to_string()]);
-            mask_folder(dir.path(), &more, reach);
+            mask_folder(dir.path(), &more, reach, Trust::Process);
             assert_eq!(
                 fs::read_to_string(&out).unwrap(),
                 format!("{} {}", stars(16), stars(16))
@@ -610,10 +616,16 @@ fn a_mark_left_by_one_that_knew_other_secrets_is_not_trusted() {
     let out = elsewhere.path().join("bash-1.out");
     fs::write(&out, later).unwrap();
     fs::write(elsewhere.path().join(MARKS), "s 16 bash-1.out\n").unwrap();
+    // The look a host takes as it opens a store reads no marked file, whatever it knows.
+    let folders = [elsewhere.path().to_path_buf()];
+    let knows = Redactor::new([later.to_string()]);
+    mask_left(None, &folders, &[], &[], &knows);
+    assert_eq!(fs::read_to_string(&out).unwrap(), later);
     mask_folder(
         elsewhere.path(),
         &Redactor::new([later.to_string()]),
         Reach::Forms,
+        Trust::Process,
     );
     assert_eq!(fs::read_to_string(&out).unwrap(), stars(16));
 }

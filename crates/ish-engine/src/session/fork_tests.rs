@@ -1384,6 +1384,35 @@ async fn the_files_of_a_copy_hide_what_the_source_knows_before_it_is_opened() {
     session.close().await;
 }
 
+/// A file a process before this one marked is read again, with what the session's agent knows, when the
+/// session is opened.
+#[tokio::test]
+async fn a_marked_file_of_an_earlier_process_is_masked_when_its_session_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(model, vec![]))),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut source = Folders::beside(&db);
+    source.id = session.id().to_string();
+    source.put(false, "bash-1.out", GIVEN);
+    let marks = format!("s {} bash-1.out\n", GIVEN.len());
+    source.put(false, ".ish-masked", &marks);
+    turn(&session, "go").await;
+    let masking = session.hidden_in_files.lock().1.take();
+    masking.expect("masked").join().unwrap();
+    let file = source.path(&source.id).join("bash-1.out");
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        "*".repeat(GIVEN.len())
+    );
+    session.close().await;
+}
+
 /// The look at what was left, which a host takes as it opens the store, may mask a file of the
 /// source before the copy: its mark says nothing of what only the source knows.
 #[tokio::test]

@@ -108,6 +108,9 @@ impl Declared {
     }
 }
 
+/// Why nothing runs any more beside the turns of a closed session.
+const SESSION_CLOSED: &str = "the session that started this work is closed";
+
 impl SessionAccess {
     /// The session, unless it is gone. For work beside a turn a closed one is gone too, whoever still
     /// holds it: nobody would end what that work starts, nor see what it changes.
@@ -121,10 +124,14 @@ impl SessionAccess {
 impl ToolAccess for SessionAccess {
     fn refusal(&self, tool: &Arc<dyn ToolBackend>) -> Option<String> {
         let declared = self.declared.read_only(tool);
-        // A job that outlived its session keeps to the strictest rule.
-        let session = self.session();
-        let limits = session.map_or(Limits::ReadOnly, |session| Limits::of(session.mode()));
-        limits.refusal_as(tool.as_ref(), declared)
+        let Some(session) = self.session() else {
+            return Some(SESSION_CLOSED.into());
+        };
+        Limits::of(session.mode()).refusal_as(tool.as_ref(), declared)
+    }
+
+    fn ended(&self) -> Option<String> {
+        self.session().is_none().then(|| SESSION_CLOSED.into())
     }
 
     async fn admit(
@@ -133,13 +140,8 @@ impl ToolAccess for SessionAccess {
         arguments: &Value,
     ) -> Result<Option<Box<dyn Admitted>>, String> {
         let declared = self.declared.read_only(tool);
-        let without_session = || {
-            Limits::ReadOnly
-                .refusal_as(tool.as_ref(), declared)
-                .map_or(Ok(None), Err)
-        };
         let Some(session) = self.session() else {
-            return without_session();
+            return Err(SESSION_CLOSED.into());
         };
         let turn = self.turn.as_ref();
         let can_ask = turn.is_none_or(|turn| session.runs_turn(turn));
@@ -148,7 +150,7 @@ impl ToolAccess for SessionAccess {
         // hooks can take their time: the session may have closed meanwhile
         match self.session() {
             Some(_) => Ok(admitted),
-            None => without_session(),
+            None => Err(SESSION_CLOSED.into()),
         }
     }
 

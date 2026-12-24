@@ -1467,6 +1467,10 @@ impl CoreRunner {
             {
                 cancelled_result!();
             }
+            // Work whose policy has ended (a job of a session that closed) asks the model nothing more.
+            if let Some(why) = crate::access::ended() {
+                return Err(CoreRunnerError::Other(why));
+            }
             // What the last turn's tools spent (a subagent, a background job) counts against the
             // guardrails before the next request: the run stops as it would after its own reply.
             if ledger.exceeded().is_some() {
@@ -1979,7 +1983,10 @@ impl CoreRunner {
             let priced_usage = recorded?;
             // A run cancelled while the reply came in ends as cancelled, as it does when the select
             // above sees the cancel first; the reply was billed, so its usage counts.
-            if is_cancelled(cancellation.as_ref()) {
+            // Nor is the reply acted on when the run's work ended meanwhile.
+            let cancelled = is_cancelled(cancellation.as_ref());
+            let ended = crate::access::ended().filter(|_| !cancelled);
+            if cancelled || ended.is_some() {
                 attempt_usages.push(usage_data(&ModelUsage {
                     prompt_tokens: resp.prompt_tokens,
                     completion_tokens: resp.completion_tokens,
@@ -1988,6 +1995,9 @@ impl CoreRunner {
                 }));
                 for data in attempt_usages {
                     emit_usage(&mut on_event, data);
+                }
+                if let Some(why) = ended {
+                    return Err(CoreRunnerError::Other(why));
                 }
                 cancelled_result!();
             }

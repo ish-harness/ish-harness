@@ -155,14 +155,22 @@ class Observed:
 
 
 def drive_fleet_job(spec: dict, store: Persistence) -> dict:
-    """A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only then the job's
-    function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet says of it."""
-    observed, permissions, closed = Observed(spec), [], threading.Event()
+    """A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`). The job's function runs the same agent with the
+    job's `delegation` once while the session is open and once after it was closed; `job` is what the fleet says of it."""
+    observed, permissions = Observed(spec), []
+    turned, ran, closed = threading.Event(), threading.Event(), threading.Event()
 
     def work(args: Any, _cancellation: Any) -> str:
+        def run(prompt: str) -> str:
+            return observed.agent(None).run(prompt, name="worker", delegation=python_host.wire(args["delegation"])).content
+
+        if not turned.wait(WAIT):
+            raise RuntimeError("the turn never ended")
+        run("Get ready.")
+        ran.set()
         if not closed.wait(WAIT):
             raise RuntimeError("the session was never closed")
-        return observed.agent(None).run(args["prompt"], name="worker", delegation=python_host.wire(args["delegation"])).content
+        return run(args["prompt"])
 
     fleet = Fleet([Subagent("worker", "Works", work)])
     try:
@@ -171,17 +179,22 @@ def drive_fleet_job(spec: dict, store: Persistence) -> dict:
         session = observed.agent(store).start_session()
         try:
             turns = [turn(observed, session, prompt, [], permissions) for prompt in spec["prompts"]]
+            turned.set()
+            if not ran.wait(WAIT):
+                raise RuntimeError("the job never ran")
         finally:
             session.close()
         closed.set()
         fleet.drain(timeout_seconds=WAIT)
         job = fleet.list()[0]
     finally:
+        turned.set()
         closed.set()
         fleet.close()
     usage = job.usage
     return {"turns": turns, "permissions": permissions, "function_cancelled": False, **observed.report(),
-            "job": {"status": job.status, "result": job.result, "prompt_tokens": usage.total.prompt_tokens}}
+            "model_requests": len(observed.requests),
+            "job": {"status": job.status, "names_the_close": "the session that started this work is closed" in (job.error or ""), "prompt_tokens": usage.total.prompt_tokens}}
 
 
 def outcome(call: Any) -> dict:

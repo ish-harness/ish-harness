@@ -462,17 +462,17 @@ final class SessionFunctions {
   private static JsonNode driveFleetJob(JsonNode given, Persistence store) {
     ObjectNode spec = given.deepCopy();
     Observed observed = new Observed(spec);
+    CountDownLatch turned = new CountDownLatch(1);
+    CountDownLatch ran = new CountDownLatch(1);
     CountDownLatch closed = new CountDownLatch(1);
     Subagent worker = new Subagent("worker", "Works", (args, cancellation) -> {
-      try {
-        if (!closed.await(30, TimeUnit.SECONDS)) {
-          throw new IllegalStateException("the session was never closed");
-        }
-      } catch (InterruptedException error) {
-        throw new IllegalStateException(error);
-      }
-      return observed.agent(null, spec.path("tools")).withName("worker").withDelegation(args.get("delegation"))
-          .run(args.get("prompt").asText()).getContent();
+      Function<String, String> run = prompt -> observed.agent(null, spec.path("tools")).withName("worker")
+          .withDelegation(args.get("delegation")).run(prompt).getContent();
+      awaited(turned, "the turn never ended");
+      run.apply("Get ready.");
+      ran.countDown();
+      awaited(closed, "the session was never closed");
+      return run.apply(args.get("prompt").asText());
     });
     ObjectNode out;
     try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
@@ -489,6 +489,10 @@ final class SessionFunctions {
         Turns turns = new Turns(observed, session);
         answered = turns.all(spec.get("prompts"));
         permissions = turns.permissions;
+        turned.countDown();
+        awaited(ran, "the job never ran");
+      } finally {
+        turned.countDown();
       }
       closed.countDown();
       fleet.drain(new AsyncFleetDrainRequest().withTimeoutSeconds(30.0));
@@ -497,10 +501,22 @@ final class SessionFunctions {
       out.set("turns", answered);
       out.set("permissions", permissions);
       out.put("function_cancelled", false);
-      out.set("job", obj().<ObjectNode>set("status", job.get("status")).<ObjectNode>set("result", job.get("result"))
+      out.put("model_requests", observed.requests.size());
+      out.set("job", obj().<ObjectNode>set("status", job.get("status"))
+          .put("names_the_close", job.path("error").asText().contains("the session that started this work is closed"))
           .set("prompt_tokens", job.path("usage").path("total").get("prompt_tokens")));
     }
     return out;
+  }
+
+  private static void awaited(CountDownLatch latch, String never) {
+    try {
+      if (!latch.await(30, TimeUnit.SECONDS)) {
+        throw new IllegalStateException(never);
+      }
+    } catch (InterruptedException error) {
+      throw new IllegalStateException(error);
+    }
   }
 
   /** The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts. */

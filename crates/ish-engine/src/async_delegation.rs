@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 /// job's own usage, all of it, and the part already in the launching run's totals.
 pub struct AsyncDelegationFleet {
     agents: RwLock<HashMap<String, Arc<Agent>>>,
-    jobs: AsyncJobStore,
+    pub(crate) jobs: AsyncJobStore,
     tasks: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
     usages: Mutex<HashMap<String, Arc<JobUsageScope>>>,
 }
