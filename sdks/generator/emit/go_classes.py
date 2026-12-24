@@ -358,7 +358,7 @@ class ClassesMixin:
         if m.get("host") or m.get("handle") or m.get("internal_only"):
             return '`json:"-"`'
         plain_required = m["render"] == "required" if m.get("render") else bool(m.get("required") and not m.get("nullable") and self.plain_member(m))
-        return f'`json:"{m["key"]}{"" if plain_required else ",omitzero"}"`'
+        return f'`json:"{m["key"]}{"" if plain_required and not m.get("empty_unset") else ",omitzero"}"`'
 
     # ---- methods ----
     def methods_go(self, c: dict) -> str:

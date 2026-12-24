@@ -138,7 +138,7 @@ fn feed(mut stdin: std::process::ChildStdin, input: Vec<u8>) -> std::io::Result<
         .name("ish-engine-input".into())
         // An engine that ends early closes its end: its status says why.
         .spawn(move || {
-            let _ = without_sigpipe(|| std::io::Write::write_all(&mut stdin, &input));
+            let _ = without_sigpipe(&mut stdin, |pipe| std::io::Write::write_all(pipe, &input));
         })
         .map(drop)
 }

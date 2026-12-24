@@ -1977,8 +1977,7 @@
             "type": "object",
             "required": [
               "name",
-              "description",
-              "parameters"
+              "description"
             ],
             "properties": {
               "name": {

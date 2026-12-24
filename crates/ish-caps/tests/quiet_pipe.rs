@@ -14,6 +14,6 @@ fn a_write_to_a_child_that_has_ended_is_an_error_and_not_a_signal() {
     let mut child = Command::new("true").stdin(Stdio::piped()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     child.wait().unwrap();
-    let written = without_sigpipe(|| stdin.write_all(b"unread"));
+    let written = without_sigpipe(&mut stdin, |pipe| pipe.write_all(b"unread"));
     assert_eq!(written.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe);
 }

@@ -1,6 +1,6 @@
 {
   "authority": "rustdoc JSON generated from every ish-* workspace library",
-  "complete_mapping": false,
+  "complete_mapping": true,
   "items": [
     {
       "crate": "ish_caps",
@@ -1296237,7 +1296237,7 @@
     "use": 507,
     "variant": 906
   },
-  "mapped_item_count": 21479,
+  "mapped_item_count": 21485,
   "mapping_note": "Every Rust declaration is portable (linked to a described API entry that conformance exercises) or rust-specific with an approved reason (rust-public-api-rules.json).",
   "packages": [
     "ish_caps",
@@ -1296257,5 +1296257,5 @@
   "public_item_count": 21485,
   "schema_version": 2,
   "surface_fingerprint": "f6fae2012ea210fca5c7e3238efc58ee8845e3c2b70372cdf1dc408f2c0c2fd9",
-  "unmapped_item_count": 6
+  "unmapped_item_count": 0
 }

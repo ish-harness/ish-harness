@@ -17,7 +17,7 @@ from pathlib import Path
 from rust_agent import AgentMixin
 from rust_classes import ClassesMixin
 from rust_types import TypesMixin
-from rust_util import BANNER, doc, ident, pascal_words, snake_words
+from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
 from rust_values import ValuesMixin
 
 HERE = Path(__file__).resolve().parent
@@ -160,7 +160,11 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
 
     def function_wrappers(self) -> str:
         """The public functions (runtime.functions) wrapped into the internal handlers Rust's callbacks run."""
-        return """/// The arguments of a tool call: a JSON object, none when the call had no arguments (Rust refuses anything else before it reaches a host function).
+        both = "".join(f"""
+pub(crate) fn {n}_function<R: Serialize + 'static>(function: impl Fn({f['args']}) -> Result<R, Error> + Send + Sync + 'static) -> {f['handler']} {{ {f['handler']}::blocking(move |request, _| encode_value(&function(request)?)) }}
+pub(crate) fn {n}_function_async<R: Serialize + 'static, F: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn({f['args']}) -> F + Send + Sync + 'static) -> {f['handler']} {{ {f['handler']}::asynchronous(move |request, _| {{ let future = function(request); async move {{ encode_value(&future.await?) }} }}) }}
+""" for n, f in ((n, FUNCTIONS[n]) for n in ("lifecycle", "policy")))
+        return both + """/// The arguments of a tool call: a JSON object, none when the call had no arguments (Rust refuses anything else before it reaches a host function).
 fn arguments(value: Json) -> Result<Map<String, Json>, Error> {
     match value {
         Json::Object(members) => Ok(members),
@@ -184,34 +188,12 @@ pub(crate) fn event_function(function: impl Fn(StreamEvent) -> Result<(), Error>
     StreamHandler::blocking(move |event, _cancel| function(decode(Json::Object(event.into_iter().collect()))?))
 }
 
-pub(crate) fn lifecycle_function<R: Serialize + 'static>(function: impl Fn(LifecycleRequest) -> Result<R, Error> + Send + Sync + 'static) -> LifecycleHandler {
-    LifecycleHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
-}
-
-pub(crate) fn lifecycle_function_async<R: Serialize + 'static, Fut: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn(LifecycleRequest) -> Fut + Send + Sync + 'static) -> LifecycleHandler {
-    LifecycleHandler::asynchronous(move |request, _cancel| {
-        let future = function(request);
-        async move { encode_value(&future.await?) }
-    })
-}
-
 pub(crate) fn model_function(function: impl Fn(HostModelRequest, ModelChunks) -> Result<ModelResponse, Error> + Send + Sync + 'static) -> ModelHandler {
     ModelHandler::blocking(move |request, chunks, _cancel| function(request, chunks))
 }
 
 pub(crate) fn model_function_async<Fut: Future<Output = Result<ModelResponse, Error>> + Send + 'static>(function: impl Fn(HostModelRequest, ModelChunks) -> Fut + Send + Sync + 'static) -> ModelHandler {
     ModelHandler::asynchronous(move |request, chunks, _cancel| function(request, chunks))
-}
-
-pub(crate) fn policy_function<R: Serialize + 'static>(function: impl Fn(Json) -> Result<R, Error> + Send + Sync + 'static) -> PolicyDecisionHandler {
-    PolicyDecisionHandler::blocking(move |request, _cancel| encode_value(&function(request)?))
-}
-
-pub(crate) fn policy_function_async<R: Serialize + 'static, Fut: Future<Output = Result<R, Error>> + Send + 'static>(function: impl Fn(Json) -> Fut + Send + Sync + 'static) -> PolicyDecisionHandler {
-    PolicyDecisionHandler::asynchronous(move |request, _cancel| {
-        let future = function(request);
-        async move { encode_value(&future.await?) }
-    })
 }
 
 pub(crate) fn storage_function<R: Serialize + 'static>(function: impl Fn(StorageRequest) -> Result<R, Error> + Send + Sync + 'static) -> StorageHandler {

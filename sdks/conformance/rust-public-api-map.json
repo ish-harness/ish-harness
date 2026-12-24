@@ -4397,6 +4397,13 @@
         "id": "top"
       }
     },
+    "07a2a97381494dd9227b7e39393418cbc8cbfc01789de4804bdcf21cb165fe10": {
+      "classification": "portable",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
     "07a759a24011a0571864cca7c00c1c0d0634634efe2d0419be00ef4a1004ed55": {
       "classification": "portable",
       "link": {
@@ -48520,6 +48527,13 @@
       "classification": "rust-specific",
       "reason": "native-constant"
     },
+    "55c899fae9f0ef57f7e4e28d9fe607206d7c3150ff1a7cdab35509db377bcb57": {
+      "classification": "portable",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
+      }
+    },
     "55d0bef0d76279fbeee4e0706414fbb4adc06f6885ebb97d0b8d0a7edef6e1ff": {
       "classification": "portable",
       "link": {
@@ -89635,6 +89649,13 @@
       "link": {
         "kind": "operation_group",
         "id": "session."
+      }
+    },
+    "9d4b6bcf31c6c3a6888954826a19d8a3736a9acb3fbc1c930ed1975ef8b28cf2": {
+      "classification": "portable",
+      "link": {
+        "kind": "operation_group",
+        "id": "sandbox.|session."
       }
     },
     "9d554f0e0223e2fd357987ddb6cc510fc61fee81fca3bb84d1588451b43f717f": {

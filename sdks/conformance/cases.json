@@ -55357,7 +55357,7 @@
             ],
             [
               "prompt",
-              "touch a file"
+              "write a note"
             ],
             [
               "until",
@@ -56209,7 +56209,9 @@
             "files_changed",
             "turn_end",
             "session_closed"
-          ]
+          ],
+          "rows/rules_changed/shown/0/1/rule/folder": "<storage>\\workspace",
+          "rows/rules_changed/shown/0/1/rule/text": "Allow edits of files in <storage>\\workspace"
         },
         "macos": {
           "rows/trust_changed/kinds": [
@@ -57478,10 +57480,9 @@
                     "rule_id": "<rule>",
                     "effect": "allow",
                     "scope": "session",
-                    "kind": "command_exact",
-                    "command": "touch made.txt",
-                    "cwd": "<storage>/workspace",
-                    "text": "Allow exactly the command `touch made.txt` in <storage>/workspace",
+                    "kind": "edit",
+                    "folder": "<storage>/workspace",
+                    "text": "Allow edits of files in <storage>/workspace",
                     "created_at": "<time>"
                   }
                 }
@@ -62238,6 +62239,130 @@
           ]
         }
       ],
+      "expected_on": {
+        "windows": {
+          "rows/allowed_for_the_session/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "mode_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "usage",
+            "tool_start",
+            "permission_requested",
+            "permission_resolved",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "permission_requested",
+            "permission_resolved",
+            "tool_end",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/allowed_for_the_session/shown": [
+            [
+              "permission_requested",
+              {
+                "tool": "bash",
+                "kind": "execute",
+                "title": "touch hello.txt",
+                "arguments": {
+                  "command": "touch hello.txt"
+                },
+                "locations": [],
+                "options": [
+                  {
+                    "option_id": "allow_once",
+                    "name": "Allow once",
+                    "kind": "allow_once"
+                  },
+                  {
+                    "option_id": "reject_once",
+                    "name": "Reject once",
+                    "kind": "reject_once"
+                  }
+                ],
+                "request_id": "<request>",
+                "tool_call_id": "call_hello"
+              }
+            ],
+            [
+              "permission_resolved",
+              {
+                "request_id": "<request>",
+                "tool_call_id": "call_hello",
+                "outcome": "allow_once"
+              }
+            ],
+            [
+              "tool_end",
+              {
+                "id": "call_hello",
+                "name": "bash",
+                "status": "completed",
+                "kind": "execute",
+                "locations": [],
+                "result": ""
+              }
+            ],
+            [
+              "permission_requested",
+              {
+                "tool": "bash",
+                "kind": "execute",
+                "title": "touch hello.txt",
+                "arguments": {
+                  "command": "touch hello.txt"
+                },
+                "locations": [],
+                "options": [
+                  {
+                    "option_id": "allow_once",
+                    "name": "Allow once",
+                    "kind": "allow_once"
+                  },
+                  {
+                    "option_id": "reject_once",
+                    "name": "Reject once",
+                    "kind": "reject_once"
+                  }
+                ],
+                "request_id": "<request>",
+                "tool_call_id": "call_again"
+              }
+            ],
+            [
+              "permission_resolved",
+              {
+                "request_id": "<request>",
+                "tool_call_id": "call_again",
+                "outcome": "allow_once"
+              }
+            ],
+            [
+              "tool_end",
+              {
+                "id": "call_again",
+                "name": "bash",
+                "status": "completed",
+                "kind": "execute",
+                "locations": [],
+                "result": ""
+              }
+            ]
+          ]
+        }
+      },
       "expected": {
         "rows": {
           "allowed_for_the_session": {

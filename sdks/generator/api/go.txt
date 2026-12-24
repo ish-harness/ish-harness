@@ -5095,7 +5095,7 @@ field types.Tool.Name string `json:"name"`
 field types.Tool.Operation *string `json:"operation,omitzero"`
 field types.Tool.OutputSchema any `json:"output_schema,omitzero"`
 field types.Tool.ParallelSafe *bool `json:"parallel_safe,omitzero"`
-field types.Tool.Parameters string `json:"parameters"`
+field types.Tool.Parameters string `json:"parameters,omitzero"`
 field types.Tool.RawHandles bool `json:"raw_handles,omitzero"`
 field types.Tool.ReadOnly *bool `json:"read_only,omitzero"`
 field types.Tool.RequiresApproval bool `json:"requires_approval,omitzero"`

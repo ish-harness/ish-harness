@@ -144,7 +144,7 @@ fn git_within(
     let mut stderr = child.0.stderr.take().ok_or(NO_PIPE)?;
     if let (Some(input), Some(mut stdin)) = (input, stdin) {
         std::thread::spawn(move || {
-            let _ = without_sigpipe(|| stdin.write_all(&input));
+            let _ = without_sigpipe(&mut stdin, |pipe| pipe.write_all(&input));
         });
     }
     let said = std::thread::spawn(move || {
@@ -584,7 +584,7 @@ pub(super) fn each_blob_within(
     let mut stdout = std::io::BufReader::new(child.0.stdout.take().ok_or(NO_PIPE)?);
     let input = ids.join("\n") + "\n";
     std::thread::spawn(move || {
-        let _ = without_sigpipe(|| stdin.write_all(input.as_bytes()));
+        let _ = without_sigpipe(&mut stdin, |pipe| pipe.write_all(input.as_bytes()));
     });
     // git may stop answering in the middle of an object: a thread of its own waits for it
     let (found, blobs) = std::sync::mpsc::sync_channel(1);
