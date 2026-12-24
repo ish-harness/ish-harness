@@ -168,6 +168,9 @@ final class SessionFunctions {
               .withArguments(given(call.path("arguments"))));
         }
         ModelResponse answer = new ModelResponse().withToolCalls(toolCalls);
+        if (entry.has("prompt_tokens")) {
+          answer = answer.withPromptTokens(entry.get("prompt_tokens").asLong());
+        }
         return entry.has("content") ? answer.withContent(entry.get("content").asText()) : answer;
       }
       throw new IllegalStateException("no model entry matches " + text);
@@ -453,6 +456,53 @@ final class SessionFunctions {
     return out;
   }
 
+  /** A turn launches a job of a fleet (the launch tool of {@code async_fleet.tool_definitions}), the session is closed, and only then the
+   * job's function runs the same agent with the job's {@code delegation}: that run's call is the job's, and {@code job} is what the
+   * fleet says of it. */
+  private static JsonNode driveFleetJob(JsonNode given, Persistence store) {
+    ObjectNode spec = given.deepCopy();
+    Observed observed = new Observed(spec);
+    CountDownLatch closed = new CountDownLatch(1);
+    Subagent worker = new Subagent("worker", "Works", (args, cancellation) -> {
+      try {
+        if (!closed.await(30, TimeUnit.SECONDS)) {
+          throw new IllegalStateException("the session was never closed");
+        }
+      } catch (InterruptedException error) {
+        throw new IllegalStateException(error);
+      }
+      return observed.agent(null, spec.path("tools")).withName("worker").withDelegation(args.get("delegation"))
+          .run(args.get("prompt").asText()).getContent();
+    });
+    ObjectNode out;
+    try (Fleet fleet = new Fleet(List.of(worker), new FleetOptions())) {
+      ArrayNode launch = arr();
+      for (JsonNode tool : Host.invoke("async_fleet.tool_definitions", obj().put("handle", fleet.handleId())).path("tools")) {
+        if ("launch_subagent".equals(tool.path("name").asText())) {
+          launch.add(tool);
+        }
+      }
+      spec.set("operation_tools", launch);
+      ArrayNode answered;
+      ArrayNode permissions;
+      try (AgentSession session = observed.agent(store, spec.path("tools")).startSession()) {
+        Turns turns = new Turns(observed, session);
+        answered = turns.all(spec.get("prompts"));
+        permissions = turns.permissions;
+      }
+      closed.countDown();
+      fleet.drain(new AsyncFleetDrainRequest().withTimeoutSeconds(30.0));
+      JsonNode job = Host.toJson(fleet.list().get(0));
+      out = observed.report();
+      out.set("turns", answered);
+      out.set("permissions", permissions);
+      out.put("function_cancelled", false);
+      out.set("job", obj().<ObjectNode>set("status", job.get("status")).<ObjectNode>set("result", job.get("result"))
+          .set("prompt_tokens", job.path("usage").path("total").get("prompt_tokens")));
+    }
+    return out;
+  }
+
   /** The first turn is stopped while its function runs, by a cancel or a close of the session (the drive's name); then the other prompts. */
   private static JsonNode driveStopped(JsonNode spec, Persistence store) {
     Observed observed = new Observed(spec);
@@ -701,6 +751,7 @@ final class SessionFunctions {
       case "moved_folder" -> {
         return driveMovedFolder(spec, folder);
       }
+      case "fleet_job" -> drive = SessionFunctions::driveFleetJob;
       case "session" -> drive = SessionFunctions::driveSession;
       case "cancel", "close" -> drive = SessionFunctions::driveStopped;
       case "two_sessions" -> drive = SessionFunctions::driveTwoSessions;

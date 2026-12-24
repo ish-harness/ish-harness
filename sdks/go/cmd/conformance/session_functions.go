@@ -210,6 +210,7 @@ func (o *observedAgent) model(request types.HostModelRequest, _ *ish.ModelChunks
 			calls = append(calls, types.ToolCall{ID: asString(member["id"]), Name: asString(member["name"]), Arguments: arguments})
 		}
 		answer.ToolCalls = &calls
+		answer.PromptTokens = wholeNumber(entry["prompt_tokens"])
 		return answer, nil
 	}
 	return types.ModelResponse{}, fmt.Errorf("no model entry matches %s", raw)
@@ -818,8 +819,74 @@ func driveFolders(spec map[string]any, folder string) (_ any, err error) {
 }
 
 // sessionDrives is how a case that needs one open store is driven.
+// driveFleetJob: a turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only
+// then the job's function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet
+// says of it.
+func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err error) {
+	observed := newObservedAgent(spec)
+	closed := make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(closed) }) }
+	fleet, err := ish.NewFleet([]ish.Subagent{{Name: "worker", Description: "Works", Function: func(args map[string]any, _ *ish.Cancellation) (any, error) {
+		if err := reached(closed, "the session was never closed"); err != nil {
+			return nil, err
+		}
+		agent := observed.agent(nil, asSlice(spec["tools"]))
+		agent.Name, agent.Delegation = new("worker"), args["delegation"]
+		answer, err := agent.Run(asString(args["prompt"]))
+		if err != nil {
+			return nil, err
+		}
+		return answer.Content, nil
+	}}}, ish.FleetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, fleet.Close()) }()
+	defer release()
+	handle, err := fleet.FleetHandle()
+	if err != nil {
+		return nil, err
+	}
+	defs, err := rawCall("async_fleet.tool_definitions", map[string]any{"handle": handle})
+	if err != nil {
+		return nil, err
+	}
+	launch := []any{}
+	for _, tool := range asSlice(asMap(defs)["tools"]) {
+		if asString(asMap(tool)["name"]) == "launch_subagent" {
+			launch = append(launch, tool)
+		}
+	}
+	spec["operation_tools"] = launch
+	session, err := observed.agent(store, asSlice(spec["tools"])).StartSession()
+	if err != nil {
+		return nil, err
+	}
+	turns := &sessionTurns{observed: observed, session: session, permissions: []any{}}
+	answered, err := turns.all(asSlice(spec["prompts"]))
+	if err = errors.Join(err, session.Close()); err != nil {
+		return nil, err
+	}
+	release()
+	if _, err := fleet.Drain(); err != nil {
+		return nil, err
+	}
+	jobs, err := fleet.List()
+	if err != nil || len(jobs) == 0 {
+		return nil, errors.Join(err, errors.New("no job"))
+	}
+	job := plain(jobs[0])
+	out := observed.report()
+	out["turns"], out["permissions"], out["function_cancelled"] = answered, turns.permissions, false
+	out["job"] = map[string]any{"status": asMap(job)["status"], "result": asMap(job)["result"],
+		"prompt_tokens": asMap(asMap(asMap(job)["usage"])["total"])["prompt_tokens"]}
+	return out, nil
+}
+
 var sessionDrives = map[string]func(map[string]any, *ish.Persistence) (any, error){
-	"session": driveSession, "cancel": driveStopped, "close": driveStopped, "two_sessions": driveTwoSessions,
+	"fleet_job": driveFleetJob,
+	"session":   driveSession, "cancel": driveStopped, "close": driveStopped, "two_sessions": driveTwoSessions,
 }
 
 func driveSessions(spec map[string]any, folder string) (out any, err error) {
