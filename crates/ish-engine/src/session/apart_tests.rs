@@ -386,3 +386,26 @@ async fn a_folder_with_ishs_own_files_is_not_mounted_writable() {
         place.host.load_session(&id, None).await.unwrap();
     }
 }
+
+/// `session/gate/ask.rs`: an application's tool acts on this machine, so a rule about it counts as it does there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rule_about_a_tool_by_its_name_counts() {
+    for form in FORMS {
+        for (tool, effect, asked, reason) in [
+            ("store", "reject", 0, "Refused by a rule"),
+            ("store", "ask", 1, "Permission denied"),
+            ("other", "reject", 0, "stored it"),
+        ] {
+            let rule = json!({"kind": "app_tool", "tool": tool, "effect": effect});
+            let place = place(form, uses("store", json!({})), json!({"rules": [rule]}));
+            let events = turn(&place.session("auto").await).await;
+            assert_eq!(of(&events, "permission_requested").len(), asked, "{effect}");
+            let ended = json!(of(&events, "tool_end")).to_string();
+            let stored = place.project().join("stored.txt").exists();
+            assert_eq!(stored, tool == "other", "{effect}: {ended}");
+            if asked == 0 {
+                assert!(ended.contains(reason), "{effect}: {ended}");
+            }
+        }
+    }
+}
