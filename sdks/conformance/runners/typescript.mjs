@@ -4131,13 +4131,18 @@ async function simple_api_results(kind, test_case) {
       const options = clone(obj(at(test_case, "run_options")));
       const via_sdk = [];
       const via_request = [];
+      const requests_since = (from) => trace_rows(from).filter(([operation]) => operation === "agent.run").map(([, payload]) => payload);
+      const before_sdk = trace_length();
       const sdk_run = definition_agent(test_case, { model_handler: plain_host_model(via_sdk) }).run(prompt, options);
       // the request form: the same members written out as one agent.run request, served by the same host model
-      const request = { name: "assistant", instructions: str(at(test_case, "agent_definition", "instructions")), max_turns: options.max_turns ?? at(test_case, "agent_definition", "max_turns"), user_prompt: prompt };
+      const { tools: _tools, ...definition } = clone(obj(at(test_case, "agent_definition")));
+      const request = { ...definition, ...options, user_prompt: prompt };
       const tools = arr(at(test_case, "agent_definition", "tools")).map((spec) => ({ descriptor: { name: spec.name, description: spec.description, parameters: spec.parameters }, handler: tool_handler(() => spec.result) }));
+      const sdk_requests = requests_since(before_sdk);
+      const before_form = trace_length();
       const form_run = run_agent(request, { tools, model: model_handler(plain_host_model(via_request)) });
       return {
-        requests_equal_bytes: json_text(via_sdk) === json_text(via_request),
+        requests_equal_bytes: sdk_requests.length > 0 && json_text(sdk_requests) === json_text(requests_since(before_form)),
         content_equal: at(sdk_run, "content") === at(form_run, "content"),
         provider_messages_equal: json_text(via_sdk.map((r) => at(r, "messages"))) === json_text(via_request.map((r) => at(r, "messages"))),
       };
