@@ -825,27 +825,25 @@ async fn a_dropped_fork_leaves_no_copy() {
     let other = rusqlite::Connection::open(&path).unwrap();
     let count = |sql: &str| -> i64 { other.query_row(sql, [], |row| row.get(0)).unwrap() };
     let events = "SELECT COUNT(*) FROM ui_events WHERE session_id<>'s'";
+    // The source is read before the first piece is written, which takes as long as the machine is slow: only a
+    // copy that hangs is given up.
+    let hangs = Instant::now() + Duration::from_secs(120);
     {
         let fork = host.fork("s", None);
         tokio::pin!(fork);
-        for _ in 0..2000 {
+        while count(events) == 0 {
+            assert!(Instant::now() < hangs, "the copy writes nothing");
             tokio::select! {
                 answer = &mut fork => panic!("the copy was made before it was seen: {answer:?}"),
-                () = tokio::time::sleep(std::time::Duration::from_millis(1)) => {}
-            }
-            if count(events) > 0 {
-                break;
+                () = tokio::time::sleep(Duration::from_millis(1)) => {}
             }
         }
-        assert!(count(events) > 0);
     }
-    for _ in 0..200 {
-        if count(events) == 0 {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    while count(events) > 0 {
+        assert!(Instant::now() < hangs, "the rows of the dropped copy stay");
+        tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(count(events), 0);
     assert_eq!(count("SELECT COUNT(*) FROM ui_sessions"), 1);
 }
