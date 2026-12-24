@@ -87,7 +87,7 @@ fn endpoint(env: &dyn Fn(&str) -> Option<String>) -> Result<(String, String), St
 }
 
 fn help_text() -> &'static str {
-    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n  ish code [run <prompt>|settings|eval <jsonl>|serve-acp|serve-mcp] [options]   (coding agent and leaderboard runner; see `ish code --help`)\n  ish --version\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY or AZURE_AI_KEY; OPENAI_BASE_URL or AZURE_AI_ENDPOINT selects an OpenAI-compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
+    "ish — Rust headless agent runner\n\nUsage:\n  ish run --task \"Inspect this workspace\" [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  ish run --task-file TASK.md [--model MODEL] [--workspace DIR] [--mode readonly|auto]\n  cat TASK.md | ish run --task-file - [options]\n  ish code [run <prompt>|settings|eval <jsonl>|serve-acp|serve-mcp|login|logout|status] [options]   (coding agent; see `ish code --help`)\n  ish --version\n\nDefaults: model from ISH_MODEL, OPENAI_MODEL, AZURE_AI_MODEL, then gpt-4o-mini; mode readonly.\nCredentials: OPENAI_API_KEY or AZURE_AI_KEY; OPENAI_BASE_URL or AZURE_AI_ENDPOINT selects an OpenAI-compatible endpoint.\nScope: one task run using the Rust agent and workspace tools. This is not ish-server and has no interactive approval mode."
 }
 
 fn read_task(options: &Options) -> Result<String, String> {
@@ -321,10 +321,18 @@ mod tests {
     #[test]
     fn the_help_lists_every_ish_code_command() {
         let help = super::help_text();
-        assert!(
-            help.contains("ish code [run <prompt>|settings|eval <jsonl>|serve-acp|serve-mcp]"),
-            "{help}"
-        );
+        let listed = help.split_once("ish code [").unwrap().1;
+        let listed = listed.split_once(']').unwrap().0;
+        let names = |text: &str| -> std::collections::BTreeSet<String> {
+            let words = text.split(['|', '\n']).filter_map(|part| {
+                let part = part.trim().trim_start_matches("ish code [code]");
+                part.split_whitespace().next().map(str::to_string)
+            });
+            words.collect()
+        };
+        // The help of `ish code` itself names them before its first empty line.
+        let own = ish_code::cli::HELP.split_once("\n\n").unwrap().0;
+        assert_eq!(names(listed), names(&own.replace("<path|->", "<path>")));
         assert!(help.contains("AZURE_AI_KEY") && !help.contains("AZURE_AI_API_KEY"));
     }
 }
