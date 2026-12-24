@@ -239,3 +239,45 @@ fn a_repositorys_own_folder_keeps_its_settings_read_only() {
     };
     assert_eq!(with_protected(&[read]).len(), 1);
 }
+
+/// The engine is found again when a session brings the folder it lies in, and what a container may write is known from
+/// the start.
+#[cfg(unix)]
+#[test]
+fn an_engine_found_before_a_session_mounted_its_folder_is_let_go() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+    let mount = |name: &str, writable| {
+        std::fs::create_dir(root.join(name)).unwrap();
+        Mount {
+            source: root.join(name),
+            target: format!("/{name}"),
+            writable,
+        }
+    };
+    let mut options = ContainerOptions::new("img:1");
+    options.mounts = vec![mount("data", true), mount("fixed", false)];
+    options.mount_workspace = true;
+    options.per_session = true;
+    let places = ContainerPlaces::new(options, &[]).unwrap();
+    let changeable = |name: &str| crate::own_program::commands_can_change(&root.join(name));
+    assert!(changeable("data/bin/docker"));
+    assert!(!changeable("fixed/bin/docker"));
+
+    let folder = root.join("project");
+    std::fs::create_dir_all(folder.join(".venv/bin")).unwrap();
+    let program = folder.join(".venv/bin/docker");
+    std::fs::write(&program, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    *places.shared.engine.lock() = Some(Engine {
+        kind: EngineKind::Docker,
+        program: program.clone(),
+    });
+    assert_eq!(places.shared.engine().unwrap().program, program);
+    places.set_workspace("s", &[folder.to_string_lossy().into_owned()]);
+    // Another one of this machine, or none: not this one.
+    if let Ok(engine) = places.shared.engine() {
+        assert_ne!(engine.program, program);
+    }
+}

@@ -550,6 +550,9 @@ pub(crate) fn for_call(
     let (mut folders, mut paths) = places(folders, settings, own, output, env);
     paths.shared_memory = shared_memory;
     folders.push(temp.clone());
+    for folder in &folders {
+        crate::own_program::confined_commands_write_in(folder);
+    }
     let write_roots = folders
         .iter()
         .map(|folder| {

@@ -241,6 +241,14 @@ fn exit_code_for_signal(signal: &str) -> Option<i64> {
     }
 }
 
+/// The system's `ps`, where no session's command can have put or changed it.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn ps() -> Option<std::process::Command> {
+    ish_caps::own_program::system_program("ps")
+        .ok()
+        .map(std::process::Command::new)
+}
+
 /// The platform start time of `pid`, as an opaque token that, with the pid, identifies a process.
 pub fn process_start_token(pid: i64) -> Option<String> {
     if pid <= 0 {
@@ -255,7 +263,7 @@ pub fn process_start_token(pid: i64) -> Option<String> {
     }
     #[cfg(all(unix, not(target_os = "linux")))]
     {
-        let out = std::process::Command::new("ps")
+        let out = ps()?
             .args(["-o", "lstart=", "-p", &pid.to_string()])
             .output()
             .ok()?;
@@ -509,10 +517,8 @@ fn group_has_running_members(pgid: i32) -> bool {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 fn group_has_running_members(pgid: i32) -> bool {
-    let Ok(out) = std::process::Command::new("ps")
-        .args(["-A", "-o", "pgid=", "-o", "stat="])
-        .output()
-    else {
+    let out = ps().map(|mut ps| ps.args(["-A", "-o", "pgid=", "-o", "stat="]).output());
+    let Some(Ok(out)) = out else {
         return false;
     };
     String::from_utf8_lossy(&out.stdout).lines().any(|line| {
@@ -1064,10 +1070,8 @@ fn is_alive_not_zombie(pid: i64) -> bool {
     #[cfg(not(target_os = "linux"))]
     {
         // A zombie still answers kill(0); `ps` reports its state.
-        if let Ok(out) = std::process::Command::new("ps")
-            .args(["-o", "stat=", "-p", &pid.to_string()])
-            .output()
-        {
+        let out = ps().map(|mut ps| ps.args(["-o", "stat=", "-p", &pid.to_string()]).output());
+        if let Some(Ok(out)) = out {
             let text = String::from_utf8_lossy(&out.stdout);
             return !text.trim().is_empty() && !text.trim().starts_with('Z');
         }

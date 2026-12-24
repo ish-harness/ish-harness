@@ -1,7 +1,9 @@
 //! The `docker` or `podman` command: finding it and running it.
 
 use super::container::EngineKind;
-use std::path::{Path, PathBuf};
+use crate::own_program::{commands_can_change, own_program_on, NoProgram};
+use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -91,58 +93,54 @@ fn usual_folders() -> Vec<PathBuf> {
     folders
 }
 
-fn is_program(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
-}
-
-/// The program `name` in `folders`, in order. A relative folder is passed over: what it holds depends on where ish
-/// was started.
-pub(super) fn find_in(name: &str, folders: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
-    let file = if cfg!(windows) {
-        format!("{name}.exe")
-    } else {
-        name.to_string()
-    };
-    folders
-        .into_iter()
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join(&file))
-        .find(|path| is_program(path))
-}
-
 impl Engine {
     /// The engine `wanted`, else docker, else podman.
     pub(super) fn find(wanted: Option<EngineKind>) -> Result<Engine, String> {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        Self::find_on(wanted, &path, usual_folders())
+    }
+
+    /// [`Self::find`] on `path`, a value of `PATH`, and then in `usual`.
+    fn find_on(
+        wanted: Option<EngineKind>,
+        path: &OsStr,
+        usual: Vec<PathBuf>,
+    ) -> Result<Engine, String> {
         let kinds = match wanted {
             Some(kind) => vec![kind],
             None => vec![EngineKind::Docker, EngineKind::Podman],
         };
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let mut changeable = None;
         for kind in &kinds {
-            let folders = std::env::split_paths(&path).chain(usual_folders());
-            if let Some(program) = find_in(kind.name(), folders) {
-                return Ok(Engine {
-                    kind: *kind,
-                    program,
-                });
+            match own_program_on(kind.name(), path, usual.clone()) {
+                Ok(program) => {
+                    return Ok(Engine {
+                        kind: *kind,
+                        program,
+                    })
+                }
+                Err(NoProgram::Missing(_)) => {}
+                // The other engine may be installed.
+                Err(why) => {
+                    changeable.get_or_insert(why);
+                }
             }
+        }
+        if let Some(why) = changeable {
+            return Err(format!(
+                "a container sandbox needs a container engine: {why}. Nothing was run."
+            ));
         }
         let names: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
         Err(format!(
             "a container sandbox needs the {} command, and it was not found. Install a container engine, or use another sandbox. Nothing was run.",
             names.join(" or ")
         ))
+    }
+
+    /// Whether it still lies where no session's command can change it.
+    pub(super) fn is_ours(&self) -> bool {
+        !commands_can_change(&self.program)
     }
 
     /// Asks the engine about itself, which also tells whether it answers.
@@ -262,6 +260,42 @@ impl Engine {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// A stand-in for an engine's command, that nobody starts.
+    fn planted(folder: &std::path::Path, name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::create_dir_all(folder).unwrap();
+        let program = folder.join(name);
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program
+    }
+
+    #[test]
+    fn an_engine_where_commands_write_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+        let (work, system) = (root.join("work"), root.join("system"));
+        let theirs = work.join("node_modules/.bin");
+        planted(&theirs, "docker");
+        planted(&theirs, "podman");
+        crate::own_program::commands_write_in(&work);
+        let path = std::env::join_paths([&theirs, &PathBuf::from("node_modules/.bin")]).unwrap();
+        for wanted in [None, Some(EngineKind::Docker), Some(EngineKind::Podman)] {
+            let error = Engine::find_on(wanted, &path, Vec::new()).unwrap_err();
+            assert!(error.contains("commands can write"), "{error}");
+            assert!(error.ends_with("Nothing was run."), "{error}");
+        }
+        // One of the machine is found behind them, also the other engine, and in the usual folders.
+        let own = planted(&system, "podman");
+        let found = Engine::find_on(None, &path, vec![system.clone()]).unwrap();
+        assert_eq!((found.kind, &found.program), (EngineKind::Podman, &own));
+        assert!(found.is_ours());
+        crate::own_program::commands_write_in(&system);
+        assert!(!found.is_ours());
+        let error = Engine::find_on(None, OsStr::new(""), Vec::new()).unwrap_err();
+        assert!(error.contains("was not found"), "{error}");
+    }
 
     /// A command of the engine that prints without end is ended when it printed too much, not when its time is over.
     #[tokio::test]

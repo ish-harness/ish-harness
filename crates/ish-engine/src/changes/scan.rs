@@ -577,6 +577,10 @@ pub(crate) fn scan(
             );
             continue;
         }
+        if let Some(why) = git::not_ours(folder) {
+            scanner.leave(folder, why);
+            continue;
+        }
         match git::repository(folder) {
             Some(repository) => scanner.repository(repository, folder),
             None => scanner.plain(folder),

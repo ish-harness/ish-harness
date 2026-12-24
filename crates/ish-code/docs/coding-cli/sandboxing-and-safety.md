@@ -102,7 +102,7 @@ package from the project's `node_modules`, which a command can change. Nor is a 
 
 While the sandbox is on, the `PATH` of a server and of a hook leaves out relative entries and folders that commands write
 in, so that a `#!/usr/bin/env` script does not find its interpreter there. This holds for the servers an ACP client
-names too, and one named by a plain name (`npx`) that `PATH` finds in the workspace is not started. A file the client
+names too, and one named by a plain name (`npx`) is never the `npx` of the workspace. A file the client
 names by its path (`node ./server.js`) is the client's word: it starts as named, and its content is compared with
 nothing, also where a command could have changed it.
 
@@ -111,6 +111,19 @@ again.
 
 Nor is a file outside the workspace that already has a second name (a hard link) inside it: it can be changed through
 that name.
+
+### Programs ish starts for itself
+
+ish starts `git` for checkpoints, `docker` or `podman` for a container, `ps`, and the shell outside the sandbox. It looks
+for them by name on `PATH` and passes over relative entries and every place a command of any of its sessions can write:
+the folders of the sessions, the temporary folder of their commands and the folders mounted into a container, also
+through a link. So `.venv/bin/git` in the workspace is not started, and the next `git` on `PATH` is. When there is no
+other one, ish says so: a container does not start, and checkpoints of a repository say why files were not recorded.
+The same holds for an MCP server that a client or an application names by a plain name (`npx`) while commands are confined or run in a container: name
+it by its absolute path to start one of the workspace. `ISH_BASH` with a path is taken as it is.
+
+`git` itself is told to start nothing that the repository's settings name: no hooks, file system monitor, filters,
+external diff or pager, and it fetches nothing, so no transport and no credential helper either.
 
 ### Changes during a turn
 

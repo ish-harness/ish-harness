@@ -6,6 +6,8 @@ mod bounds;
 mod files;
 #[cfg(unix)]
 mod groups;
+#[cfg(unix)]
+mod programs;
 mod record;
 mod reviewed;
 mod rules;

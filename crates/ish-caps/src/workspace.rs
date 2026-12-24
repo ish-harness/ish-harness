@@ -257,8 +257,10 @@ pub struct FolderSet {
 impl FolderSet {
     /// The set of `cwd` alone.
     pub fn new(cwd: &Path) -> Result<Self, String> {
+        let cwd = Folder::open(cwd)?;
+        crate::own_program::commands_write_in(&cwd.path);
         Ok(Self {
-            folders: vec![Folder::open(cwd)?],
+            folders: vec![cwd],
             excluded: Vec::new(),
         })
     }
@@ -273,6 +275,7 @@ impl FolderSet {
 
     /// [`Self::add`] of a folder that was opened before.
     pub fn add_opened(&mut self, folder: Folder) -> Result<bool, String> {
+        crate::own_program::commands_write_in(&folder.path);
         if let Some(known) = self.folders.iter_mut().find(|f| f.path == folder.path) {
             // Asked for again after it was replaced: the folder now there is the one that is meant.
             let same = known.identity == folder.identity;

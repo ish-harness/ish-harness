@@ -2,6 +2,7 @@
 
 use super::reasons::Why;
 use super::scan::Seen;
+use ish_caps::own_program::{commands_write_in, own_program, NoProgram};
 use ish_data_plane::events::RecordReason;
 use parking_lot::Mutex;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -26,13 +27,15 @@ pub(crate) fn limit(until: Option<Instant>) -> Duration {
 /// The mode of a nested repository's entry in an index.
 pub(crate) const NESTED_REPOSITORY: &str = "160000";
 
-fn command(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
+/// Git, where no session's command can have put or changed it.
+pub(super) fn command(dir: &Path, args: &[&str]) -> Result<Command, NoProgram> {
+    let mut command = Command::new(own_program("git")?);
     command
         .current_dir(dir)
         // no program the repository's configuration names is run, nothing is fetched and no
         // index is refreshed
         .args([
+            "--no-pager",
             "-c",
             "core.fsmonitor=false",
             "-c",
@@ -41,6 +44,9 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_NO_LAZY_FETCH", "1")
+        // A git that does not know the line above fetches a missing object: over no protocol, whatever the
+        // configuration allows, so no command for a transport, a remote helper or credentials is started.
+        .env("GIT_ALLOW_PROTOCOL", "none")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
         .stderr(Stdio::piped())
@@ -76,7 +82,7 @@ fn command(dir: &Path, args: &[&str]) -> Command {
     // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0200);
-    command
+    Ok(command)
 }
 
 /// Ends the command when it is dropped before it was waited for, or when its time is up.
@@ -87,6 +93,17 @@ impl Drop for Running {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// Why git, which is there, is not asked about `folder`: a session's commands could change the program. `None` when git
+/// can be asked, is not installed, or there is nothing to ask it about.
+pub(crate) fn not_ours(folder: &Path) -> Option<Why> {
+    // What is asked about is what commands write in.
+    commands_write_in(folder);
+    let why = own_program("git").err()?;
+    let in_repository = || folder.ancestors().any(|above| above.join(".git").exists());
+    (matches!(why, NoProgram::Changeable { .. }) && in_repository())
+        .then(|| Why::new(RecordReason::GitFailed, why.to_string()))
 }
 
 /// Runs git in `dir`; stdout on success, else what it said.
@@ -106,6 +123,7 @@ fn git_within(
         |error: std::io::Error| Why::io("could not run git", &error, RecordReason::GitFailed);
     let mut child = Running(
         command(dir, args)
+            .map_err(|why| failed(why.into()))?
             .stdin(if input.is_some() {
                 Stdio::piped()
             } else {
@@ -200,6 +218,9 @@ impl Repository {
 /// The repository whose files `folder` holds. `None` outside one, where git is not installed or
 /// refuses the repository, and in a folder the repository around it ignores.
 pub(crate) fn repository(folder: &Path) -> Option<Repository> {
+    if not_ours(folder).is_some() {
+        return None;
+    }
     let ask = |args: &[&str]| git(folder, args, None).ok().map(|answer| text(&answer));
     let top = ask(&["rev-parse", "--show-toplevel"]).filter(|top| !top.is_empty())?;
     let prefix = ask(&["rev-parse", "--show-prefix"])?;
@@ -548,6 +569,7 @@ pub(super) fn each_blob_within(
     let began = Instant::now();
     let mut child = Running(
         command(top, &["cat-file", "--batch"])
+            .map_err(|why| unread(why.into()))?
             .stdin(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

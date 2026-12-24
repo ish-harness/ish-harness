@@ -427,7 +427,10 @@ fn block_message(result: &HookResult) -> String {
 /// Refuses a program that `PATH` finds in a folder of the session, where a command may have put it.
 pub(crate) fn in_no_folder(program: &Path, folders: &[PathBuf]) -> Result<(), String> {
     let real = canonicalize(program).unwrap_or_else(|_| program.to_path_buf());
-    if lies_in_one(program, folders) || lies_in_one(&real, folders) {
+    if lies_in_one(program, folders)
+        || lies_in_one(&real, folders)
+        || ish_caps::own_program::commands_can_change(program)
+    {
         return Err(format!(
             "PATH finds the program in the workspace, at '{}'; name it by its path",
             program.display()

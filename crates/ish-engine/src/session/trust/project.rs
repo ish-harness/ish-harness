@@ -9,6 +9,7 @@ use crate::presets::WORKSPACE_INSTRUCTION_FILES;
 use crate::settings::file::{load_project, HeaderEntry, Loaded, SettingsFile};
 use crate::settings::ContentHash;
 use ish_caps::hook_command::is_plain_name;
+use ish_caps::own_program::links_on_the_way;
 use ish_caps::shell::STANDARD_SECRET_VARIABLES;
 use ish_caps::workspace::Folder;
 use ish_data_plane::paths::{canonicalize, strip_canonical_prefix};
@@ -20,8 +21,6 @@ use std::path::{Component, Path, PathBuf};
 pub const SKILL_FOLDERS: [&str; 3] = [".agents/skills", ".ish/skills", "skills"];
 /// The largest file a hook or a server of a project may be started from.
 const MAX_PROGRAM_BYTES: u64 = 64 * 1024 * 1024;
-/// As many links as Linux follows in one path.
-const MAX_LINKS: usize = 40;
 
 /// A file that a hook or an MCP server is started from: its program, or an argument that names it. Of a project's file,
 /// or of a hook of the user's that names a file in the session's folders.
@@ -90,37 +89,6 @@ impl NamedFile {
         paths.push(self.path.clone());
         paths
     }
-}
-
-/// The links that are followed to open `path` (absolute), each by its own place.
-fn links_on_the_way(path: &Path) -> Vec<PathBuf> {
-    let mut links: Vec<PathBuf> = Vec::new();
-    let mut at = PathBuf::new();
-    let parts = |path: &Path| -> Vec<std::ffi::OsString> {
-        let parts = path
-            .components()
-            .map(|part| part.as_os_str().to_os_string());
-        parts.rev().collect()
-    };
-    let mut left = parts(path);
-    while let Some(part) = left.pop() {
-        if Path::new(&part) == Path::new("..") {
-            at.pop();
-            continue;
-        }
-        let next = at.join(&part);
-        match std::fs::read_link(&next) {
-            Ok(target) if links.len() < MAX_LINKS => {
-                links.push(next);
-                if target.is_absolute() {
-                    at = PathBuf::new();
-                }
-                left.extend(parts(&target));
-            }
-            _ => at = next,
-        }
-    }
-    links
 }
 
 /// The regular files the words of a command name, from `base`: the program unless it is found on `PATH`, and each
@@ -435,7 +403,9 @@ mod tests {
         std::fs::remove_file(work.root.join("p/check")).unwrap();
         symlink("check", work.root.join("p/check")).unwrap();
         assert_eq!(work.state().programs, []);
-        assert!(links_on_the_way(&work.root.join("p/check")).len() <= MAX_LINKS);
+        assert!(
+            links_on_the_way(&work.root.join("p/check")).len() <= ish_caps::own_program::MAX_LINKS
+        );
     }
 
     #[test]

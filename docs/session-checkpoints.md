@@ -124,6 +124,9 @@ are:
 - anything outside the session's folders and in `.git`
 - new copies while less than 1 GiB of disk space is free
 
+- in a git repository, everything, while `PATH` finds `git` only where the session's commands can write: that `git` is
+  not started
+
 Limits:
 
 - On Windows git does not notice a file that is replaced within two seconds by another of the same length and date.

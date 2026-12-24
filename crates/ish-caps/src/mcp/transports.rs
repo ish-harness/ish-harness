@@ -1037,7 +1037,8 @@ impl NativeMcpClient {
         client_version: Option<String>,
     ) -> Result<Self, String> {
         let withheld = Arc::new(Withheld::of_env(server.env.as_ref()));
-        let mut cmd = super::process::server_command(server);
+        let mut cmd = super::process::server_command(server)
+            .map_err(|e| format!("Failed to spawn MCP process: {e}"))?;
         cmd.stdin(std::process::Stdio::piped());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());

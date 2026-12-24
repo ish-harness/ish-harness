@@ -17,6 +17,7 @@ pub mod output_fork;
 mod output_gone;
 mod output_lock;
 pub mod output_mask;
+pub mod own_program;
 mod private;
 pub mod safe_expression;
 mod sandbox_tools;

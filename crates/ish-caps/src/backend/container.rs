@@ -507,8 +507,11 @@ struct Shared {
     base: Arc<Made>,
     /// Folders and files of the caller no container gets.
     private: Vec<PathBuf>,
-    /// Found at the first use.
-    engine: OnceLock<Engine>,
+    /// Found at the first use, and again when a session's commands can by now write where it lies.
+    engine: Mutex<Option<Engine>>,
+    /// A test's own, wherever it lies.
+    #[cfg(any(test, feature = "test-hooks"))]
+    given: OnceLock<Engine>,
     /// Where ish keeps what it knows about containers; the user's own unless a test names another.
     records: OnceLock<Records>,
     closed: AtomicBool,
@@ -525,6 +528,9 @@ struct Made {
 impl Made {
     fn with(options: ContainerOptions, private: &[PathBuf]) -> Result<Self, String> {
         let options = options.checked(private)?;
+        for mount in options.mounts.iter().filter(|mount| mount.writable) {
+            crate::own_program::containers_write_in(&mount.source);
+        }
         let fingerprint = digest(&described(&options));
         Ok(Made {
             options,
@@ -582,7 +588,9 @@ impl ContainerPlaces {
             shared: Arc::new(Shared {
                 base: Arc::new(Made::with(options, private)?),
                 private: private.to_vec(),
-                engine: OnceLock::new(),
+                engine: Mutex::default(),
+                #[cfg(any(test, feature = "test-hooks"))]
+                given: OnceLock::new(),
                 records: OnceLock::new(),
                 closed: AtomicBool::new(false),
             }),
@@ -594,7 +602,7 @@ impl ContainerPlaces {
     /// Uses `program` as the engine and keeps the records in `records`.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn with_engine(self, kind: EngineKind, program: PathBuf, records: PathBuf) -> Self {
-        let _ = self.shared.engine.set(Engine { kind, program });
+        let _ = self.shared.given.set(Engine { kind, program });
         let _ = self.shared.records.set(Records::at(records));
         self
     }
@@ -899,7 +907,7 @@ impl SandboxPlaces for ContainerPlaces {
         if let (Ok(records), Ok(engine)) = (self.shared.records(), self.shared.engine()) {
             let name = place.as_ref().and_then(|place| place.name.get());
             let name = name.map(String::as_str).unwrap_or_default();
-            remove_others(engine, records, session, name).await;
+            remove_others(&engine, records, session, name).await;
         }
         left
     }
@@ -981,12 +989,17 @@ impl Shared {
         Ok(self.records.get_or_init(|| records))
     }
 
-    fn engine(&self) -> Result<&Engine, BackendError> {
-        if let Some(engine) = self.engine.get() {
-            return Ok(engine);
+    fn engine(&self) -> Result<Engine, BackendError> {
+        #[cfg(any(test, feature = "test-hooks"))]
+        if let Some(engine) = self.given.get() {
+            return Ok(engine.clone());
+        }
+        let mut known = self.engine.lock();
+        if let Some(engine) = known.as_ref().filter(|engine| engine.is_ours()) {
+            return Ok(engine.clone());
         }
         let engine = Engine::find(self.base.options.engine).map_err(BackendError::Unavailable)?;
-        Ok(self.engine.get_or_init(|| engine))
+        Ok(known.insert(engine).clone())
     }
 }
 
@@ -1015,7 +1028,7 @@ impl Container {
         self.shared.records()
     }
 
-    fn engine(&self) -> Result<&Engine, BackendError> {
+    fn engine(&self) -> Result<Engine, BackendError> {
         self.shared.engine()
     }
 
@@ -1068,8 +1081,7 @@ impl Container {
     fn engine_failed(&self, done: &Done) -> BackendError {
         let name = self
             .shared
-            .engine
-            .get()
+            .engine()
             .map_or("the container engine", |engine| engine.kind.name());
         unavailable(format!(
             "{name} cannot be used: {}. Nothing was run.",
@@ -1134,7 +1146,7 @@ impl Container {
                 engine.kind.name()
             ))
         })?;
-        sweep(engine, records, &installation).await;
+        sweep(&engine, records, &installation).await;
         let was_stopped = matches!(*state, State::Stopped(_));
         if let (Some(session), State::None) = (&self.session, &*state) {
             if first_of_new_name(records, session, name) {
@@ -1166,7 +1178,7 @@ impl Container {
                 None => {}
             }
         }
-        let user = self.user(engine, facts).await?;
+        let user = self.user(&engine, facts).await?;
         let arguments = run_arguments(
             options,
             &Start {
@@ -1566,11 +1578,10 @@ impl Drop for Container {
         if !*self.asked.get_mut() || self.session.is_some() || *self.closed.get_mut() {
             return;
         }
-        let (Some(name), Some(engine)) = (self.name.get().cloned(), self.shared.engine.get())
-        else {
+        let (Some(name), Ok(engine)) = (self.name.get().cloned(), self.shared.engine()) else {
             return;
         };
-        let program = engine.program.clone();
+        let program = engine.program;
         let _ = std::thread::Builder::new()
             .name("ish-container-rm".into())
             .spawn(move || {
