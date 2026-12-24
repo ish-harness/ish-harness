@@ -4982,7 +4982,8 @@ async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
     assert_eq!(plans(&updates), ["2. write"]);
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
     let request = s.host.session(&id).unwrap().open_requests().remove(0);
-    let approve = json!({"sessionId": id, "request_id": request, "decision": "approved"});
+    let approve =
+        json!({"sessionId": id, "request_id": request, "decision": "approved", "mode": "ask"});
     let method = "_ish/session/plan/answer";
     s.client.request(method, approve).await.unwrap();
     let reply = tokio::time::timeout(WAIT, turn.wait()).await.unwrap();
