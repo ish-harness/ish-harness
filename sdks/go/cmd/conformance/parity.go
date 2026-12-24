@@ -66,23 +66,101 @@ func agentPolicyForms() any {
 	}
 }
 
-// hostHandlerForms: every host handler kind answered synchronously or asynchronously, in a blocking and in an
-// asynchronous call. One completion protocol in Rust for every kind: a pending answer in a blocking call is rejected
-// and ends the call with async_handler_in_sync_call; otherwise the run completes.
+// hostHandlerForms: every kind of host function, plain and asynchronous, in Run and in RunAsync: one run of an agent
+// that calls it per cell. "done" only when the run answered and that function ran. OnLifecycle, PolicyHandler and
+// PersistenceHooks have no asynchronous form.
 func hostHandlerForms() any {
 	kinds := []string{"tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"}
-	completed := a_get(asyncToolRun(false), "data", "content")
-	rejected := asyncToolRun(true)["code"]
 	out := map[string]any{"kinds": anys(kinds)}
 	for _, kind := range kinds {
-		out[kind] = map[string]any{
-			"sync_in_blocking":  completed,
-			"sync_in_async":     completed,
-			"async_in_async":    completed,
-			"async_in_blocking": rejected,
+		cells := map[string]any{}
+		for _, asynchronous := range []bool{false, true} {
+			for _, blocking := range []bool{true, false} {
+				cell := map[bool]string{false: "sync", true: "async"}[asynchronous] + "_in_" + map[bool]string{false: "async", true: "blocking"}[blocking]
+				if asynchronous && (kind == "lifecycle" || kind == "policy" || kind == "persistence") {
+					cells[cell] = "no_such_form"
+				} else {
+					cells[cell] = handlerForm(kind, asynchronous, blocking)
+				}
+			}
 		}
+		out[kind] = cells
 	}
 	return out
+}
+
+// handlerForm is one cell of hostHandlerForms.
+func handlerForm(kind string, asynchronous, blocking bool) any {
+	var ran, calls atomic.Int64
+	answer := func(value any) func(map[string]any, *ish.Cancellation) (any, error) {
+		return func(map[string]any, *ish.Cancellation) (any, error) {
+			time.Sleep(time.Millisecond)
+			ran.Add(1)
+			return value, nil
+		}
+	}
+	name := map[string]string{"tool": "echo", "policy": "echo", "workflow": "flow", "subagent": "task"}[kind]
+	arguments := map[string]any{"value": "x"}
+	if kind == "subagent" {
+		arguments = map[string]any{"subagent_name": "helper", "prompt": "x"}
+	}
+	model := func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		if calls.Add(1) == 1 && name != "" {
+			return types.ModelResponse{ToolCalls: new([]types.ToolCall{{ID: "call_1", Name: name, Arguments: arguments}})}, nil
+		}
+		return types.ModelResponse{Content: new("ok")}, nil
+	}
+	tool := func(name string, function func(map[string]any, *ish.Cancellation) (any, error), isAsync bool) ish.Tool {
+		return ish.Tool{Name: name, Description: "Echo", Parameters: "value: string", Function: function, IsAsync: isAsync}
+	}
+	agent := ish.Agent{Model: "openai:x", ModelHandler: model}
+	switch kind {
+	case "tool":
+		agent.Tools = []ish.Tool{tool("echo", answer("v"), asynchronous)}
+	case "workflow":
+		agent.Workflows = []ish.Tool{tool("flow", answer("v"), asynchronous)}
+	case "subagent":
+		agent.Subagents = []ish.Subagent{{Name: "helper", Description: "Help", Function: answer("v"), IsAsync: asynchronous}}
+	case "model":
+		counted := func(request types.HostModelRequest, chunks *ish.ModelChunks) (types.ModelResponse, error) {
+			time.Sleep(time.Millisecond)
+			ran.Add(1)
+			return model(request, chunks)
+		}
+		if asynchronous {
+			agent.ModelHandler, agent.AsyncModelHandler = nil, counted
+		} else {
+			agent.ModelHandler = counted
+		}
+	case "lifecycle":
+		agent.OnLifecycle = func(types.LifecycleRequest) (any, error) { ran.Add(1); return nil, nil }
+	case "policy":
+		agent.Tools = []ish.Tool{tool("echo", func(map[string]any, *ish.Cancellation) (any, error) { return "v", nil }, false)}
+		agent.SanitizeLiteralArguments = true
+		agent.PolicyHandler = func(any) (any, error) { ran.Add(1); return true, nil }
+	case "persistence":
+		agent.PersistenceHooks = map[string]func(map[string]any, *ish.Cancellation) (any, error){"start_trace": answer(nil)}
+	}
+	var response types.AgentRunResponse
+	var err error
+	if blocking {
+		response, err = agent.Run("go")
+	} else {
+		response, err = agent.RunAsync("go").Wait()
+	}
+	if err != nil {
+		if code, ok := a_envelope(nil, err)["code"].(string); ok {
+			return code
+		}
+		return err.Error()
+	}
+	if content, _ := json.Marshal(response.Content); string(content) != `"ok"` {
+		return fmt.Sprintf("content %s", content)
+	}
+	if ran.Load() == 0 {
+		return "handler_not_run"
+	}
+	return "done"
 }
 
 // callableRequirements: what Rust answers when the host reports it was given no callable handler or generate function

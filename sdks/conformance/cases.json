@@ -16480,6 +16480,38 @@
       "kind": "host_handler_forms",
       "level": "sdk",
       "temperature": null,
+      "no_form": {
+        "rust": {
+          "host_handler_forms_results/lifecycle/async_in_async": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
+          "host_handler_forms_results/policy/async_in_async": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
+          "host_handler_forms_results/policy/async_in_blocking": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function"
+        },
+        "go": {
+          "host_handler_forms_results/lifecycle/async_in_async": "Go declares no asynchronous lifecycle handler: OnLifecycle has no IsAsync twin",
+          "host_handler_forms_results/policy/async_in_async": "Go declares no asynchronous policy handler: PolicyHandler has no IsAsync twin",
+          "host_handler_forms_results/persistence/async_in_async": "Go declares no asynchronous persistence handler: PersistenceHooks has no IsAsync twin",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "Go declares no asynchronous lifecycle handler: OnLifecycle has no IsAsync twin",
+          "host_handler_forms_results/policy/async_in_blocking": "Go declares no asynchronous policy handler: PolicyHandler has no IsAsync twin",
+          "host_handler_forms_results/persistence/async_in_blocking": "Go declares no asynchronous persistence handler: PersistenceHooks has no IsAsync twin"
+        },
+        "csharp": {
+          "host_handler_forms_results/lifecycle/async_in_async": "C# declares no asynchronous lifecycle handler: OnLifecycle is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_async": "C# declares no asynchronous policy handler: PolicyHandler is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_async": "C# declares no asynchronous persistence handler: PersistenceHooks is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "C# declares no asynchronous lifecycle handler: OnLifecycle is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_blocking": "C# declares no asynchronous policy handler: PolicyHandler is a function typed to return object; what a returned Task does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_blocking": "C# declares no asynchronous persistence handler: PersistenceHooks is a function typed to return object; what a returned Task does there is decided on another branch"
+        },
+        "java": {
+          "host_handler_forms_results/lifecycle/async_in_async": "Java declares no asynchronous lifecycle handler: withOnLifecycle is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_async": "Java declares no asynchronous policy handler: withPolicyHandler is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_async": "Java declares no asynchronous persistence handler: withPersistenceHooks is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/lifecycle/async_in_blocking": "Java declares no asynchronous lifecycle handler: withOnLifecycle is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/policy/async_in_blocking": "Java declares no asynchronous policy handler: withPolicyHandler is a function typed to return object; what a returned CompletableFuture does there is decided on another branch",
+          "host_handler_forms_results/persistence/async_in_blocking": "Java declares no asynchronous persistence handler: withPersistenceHooks is a function typed to return object; what a returned CompletableFuture does there is decided on another branch"
+        }
+      },
       "expected": {
         "request_temperature": null,
         "content": "ok",

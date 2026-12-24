@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, ObjectTable, Persistence,
+from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, ObjectTable, Persistence,
                  Sandbox, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
 from ish import _kernel, errors, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
@@ -1017,21 +1017,64 @@ def agent_policy_forms() -> dict:
 
 
 def host_handler_forms() -> dict:
-    """`host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a blocking and in an
-    asynchronous call. One completion protocol in Rust for every kind: a pending answer in a blocking call is rejected
-    and ends the call with async_handler_in_sync_call; otherwise the run completes."""
+    """Every kind of host function, plain and asynchronous, in `run` and in `run_async`: one run of an agent that calls
+    it per cell. "done" only when the run answered and that function ran."""
     kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"]
-    completed = _get(_async_tool_run(False), "data", "content")
-    rejected = _async_tool_run(True).get("code")
     out: dict = {"kinds": kinds}
     for kind in kinds:
-        out[kind] = {
-            "sync_in_blocking": completed,
-            "sync_in_async": completed,
-            "async_in_async": completed,
-            "async_in_blocking": rejected,
-        }
+        out[kind] = {f"{'async' if asynchronous else 'sync'}_in_{'blocking' if blocking else 'async'}":
+                     _handler_form(kind, asynchronous, blocking)
+                     for asynchronous, blocking in ((False, True), (False, False), (True, False), (True, True))}
     return out
+
+
+def _handler_form(kind: str, asynchronous: bool, blocking: bool) -> Any:
+    calls = {"model": 0, "ran": 0}
+
+    def handler(answer: Any) -> Any:
+        def plain(*_given: Any) -> Any:
+            calls["ran"] += 1
+            return answer(*_given) if callable(answer) else answer
+
+        async def later(*given: Any) -> Any:
+            await asyncio.sleep(0)
+            return plain(*given)
+
+        return later if asynchronous else plain
+
+    name = {"tool": "echo", "policy": "echo", "workflow": "flow", "subagent": "task"}.get(kind)
+    arguments = {"subagent_name": "helper", "prompt": "x"} if kind == "subagent" else {"value": "x"}
+
+    def model(*_given: Any) -> Any:
+        calls["model"] += 1
+        return _tool_call(name, arguments) if name and calls["model"] == 1 else {"content": "ok"}
+
+    tool = AsyncTool if asynchronous else Tool
+    members: dict = {"model": "openai:x", "model_handler": model}
+    if kind == "tool":
+        members["tools"] = [tool("echo", "Echo", "value: string", handler("v"))]
+    elif kind == "workflow":
+        members["workflows"] = [tool("flow", "Flow", "value: string", handler("v"))]
+    elif kind == "subagent":
+        members["subagents"] = [(AsyncSubagent if asynchronous else Subagent)("helper", "Help", handler("v"))]
+    elif kind == "model":
+        del members["model_handler"]
+        members["async_model_handler" if asynchronous else "model_handler"] = handler(model)
+    elif kind == "lifecycle":
+        members["on_lifecycle"] = handler(None)
+    elif kind == "policy":
+        members.update(tools=[Tool("echo", "Echo", "value: string", lambda *_given: "v")],
+                       policy_handler=handler(True), sanitize_literal_arguments=True)
+    else:
+        members["persistence_hooks"] = {"start_trace": handler(None)}
+    agent = Agent(**members)
+    try:
+        response = agent.run("go") if blocking else asyncio.run(agent.run_async("go"))
+    except Exception as error:  # the cell is what the call did
+        return getattr(error, "code", None) or f"{type(error).__name__}: {error}"
+    if response.content != "ok":
+        return f"content {response.content!r}"
+    return "done" if calls["ran"] else "handler_not_run"
 
 
 def refused_handler_notice() -> dict:

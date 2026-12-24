@@ -3383,18 +3383,53 @@ async function leftovers_agent_policy_forms() {
  * asynchronous call. */
 async function leftovers_host_handler_forms() {
   const kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"];
-  const completed = at(await leftovers_async_tool_run(false), "data", "content");
-  const rejected = at(await leftovers_async_tool_run(true), "code");
   const out = { kinds };
   for (const kind of kinds) {
-    out[kind] = {
-      sync_in_blocking: completed,
-      sync_in_async: completed,
-      async_in_async: completed,
-      async_in_blocking: rejected,
-    };
+    out[kind] = {};
+    for (const [asynchronous, blocking] of [[false, true], [false, false], [true, false], [true, true]]) {
+      out[kind][`${asynchronous ? "async" : "sync"}_in_${blocking ? "blocking" : "async"}`] = await leftovers_handler_form(kind, asynchronous, blocking);
+    }
   }
   return out;
+}
+
+/** One run of an agent that calls one kind of host function, plain or `async`, in `run` or `runAsync`: "done" only when
+ * the run answered and that function ran. */
+async function leftovers_handler_form(kind, asynchronous, blocking) {
+  const calls = { model: 0, ran: 0 };
+  const handler = (answer) => {
+    const plain = (...given) => {
+      calls.ran += 1;
+      return typeof answer === "function" ? answer(...given) : answer;
+    };
+    return asynchronous ? async (...given) => { await sleep_ms(1); return plain(...given); } : plain;
+  };
+  const name = { tool: "echo", policy: "echo", workflow: "flow", subagent: "task" }[kind];
+  const args = kind === "subagent" ? { subagent_name: "helper", prompt: "x" } : { value: "x" };
+  const model = () => {
+    calls.model += 1;
+    return name && calls.model === 1 ? leftovers_tool_call(name, args) : { content: "ok" };
+  };
+  const Kind = asynchronous ? ish.AsyncTool : ish.Tool;
+  const members = { model: "openai:x", model_handler: model };
+  if (kind === "tool") members.tools = [new Kind("echo", "Echo", "value: string", handler("v"))];
+  else if (kind === "workflow") members.workflows = [new Kind("flow", "Flow", "value: string", handler("v"))];
+  else if (kind === "subagent") members.subagents = [new (asynchronous ? ish.AsyncSubagent : ish.Subagent)("helper", "Help", handler("v"))];
+  else if (kind === "model") {
+    delete members.model_handler;
+    members[asynchronous ? "async_model_handler" : "model_handler"] = handler(model);
+  } else if (kind === "lifecycle") members.on_lifecycle = handler(null);
+  else if (kind === "policy") {
+    Object.assign(members, { tools: [new ish.Tool("echo", "Echo", "value: string", () => "v")], policy_handler: handler(true), sanitize_literal_arguments: true });
+  } else members.persistence_hooks = { start_trace: handler(null) };
+  try {
+    const agent = new ish.Agent(members);
+    const response = blocking ? agent.run("go") : await agent.runAsync("go");
+    if (response.content !== "ok") return `content ${JSON.stringify(response.content)}`;
+  } catch (error) { // the cell is what the call did
+    return error.code ?? `${error.name}: ${error.message}`;
+  }
+  return calls.ran ? "done" : "handler_not_run";
 }
 
 /** `refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once. */

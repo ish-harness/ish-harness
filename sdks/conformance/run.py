@@ -1467,6 +1467,47 @@ def link_stores(case):
 REPEATED_BYTE = re.compile(r"\{([!-~])\*(\d+)\}")
 
 
+NO_SUCH_FORM = "no_such_form"
+FORM_AS_EXPECTED = "<the value this SDK expects>"
+
+
+def expected_for_sdk(case, sdk):
+    """`expected_on_this_system` with the case's `no_form.<sdk>` applied: each entry is a path (as in `expected_on`) to a cell
+    of a form this SDK does not declare, and why it does not. The runner reports `no_such_form` there."""
+    expected = expected_on_this_system(case)
+    absent = (case.get("no_form") or {}).get(sdk)
+    if not absent:
+        return expected
+    expected = json.loads(json.dumps(expected))
+    for path, why in absent.items():
+        if not why.strip():
+            raise AssertionError(f"{case['id']}: no_form.{sdk}.{path} gives no reason")
+        *parents, last = path.split("/")
+        node = expected
+        for name in parents:
+            node = node[path_key(node, name)]
+        node[path_key(node, last)] = NO_SUCH_FORM
+    return expected
+
+
+def form_independent(observation, case, sdk):
+    """The observation as compared across SDKs: a cell some SDK has no form for (`no_form`) is replaced with a fixed token
+    where it is exactly what this SDK expects, so any other value there is still a difference between SDKs."""
+    paths = sorted({path for absent in (case.get("no_form") or {}).values() for path in absent})
+    if not paths:
+        return observation
+    expected = expected_for_sdk(case, sdk)
+    observation = json.loads(json.dumps(observation))
+    for path in paths:
+        *parents, last = path.split("/")
+        node, wanted = observation, expected
+        for name in parents:
+            node, wanted = node[name], wanted[name]
+        if node[last] == wanted[last]:
+            node[last] = FORM_AS_EXPECTED
+    return observation
+
+
 def expand_requests(case):
     """The case with `{a*65536}` in a raw socket request written out as that many `a`s: a long request is not spelled in cases.json."""
     requests = (case.get("socket") or {}).get("requests") or {}
@@ -1738,7 +1779,7 @@ def run_one(sdk, case):
             actual["request_bodies"] = state.request_bodies
         if case["kind"] == "otel_exporter_telemetry":
             actual["workflow_results"] = otel_telemetry_view(actual["workflow_results"])
-        expected = CheckedExpectations(expected_on_this_system(case))
+        expected = CheckedExpectations(expected_for_sdk(case, sdk))
         if actual["error"] != expected.get("error", False):
             raise AssertionError(
                 f"error expected {expected.get('error', False)}, got {actual['error']}: "
@@ -2778,7 +2819,8 @@ def main():
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
                 comparable = number_generated_call_ids(normalize_for_cross_sdk_comparison(
                     # trace_id is a fresh random id per run; its format is checked per case.
-                    {key: value for key, value in platform_independent(results[sdk], case).items() if key != "trace_id"}
+                    {key: value for key, value in form_independent(platform_independent(results[sdk], case), case, sdk).items()
+                     if key != "trace_id"}
                 ))
                 if "canonical" not in report:
                     report["canonical"] = {}

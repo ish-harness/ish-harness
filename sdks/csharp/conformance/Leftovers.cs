@@ -545,34 +545,114 @@ internal static class Leftovers
             ("lambda_kinds", Js.Arr("sync", "async")));
     }
 
-    /// <summary>`host_handler_forms`: every host handler kind answered synchronously or asynchronously, in a
-    /// blocking and in an asynchronous call. One completion protocol in Rust for every kind: a pending
-    /// answer in a blocking call is rejected and ends the call with
-    /// async_handler_in_sync_call; otherwise the run completes.</summary>
+    /// <summary>`host_handler_forms`: every kind of host function, plain and asynchronous, in Run and in RunAsync:
+    /// one run of an agent that calls it per cell. "done" only when the run answered and that function ran.
+    /// OnLifecycle, PolicyHandler and PersistenceHooks have no asynchronous form.</summary>
     public static JsonNode? HostHandlerForms()
     {
-        string[] kinds =
-        [
-            "tool",
-            "workflow",
-            "subagent",
-            "model",
-            "lifecycle",
-            "policy",
-            "persistence",
-        ];
-        var completed = Js.Clone(Js.Get(AsyncToolRun(false), "data", "content"));
-        var rejected = Js.Clone(Js.At(AsyncToolRun(true), "code"));
+        string[] kinds = ["tool", "workflow", "subagent", "model", "lifecycle", "policy", "persistence"];
         var @out = Js.Obj(("kinds", Js.ArrOf(kinds)));
         foreach (var kind in kinds)
         {
-            @out[kind] = Js.Obj(
-                ("sync_in_blocking", Js.Clone(completed)),
-                ("sync_in_async", Js.Clone(completed)),
-                ("async_in_async", Js.Clone(completed)),
-                ("async_in_blocking", Js.Clone(rejected)));
+            var cells = new JsonObject();
+            foreach (var (asynchronous, blocking) in new[] { (false, true), (false, false), (true, false), (true, true) })
+            {
+                var cell = $"{(asynchronous ? "async" : "sync")}_in_{(blocking ? "blocking" : "async")}";
+                cells[cell] = asynchronous && kind is "lifecycle" or "policy" or "persistence"
+                    ? "no_such_form"
+                    : HandlerForm(kind, asynchronous, blocking);
+            }
+            @out[kind] = cells;
         }
         return @out;
+    }
+
+    private static string HandlerForm(string kind, bool asynchronous, bool blocking)
+    {
+        var ran = 0;
+        var calls = 0;
+        object Answer(object value)
+        {
+            Interlocked.Increment(ref ran);
+            return value;
+        }
+        object Plain(JsonObject _, Cancellation __) => Answer("v");
+        async Task<object> Later(JsonObject _, Cancellation __)
+        {
+            await Task.Delay(1);
+            return Answer("v");
+        }
+        var name = kind switch { "tool" or "policy" => "echo", "workflow" => "flow", "subagent" => "task", _ => null };
+        ModelResponse Model(HostModelRequest _, ModelChunks __)
+        {
+            if (Interlocked.Increment(ref calls) != 1 || name is null) return new ModelResponse { Content = "ok" };
+            var arguments = kind == "subagent"
+                ? new JsonObject { ["subagent_name"] = "helper", ["prompt"] = "x" }
+                : new JsonObject { ["value"] = "x" };
+            return new ModelResponse { ToolCalls = [new ToolCall { Id = "call_1", Name = name, Arguments = arguments }] };
+        }
+        Ish.Harness.Tool Tool(string toolName) => asynchronous
+            ? new AsyncTool(toolName, "Echo", "value: string", Later)
+            : new Ish.Harness.Tool(toolName, "Echo", "value: string", Plain);
+
+        var agent = new Agent(model: "openai:x") { ModelHandler = Model };
+        switch (kind)
+        {
+            case "tool":
+                agent.Tools = [Tool("echo")];
+                break;
+            case "workflow":
+                agent.Workflows = [Tool("flow")];
+                break;
+            case "subagent":
+                agent.Subagents = [asynchronous ? new AsyncSubagent("helper", "Help", Later) : new Subagent("helper", "Help", Plain)];
+                break;
+            case "model":
+                if (asynchronous)
+                {
+                    agent.ModelHandler = null;
+                    agent.AsyncModelHandler = async (request, chunks) =>
+                    {
+                        await Task.Delay(1);
+                        Interlocked.Increment(ref ran);
+                        return Model(request, chunks);
+                    };
+                }
+                else
+                {
+                    agent.ModelHandler = (request, chunks) =>
+                    {
+                        Interlocked.Increment(ref ran);
+                        return Model(request, chunks);
+                    };
+                }
+                break;
+            case "lifecycle":
+                agent.OnLifecycle = _ => Answer(null!);
+                break;
+            case "policy":
+                agent.Tools = [new Ish.Harness.Tool("echo", "Echo", "value: string", (_, _) => "v")];
+                agent.SanitizeLiteralArguments = true;
+                agent.PolicyHandler = _ => Answer(true);
+                break;
+            case "persistence":
+                agent.PersistenceHooks = new Dictionary<string, Func<JsonObject, Cancellation, object>>
+                {
+                    ["start_trace"] = (_, _) => Answer(null!),
+                };
+                break;
+        }
+        try
+        {
+            var response = blocking ? agent.Run("go") : agent.RunAsync("go").GetAwaiter().GetResult();
+            var content = JsonSerializer.Serialize(response.Content);
+            if (content != "\"ok\"") return $"content {content}";
+        }
+        catch (IshException error)
+        {
+            return error.Code ?? error.Message;
+        }
+        return Volatile.Read(ref ran) == 0 ? "handler_not_run" : "done";
     }
 
     /// <summary>`refused_handler_notice`: a function that still runs when a blocking call refuses its request is told so once.</summary>
