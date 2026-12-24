@@ -1816,6 +1816,8 @@ async fn the_event_of_a_restore_is_bounded() {
         .iter()
         .map(|name| (name.clone(), json!("x")))
         .collect();
+        let copy = bench.host.fork(&id, Some(hidden)).await;
+        assert_eq!(copy.unwrap_err().code, UiErrorCode::ItemNotFound);
     let bench = Bench::new([calls("bash", json!({"write": made}))]);
     let session = bench.session().await;
     let id = session.id().to_string();

@@ -139,7 +139,7 @@ fn count(number: i64) -> u64 {
 }
 
 /// Whether a restore of the conversation hides what stands at `sequence`.
-fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
+pub(super) fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
     let mut ranges = undone.iter();
     ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
 }

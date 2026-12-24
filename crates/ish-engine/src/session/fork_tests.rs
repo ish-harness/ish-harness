@@ -286,6 +286,28 @@ fn an_unknown_checkpoint_or_session_is_not_copied() {
     }
 }
 
+/// A copy made while an `/undo` runs is one from before it: what that hid already is shown.
+#[test]
+fn a_whole_copy_during_an_undo_hides_what_was_hidden_before_it() {
+    let mut state = SessionState::default();
+    let mut log = Log::new(&state);
+    log.prompt("one");
+    log.end("end_turn", "1");
+    log.prompt("/undo");
+    state.prompt_mark = Some(PromptMark {
+        turn_id: "t".into(),
+        epoch: 0,
+        messages: 0,
+        undone: Vec::new(),
+    });
+    state.undone = vec![(1, 2)];
+    log.store.save_state("s", &state, HOST).unwrap();
+    let copied = log.store.fork("s", "copy", ForkPoint::Whole);
+    assert_eq!(copied.unwrap(), Copied::Made);
+    let copy = log.store.load_state("copy").unwrap().unwrap();
+    assert!(copy.undone.is_empty(), "{:?}", copy.undone);
+}
+
 /// The conversation of a checkpoint is that of its time, also when it was rewritten since.
 #[test]
 fn a_copy_at_a_checkpoint_has_the_conversation_from_before_a_compaction() {

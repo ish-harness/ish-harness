@@ -223,6 +223,7 @@ fn mark_prompt(state: &mut SessionState, turn_id: &str) {
         turn_id: turn_id.to_string(),
         epoch: state.history_epoch,
         messages: state.history.len(),
+        undone: state.undone.clone(),
     });
 }
 

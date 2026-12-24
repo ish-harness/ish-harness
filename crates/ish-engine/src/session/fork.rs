@@ -92,6 +92,9 @@ pub struct PromptMark {
     pub turn_id: String,
     pub epoch: i64,
     pub messages: usize,
+    /// What was hidden then: an `/undo` hides more before its own turn ends.
+    #[serde(default)]
+    pub undone: Vec<(u64, u64)>,
 }
 
 /// The title of a copy of the session `title` names.
@@ -712,6 +715,7 @@ impl SessionStore {
                     if let Some(mark) = mark.filter(|mark| mark.turn_id == turn_id) {
                         let head = Self::history_head(conn, id, mark.epoch, mark.messages)?;
                         state.cut_to(head);
+                        state.undone = mark.undone;
                         epoch = mark.epoch;
                     }
                     sequence
@@ -730,6 +734,11 @@ impl SessionStore {
                 let Some((before, of, messages, undone)) = found else {
                     return Ok(Err(Copied::NoCheckpoint));
                 };
+                let before = u64::try_from(before).unwrap_or(0);
+                // one a restore hides is known to nobody until that restore is undone
+                if super::checkpoints::hides(&state.undone, before) {
+                    return Ok(Err(Copied::NoCheckpoint));
+                }
                 if of == crate::changes::NO_CONVERSATION {
                     return Ok(Err(Copied::NoConversation));
                 }
@@ -738,7 +747,7 @@ impl SessionStore {
                 let head = Self::history_head(conn, id, epoch, messages)?;
                 state.cut_to(head);
                 state.undone = serde_json::from_str(&undone)?;
-                u64::try_from(before).unwrap_or(0)
+                before
             }
         };
         state.prompt_mark = None;
