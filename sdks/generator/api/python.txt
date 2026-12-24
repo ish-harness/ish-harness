@@ -389,6 +389,7 @@ ish.errors: field CircularDelegationDetails.depth: int | None = None
 ish.errors: field CircularDelegationDetails.max_depth: int | None = None
 ish.errors: field CircularDelegationDetails.target_agent: str | None = None
 ish.errors: field ConflictDetails.owner_pid: int | None = None
+ish.errors: field ConflictDetails.reason: str | None = None
 ish.errors: field ConflictDetails.session_id: str | None = None
 ish.errors: field ContextKeyNotFoundDetails.message: str | None = None
 ish.errors: field ContextOverflowDetails.event: dict[str, Any] | None = None

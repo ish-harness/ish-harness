@@ -1212,6 +1212,7 @@ Errors.g/CircularDelegationError: public override string Type
 Errors.g/CodecError: public CodecError(string message)
 Errors.g/CodecError: public override string Type
 Errors.g/ConflictDetails: public long? OwnerPid { get; set; }
+Errors.g/ConflictDetails: public string? Reason { get; set; }
 Errors.g/ConflictDetails: public string? SessionId { get; set; }
 Errors.g/ConflictError: public ConflictError(string message, ConflictDetails details)
 Errors.g/ConflictError: public new ConflictDetails? Details

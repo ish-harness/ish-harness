@@ -755,6 +755,7 @@ field errors.CircularDelegationDetails.TargetAgent *string `json:"target_agent,o
 field errors.CircularDelegationError.Details *CircularDelegationDetails
 field errors.CodecError.Details map[string]any
 field errors.ConflictDetails.OwnerPid *int64 `json:"owner_pid,omitzero"`
+field errors.ConflictDetails.Reason *string `json:"reason,omitzero"`
 field errors.ConflictDetails.SessionID *string `json:"session_id,omitzero"`
 field errors.ConflictError.Details *ConflictDetails
 field errors.ContextKeyNotFoundDetails.Message *string `json:"message,omitzero"`
@@ -5040,7 +5041,7 @@ field types.SubagentTaskNormalizeResponse.Context *string `json:"context,omitzer
 field types.SubagentTaskNormalizeResponse.Prompt string `json:"prompt"`
 field types.SubagentTaskNormalizeResponse.SubagentName string `json:"subagent_name"`
 field types.SubagentTaskPrepareRequest.Context string `json:"context,omitzero"`
-field types.SubagentTaskPrepareRequest.Executor ExecutorSupport `json:"executor,omitzero"`
+field types.SubagentTaskPrepareRequest.Executor *ExecutorSupport `json:"executor,omitzero"`
 field types.SubagentTaskPrepareRequest.PassByReference bool `json:"pass_by_reference,omitzero"`
 field types.SubagentTaskPrepareRequest.Prompt string `json:"prompt"`
 field types.SubagentTaskPrepareRequest.SourceData []ContextBinding `json:"source_data"`

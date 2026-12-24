@@ -986,8 +986,9 @@ fn a_sessions_bash_job_is_listed_and_ended_through_the_session() {
 fn an_agents_bash_is_confined_as_its_session_says() {
     use super::sse_fixtures::chat_tool_call_reply;
     let place = tempfile::tempdir().unwrap();
-    // (not std's form of it: a shell on Windows does not read `\\?\C:\...`)
-    let top = dunce::canonicalize(place.path()).unwrap();
+    let top = place.path().canonicalize().unwrap();
+    // (a shell on Windows does not read `\\?\C:\...`)
+    let top = std::path::PathBuf::from(top.to_string_lossy().trim_start_matches(r"\\?\"));
     let (root, beside) = (top.join("root"), top.join("beside"));
     for folder in [&root, &beside] {
         std::fs::create_dir(folder).unwrap();
