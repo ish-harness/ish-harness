@@ -53690,7 +53690,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row.",
+      "description": "One row per kind of event of a plain turn, of its checkpoint and of its jobs (the queue, questions, plan mode and restores have cases of their own): each runs in a session of its own that the SDK drives itself (Agent.start_session, its events and its turn's stream), serves over HTTP (Agent.serve_http, the frames of GET events and of the prompt's answer) and serves over the Agent Client Protocol (Agent.serve_acp, whose messages rebuild the event). The three logs are gapless and equal, payload for payload. `shown` holds the payloads of the row's kind. Every session asks for commands, as an ACP session does of itself. Every kind has a row. With settings files, Linux says the sandbox's state again once they are read: Landlock cannot keep a file there that does not exist yet. macOS can, and Windows confines nothing, so there the state does not change.",
       "rows": [
         {
           "row": "turn_start",
@@ -55392,10 +55392,81 @@
       "expected_on": {
         "windows": {
           "rows/background_job_ended/shown/0/1/exit_code": 1,
-          "rows/background_job_ended/shown/0/1/signal": "TERMINATE"
+          "rows/background_job_ended/shown/0/1/signal": "TERMINATE",
+          "rows/trust_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/hook_run/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "hook_run",
+            "hook_run",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "session_closed"
+          ]
         },
         "macos": {
-          "rows/background_job_ended/shown/0/1/exit_code": null
+          "rows/trust_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/hook_run/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "token",
+            "usage",
+            "turn_end",
+            "trust_changed",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "hook_run",
+            "hook_run",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "session_closed"
+          ]
         }
       },
       "expected": {
@@ -57341,9 +57412,6 @@
         "windows": {
           "rows/end_job/shown/0/1/exit_code": 1,
           "rows/end_job/shown/0/1/signal": "TERMINATE"
-        },
-        "macos": {
-          "rows/end_job/shown/0/1/exit_code": null
         }
       },
       "expected": {
