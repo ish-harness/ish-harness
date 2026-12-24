@@ -69810,6 +69810,19 @@
      "doc": "Credential variable names added to the ones the agent's provider reads (the `authMethods` of ACP `initialize`).",
      "plain": true,
      "render": "plain"
+    },
+    {
+     "key": "settings_files",
+     "name": "settings_files",
+     "type": {
+      "k": "boolean"
+     },
+     "required": false,
+     "nullable": false,
+     "doc": "Read the user's settings file and the .ish/settings.json of the workspace folders for the sessions of this server, their hooks included. A project's file counts in full only once its folder is trusted, which the client answers with _ish/session/trust/set.",
+     "default": false,
+     "plain": true,
+     "render": "plain"
     }
    ],
    "open": false,
@@ -109626,10 +109639,25 @@
         "plain": true,
         "positional": false,
         "render": "plain"
+       },
+       {
+        "key": "settings_files",
+        "name": "settings_files",
+        "type": {
+         "k": "boolean"
+        },
+        "required": false,
+        "nullable": false,
+        "doc": "Read the user's settings file and the .ish/settings.json of the workspace folders for the sessions of this server, their hooks included. A project's file counts in full only once its folder is trusted, which the client answers with _ish/session/trust/set.",
+        "plain": true,
+        "default": false,
+        "positional": false,
+        "render": "plain"
        }
       ],
       "names": [
-       "auth_env_names"
+       "auth_env_names",
+       "settings_files"
       ]
      },
      "result": {
