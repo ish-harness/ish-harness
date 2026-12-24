@@ -161,6 +161,8 @@ A command ish runs itself sends what it prints as `tool_update` events: `output.
 less often in a long command, and 256 KiB of a command are shown. Secrets are masked, also one that is printed in two
 parts. No piece comes after the call's `tool_end`, whose result is the same as without the updates.
 
+On Windows without the supervisor, live output comes when the command has ended.
+
 This holds for the tools of a sandbox given to the agent. A sandbox that an app's own tool calls from another thread
 shows no live output: nothing ties that command to a call of the session.
 
