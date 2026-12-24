@@ -1521,11 +1521,13 @@ mod tests {
             std::fs::write(setup.root.join(file), "x").unwrap();
         }
         let at = |file: &str| setup.root.join(file);
+        // a program that is found on every system: one that is not would be refused for that alone
+        let shell = if cfg!(windows) { "cmd" } else { "sh" };
         setup.user(&json!({
             "hooks": [{"event": "turn_end", "command": [at("main/check.sh")]}, {"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": [at("data/own.sh")]}, {"event": "turn_end", "command": ["notify"]}],
             "mcp_servers": [
-                {"name": "in", "command": "sh", "args": ["check.sh"]},
-                {"name": "out", "command": "sh", "args": [at("data/own.sh")]}
+                {"name": "in", "command": shell, "args": ["check.sh"]},
+                {"name": "out", "command": shell, "args": [at("data/own.sh")]}
             ]
         }));
         let layers = setup.read().unwrap();
@@ -1537,7 +1539,7 @@ mod tests {
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
             // Each server is looked at as it is started: the one in the workspace is refused then.
-            let path = |name: &str| (name == "PATH").then(|| "/usr/bin:/bin".to_string());
+            let path = |name: &str| (name == "PATH").then(system_path);
             let start = |server: &Server| server.start(&path, &setup.folders).map(drop);
             let started = effective.mcp_servers.iter().map(start);
             let (started, refused): (Vec<_>, Vec<_>) = started.partition(Result::is_ok);
