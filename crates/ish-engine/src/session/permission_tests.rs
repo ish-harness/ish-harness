@@ -1894,6 +1894,22 @@ async fn a_subagents_own_calls_go_through_the_same_decision() {
     let asked = turn.of("permission_requested");
     let tools: Vec<_> = asked.iter().map(|r| r["tool"].clone()).collect();
     assert_eq!(
+/// A subagent has a provider too: what a tool gives it has no secret of the session.
+#[tokio::test]
+async fn a_subagents_model_reads_no_secret_in_a_result() {
+    const SECRET: &str = "k3y-of-the-provider";
+    let work = work_with_helper();
+    std::fs::write(work.root.join("main/a.txt"), format!("it is {SECRET}\n")).unwrap();
+    let session = work.start(Some("auto"), false).await;
+    let read = ("read", json!({"path": "a.txt"}));
+    helped(&work, &session, &[read], "").await;
+    let model = work.factory.model.lock().clone();
+    let seen = model.seen.lock();
+    let of_child = &seen[2].history;
+    assert!(of_child.contains("it is [redacted]"), "{of_child}");
+    assert!(seen.iter().all(|request| !request.history.contains(SECRET)));
+}
+
         tools,
         ["task", "bash"],
         "a call that only reads is not asked about"

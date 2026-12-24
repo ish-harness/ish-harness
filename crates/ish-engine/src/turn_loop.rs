@@ -3887,9 +3887,10 @@ impl CoreRunner {
             ResultLimit::Run => self.config.max_tool_result_chars,
             ResultLimit::Chars(limit) => limit,
         };
-        // A session hides its secrets before the cut, which could divide one.
-        let text = match crate::session::current_scope() {
-            Some(scope) => scope.session().redactor().mask(&text),
+        // A session hides its secrets from every model, that of a subagent too, and before the cut, which could
+        // divide one.
+        let text = match ish_caps::jobs::session_redactor() {
+            Some(redactor) => redactor.mask(&text),
             None => text,
         };
         let reader_taken = self
