@@ -722,7 +722,7 @@ impl CoreRunner {
             if let Some(full) = read_full_result(path, MAX_FULL_RESULT_BYTES).await {
                 let full = match self.config.secret_masker.as_ref() {
                     Some(masker) => masker.mask_with_provenance(&full, name),
-                    None => full,
+                    None => self.hide_result(full),
                 };
                 if self
                     .config

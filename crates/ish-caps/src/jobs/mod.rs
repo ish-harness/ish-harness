@@ -513,6 +513,12 @@ pub async fn with_output_masker<F: std::future::Future>(
     }
 }
 
+/// What hides secrets in the results of a run that masks none itself: the session it works for, else the run or the
+/// host that started it ([`with_output_masker`]).
+pub fn outer_redactor() -> Option<Arc<Redactor>> {
+    session_redactor().or_else(|| RUN_MASKER.try_with(|masker| masker.clone()).ok())
+}
+
 /// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
 /// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
 /// it first and sets it again there.

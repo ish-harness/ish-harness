@@ -3879,6 +3879,19 @@ impl CoreRunner {
         schemas
     }
 
+    /// `text` without what the session hides, from every model, that of a subagent too; in no session, without what
+    /// the host of a run with no masker of its own hides.
+    pub(crate) fn hide_result(&self, text: String) -> String {
+        let redactor = match self.config.secret_masker {
+            Some(_) => ish_caps::jobs::session_redactor(),
+            None => ish_caps::jobs::outer_redactor(),
+        };
+        match redactor {
+            Some(redactor) => redactor.mask(&text),
+            None => text,
+        }
+    }
+
     /// A call's result as the model gets it. A result over the tool's limit, or the run's
     /// (`max_tool_result_chars`), is cut and kept whole in the run's archive, which the archive
     /// reader pages through. It is left whole when that reader is not there: its name is taken by
@@ -3892,12 +3905,8 @@ impl CoreRunner {
         source_data: &mut HashMap<String, String>,
     ) -> String {
         use ish_data_plane::tool_backend::ResultLimit;
-        // A session hides its secrets from every model, that of a subagent too, and before the cut, which could
-        // divide one.
-        let text = match ish_caps::jobs::session_redactor() {
-            Some(redactor) => redactor.mask(&text),
-            None => text,
-        };
+        // Before the cut, which could divide a secret.
+        let text = self.hide_result(text);
         let limit = match tool.result_limit() {
             ResultLimit::Own => return text,
             ResultLimit::Run => self.config.max_tool_result_chars,
