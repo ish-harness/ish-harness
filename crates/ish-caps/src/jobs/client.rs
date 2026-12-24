@@ -100,18 +100,25 @@ fn connect_by(path: &str, deadline: std::time::Instant) -> io::Result<Conn> {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         match e.raw_os_error() {
             Some(libc::EINTR) => continue,
+            // An interrupted wait came back here, and the connection was made meanwhile.
+            Some(libc::EISCONN) => break,
             // The supervisor's queue of connections is full (Linux): try again until the deadline.
             Some(libc::EAGAIN) if !left.is_zero() => {
                 std::thread::sleep(left.min(Duration::from_millis(10)));
             }
-            Some(libc::EINPROGRESS) => {
+            Some(libc::EINPROGRESS | libc::EALREADY) => {
                 let mut p = libc::pollfd {
                     fd: c.as_raw_fd(),
                     events: libc::POLLOUT,
                     revents: 0,
                 };
                 let ms = left.as_millis().min(i32::MAX as u128) as libc::c_int;
-                if unsafe { libc::poll(&mut p, 1, ms) } <= 0 {
+                let ready = unsafe { libc::poll(&mut p, 1, ms) };
+                // Interrupted: the next connect says that it is under way, or done.
+                if ready < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+                    continue;
+                }
+                if ready <= 0 {
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,
                         "the connection was not accepted in time",
@@ -241,7 +248,7 @@ fn exchange(server: &Server, line: &str, timeout: Option<Duration>) -> io::Resul
         if buf.ends_with(b"END\n") || buf == b"END\n" {
             break;
         }
-        let n = c.read(&mut chunk)?;
+        let n = read(&mut c, &mut chunk, timeout)?;
         if n == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
@@ -262,6 +269,27 @@ fn exchange(server: &Server, line: &str, timeout: Option<Duration>) -> io::Resul
         .filter(|l| *l != "END")
         .map(str::to_string)
         .collect())
+}
+
+/// One read, at most `timeout` long however often a signal interrupts it. On Linux a read with a time limit is not
+/// restarted after a signal's handler, whatever the handler asks for: a child of the process that ends (`SIGCHLD`) would
+/// otherwise fail the request, and an end would be done over by ish itself, without what the supervisor knows.
+fn read(c: &mut Conn, chunk: &mut [u8], timeout: Option<Duration>) -> io::Result<usize> {
+    let started = std::time::Instant::now();
+    let mut done = c.read(chunk);
+    while matches!(&done, Err(e) if e.kind() == io::ErrorKind::Interrupted) {
+        let left = timeout.map(|limit| limit.saturating_sub(started.elapsed()));
+        if left.is_some_and(|left| left.is_zero()) {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        // (A pipe on Windows has no limit of its own, and no signals.)
+        #[cfg(unix)]
+        c.set_read_timeout(left)?;
+        done = c.read(chunk);
+        #[cfg(unix)]
+        let _ = c.set_read_timeout(timeout);
+    }
+    done
 }
 
 pub fn answers(server: &Server) -> bool {
@@ -372,6 +400,30 @@ mod tests {
         let reply = request(&server, "PING", Some(Duration::from_secs(5))).unwrap();
         handle.join().unwrap();
         assert_eq!(reply, vec!["OK".to_string()]);
+    }
+
+    /// Signals that arrive while the answer is waited for neither fail the request nor give it more time.
+    #[cfg(unix)]
+    #[test]
+    fn signals_do_not_break_off_a_request() {
+        let _signals = super::super::launch::wait_ready_tests::Interrupter::new();
+        let (server, _dir, served) = one_shot(|mut c| {
+            std::thread::sleep(Duration::from_millis(300));
+            c.write_all(b"OK\nEND\n").unwrap();
+        });
+        let reply = request(&server, "ENDALL", Some(Duration::from_secs(10)));
+        served.join().unwrap();
+        assert_eq!(reply.unwrap(), ["OK"]);
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (server, _dir, served) = one_shot(move |_c| {
+            let _ = rx.recv_timeout(Duration::from_secs(10));
+        });
+        let started = std::time::Instant::now();
+        let error = request(&server, "LIST", Some(Duration::from_millis(300))).unwrap_err();
+        assert!(timed_out(&error), "{error:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = tx.send(());
+        served.join().unwrap();
     }
 
     /// No answer in time on an established connection is a timeout; a supervisor whose socket cannot be
