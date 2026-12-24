@@ -257,10 +257,10 @@ async fn a_changed_declaration_of_a_subagents_tool_holds_from_the_next_turn() {
     assert_eq!(seen[3].history.matches("worker done").count(), 2);
 }
 
-/// Work beside a turn, as a background subagent, may only read once its session was closed or deleted,
-/// also while somebody still holds the session.
+/// Work beside a turn, as a background subagent, starts nothing once its session was closed or deleted,
+/// not even a tool that only reads, also while somebody still holds the session.
 #[tokio::test]
-async fn work_beside_a_turn_only_reads_once_its_session_is_closed() {
+async fn work_beside_a_turn_starts_nothing_once_its_session_is_closed() {
     let write: Arc<dyn ToolBackend> = FixedTool::new("write", false, "written");
     let look: Arc<dyn ToolBackend> = FixedTool::new("look", true, "seen");
     for delete in [false, true] {
@@ -276,8 +276,9 @@ async fn work_beside_a_turn_only_reads_once_its_session_is_closed() {
         }
         assert!(beside.refusal(&write).is_some());
         assert!(beside.admit(&write, &json!({})).await.is_err());
-        assert_eq!(beside.refusal(&look), None);
-        assert!(beside.admit(&look, &json!({})).await.is_ok());
+        assert!(beside.refusal(&look).is_some());
+        assert!(beside.admit(&look, &json!({})).await.is_err());
+        assert!(beside.ended().is_some());
     }
 }
 

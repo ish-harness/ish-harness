@@ -29,6 +29,11 @@ pub trait ToolAccess: Send + Sync {
         Ok(None)
     }
 
+    /// Why the work this policy was given for may not go on, or `None`: its run ends before its next model request.
+    fn ended(&self) -> Option<String> {
+        None
+    }
+
     /// The policy for work that goes on when the turn that started it has ended; `None`: this one.
     fn detached(&self) -> Option<Arc<dyn ToolAccess>> {
         None
@@ -62,6 +67,11 @@ pub async fn within<F: Future>(access: Option<Arc<dyn ToolAccess>>, future: F) -
         Some(access) => ACCESS.scope(access, future).await,
         None => future.await,
     }
+}
+
+/// Why the running task's work may not go on ([`ToolAccess::ended`]).
+pub(crate) fn ended() -> Option<String> {
+    ACCESS.try_with(|access| access.ended()).ok()?
 }
 
 pub(crate) fn refusal(tool: &Arc<dyn ToolBackend>) -> Option<String> {

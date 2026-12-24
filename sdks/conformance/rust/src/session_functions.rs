@@ -795,24 +795,33 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
 }
 
 /// The case, driven as its `drive` says.
-/// A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only
-/// then the job's function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what
-/// the fleet says of it.
+/// A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`). The job's function runs the same
+/// agent with the job's `delegation` once while the session is open and once after it was closed; `job` is what the fleet
+/// says of it.
 fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
     let observed = Observed::new(spec);
-    let closed = Arc::new(Latch::default());
+    let [turned, ran, closed] = [(); 3].map(|()| Arc::new(Latch::default()));
     let worker = {
-        let (observed, closed, tools) = (observed.clone(), closed.clone(), spec["tools"].clone());
+        let (observed, tools) = (observed.clone(), spec["tools"].clone());
+        let (turned, ran, closed) = (turned.clone(), ran.clone(), closed.clone());
         move |args: Map<String, Value>, _cancel: Cancellation| -> Result<String, Error> {
+            let delegation = args.get("delegation").cloned().unwrap_or(Value::Null);
+            let run = |prompt: &str| -> Result<String, Error> {
+                let agent = observed
+                    .agent(None, &tools)
+                    .name("worker")
+                    .delegation(delegation.clone());
+                Ok(agent.run(prompt)?.content)
+            };
+            if !turned.reached(1) {
+                return Err(host_failure("the turn never ended"));
+            }
+            run("Get ready.")?;
+            ran.arrive();
             if !closed.reached(1) {
                 return Err(host_failure("the session was never closed"));
             }
-            let delegation = args.get("delegation").cloned().unwrap_or(Value::Null);
-            let agent = observed
-                .agent(None, &tools)
-                .name("worker")
-                .delegation(delegation);
-            Ok(agent.run(args.get("prompt").map_or("", text))?.content)
+            run(args.get("prompt").map_or("", text))
         }
     };
     let fleet = Fleet::new(
@@ -832,18 +841,28 @@ fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
         let mut turns = Turns::new(&observed, &session);
         let answered = turns.all(&spec["prompts"]);
         let permissions = std::mem::take(&mut turns.permissions);
+        turned.arrive();
+        if !ran.reached(1) {
+            return Err(InvokeError::new("the job never ran"));
+        }
         session.close()?;
         closed.arrive();
         fleet.drain_with(AsyncFleetDrainRequest::new().timeout_seconds(30.0))?;
         let listed = fleet.list()?;
         let job = listed.first().ok_or_else(|| InvokeError::new("no job"))?;
         let job = host::to_json(job)?;
+        let closed_said = job["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("the session that started this work is closed"));
         Ok(with(
             observed.report()?,
             json!({"turns": answered?, "permissions": permissions, "function_cancelled": false,
-                "job": {"status": job["status"], "result": job["result"], "prompt_tokens": job["usage"]["total"]["prompt_tokens"]}}),
+                "model_requests": observed.seen.lock().unwrap().requests.len(),
+                "job": {"status": job["status"], "names_the_close": closed_said,
+                    "prompt_tokens": job["usage"]["total"]["prompt_tokens"]}}),
         ))
     })();
+    turned.arrive();
     closed.arrive();
     fleet.close()?;
     driven

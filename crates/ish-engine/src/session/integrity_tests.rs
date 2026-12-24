@@ -1931,6 +1931,34 @@ async fn the_writes_of_sessions_that_close_together_share_one_wait() {
     assert!(waited < last * 32, "{waited:?}");
 }
 
+/// The releases a locked store refused are tried again without waiting on the store's connection: a
+/// session that closes meanwhile (the last of many on a loaded machine) does not queue behind them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_release_tried_again_does_not_hold_up_a_close() {
+    let (_dir, host, late, other) = lockable().await;
+    let mut early = Vec::new();
+    for _ in 0..64 {
+        early.push(host.start_session(SessionOptions::default()).await.unwrap());
+    }
+    let last = Duration::from_millis(200);
+    for session in early.iter().chain([&late]) {
+        session.close_waits.set_limits(store::CloseLimits {
+            busy: [last / 2, last],
+            ..store::CloseLimits::STANDARD
+        });
+    }
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    futures::future::join_all(early.iter().map(|session| session.close())).await;
+    // every refused release has been tried again once by now
+    tokio::time::sleep(last).await;
+    let started = std::time::Instant::now();
+    late.close().await;
+    let waited = started.elapsed();
+    other.execute_batch("COMMIT").unwrap();
+    // behind 64 tries that each wait for the store it would take 6 s
+    assert!(waited < last * 16, "{waited:?}");
+}
+
 /// Jobs whose end takes until the test lets it go; it says how long the close waits for it.
 struct EndlessJobs {
     within: Mutex<Option<Duration>>,

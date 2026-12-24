@@ -688,8 +688,8 @@ impl HostInner {
                 let _load_guard = host.lock_session(&id).await;
                 // (the live sessions are not held while the store waits for its lock)
                 let live = host.live.lock().contains_key(&id);
-                // (a short wait each time: the sessions that still close use the store too)
-                let wait = || Some(RELEASE_RETRY_DELAY);
+                // (no wait on a locked store: the wait would hold the connection that closing sessions use)
+                let wait = || Some(Duration::ZERO);
                 if live || host.store.release_unless(&id, &host.owner, &wait).is_ok() {
                     return;
                 }
@@ -2207,6 +2207,8 @@ pub struct Session {
     /// The [`Self::redactor`] for what the session's calls leave in files, and what is shown of a job's output:
     /// there once an agent was built, whose secrets it then knows.
     output_masker: Mutex<Option<Arc<Redactor>>>,
+    /// The secrets the files of the session were last masked with, and the thread that does it.
+    hidden_in_files: Mutex<(Vec<String>, Option<std::thread::JoinHandle<()>>)>,
     /// The same until then: a job of an earlier process may end before any agent is built.
     _early_masker: Arc<Redactor>,
     /// What the agents built for each sender mask with, the last one first.
@@ -2418,6 +2420,7 @@ impl Session {
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
             output_masker: Mutex::new(None),
+            hidden_in_files: Mutex::default(),
             _early_masker: early_masker,
             streams: Mutex::default(),
             live_calls: Default::default(),
@@ -4142,8 +4145,10 @@ impl Session {
         {
             let mut state = self.state.lock();
             state.client_set.mcp_servers = origin.is_some() && !servers.is_empty();
+            self.redactor.learn(servers.iter().flat_map(mcp::secrets));
             state.mcp_servers = servers;
         }
+        self.hide_new_secrets();
         *self.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard.clone());
         self.save_state();
         self.start_mcp_servers().await;

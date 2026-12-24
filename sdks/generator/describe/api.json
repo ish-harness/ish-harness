@@ -119822,7 +119822,7 @@
    "kind": "handle",
    "internal": false,
    "constructible": true,
-   "doc": "A fleet of asynchronous subagent jobs run by host functions. It is the application's, not a session's: closing a session cancels no job and does not close the fleet.",
+   "doc": "A fleet of asynchronous subagent jobs run by host functions. It is the application's, not a session's: a job a session's turn launched ends when that session is closed or deleted; the fleet and other jobs go on.",
    "handle_kind": "async_fleet",
    "handle_field": "handle",
    "creator": {

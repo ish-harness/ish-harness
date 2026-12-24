@@ -21,6 +21,7 @@ use ish_data_plane::events::{limits, JobOutput, JobOutputRequest, JobState, UiEr
 use ish_data_plane::redact::Redactor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 /// Bytes of a read that names no limit, and the fewest and most a read can ask for.
 const DEFAULT_READ: usize = 64 * 1024;
@@ -329,7 +330,7 @@ impl Session {
 
     /// The session's agent is known for the first time in this process, and with it its secrets:
     /// mask the output files left by an earlier one, on a thread of their own.
-    pub(super) fn mask_earlier_outputs(&self, masker: Arc<Redactor>) {
+    pub(super) fn mask_earlier_outputs(&self, masker: Arc<Redactor>) -> Option<JoinHandle<()>> {
         let (outputs, results) = (self.outputs.clone(), self.mcp_outputs.clone());
         let logs: Vec<_> = {
             let state = self.state.lock();
@@ -348,9 +349,23 @@ impl Session {
                 }
             }
         };
-        let _ = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("ish-output-mask".into())
-            .spawn(work);
+            .spawn(work)
+            .ok()
+    }
+
+    /// The session may know more secrets than when its files were last masked: hide those too.
+    pub(super) fn hide_new_secrets(&self) {
+        // Before the agent is known, the first look at the files is still to come.
+        let Some(masker) = self.output_masker.lock().clone() else {
+            return;
+        };
+        let known = masker.known();
+        let mut hidden = self.hidden_in_files.lock();
+        if hidden.0 != known {
+            *hidden = (known, self.mask_earlier_outputs(masker));
+        }
     }
 
     /// What hides secrets in the session's events, once it also knows those the session's agent was given.

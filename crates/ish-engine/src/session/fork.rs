@@ -497,6 +497,7 @@ impl SessionStore {
         }
         #[cfg(test)]
         tests::files_brought(self);
+        outputs.hide();
         let renames = match outputs.is_empty() {
             true => Renames::default(),
             false => state.rename(&outputs)?,

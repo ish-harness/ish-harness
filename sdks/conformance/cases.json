@@ -48863,7 +48863,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "A turn of a session launches a job of a Fleet. The job's function runs the agent with the job's `delegation` after the session was closed: the model asks for a tool that changes something, the function behind it is not called, the model is told why, and Fleet.get shows the job's usage.",
+      "description": "A turn of a session launches a job of a Fleet. The job's function runs the agent with the job's `delegation` once while the session is open and again after it was closed: the second run makes no model request and starts no tool, the job ends failed saying the session is closed, and Fleet.get shows the job's usage.",
       "session": {
         "drive": "fleet_job",
         "tools": [
@@ -48880,6 +48880,11 @@
           {
             "match": "job_id",
             "content": "Launched."
+          },
+          {
+            "match": "Get ready",
+            "content": "Ready.",
+            "prompt_tokens": 5
           },
           {
             "match": "Record order A1",
@@ -48933,16 +48938,15 @@
             "launch_subagent",
             "record_order"
           ],
-          "tool_results": [
-          "Tool 'record_order' is not available in read-only mode."
-        ],
+          "tool_results": [],
           "event_types": [],
           "session_calls": [],
           "job": {
-            "status": "completed",
-            "result": "Told.",
-            "prompt_tokens": 7
-          }
+            "status": "failed",
+            "names_the_close": true,
+            "prompt_tokens": 5
+          },
+          "model_requests": 3
         }
       }
     },

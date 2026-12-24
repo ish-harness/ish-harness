@@ -26,6 +26,7 @@
 //! [`OVERLAP`] long.
 
 use ish_data_plane::redact::Redactor;
+use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
@@ -83,6 +84,39 @@ pub enum Masked {
     Written,
     /// Another masking, which may know fewer secrets, has had one of them for long: nothing was changed.
     Busy,
+}
+
+/// A digest of the values a masker knows. It is kept in memory only, never written: a mark on disk
+/// says how far a file was looked at, nothing of which secrets were known, so that no file holds
+/// anything a secret could be guessed from. A masker that knows values therefore trusts a mark only
+/// when this process masked the file with the same values; another process reads the file again.
+type Knowledge = [u8; 32];
+
+/// Of each file this process masked: its length then, and what was known each time.
+static MASKED: parking_lot::Mutex<BTreeMap<PathBuf, (u64, Vec<Knowledge>)>> =
+    parking_lot::const_mutex(BTreeMap::new());
+
+/// `None` for a masker that knows no values: the forms of secrets are what every mark stands for.
+fn knowledge(masker: &Redactor) -> Option<Knowledge> {
+    let known = masker.known();
+    let mut digest = Sha256::new();
+    for value in &known {
+        digest.update((value.len() as u64).to_le_bytes());
+        digest.update(value);
+    }
+    (!known.is_empty()).then(|| digest.finalize().into())
+}
+
+/// `marked` says that the file had its mark: what it was masked with before holds still.
+fn record_masked(path: &Path, length: u64, knows: Knowledge, marked: bool) {
+    let mut masked = MASKED.lock();
+    let entry = masked.entry(path.to_path_buf()).or_default();
+    if !marked || entry.0 != length {
+        *entry = (length, Vec::new());
+    }
+    if !entry.1.contains(&knows) {
+        entry.1.push(knows);
+    }
 }
 
 /// The files of one call, by what they are.
@@ -173,7 +207,8 @@ impl CallOutput {
 
     /// [`Self::mask`], which waits for other maskings of the files until `deadline`.
     fn mask_by(&self, masker: &Redactor, reach: Reach, deadline: Instant) -> io::Result<Masked> {
-        self.mask_marked(masker, reach, &Marks::read(&self.folder), deadline)
+        let marks = Marks::read(&self.folder);
+        self.mask_marked(masker, reach, &marks, deadline, Trust::Process)
     }
 
     /// Whether the folder of the logs is one, not a link that leads elsewhere.
@@ -192,11 +227,16 @@ impl CallOutput {
         reach: Reach,
         marks: &Marks,
         deadline: Instant,
+        trust: Trust,
     ) -> io::Result<Masked> {
         if !self.has_real_jobs() {
-            return self.out_alone().mask_marked(masker, reach, marks, deadline);
+            let alone = self.out_alone();
+            return alone.mask_marked(masker, reach, marks, deadline, trust);
         }
-        if self.is_marked(reach, marks)? {
+        // Looked at before the file is read: what is learnt meanwhile is not counted as applied.
+        let knows = knowledge(masker);
+        let marked = self.is_marked(reach, marks)?;
+        if marked && (trust == Trust::Marks || knows.is_none_or(|knows| self.was_masked(knows))) {
             return Ok(Masked::Done);
         }
         let mut parts = Vec::new();
@@ -241,11 +281,18 @@ impl CallOutput {
             overwrite(&mut parts, &places)?;
             fs::remove_file(self.note())?;
         }
+        if let Some(knows) = knows {
+            for part in &parts {
+                record_masked(&part.path, part.length, knows, marked);
+            }
+        }
         let mut lines = String::new();
         for part in &parts {
             owner_only(&part.file);
             let name = self.files[part.part].as_deref().unwrap_or_default();
-            lines.push_str(&format!("{} {} {name}\n", reach.letter(), part.length));
+            if marks.files.get(name) != Some(&(reach, part.length)) {
+                lines.push_str(&format!("{} {} {name}\n", reach.letter(), part.length));
+            }
         }
         if !lines.is_empty() {
             crate::private::append_file(&self.folder.join(MARKS))?.write_all(lines.as_bytes())?;
@@ -263,6 +310,20 @@ impl CallOutput {
             }
         }
         Ok(Masked::Done)
+    }
+
+    /// Whether this process masked every file there is, as long as it is now, with `knows`.
+    fn was_masked(&self, knows: Knowledge) -> bool {
+        let masked = MASKED.lock();
+        let mut paths = [OUT, OLD, LOG]
+            .into_iter()
+            .filter_map(|part| self.path(part));
+        paths.all(|path| match fs::symlink_metadata(&path) {
+            Ok(meta) => masked
+                .get(&path)
+                .is_some_and(|(length, all)| *length == meta.len() && all.contains(&knows)),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        })
     }
 
     /// Whether every file there is was masked with at least `reach` and is as long as it was then.
@@ -815,8 +876,18 @@ fn overwrite(parts: &mut [Part], places: &[Place]) -> io::Result<()> {
     Ok(())
 }
 
+/// What a file's mark is taken for.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Trust {
+    /// The file was looked at: it is not read again. For the look at all that was left, which a host takes as it
+    /// opens a store: it reads what a dead process left unmarked, not the whole store in every process.
+    Marks,
+    /// Only a masking of this process with the same secrets counts.
+    Process,
+}
+
 /// Mask every output file in `folder`, which ish made for a session, that nobody writes.
-pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
+pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach, trust: Trust) {
     let marks = Marks::read(folder);
     let mut calls = BTreeMap::new();
     for (dir, inside) in [(folder.to_path_buf(), false), (folder.join("jobs"), true)] {
@@ -843,15 +914,19 @@ pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
         }
     }
     for call in calls.into_values() {
-        mask_unwritten(&call, masker, reach, &marks);
+        mask_unwritten(&call, masker, reach, &marks, trust);
     }
 }
 
 /// Mask what of a call's files nobody writes: all, or the output file while a job still logs.
-fn mask_unwritten(call: &CallOutput, masker: &Redactor, reach: Reach, marks: &Marks) {
+fn mask_unwritten(call: &CallOutput, masker: &Redactor, reach: Reach, marks: &Marks, trust: Trust) {
     let deadline = Instant::now() + OTHER_MASKING;
-    if let Ok(Masked::Written | Masked::Busy) = call.mask_marked(masker, reach, marks, deadline) {
-        let _ = call.out_alone().mask_marked(masker, reach, marks, deadline);
+    if let Ok(Masked::Written | Masked::Busy) =
+        call.mask_marked(masker, reach, marks, deadline, trust)
+    {
+        let _ = call
+            .out_alone()
+            .mask_marked(masker, reach, marks, deadline, trust);
     }
 }
 
@@ -898,15 +973,16 @@ fn mask_left(
                 None => continue,
             }
         };
-        mask_folder(&entry.path(), masker, Reach::Forms);
+        mask_folder(&entry.path(), masker, Reach::Forms, Trust::Marks);
     }
     let kept = results.iter().filter_map(|root| fs::read_dir(root).ok());
     let kept = kept.flatten().flatten().map(|entry| entry.path());
     for folder in job_folders.iter().cloned().chain(kept) {
-        mask_folder(&folder, masker, Reach::Forms);
+        mask_folder(&folder, masker, Reach::Forms, Trust::Marks);
     }
     for call in logs.iter().filter_map(|log| CallOutput::of_log(log)) {
-        mask_unwritten(&call, masker, Reach::Forms, &Marks::read(&call.folder));
+        let marks = Marks::read(&call.folder);
+        mask_unwritten(&call, masker, Reach::Forms, &marks, Trust::Marks);
     }
 }
 
@@ -926,7 +1002,7 @@ struct Waiting {
 }
 
 /// A host opened a session store: mask, on a thread of its own, every output file of this user that
-/// no living process writes and that is not masked, whichever session it belongs to. `logs` finds the
+/// no living process writes and that bears no mark of a masking, whichever session it belongs to. `logs` finds the
 /// background logs the store knows, wherever they are; `job_folders` hold logs only, and in `results` each
 /// session has a folder. `known` has the
 /// secrets of the host's agents: nothing else says what a session that is never opened again would hide. Both may
