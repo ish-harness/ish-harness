@@ -43,6 +43,7 @@ hyper-util = { version = "0.1", features = ["full"] }
 http-body-util = "0.1"
 
 # Workspace crates
+ish-context = { version = "0.2.1", path = "../ish-context" }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 ish-engine = { version = "0.2.1", path = "../ish-engine", default-features = false }
 ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
