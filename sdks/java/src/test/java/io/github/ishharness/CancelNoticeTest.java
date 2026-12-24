@@ -73,7 +73,7 @@ class CancelNoticeTest {
     for (int round = 0; round < 20000; round++) {
       Cancellation call = new Cancellation();
       call.cancel();
-      Cancellation request = new Cancellation(call.tokenId(), false);
+      Cancellation request = new Cancellation(call.tokenId());
       CountDownLatch ready = new CountDownLatch(1);
       CompletableFuture<Boolean> waiter = CompletableFuture.supplyAsync(() -> {
         ready.countDown();

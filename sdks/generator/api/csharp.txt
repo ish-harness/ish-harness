@@ -300,7 +300,7 @@ Classes.g/AguiStream: public bool End()
 Classes.g/AguiStream: public double Emit(Ish.Harness.Types.AguiEventType eventType, object? data = default, double? timestamp = default)
 Classes.g/AguiStream: public void Close()
 Classes.g/AguiStream: public void Dispose()
-Classes.g/ApprovalSession: public ApprovalSession(Ish.Harness.Persistence persistence, string snapshotId, long? expectedRevision = default, bool? approved = default, string? feedback = default)
+Classes.g/ApprovalSession: public ApprovalSession(Ish.Harness.Persistence persistence, string snapshotId, bool approved, long? expectedRevision = default, string? feedback = default)
 Classes.g/ApprovalSession: public IReadOnlyList<Ish.Harness.Types.ChatMessage> ResumeHistory(IReadOnlyList<Ish.Harness.Types.ChatMessage> history, IReadOnlyList<Ish.Harness.Types.ActionResult> actionResults, string? warning = default, IReadOnlyList<Ish.Harness.Types.PendingAction>? actions = default)
 Classes.g/ApprovalSession: public Ish.Harness.Persistence Persistence { get; internal set; } = default!
 Classes.g/ApprovalSession: public Ish.Harness.Types.ApprovalResumeSessionInspectResponse Inspect(bool? verifyEnvironment = default, Ish.Harness.Types.DriftPolicy? onDrift = default, string? baseDir = default)
@@ -315,8 +315,8 @@ Classes.g/ApprovalSession: public Task<Ish.Harness.Types.ApprovalResumeSessionSe
 Classes.g/ApprovalSession: public Task<Ish.Harness.Types.ApprovalResumeSessionStateResponse> StateAsync()
 Classes.g/ApprovalSession: public Task<bool> FinishAsync(Ish.Harness.Types.ResumeFinishStatus? status = default)
 Classes.g/ApprovalSession: public ValueTask DisposeAsync()
+Classes.g/ApprovalSession: public bool Approved { get; internal set; } = default!
 Classes.g/ApprovalSession: public bool Finish(Ish.Harness.Types.ResumeFinishStatus? status = default)
-Classes.g/ApprovalSession: public bool? Approved { get; internal set; }
 Classes.g/ApprovalSession: public long? ExpectedRevision { get; internal set; }
 Classes.g/ApprovalSession: public string SnapshotId { get; internal set; } = default!
 Classes.g/ApprovalSession: public string? Feedback { get; internal set; }
@@ -1842,7 +1842,7 @@ Types.g/AgentRequestLayerRequest: public IReadOnlyList<object> Layers { get; set
 Types.g/AgentRequestLayerRequest: public override string ToString()
 Types.g/AgentRequestLayerResponse: public object Request { get; set; } = default!
 Types.g/AgentRequestLayerResponse: public override string ToString()
-Types.g/AgentResumePlanRequest: public bool? Approved { get; set; }
+Types.g/AgentResumePlanRequest: public bool Approved { get; set; }
 Types.g/AgentResumePlanRequest: public object Snapshot { get; set; } = default!
 Types.g/AgentResumePlanRequest: public string? Feedback { get; set; }
 Types.g/AgentResumePlanResponse: public IReadOnlyList<Ish.Harness.Types.ChatMessage> History { get; set; } = default!
@@ -2082,7 +2082,7 @@ Types.g/ApprovalActionsValidateResponse: public bool Valid { get; set; }
 Types.g/ApprovalRequest: public Ish.Harness.Types.ToolInvocation Action { get; set; } = default!
 Types.g/ApprovalRequest: public string Reason { get; set; } = default!
 Types.g/ApprovalRequest: public string SnapshotId { get; set; } = default!
-Types.g/ApprovalResumeBeginRequest: public bool? Approved { get; set; }
+Types.g/ApprovalResumeBeginRequest: public bool Approved { get; set; }
 Types.g/ApprovalResumeBeginRequest: public long? ExpectedRevision { get; set; }
 Types.g/ApprovalResumeBeginRequest: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeBeginRequest: public string? Feedback { get; set; }
@@ -2124,7 +2124,7 @@ Types.g/ApprovalResumePersistReapprovalRequest: public string? TraceId { get; se
 Types.g/ApprovalResumePersistReapprovalResponse: public object Saved { get; set; } = default!
 Types.g/ApprovalResumePersistReapprovalResponse: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSaveProgressRequest: public IReadOnlyList<Ish.Harness.Types.ChatMessage> History { get; set; } = default!
-Types.g/ApprovalResumeSaveProgressRequest: public bool? Approved { get; set; }
+Types.g/ApprovalResumeSaveProgressRequest: public bool Approved { get; set; }
 Types.g/ApprovalResumeSaveProgressRequest: public long ExpectedRevision { get; set; }
 Types.g/ApprovalResumeSaveProgressRequest: public override string ToString()
 Types.g/ApprovalResumeSaveProgressRequest: public string ClaimToken { get; set; } = default!
@@ -2133,7 +2133,7 @@ Types.g/ApprovalResumeSaveProgressResponse: public bool Saved { get; set; }
 Types.g/ApprovalResumeSaveProgressResponse: public long? Revision { get; set; }
 Types.g/ApprovalResumeSaveProgressResponse: public object? Snapshot { get; set; }
 Types.g/ApprovalResumeSessionBeginRequest: public Ish.Harness.Persistence Persistence { get; set; } = default!
-Types.g/ApprovalResumeSessionBeginRequest: public bool? Approved { get; set; }
+Types.g/ApprovalResumeSessionBeginRequest: public bool Approved { get; set; }
 Types.g/ApprovalResumeSessionBeginRequest: public long? ExpectedRevision { get; set; }
 Types.g/ApprovalResumeSessionBeginRequest: public string SnapshotId { get; set; } = default!
 Types.g/ApprovalResumeSessionBeginRequest: public string? Feedback { get; set; }

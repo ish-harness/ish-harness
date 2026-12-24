@@ -3806,12 +3806,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -3831,6 +3830,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "snapshot"
    ],
    "direction": "request",
@@ -12223,12 +12223,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -12248,6 +12247,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "handle",
     "snapshot_id"
    ],
@@ -13110,12 +13110,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "history",
@@ -13142,7 +13141,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "direction": "request",
    "all_optional": true,
@@ -13258,12 +13258,11 @@
      "type": {
       "k": "boolean"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
-     "doc": "",
-     "default": true,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
      "plain": false,
-     "render": "optional"
+     "render": "required"
     },
     {
      "key": "feedback",
@@ -13283,6 +13282,7 @@
    "root": "request",
    "string_shorthand": null,
    "required_order": [
+    "approved",
     "persistence_handle",
     "snapshot_id"
    ],
@@ -87373,7 +87373,8 @@
    "response": "AgentResumePlanResponse",
    "doc": "",
    "required_order": [
-    "snapshot"
+    "snapshot",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87726,7 +87727,8 @@
    "response": "ApprovalResumeBeginResponse",
    "doc": "",
    "required_order": [
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87813,7 +87815,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": true,
@@ -87829,7 +87832,8 @@
    "doc": "",
    "required_order": [
     "persistence_handle",
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "catalog_internal": false,
@@ -96850,7 +96854,8 @@
    "response": "AgentResumePlanResponse",
    "doc": "",
    "required_order": [
-    "snapshot"
+    "snapshot",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97102,7 +97107,8 @@
    "response": "ApprovalResumeBeginResponse",
    "doc": "",
    "required_order": [
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97175,7 +97181,8 @@
     "snapshot_id",
     "expected_revision",
     "claim_token",
-    "history"
+    "history",
+    "approved"
    ],
    "any_of": [],
    "internal": true,
@@ -97189,7 +97196,8 @@
    "doc": "",
    "required_order": [
     "persistence_handle",
-    "snapshot_id"
+    "snapshot_id",
+    "approved"
    ],
    "any_of": [],
    "internal": false,
@@ -110633,6 +110641,19 @@
      "render": "required"
     },
     {
+     "key": "approved",
+     "name": "approved",
+     "type": {
+      "k": "boolean"
+     },
+     "required": true,
+     "nullable": false,
+     "doc": "The answer: true runs the pending actions, false rejects them.",
+     "plain": false,
+     "positional": true,
+     "render": "required"
+    },
+    {
      "key": "expected_revision",
      "name": "expected_revision",
      "type": {
@@ -110642,20 +110663,6 @@
      "nullable": false,
      "doc": "",
      "plain": false,
-     "positional": false,
-     "render": "optional"
-    },
-    {
-     "key": "approved",
-     "name": "approved",
-     "type": {
-      "k": "boolean"
-     },
-     "required": false,
-     "nullable": false,
-     "doc": "",
-     "plain": false,
-     "default": true,
      "positional": false,
      "render": "optional"
     },
@@ -148871,7 +148878,7 @@
    "blocking_call_mask": 2147483648,
    "concurrency": "Rust alone decides how many handlers of one call run at once and enforces it before it notifies the host: a blocking call (blocking_call_mask or-ed into the handlers argument of ish_ffi_spawn_completion and ish_ffi_pump_spawn) has one handler at a time in every SDK; an asynchronous call is not bounded by Rust, except that an async delegation fleet bounds its handlers by max_concurrency (the response reports the effective bound). The SDK never counts, queues or limits handlers itself.",
    "handler_cancellation": "The Cancellation a handler receives is backed by Rust tokens: its own (cancelled by the __ish_cancel notice of its request) and the call's. is_cancelled() reads them with ish_ffi_cancellation_token_is_cancelled_id, so a handler that polls (a single-threaded host cannot run a notice while a handler runs) sees a cancel delivered while it runs. A Cancellation a host creates owns one Rust token the same way: cancel() cancels it, is_cancelled() reads it, a call given the Cancellation runs under that token, and it is released when the Cancellation is collected.",
-   "async_handlers": "A handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable/promise/future is refused after it returns: both through ish_ffi_callback_reject_async (Rust words the error, code async_handler_in_sync_call).",
+   "async_handlers": "A handler registered as asynchronous is refused before it is invoked when the call is blocking, and a blocking call's handler that returns an awaitable/promise/future is refused after it returns: both through ish_ffi_callback_answers_later (Rust decides) or ish_ffi_callback_reject_async (Rust words the error, code async_handler_in_sync_call).",
    "failure_report": "The text of ish_ffi_callback_fail is compact JSON {\"type\": <class name>, \"message\": <message>}; a typed ISH error adds \"code\" and \"details\" (an object as given, any other JSON value as {\"value\": <it>}). An empty message is reported as 'host callback failed' by Rust. The SDK keeps the error object under the request id; when the call fails because of that request (details.callback_id), the error returned to the caller carries that object as its cause.",
    "panics": "A handler failure of any kind (a panic or an exception included) is reported with its own message and no wrapper text. A notifier that cannot hand a request to a worker fails that request through ish_ffi_callback_fail."
   },

@@ -4318,7 +4318,9 @@ unsafe fn serving(
         let mut served = super::handles::handles_named(&answer);
         served.retain(|id| !named.contains(id));
         super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
-        if !served.is_empty() {
+        // Every open that kept the host is counted, also one that answers no new handle: its closed notice gives the
+        // count back.
+        if answer["ok"] == true {
             super::uses::serves((notify as usize, user_data as usize), served);
         }
     }
@@ -4551,12 +4553,16 @@ pub(super) unsafe fn spawn_completion(
                 ish_ffi_free(response);
                 super::host_threads::leave();
             });
+        if spawned.is_ok() {
+            return 0;
+        }
+        // No thread gives the count of the call back.
+        super::uses::served(host);
         // A call the quiesce already ended answers 0: its host heard `__ish_done`.
-        if spawned.is_ok() || !super::completion::drop_call(number) {
-            0
-        } else {
-            super::uses::served(host);
+        if super::completion::drop_call(number) {
             4
+        } else {
+            0
         }
     }))
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
@@ -4618,6 +4624,17 @@ pub unsafe extern "C" fn ish_ffi_callback_fail(id: u64, error_text: *const c_cha
 #[no_mangle]
 pub extern "C" fn ish_ffi_callback_reject_async(id: u64) -> i32 {
     catch_unwind(|| super::completion::refuse(id))
+        .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
+}
+
+/// Tells Rust that the function the host has for the pending completion-mode callback `id` answers later: it is
+/// asynchronous, or it answered with an awaitable. Rust decides whether the call that asked can wait for that. `0`:
+/// it waits; start or await the work and complete the request. `2` (the request is over: in a blocking call Rust
+/// refused it now, as `ish_ffi_callback_reject_async` does) or `1` (unknown id): do not start the function; one that
+/// runs already keeps its cancellation until its work ends, and Rust ignores its answer.
+#[no_mangle]
+pub extern "C" fn ish_ffi_callback_answers_later(id: u64) -> i32 {
+    catch_unwind(|| super::completion::answers_later(id))
         .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
 }
 

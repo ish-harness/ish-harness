@@ -203,6 +203,7 @@ internal static partial class Runner
             ("chunk_refused_results", c.NewKindResult("chunk_refused")),
             ("pinned_close_results", c.NewKindResult("pinned_close")),
             ("sandbox_backend_results", c.NewKindResult("sandbox_backend")),
+            ("sandbox_backend_sessions_results", c.NewKindResult("sandbox_backend_sessions")),
             ("sandbox_container_options_results", c.NewKindResult("sandbox_container_options")),
             ("wasi_module_bytes_results", c.NewKindResult("wasi_module_bytes")),
             ("prompt_tokens", c.PromptTokens),

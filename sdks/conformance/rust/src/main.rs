@@ -174,7 +174,7 @@ fn facade_method_results(kind: &str) -> Result<Value, InvokeError> {
                 "snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
                 "history_json": "[]", "pending_actions_json": r#"[{"id":"call_1","name":"write","arguments":{}}]"#}}),
             )?;
-            let begin = json!({"persistence_handle": store, "snapshot_id": "snap_session"});
+            let begin = json!({"persistence_handle": store, "snapshot_id": "snap_session", "approved": true});
             let session = invoke("approval.resume.session.begin", begin.clone())?["handle"]
                 .as_str()
                 .unwrap_or_default()
@@ -1348,7 +1348,7 @@ fn restored_surface_results(kind: &str) -> Result<Value, InvokeError> {
             )?;
             let session = handle_of(invoke(
                 "approval.resume.session.begin",
-                json!({"persistence_handle": store, "snapshot_id": "snap_settle"}),
+                json!({"persistence_handle": store, "snapshot_id": "snap_settle", "approved": true}),
             )?);
             let inspected = invoke(
                 "approval.resume.session.inspect",
@@ -8082,6 +8082,7 @@ fn run_case() -> Result<Value, InvokeError> {
         "chunk_refused" => Some(usage_021::chunk_refused(&test_case)),
         "pinned_close" => Some(usage_021::pinned_close(&test_case)),
         "sandbox_backend" => Some(sandboxes::sandbox_backend(&test_case)),
+        "sandbox_backend_sessions" => Some(sandboxes::sandbox_backend_sessions(&test_case)),
         "sandbox_container_options" => Some(sandboxes::sandbox_container_options(&test_case)),
         _ => None,
     };

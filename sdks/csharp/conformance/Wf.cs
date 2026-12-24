@@ -167,7 +167,7 @@ internal static class Wf
             Core.Put(pinned, "workflow_id", workflow.WorkflowId);
             body = Core.Layered(body, pinned);
             var prepared = new Prepared("ish_ffi_workflow_graph_run_completion", Codec.Encode(body), graph.Nodes(), fallback.AsRoute(), 0);
-            return Host.ToJson(Codec.Decode<WorkflowGraphRunResponse>(Core.RunEntryCall(prepared, cancel, false)));
+            return Host.ToJson(Codec.Decode<WorkflowGraphRunResponse>(Core.RunEntryCall(prepared, cancel)));
         }
     }
 }

@@ -215,9 +215,13 @@ impl TerminalSession<'_> {
 
     fn say_sandbox(&mut self) {
         let Some(state) = self.sandbox() else { return };
-        let line = self.shared.container.get().cloned();
-        let line = line.or_else(|| acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits));
-        let line = match line {
+        if let Some(notice) = self.shared.container.get().cloned() {
+            for line in crate::container::start_lines(notice, self.session.programs_here()) {
+                self.screen.note(&format!("ish code: {line}"));
+            }
+            return;
+        }
+        let line = match acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits) {
             Some(line) => line,
             None if state.mode == SandboxMode::Off => {
                 "sandbox: off: commands run with this user's rights and network".into()

@@ -2081,7 +2081,7 @@ def run_one(sdk, case):
                 raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
         # These public-surface probes must match their complete expected result.
         for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
-                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_container_options_results",
+                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_backend_sessions_results", "sandbox_container_options_results",
                     "durable_state_results", "storage_connector_results", "session_functions_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.

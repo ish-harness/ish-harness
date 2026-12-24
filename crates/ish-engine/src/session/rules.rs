@@ -639,10 +639,11 @@ fn command_place(command: &str, cwd: Option<&str>, place: &Place<'_>) -> Option<
     })
 }
 
-/// Whether an asking or rejecting rule is about the call, in whatever folder it is made.
-pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
+/// Whether an asking or rejecting rule for a server or for a tool by its name is about the call: that needs no folder.
+/// `None`: the rule is about commands or files.
+pub(crate) fn restricts_by_name(rule: &Rule, call: &Call) -> Option<Match> {
     let when = |yes: bool| if yes { Match::Yes } else { Match::No };
-    match (&rule.subject, &call.owner) {
+    Some(match (&rule.subject, &call.owner) {
         (
             Subject::Server {
                 server,
@@ -655,11 +656,23 @@ pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
                 && tool.as_ref().is_none_or(|tool| *tool == mcp.tool)
                 && identity.as_ref().is_none_or(|known| *known == mcp.identity),
         ),
-        (Subject::Server { .. }, _) | (_, ToolOwner::Mcp(_)) => Match::No,
+        (Subject::Server { .. }, _) => Match::No,
         (Subject::Tool(name), ToolOwner::Ish) | (Subject::AppTool(name), ToolOwner::App { .. }) => {
             when(call.tool.eq_ignore_ascii_case(name))
         }
         (Subject::Tool(_) | Subject::AppTool(_), _) => Match::No,
+        (Subject::Command(_) | Subject::Edit { .. }, _) => return None,
+    })
+}
+
+/// Whether an asking or rejecting rule is about the call, in whatever folder it is made.
+pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
+    if let Some(found) = restricts_by_name(rule, call) {
+        return found;
+    }
+    match (&rule.subject, &call.owner) {
+        (Subject::Server { .. } | Subject::Tool(_) | Subject::AppTool(_), _)
+        | (_, ToolOwner::Mcp(_)) => Match::No,
         (Subject::Command(wanted), _) => match &call.target {
             Target::Command { command, .. } => {
                 command_rule::restricts(wanted, command, place.shell)
@@ -706,7 +719,7 @@ pub(crate) fn restricts(rule: &Rule, call: &Call, place: &Place<'_>) -> Match {
 
 /// Whether `path` is `folder` or in it. Letter case is ignored where the file systems ignore it: this is asked for
 /// restrictions only.
-fn under(path: &Path, folder: &Path) -> bool {
+pub(super) fn under(path: &Path, folder: &Path) -> bool {
     under_on(path, folder, cfg!(any(windows, target_os = "macos")))
 }
 

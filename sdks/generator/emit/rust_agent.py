@@ -186,7 +186,7 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
     /// sessions of the one call that names them until its closed notice.
     fn session_parts(&self) -> Result<(Json, Held), Error> {{
         let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
-        let session = Session::new(routes, None, true, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
+        let session = Session::new(routes, None, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
         let opened = open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?;
         Ok((composed, Held::of_subject(handle_in(&opened)?, "handle")))
     }}
@@ -205,7 +205,7 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
         let (merged, hosts) = self.request_for(prompt, &request)?;
         let (mut composed, routes, mask) = compose(merged, &hosts)?;
         composed["stream_handle"] = Json::String(id);
-        let session = Session::new(routes, None, allow_async, Vec::new());
+        let session = Session::new(routes, None, Vec::new());
         let receiver = spawn_entry({json.dumps(stream["entry"])}, &encode(&composed)?, &session, cancel, 0, call_mask(mask, allow_async))?;
         Ok(AgentStream::start(stream, session, receiver))
     }}
@@ -285,7 +285,7 @@ impl std::fmt::Debug for AgentStream {
 impl AgentStream {
     /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
     pub(crate) fn opened(handle: String) -> AgentStream {
-        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, false, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
     }
 
     pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {

@@ -54,6 +54,7 @@ pub mod trust;
 mod turn;
 pub mod user_hooks;
 
+pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
@@ -656,7 +657,17 @@ impl HostInner {
     /// store refuses is tried again, or the row would keep every other process out for as long
     /// as this one runs.
     fn give_back(self: &Arc<Self>, id: &str, runtime: &tokio::runtime::Handle) {
-        let Err(error) = self.store.release(id, &self.owner) else {
+        self.release_again(id, runtime, self.store.release(id, &self.owner));
+    }
+
+    /// Try the release of `id` again, on a task of its own, when it was refused.
+    fn release_again(
+        self: &Arc<Self>,
+        id: &str,
+        runtime: &tokio::runtime::Handle,
+        released: Result<(), store::StoreError>,
+    ) {
+        let Err(error) = released else {
             return;
         };
         report(format_args!("cannot release session {id}: {error}"));
@@ -670,7 +681,9 @@ impl HostInner {
                 let _load_guard = host.lock_session(&id).await;
                 // (the live sessions are not held while the store waits for its lock)
                 let live = host.live.lock().contains_key(&id);
-                if live || host.store.release(&id, &host.owner).is_ok() {
+                // (a short wait each time: the sessions that still close use the store too)
+                let wait = || Some(RELEASE_RETRY_DELAY);
+                if live || host.store.release_unless(&id, &host.owner, &wait).is_ok() {
                     return;
                 }
             }
@@ -1143,7 +1156,8 @@ impl SessionHost {
 
     /// [`Self::load_session`] with everything a load can change. With a `cwd` the session works
     /// there from now on (its MCP servers start there), wherever it worked before, and keeps it. A
-    /// session that is live moves too; a turn that runs ends in the folder it began in. `cwd` is
+    /// session that is live moves too, unless its container has the folder it works in; a turn that
+    /// runs ends in the folder it began in. `cwd` is
     /// checked as [`Self::start_session`] checks it; a refused load changes nothing.
     pub async fn load_session_with(
         &self,
@@ -1327,6 +1341,7 @@ impl SessionHost {
                         |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
                     let before = may(&next);
                     self.apply_load(&mut next, &settings, origin.as_ref())?;
+                    session.keeps_mounted_folders(&state, &next)?;
                     let changed = settings != SettingsChange::default() || may(&next) != before;
                     if moved {
                         self.factory.session_opened(id, next.cwd.as_deref());
@@ -1481,6 +1496,9 @@ impl SessionHost {
         }
         state.cwd = folder;
         self.apply_load(&mut state, &settings, origin.as_ref())?;
+        if !deleting {
+            in_force::refuse_own_files_inside(&*self.factory, &self.inner.store, id, &state)?;
+        }
         let replaced = self.apply_definition(id, &mut state);
         // What waited when the session ended waits for the user to go on; no turn takes it.
         state.queue.no_turn();
@@ -1508,6 +1526,8 @@ impl SessionHost {
             let options = self.factory.config_options(&context);
             read.configure(&mut state, &options, &*self.factory);
         }
+        // A sandbox apart knows its folders before the session says what confines it.
+        self.inner.jobs.opened(id, &state.all_folders());
         let session = Session::new(
             self.inner.clone(),
             self.factory.clone(),
@@ -2189,8 +2209,8 @@ pub struct Session {
     start_given_up: AtomicBool,
     /// Cancelled when a close starts: what a turn's host requests stop waiting on.
     closing: CancellationToken,
-    /// A close has reached its last state and its `session_closed`.
-    last_writes: AtomicBool,
+    /// What its writes may wait once it closes.
+    close_waits: Arc<store::CloseWaits>,
     /// The log of this open has ended (its `session_closed` is stored, or an event could not be
     /// stored): it takes no more events and its state is saved no more. Set under the `log` lock.
     log_ended: AtomicBool,
@@ -2316,7 +2336,10 @@ impl Drop for CloseFinish<'_> {
         // delete to do it)
         if self.release || std::thread::panicking() {
             session.open_mark.lock().take();
-            session.host.give_back(&session.id, &session.runtime);
+            let (host, id) = (&session.host, &session.id);
+            let released = (session.close_waits)
+                .limited(|hurry| host.store.release_unless(id, &host.owner, hurry));
+            host.release_again(id, &session.runtime, released);
         }
         session.shutdown.cancel();
     }
@@ -2379,7 +2402,7 @@ impl Session {
             closed: AtomicBool::new(false),
             starts: Mutex::new(closing.child_token()),
             start_given_up: AtomicBool::new(false),
-            last_writes: AtomicBool::new(false),
+            close_waits: Arc::new(store::CloseWaits::new(closing.clone())),
             closing,
             log_ended: AtomicBool::new(false),
             state_sealed: AtomicBool::new(false),
@@ -2423,17 +2446,6 @@ impl Session {
         if let Some(hook) = hook {
             hook(point);
         }
-    }
-
-    /// The wait of the one try a write of a closing session gets (`None`: not closing).
-    fn hurry(&self) -> Option<std::time::Duration> {
-        self.closing.is_cancelled().then(|| {
-            if self.last_writes.load(Ordering::SeqCst) {
-                store::BUSY_WAIT
-            } else {
-                store::BUSY_CLOSING
-            }
-        })
     }
 
     fn factory(&self) -> Arc<dyn SessionFactory> {
@@ -2568,10 +2580,9 @@ impl Session {
             let _log = self.log.lock();
             if !self.state_sealed.load(Ordering::SeqCst) {
                 let host = &self.host.owner.host;
-                let saved = self
-                    .host
-                    .store
-                    .save_state_unless(&self.id, state, host, &|| self.hurry());
+                let store = &self.host.store;
+                let saved = (self.close_waits)
+                    .limited(|hurry| store.save_state_unless(&self.id, state, host, hurry));
                 if let Err(error) = saved {
                     report(format_args!("cannot save state of {}: {error}", self.id));
                 }
@@ -2719,22 +2730,13 @@ impl Session {
         }
         let host = &self.host.owner.host;
         let mask = |text: &str| self.hider().mask(text);
-        let stored = match (state, events.as_slice()) {
+        let store = &self.host.store;
+        let stored = (self.close_waits).limited(|hurry| match (state, events.as_slice()) {
             (None, [event]) if folder.is_none() => {
-                self.host
-                    .store
-                    .append_event_unless(event, host, &|| self.hurry(), &mask)
+                store.append_event_unless(event, host, hurry, &mask)
             }
-            _ => self.host.store.commit_unless(
-                &self.id,
-                host,
-                &|| self.hurry(),
-                state,
-                folder,
-                &events,
-                &mask,
-            ),
-        };
+            _ => store.commit_unless(&self.id, host, hurry, state, folder, &events, &mask),
+        });
         if matches!(stored, Err(store::StoreError::FolderChanged)) {
             return unstored(events, *next);
         }
@@ -3510,6 +3512,7 @@ impl Session {
             session: self,
             release,
         };
+        self.close_waits.close_begins();
         self.closing.cancel();
         // stop a running turn and wait for its end event
         let turn = self.running_turn();
@@ -3586,7 +3589,7 @@ impl Session {
         self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
-        self.last_writes.store(true, Ordering::SeqCst);
+        self.close_waits.last_writes();
         let factory = self.factory();
         {
             let save = self.save.lock();
