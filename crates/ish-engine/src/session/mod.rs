@@ -1518,7 +1518,10 @@ impl SessionHost {
         }
         session.adopt_jobs().await;
         session.spawn_job_listener();
-        Box::pin(session.open_servers(stop)).await;
+        if !deleting {
+            // for a session that is only removed no server starts and no hook runs
+            Box::pin(session.open_servers(stop)).await;
+        }
         session.announce_commands();
         let last_sequence = session.last_sequence();
         unlisted.0 = None;

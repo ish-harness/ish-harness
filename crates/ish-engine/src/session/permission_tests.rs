@@ -2374,6 +2374,27 @@ async fn a_hook_is_given_no_secret() {
     );
 }
 
+/// A stored session that is deleted is opened for it, but starts no server and runs no hook of the settings files.
+#[tokio::test]
+async fn a_delete_of_a_stored_session_starts_no_server_and_runs_no_hook() {
+    let work = work();
+    let ran = work.path("data/ran");
+    let note = |event: &str| json!({"event": event, "command": ["sh", "-c", format!("echo {event} >> {ran}")]});
+    work.write(
+        "data/settings.json",
+        &json!({"mcp_servers": [server(&work, "mine")], "hooks": [note("session_start"), note("turn_end")]}),
+    );
+    let log = |name: &str| std::fs::read_to_string(work.root.join(name)).unwrap_or_default();
+    let session = work.start(Some("auto"), true).await;
+    let id = session.id().to_string();
+    session.close().await;
+    let before = (log("data/started"), log("data/ran"));
+    assert_eq!(before, ("mine\n".into(), "session_start\n".into()));
+    work.host.delete_session(&id).await.unwrap();
+    assert!(work.host.info(&id).is_err());
+    assert_eq!((log("data/started"), log("data/ran")), before);
+}
+
 /// What confines the next command of a turn that runs, after `change` was made while its first command waited.
 async fn confinement_after<F: std::future::Future>(
     work: &Work,
