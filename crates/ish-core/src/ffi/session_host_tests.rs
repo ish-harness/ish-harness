@@ -1361,6 +1361,43 @@ fn a_loaded_session_calls_the_functions_of_the_agent_that_loads_it() {
     second.gone();
 }
 
+/// A fork is served by the functions of its source, also after the handle they were opened with, the source and
+/// the fork it was made from are closed; they are given up once, when the last of the three sessions closes.
+#[test]
+fn a_fork_keeps_the_functions_of_its_source_until_it_is_closed() {
+    let order = |id: &str| uses("lookup_order", json!({ "order": id }));
+    let app = App::new(
+        0,
+        vec![
+            order("A1"),
+            json!({"content": "source"}),
+            order("B2"),
+            json!({"content": "fork"}),
+            order("C3"),
+            json!({"content": "fork of the fork"}),
+        ],
+        |_, args| text(format!("{} is on its way", args["order"].as_str().unwrap())),
+    );
+    let agent = Agent::new(json!({"tools": [lookup()], "registered_tools": ["lookup_order"]}));
+    let source = agent.start(&app, "auto");
+    app.release();
+    turn(&source, "go", "");
+    let fork = data("session.fork", json!({"handle": source["handle"]}));
+    assert_ne!(fork["session_id"], source["session_id"]);
+    close(&source["handle"]);
+    let (_, result) = turn(&fork, "again", "");
+    assert_eq!(result["data"]["content"], "fork", "{result}");
+    assert!(app.tool_result(3).contains("B2 is on its way"));
+    let second = data("session.fork", json!({"handle": fork["handle"]}));
+    close(&fork["handle"]);
+    let (_, result) = turn(&second, "once more", "");
+    assert_eq!(result["data"]["content"], "fork of the fork", "{result}");
+    assert_eq!(app.asked(), ["lookup_order"; 3]);
+    assert_eq!(app.closed.load(Ordering::SeqCst), 0);
+    close(&second["handle"]);
+    app.gone();
+}
+
 /// What no session can serve is refused by name by every operation that opens one, and nothing is kept
 /// of the refused call.
 #[test]

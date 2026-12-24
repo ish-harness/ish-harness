@@ -2350,6 +2350,14 @@ impl Session {
         self.factory.lock().clone()
     }
 
+    /// What builds the turns of this session, with the host's functions it holds, for as long as the session is
+    /// open. A copy of the session is served by it too, and keeps it when this session closes.
+    pub fn served_by(&self) -> Option<Arc<dyn SessionFactory>> {
+        let factory = self.factory();
+        // Read in this order: a close marks the session before it gives the factory up.
+        (!self.is_closed()).then_some(factory)
+    }
+
     /// What the host knows the functions that serve this session by ([`SessionFactory::functions`]).
     pub fn functions(&self) -> Option<String> {
         self.factory().functions()

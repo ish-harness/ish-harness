@@ -208,6 +208,12 @@ impl HostEntry {
         self.host
             .with_factory(Arc::new(self.definition.factory(functions)))
     }
+
+    /// For a session that no function of the host serves; refused when the definition needs one.
+    pub(super) fn without_functions(&self) -> Result<SessionHost, String> {
+        check_host_members(&self.definition.prepared, None)?;
+        Ok(self.serving(None))
+    }
 }
 
 fn hosts() -> &'static Mutex<std::collections::HashMap<String, Weak<HostEntry>>> {
