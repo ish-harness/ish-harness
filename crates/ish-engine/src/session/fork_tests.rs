@@ -1343,9 +1343,11 @@ async fn the_files_of_a_copy_hide_what_the_source_knows_before_it_is_opened() {
         .learn(["learnt-by-the-source".to_string()]);
     let mut source = Folders::beside(&db);
     source.id = session.id().to_string();
-    let text = format!("a {GIVEN} b learnt-by-the-source c\n");
-    let named = source.put(false, "bash-1.out", &text);
+    let named = source.put(false, "bash-1.out", "");
     turn(&session, &format!("see {named}")).await;
+    // Written after the turn, whose end masks what is there.
+    let text = format!("a {GIVEN} b learnt-by-the-source c\n");
+    source.put(false, "bash-1.out", &text);
     let copy = host.fork(session.id(), None).await.unwrap().session_id;
     let copied = std::fs::read_to_string(source.path(&copy).join("bash-1.out")).unwrap();
     let stars = |hidden: &str| "*".repeat(hidden.len());
