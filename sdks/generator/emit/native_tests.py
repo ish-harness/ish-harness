@@ -599,6 +599,29 @@ func TestExtractingTwiceGivesTheSameFileAndLeavesNothingBeside(t *testing.T) {{
 	}}
 }}
 
+// Processes that start together extract together: each gets the file, none is refused because another is replacing it. (The calls
+// here lock as processes do: each opens the lock file itself.)
+func TestFirstExtractionsAtOnceAllSucceed(t *testing.T) {{
+	data := bytes.Repeat([]byte("ish native extraction probe together "), 1<<14)
+	for range 20 {{
+		base := filepath.Join(t.TempDir(), "ish")
+		failures := make(chan error, 8)
+		for range cap(failures) {{
+			go func() {{
+				_, err := native.ExtractBytesIn(base, false, "libprobe.so", data)
+				failures <- err
+			}}()
+		}}
+		for range cap(failures) {{
+			if err := <-failures; err != nil {{
+				var failure *native.Failure
+				errors.As(err, &failure)
+				t.Fatalf("one of the extractions failed: %v", failure)
+			}}
+		}}
+	}}
+}}
+
 func TestADamagedExtractionIsReplacedAndOtherContentGetsOtherFiles(t *testing.T) {{
 	base := ownFolder(t)
 	data := []byte("ish native extraction probe damaged " + t.Name())

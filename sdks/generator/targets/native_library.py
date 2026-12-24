@@ -103,7 +103,7 @@ EXTRACTION = (
     "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
     f"The folders that are the loader's alone (`{EXTRACTION_FOLDER}`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given "
     "a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
-    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place.",
+    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file and renamed into place, by one process at a time (the lock of `<abi>-<sha256>.lock` beside the folder).",
 )
 
 # What "the package root" is in each SDK that bundles.

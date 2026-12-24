@@ -255,8 +255,19 @@ func passes(shared bool, folder string, sys any, perm uint32) bool {
 	return mine(folder, sys, perm)
 }
 
-// placed makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced first.
+// placed makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced first. Only the holder of the
+// lock beside the folder (<folder>.lock) changes the file, one process at a time: without it, processes that start together replace
+// each other's copy, and on Windows one that reads the copy while another replaces it is refused the file.
 func placed(directory, library string, data []byte) error {
+	if verified(library, data) {
+		return nil
+	}
+	unlock, err := lockFile(directory + ".lock")
+	if err != nil {
+		return hostError("library_load_failed", err, map[string]any{"path": directory + ".lock"})
+	}
+	defer unlock()
+	// Another process may have placed it meanwhile.
 	if verified(library, data) {
 		return nil
 	}
@@ -512,10 +523,31 @@ OWNER_UNIX_GO = """%(banner)s
 package native
 
 import (
+	"os"
 	"slices"
 	"strconv"
 	"syscall"
 )
+
+// lockFile takes the exclusive lock of the file at path (made owner-only when it is not there), waiting while another holds it;
+// unlock releases it. A process that ends releases its locks.
+func lockFile(path string) (unlock func(), err error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
+		if err != syscall.EINTR {
+			break
+		}
+	}
+	if err != nil {
+		file.Close()
+		return nil, err
+	}
+	return func() { file.Close() }, nil
+}
 
 // UserTag names the user's own folder in the temporary directory: the user id.
 func UserTag() string { return strconv.Itoa(syscall.Getuid()) }
@@ -547,10 +579,37 @@ OWNER_WINDOWS_GO = """%(banner)s
 package native
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"syscall"
 	"unsafe"
+)
+
+// lockFile takes the exclusive lock of the file at path (made when it is not there), waiting while another holds it; unlock releases
+// it. A process that ends releases its locks.
+func lockFile(path string) (unlock func(), err error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	const exclusive = 0x2 // LOCKFILE_EXCLUSIVE_LOCK
+	var whole syscall.Overlapped
+	locked, _, failure := procLockFileEx.Call(file.Fd(), exclusive, 0, 1, 0, uintptr(unsafe.Pointer(&whole)))
+	if locked == 0 {
+		file.Close()
+		return nil, failure
+	}
+	return func() {
+		procUnlockFileEx.Call(file.Fd(), 0, 1, 0, uintptr(unsafe.Pointer(&whole)))
+		file.Close()
+	}, nil
+}
+
+var (
+	kernel32         = syscall.NewLazyDLL("kernel32.dll")
+	procLockFileEx   = kernel32.NewProc("LockFileEx")
+	procUnlockFileEx = kernel32.NewProc("UnlockFileEx")
 )
 
 // The Windows security calls of advapi32 (the standard library's syscall package loads them; no other module is needed).

@@ -14,12 +14,15 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
@@ -31,6 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -192,12 +196,28 @@ public final class Kernel {
     ownFolder(directory, false);
     Path library = Path.of(directory.toString(), name);
     if (!verified(library, bytes)) {
+      place(directory, library, bytes);
+    }
+    return library.toString();
+  }
+
+  /** Makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced. Only the holder of the lock beside the
+   * folder ({@code <folder>.lock}) changes the file, one process at a time: without it, processes that start together replace each other's
+   * copy, and on Windows one that reads the copy while another replaces it is refused the file. A JVM holds a file lock for all its
+   * threads, so these take their turns in the monitor. */
+  private static synchronized void place(Path directory, Path library, byte[] bytes) throws IOException {
+    Set<OpenOption> options = Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+    try (FileChannel channel = FileChannel.open(Path.of(directory + ".lock"), options, ownerOnly("rw-------"))) {
+      channel.lock(); // released when the channel closes
+      // Another process may have placed it meanwhile.
+      if (verified(library, bytes)) {
+        return;
+      }
       publish(directory, library, bytes);
       if (!verified(library, bytes)) {
         throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(library.toString())), null);
       }
     }
-    return library.toString();
   }
 
   private static boolean posix() {
