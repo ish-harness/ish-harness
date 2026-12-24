@@ -2465,7 +2465,7 @@ impl JobHost for GatedJobs {
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         NoJobs.end(session_id, job_id)
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         let _ = self.entered.send(());
         let gate = self.gate.lock().take();
         if let Some(gate) = gate {

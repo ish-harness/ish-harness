@@ -66,16 +66,19 @@ the image; without it `buildpack-deps:bookworm` is used, which has git, compiler
 download once. An image that already has your project's tools saves installing them in every session.
 
 - **Without a container nothing runs.** When there is no engine, it does not answer or the image does not start, `ish
-  code` ends with `sandbox_unavailable`. It never goes on without the container.
+  code` ends with `sandbox_unavailable`, in the terminal at the first prompt, which starts the container. It never goes
+  on without the container.
 - The container goes when the run or the session is over, with what was installed or written outside the workspace and
   with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is
-  refused. So is a workspace that holds your keys and logins.
+  refused. So is a workspace that holds your keys and logins. An open session is not loaded with another folder.
 - A command can change and delete what is in the workspace, but for `.ish`, `.git/config` and `.git/hooks`, which are
   read-only there.
 - Settings files, hooks, MCP servers and rules of the project are not used with a container: they would act on this
-  machine. Your own hooks and MCP servers are, and act on this machine. When you have a rule that asks or rejects, every
-  call that changes something is asked about, because rules cannot judge a path inside a container.
+  machine. Your own hooks and MCP servers are, and act on this machine; the start and `/status` name them. Your rules about
+  a server, an application's tool or a tool by its name count as always. When you have a rule about commands or files that
+  asks or rejects, every other call that changes something is asked about, because rules cannot judge a path inside a
+  container.
 - With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
 - Put no secret into a container: a command in it can read it and, with `container_network`, send it.
 

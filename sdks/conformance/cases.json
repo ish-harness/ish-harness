@@ -26143,7 +26143,7 @@
       "items": [
         "A.6"
       ],
-      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write, edit or delete of ish starts when the calls before it have ended and holds back those after it; an app's changing tools that are declared parallel-safe keep the order of one path; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order.",
+      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write, edit or delete of ish starts when the calls before it have ended and holds back those after it; an app's changing tools that are declared parallel-safe keep the order of one path; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order; a call is told as started when it begins and as ended once it and the calls before it have ended.",
       "suites": [
         {
           "package": "ish-engine",
@@ -26161,7 +26161,11 @@
             "schedule::tests::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
             "schedule::tests::independent_calls_overlap_and_start_before_any_ends",
             "schedule::tests::exclusive_calls_run_one_after_another_in_call_order",
-            "schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result"
+            "schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result",
+            "tool_order_tests::calls_that_run_together_are_told_as_ended_in_the_replys_order",
+            "tool_order_tests::a_result_that_is_refused_ends_the_run_before_the_next_change",
+            "tool_order_tests::a_cancel_leaves_the_calls_behind_it_untold",
+            "tool_order_tests::a_batch_tells_what_calls_run_one_by_one_tell"
           ]
         }
       ],
@@ -26175,7 +26179,11 @@
           "ish-engine/lib::schedule::tests::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
           "ish-engine/lib::schedule::tests::independent_calls_overlap_and_start_before_any_ends",
           "ish-engine/lib::schedule::tests::exclusive_calls_run_one_after_another_in_call_order",
-          "ish-engine/lib::schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result"
+          "ish-engine/lib::schedule::tests::same_tool_free_calls_with_different_results_keep_their_own_result",
+          "ish-engine/lib::tool_order_tests::calls_that_run_together_are_told_as_ended_in_the_replys_order",
+          "ish-engine/lib::tool_order_tests::a_result_that_is_refused_ends_the_run_before_the_next_change",
+          "ish-engine/lib::tool_order_tests::a_cancel_leaves_the_calls_behind_it_untold",
+          "ish-engine/lib::tool_order_tests::a_batch_tells_what_calls_run_one_by_one_tell"
         ]
       }
     },
@@ -39049,7 +39057,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         },
@@ -39078,7 +39086,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         }
@@ -61445,6 +61453,944 @@
       }
     },
     {
+      "id": "a_user_hook_blocks_a_call_through_the_sdk_and_http",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "description": "A hook of the user's settings file refuses every command with `secret` in it: the command does not run, the event of the run and the end of the call say who refused it, and the model is told why. That also holds in the session once it was loaded again; a command the hook lets pass runs.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "settings": {
+        "hooks": [
+          {
+            "id": "gate",
+            "event": "before_tool",
+            "tools": [
+              "bash"
+            ],
+            "command": [
+              "$python",
+              "-c",
+              "import sys; data = sys.stdin.read(); sys.exit(('secret' in data) and (sys.stderr.write('use the other file') and 2))"
+            ]
+          }
+        ]
+      },
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_three\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the time\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_three",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo noon > noon.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_two\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the secret again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_two",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo secret two\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_one\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tell the secret\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_one",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"echo secret\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "row": "blocked_also_after_a_load",
+          "entries": [
+            "sdk",
+            "http"
+          ],
+          "why": "An ACP client of an SDK agent cannot turn settings_files on. The same steps over ACP, with a server that reads the files, are in crates/ish-engine/src/session/wire_tests.rs.",
+          "options": {
+            "settings_files": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "tell the secret"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "load"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "prompt",
+              "tell the secret again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "tell the time"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "hook_run",
+            "tool_end"
+          ]
+        }
+      ],
+      "expected": {
+        "rows": {
+          "blocked_also_after_a_load": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "hook_run",
+              "hook_run",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_one",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_one",
+                  "state": "finished",
+                  "outcome": "blocked",
+                  "exit_code": 2,
+                  "duration_ms": "<time>",
+                  "message": "use the other file"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_one",
+                  "name": "bash",
+                  "status": "failed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": "use the other file",
+                  "refused": "hook"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_two",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_two",
+                  "state": "finished",
+                  "outcome": "blocked",
+                  "exit_code": 2,
+                  "duration_ms": "<time>",
+                  "message": "use the other file"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_two",
+                  "name": "bash",
+                  "status": "failed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": "use the other file",
+                  "refused": "hook"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_three",
+                  "state": "started"
+                }
+              ],
+              [
+                "hook_run",
+                {
+                  "run_id": "<run>",
+                  "hook_id": "gate",
+                  "source": "user",
+                  "event": "before_tool",
+                  "tool_call_id": "call_three",
+                  "state": "finished",
+                  "outcome": "ok",
+                  "exit_code": 0,
+                  "duration_ms": "<time>"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_three",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ]
+            ],
+            "model_requests": 6
+          }
+        }
+      }
+    },
+    {
+      "id": "rules_folders_and_refusals_are_the_same_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "description": "An answer that allows a command for the session holds for the next turn's command, which is not asked about. A folder named when the session starts is worked in like the session's own: a file written there is the tool's change and goes back to a checkpoint. What is refused is refused with the same error code.",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"call_beside\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write beside\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_beside",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"../beside/note.txt\", \"content\": \"a note\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"say it again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_again",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch hello.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"say hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_hello",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"touch hello.txt\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "row": "allowed_for_the_session",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "prompt",
+              "say hello"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "answer_permission",
+              "allow_session"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "say it again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_requested",
+            "permission_resolved",
+            "tool_end"
+          ]
+        },
+        {
+          "row": "a_folder_at_the_start",
+          "options": {
+            "interactive": true,
+            "additional_folders": [
+              "beside"
+            ]
+          },
+          "steps": [
+            [
+              "prompt",
+              "write beside"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "restore_checkpoint",
+              "files"
+            ],
+            [
+              "until",
+              "checkpoint_restored"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_end",
+            "files_changed",
+            "checkpoint_restored"
+          ]
+        },
+        {
+          "row": "refusals",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "ask"
+            ],
+            [
+              "refused",
+              "unknown_option",
+              "set_config",
+              "colour",
+              "red"
+            ],
+            [
+              "refused",
+              "invalid_option_value",
+              "set_config",
+              "effort",
+              "enormous"
+            ],
+            [
+              "prompt",
+              "say hello"
+            ],
+            [
+              "until",
+              "permission_requested"
+            ],
+            [
+              "refused",
+              "turn_running",
+              "restore_checkpoint",
+              "files"
+            ],
+            [
+              "answer_permission",
+              "allow_once"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "permission_resolved"
+          ]
+        }
+      ],
+      "expected": {
+        "rows": {
+          "allowed_for_the_session": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "rules_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_requested",
+                {
+                  "tool": "bash",
+                  "kind": "execute",
+                  "title": "touch hello.txt",
+                  "arguments": {
+                    "command": "touch hello.txt"
+                  },
+                  "locations": [],
+                  "options": [
+                    {
+                      "option_id": "allow_once",
+                      "name": "Allow once",
+                      "kind": "allow_once"
+                    },
+                    {
+                      "option_id": "allow_session",
+                      "name": "Always allow exactly the command `touch hello.txt` in <storage>/workspace, for this session",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "session",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Allow exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "allow_project",
+                      "name": "Always allow exactly the command `touch hello.txt` in <storage>/workspace, for this project",
+                      "kind": "allow_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "allow",
+                          "scope": "project",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Allow exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    },
+                    {
+                      "option_id": "reject_once",
+                      "name": "Reject once",
+                      "kind": "reject_once"
+                    },
+                    {
+                      "option_id": "reject_session",
+                      "name": "Always reject exactly the command `touch hello.txt` in <storage>/workspace, for this session",
+                      "kind": "reject_always",
+                      "rules": [
+                        {
+                          "rule_id": "<rule>",
+                          "effect": "reject",
+                          "scope": "session",
+                          "kind": "command_exact",
+                          "command": "touch hello.txt",
+                          "cwd": "<storage>/workspace",
+                          "text": "Reject exactly the command `touch hello.txt` in <storage>/workspace",
+                          "created_at": "<time>"
+                        }
+                      ]
+                    }
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello"
+                }
+              ],
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello",
+                  "outcome": "allow_session"
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_hello",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ],
+              [
+                "tool_end",
+                {
+                  "id": "call_again",
+                  "name": "bash",
+                  "status": "completed",
+                  "kind": "execute",
+                  "locations": [],
+                  "result": ""
+                }
+              ]
+            ],
+            "model_requests": 4
+          },
+          "a_folder_at_the_start": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "checkpoint_created",
+              "checkpoint_restored",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_end",
+                {
+                  "id": "call_beside",
+                  "name": "write",
+                  "status": "completed",
+                  "kind": "edit",
+                  "locations": [
+                    {
+                      "path": "../beside/note.txt"
+                    }
+                  ],
+                  "result": "Wrote 7 bytes (1 lines) to <storage>/workspace/../beside/note.txt.",
+                  "diff": {
+                    "path": "../beside/note.txt",
+                    "old_text": null,
+                    "new_text": "a note\n"
+                  }
+                }
+              ],
+              [
+                "files_changed",
+                {
+                  "files": [
+                    {
+                      "path": "<storage>/beside/note.txt",
+                      "status": "added",
+                      "attribution": "tool"
+                    }
+                  ],
+                  "truncated": false
+                }
+              ],
+              [
+                "checkpoint_restored",
+                {
+                  "checkpoint_id": "cp-1",
+                  "restore": "files",
+                  "undo_checkpoint_id": "cp-2",
+                  "files": {
+                    "restored": [],
+                    "deleted": [
+                      "<storage>/beside/note.txt"
+                    ],
+                    "left": [],
+                    "failed": [],
+                    "counts": {
+                      "restored": 0,
+                      "deleted": 1,
+                      "left": 0,
+                      "failed": 0
+                    },
+                    "truncated": false
+                  },
+                  "head_moved": false,
+                  "notes": []
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "refusals": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "permission_requested",
+              "permission_resolved",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "permission_resolved",
+                {
+                  "request_id": "<request>",
+                  "tool_call_id": "call_hello",
+                  "outcome": "allow_once"
+                }
+              ]
+            ],
+            "model_requests": 2
+          }
+        }
+      }
+    },
+    {
       "id": "the_resolved_defaults_with_read_only_and_isolated_are_the_same_in_every_sdk",
       "kind": "public_runs",
       "level": "sdk",
@@ -61663,11 +62609,6 @@
       "id": "an_application_supplies_the_sandbox",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "environment": {
-        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
-      },
       "kind": "sandbox_backend",
       "level": "sdk",
       "description": "SandboxBackend: the application's functions run the commands and carry the files of a Sandbox. A second command arrives while the first still runs; files go up and down as bytes, each with its own error; a function that fails fails the call and nothing runs on this machine; an agent's bash runs in the application's sandbox; the functions outlive the backend object until the sandbox is closed, which is told once.",
@@ -61737,14 +62678,111 @@
       }
     },
     {
+      "id": "an_application_supplies_the_sandbox_of_sessions",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "kind": "sandbox_backend_sessions",
+      "level": "sdk",
+      "description": "SandboxBackend in sessions: every call of a session's tools reaches the application's functions with the id of that session, two sessions have two ids, and a loaded session has its own again; with scope shared no session is named. The close of a session tells the application once that its sandbox is over, and not before; the close of the Sandbox tells it with no id. The model is told what a function failed with, also that a sandbox is gone; one that is unavailable ends the turn, and the session goes on. No command runs on this machine.",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_backend_sessions_results": {
+          "session": {
+            "ids_differ": true,
+            "state": {
+              "mode": "app",
+              "backend": "app",
+              "files": "delegated",
+              "network": "delegated"
+            },
+            "told": [
+              "ran in the app",
+              "ran in the app",
+              "ran in the app"
+            ],
+            "ran_for": {
+              "first step": [
+                "one"
+              ],
+              "next step": [
+                "one"
+              ],
+              "other step": [
+                "two"
+              ]
+            },
+            "uploaded_for": [
+              "two"
+            ],
+            "written": "kept",
+            "direct": {
+              "download": [
+                "one"
+              ],
+              "execute": [
+                "two"
+              ],
+              "outside": [
+                null
+              ]
+            },
+            "refused": "Error executing tool 'bash': the box is full",
+            "gone": "Error executing tool 'bash': the box is gone",
+            "unavailable": {
+              "code": "sandbox_unavailable",
+              "message": "there is no box"
+            },
+            "after_the_errors": "ran in the app",
+            "closed_before": [],
+            "closed_with_one": [
+              "one"
+            ],
+            "closed_session": "session_not_found",
+            "loaded": "ran in the app",
+            "loaded_for": [
+              "one"
+            ],
+            "closed_with_both": [
+              "one",
+              "one",
+              "two"
+            ],
+            "closed_at_the_end": [
+              "one",
+              "one",
+              "two",
+              null
+            ],
+            "ran_on_this_machine": false
+          },
+          "shared": {
+            "ran_for": {
+              "first step": [
+                null
+              ],
+              "other step": [
+                null
+              ]
+            },
+            "uploaded_for": [
+              null
+            ],
+            "closed_with_the_sessions": [],
+            "closed_at_the_end": [
+              null
+            ],
+            "ran_on_this_machine": false
+          }
+        }
+      }
+    },
+    {
       "id": "a_container_refuses_options_of_a_folder",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "environment": {
-        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
-      },
       "kind": "sandbox_container_options",
       "level": "sdk",
       "description": "Sandbox(container=...): what is refused before any engine is asked: options of a folder of this machine beside it, a provider key in its environment, a missing image (never a folder of this machine instead), a relative working_dir, and mount_workspace with one container for all sessions. A session of an agent with a container gets its folder mounted, and its sandbox option has the one value of that: 'off' is refused.",

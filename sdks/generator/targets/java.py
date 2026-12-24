@@ -65,6 +65,9 @@ POM = """\
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.11.4</junit.version>
+    <!-- in the name of a folder, which on Windows has no colon -->
+    <maven.build.timestamp.format>yyyyMMddHHmmssSSS</maven.build.timestamp.format>
+    <test.home>${project.build.directory}/test-home/${maven.build.timestamp}</test.home>
   </properties>
   <dependencies>
     <dependency>
@@ -106,7 +109,16 @@ POM = """\
           <useFile>false</useFile>
           <argLine>--enable-native-access=ALL-UNNAMED -XX:ErrorFile=target/hs_err_pid%p.log</argLine>
           <!-- a bundled copy is extracted here, never to the user's own cache folder -->
-          <environmentVariables><ISH_CACHE_DIR>${project.build.directory}/ish-cache</ISH_CACHE_DIR></environmentVariables>
+          <environmentVariables>
+            <ISH_CACHE_DIR>${project.build.directory}/ish-cache</ISH_CACHE_DIR>
+            <!-- the variables the core finds the user's data folder with (macOS, Windows, Linux): a session without a store given goes
+                 there, never to the store of whoever runs the tests -->
+            <HOME>${test.home}</HOME>
+            <USERPROFILE>${test.home}</USERPROFILE>
+            <APPDATA>${test.home}</APPDATA>
+            <XDG_DATA_HOME>${test.home}</XDG_DATA_HOME>
+            <ISH_CONFIG_DIR>${test.home}</ISH_CONFIG_DIR>
+          </environmentVariables>
         </configuration>
       </plugin>
       <plugin>

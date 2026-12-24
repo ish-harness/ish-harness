@@ -162,6 +162,11 @@ it is refused (`forbidden`) unless the server allows it: `allow_session_delete` 
 `ISH_ALLOW_SESSION_DELETE=1` for `ish-server`. Without `?stored=true` the request only closes the session.
 `jobs_not_ended` names the jobs that could not be ended, and `warnings` what could not be removed.
 
+A close takes 18 seconds at most, however many sessions close together. A turn that does not end on its cancel has 12
+of them; then background jobs and MCP servers are ended at the same time, and the last writes keep a share of their
+own. What the close did not wait for is a `warning` event (`cleanup_incomplete`) and, over HTTP, in `warnings` of the
+answer. A restore of files is never cut short: the answer then says that the close goes on.
+
 ```python
 agent.delete_session(session_id)
 ```

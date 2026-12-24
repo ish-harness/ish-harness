@@ -313,7 +313,6 @@ impl HostInner {
         } else {
             return Ok(warnings);
         }
-        open_mark::remove_mark(&self.store, id);
         Ok(warnings)
     }
 }

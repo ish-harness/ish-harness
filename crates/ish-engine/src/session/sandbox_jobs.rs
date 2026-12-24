@@ -12,6 +12,7 @@ use ish_caps::jobs::{JobEvent, JobInfo as CapsJob, JobState, Tracking};
 use ish_data_plane::events::{JobInfo, UiError};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 /// The member of [`JobRecord::control`] that says in which of the agent's separate sandboxes a job is.
@@ -197,14 +198,26 @@ impl JobHost for SandboxJobs {
     }
 
     /// The session ends for good, and its sandboxes with it.
-    fn end_all(&self, session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str, within: Duration) -> JobsEnded {
         let running = self.running(session_id);
-        let mut done = self.machine.end_all(session_id);
-        for sandbox in &self.sandboxes {
-            // Said by the close itself: a notice could come after the session's last event.
-            done.warnings
-                .extend(block(async { sandbox.close_session(session_id).await }));
-        }
+        // At the same time: none of them waits for another's processes.
+        let mut done = std::thread::scope(|scope| {
+            let closing: Vec<_> = (self.sandboxes.iter())
+                .map(|sandbox| {
+                    scope.spawn(move || block(async { sandbox.close_session(session_id).await }))
+                })
+                .collect();
+            let mut done = self.machine.end_all(session_id, within);
+            for closed in closing {
+                // Said by the close itself: a notice could come after the session's last event.
+                done.warnings.extend(
+                    closed
+                        .join()
+                        .unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                );
+            }
+            done
+        });
         let still = self.running(session_id);
         for (_, job) in running {
             if still.iter().any(|(_, other)| other.id == job.id) {
@@ -321,6 +334,12 @@ mod tests {
             cwd: Some(folder("ccc")),
             ..LoadOptions::default()
         };
+        // open, it keeps the folders its container has
+        let refused = host.load_session_with(session.id(), moved.clone()).await;
+        let refused = refused.map(|_| ()).unwrap_err();
+        assert_eq!(refused.details["reason"], "container_started");
+        assert_eq!(has(), [folder("a"), folder("bb")]);
+        host.close_session(session.id()).await.unwrap();
         host.load_session_with(session.id(), moved).await.unwrap();
         assert_eq!(has(), [folder("bb"), folder("ccc")]);
     }

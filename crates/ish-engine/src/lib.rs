@@ -15,6 +15,9 @@ pub mod approval_resume;
 pub mod blocking;
 pub(crate) mod changes;
 pub mod http_api;
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 pub mod session;
 pub mod settings;
 pub mod speculative;
@@ -72,6 +75,8 @@ pub mod resumable;
 pub mod schedule;
 pub mod stuck;
 pub mod tool_args;
+#[cfg(test)]
+mod tool_order_tests;
 pub mod window;
 pub mod window_runtime;
 use context_archive::{

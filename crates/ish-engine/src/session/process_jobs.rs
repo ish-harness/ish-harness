@@ -9,6 +9,7 @@ use ish_data_plane::events::{JobInfo, UiError, UiErrorCode};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 struct Entry {
@@ -66,14 +67,20 @@ impl ProcessJobs {
     }
 
     #[cfg(all(unix, test))]
-    fn terminate(&self, pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
+    fn terminate(
+        &self,
+        pid: i64,
+        token: Option<&str>,
+        within: Duration,
+    ) -> Result<Option<String>, String> {
         let fault = *self.fault.lock();
+        let (grace, kill_wait) = waits(within);
         terminate_with(
             pid,
             token,
             &TerminateOptions {
-                grace: TERM_GRACE,
-                kill_wait: KILL_WAIT,
+                grace,
+                kill_wait,
                 use_pidfd: true,
                 start_token: &process_start_token,
                 before_kill: &|| {},
@@ -83,8 +90,44 @@ impl ProcessJobs {
     }
 
     #[cfg(not(all(unix, test)))]
-    fn terminate(&self, pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
-        terminate(pid, token)
+    fn terminate(
+        &self,
+        pid: i64,
+        token: Option<&str>,
+        within: Duration,
+    ) -> Result<Option<String>, String> {
+        terminate(pid, token, within)
+    }
+
+    /// End a job in `within`, if the usual waits take longer.
+    fn end_within(
+        &self,
+        session_id: &str,
+        job_id: &str,
+        within: Duration,
+    ) -> Result<JobEnd, UiError> {
+        let entry = {
+            let jobs = self.jobs.lock();
+            jobs.get(job_id)
+                .filter(|e| e.session_id == session_id)
+                .map(|e| (e.info.pid, e.start_token.clone()))
+        };
+        let Some((pid, token)) = entry else {
+            return Err(job_not_found(job_id));
+        };
+        let signal = self
+            .terminate(pid, token.as_deref(), within)
+            .map_err(|why| {
+                UiError::new(UiErrorCode::JobNotEnded, why)
+                    .with_details(serde_json::json!({"job_id": job_id}))
+            })?;
+        let end = JobEnd {
+            job_id: job_id.to_string(),
+            exit_code: signal.as_ref().and_then(|s| exit_code_for_signal(s)),
+            signal,
+        };
+        self.ended(job_id, end.exit_code, end.signal.clone());
+        Ok(end)
     }
 
     /// A job's process ended by itself (or was reaped).
@@ -136,29 +179,10 @@ impl JobHost for ProcessJobs {
     }
 
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
-        let entry = {
-            let jobs = self.jobs.lock();
-            jobs.get(job_id)
-                .filter(|e| e.session_id == session_id)
-                .map(|e| (e.info.pid, e.start_token.clone()))
-        };
-        let Some((pid, token)) = entry else {
-            return Err(job_not_found(job_id));
-        };
-        let signal = self.terminate(pid, token.as_deref()).map_err(|why| {
-            UiError::new(UiErrorCode::JobNotEnded, why)
-                .with_details(serde_json::json!({"job_id": job_id}))
-        })?;
-        let end = JobEnd {
-            job_id: job_id.to_string(),
-            exit_code: signal.as_ref().and_then(|s| exit_code_for_signal(s)),
-            signal,
-        };
-        self.ended(job_id, end.exit_code, end.signal.clone());
-        Ok(end)
+        self.end_within(session_id, job_id, Duration::MAX)
     }
 
-    fn end_all(&self, session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str, within: Duration) -> JobsEnded {
         let listed = self.list(session_id);
         let ids: Vec<String> = listed.iter().map(|j| j.job_id.clone()).collect();
         // One thread per job: each end waits out its own grace periods, so the jobs end side by side
@@ -166,7 +190,7 @@ impl JobHost for ProcessJobs {
         std::thread::scope(|scope| {
             let handles: Vec<_> = ids
                 .iter()
-                .map(|id| scope.spawn(move || self.end(session_id, id)))
+                .map(|id| scope.spawn(move || self.end_within(session_id, id, within)))
                 .collect();
             let mut done = JobsEnded::default();
             for (handle, job) in handles.into_iter().zip(&listed) {
@@ -341,6 +365,13 @@ const TERM_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 #[cfg(unix)]
 const KILL_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Both of them, when a job has `within` in all: SIGKILL comes in time also when that is short.
+#[cfg(unix)]
+fn waits(within: Duration) -> (Duration, Duration) {
+    let grace = TERM_GRACE.min(within / 2);
+    (grace, KILL_WAIT.min(within - grace))
+}
+
 /// What `terminate` consults and may be told to do differently (tests): the timings, whether to use pidfds
 /// (Linux), where the start time comes from, a hook that runs between SIGTERM and SIGKILL, and a fault
 /// hook: given a real signal (never 0) it may answer an errno, and then that signal is not sent and fails
@@ -370,13 +401,14 @@ struct TerminateOptions<'a> {
 /// before each signal; the window between that check and the signal remains and is documented in the plan.
 #[cfg(unix)]
 #[cfg_attr(test, allow(dead_code))]
-fn terminate(pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
+fn terminate(pid: i64, token: Option<&str>, within: Duration) -> Result<Option<String>, String> {
+    let (grace, kill_wait) = waits(within);
     terminate_with(
         pid,
         token,
         &TerminateOptions {
-            grace: TERM_GRACE,
-            kill_wait: KILL_WAIT,
+            grace,
+            kill_wait,
             use_pidfd: true,
             start_token: &process_start_token,
             before_kill: &|| {},
@@ -791,7 +823,9 @@ mod pidfd {
 /// `None` when it was already gone or is no longer the recorded process, and an error when it could not
 /// be ended (including a process that Windows does not let this user open: it is not "gone").
 #[cfg(windows)]
-fn terminate(pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
+fn terminate(pid: i64, token: Option<&str>, within: Duration) -> Result<Option<String>, String> {
+    let begun = std::time::Instant::now();
+    let wait = || Duration::from_secs(5).min(within.saturating_sub(begun.elapsed()));
     if pid <= 0 || pid > u32::MAX as i64 {
         return Ok(None);
     }
@@ -817,14 +851,10 @@ fn terminate(pid: i64, token: Option<&str>) -> Result<Option<String>, String> {
     }
     // TerminateProcess returns before the process is gone: wait until each one has ended.
     for child in &descendants {
-        child.wait_exit(std::time::Duration::from_secs(5));
+        child.wait_exit(wait());
     }
     let refused = (!root.terminate()).then(win::last_error);
-    ended_after_terminate(
-        pid,
-        refused,
-        root.wait_exit(std::time::Duration::from_secs(5)),
-    )?;
+    ended_after_terminate(pid, refused, root.wait_exit(wait()))?;
     if let Some((child, code)) = unreachable.first() {
         return Err(format!(
             "process {pid} ended, but its descendant {child} could not be opened to end it (Windows error {code})"
@@ -1402,7 +1432,7 @@ mod tests {
             .map(|mut c| std::thread::spawn(move || c.wait()))
             .collect();
         let started = std::time::Instant::now();
-        let ended = host.end_all("s").ended;
+        let ended = host.end_all("s", Duration::MAX).ended;
         let took = started.elapsed();
         for reaper in reapers {
             reaper.join().unwrap().unwrap();

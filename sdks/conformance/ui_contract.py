@@ -204,8 +204,8 @@ CAPABILITIES = {
     ),
     "/session/compaction": ("A compaction is a `compaction_update`.", "It is an extension event."),
     "/session/notices": (
-        "A warning, commands that run without a sandbox, and files of the workspace that the sandbox cannot keep "
-        "(Linux without a mount namespace; the text says what helps) are a `notice`.",
+        "A warning, a wait before a model call is tried again, commands that run without a sandbox, and files of the "
+        "workspace that the sandbox cannot keep (Linux without a mount namespace; the text says what helps) are a `notice`.",
         "They are extension events.",
     ),
     "/subagents": (
@@ -234,6 +234,7 @@ CAPABILITIES = {
 # What the mapping table cannot say: the message belongs to the turn and not to the event.
 EVENT_NOTES = {
     "turn_start": "a turn this client did not start with `session/prompt`: `user_message_chunk`",
+    "stream_retry": "with the next update when it does not wait (`delay_ms` 0)",
     "turn_end": "the answer of `session/prompt`, for the client that sent it",
     "permission_resolved": "`$/cancel_request` when it was answered elsewhere",
     "question_resolved": "`$/cancel_request` when it was answered elsewhere",
@@ -457,7 +458,8 @@ def event_form(row_of: dict[str, list[str]], kind: str) -> tuple[str, str]:
     """The ACP form of a kind for any client, and for one that has every capability where it differs."""
 
     def names(forms: list[str]) -> str:
-        return " and ".join(f"`{name}`" for name in forms) or "**ext**"
+        shown = " and ".join(f"`{name}`" for name in forms) or "**ext**"
+        return shown.replace("`_ish/session_event`", "`_ish/session_event` **ext**")
 
     plain, every = names(row_of["live"]), names(row_of["live_with_every_capability"])
     if note := EVENT_NOTES.get(kind):

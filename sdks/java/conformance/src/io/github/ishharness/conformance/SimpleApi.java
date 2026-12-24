@@ -982,6 +982,7 @@ final class SimpleApi {
       Map.entry("chunk_refused", Coverage021::chunkRefused),
       Map.entry("pinned_close", Coverage021::pinnedClose),
       Map.entry("sandbox_backend", SandboxCases::backend),
+      Map.entry("sandbox_backend_sessions", SandboxCases::backendSessions),
       Map.entry("sandbox_container_options", SandboxCases::containerOptions),
       Map.entry("wasi_module_bytes", Coverage020::wasi),
       Map.entry("agent_stream_definition", SimpleApi::agentStreamDefinition),

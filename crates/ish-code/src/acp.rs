@@ -529,7 +529,11 @@ pub(crate) fn host(
             }
         }
         None => {
-            if let Some(line) = notice.or_else(|| sandbox_at_start(options, &env)) {
+            let lines = match notice {
+                Some(notice) => crate::container::start_lines(notice, users_programs(&store)),
+                None => sandbox_at_start(options, &env).into_iter().collect(),
+            };
+            for line in lines {
                 eprintln!("ish code: {line}");
             }
         }
@@ -554,6 +558,18 @@ pub(crate) fn host(
         }),
         jobs,
     }))
+}
+
+/// What the user's own settings file starts on this machine for every session. (One that cannot be read ends the start of
+/// each, with the reason.)
+fn users_programs(store: &SessionStore) -> Vec<String> {
+    let folder = store.path().and_then(std::path::Path::parent);
+    let read =
+        folder.map(|folder| ish_engine::settings::file::load_user(&folder.join("settings.json")));
+    match read {
+        Some(Ok(Some(file))) => ish_engine::session::programs_here(&file.settings),
+        _ => Vec::new(),
+    }
 }
 
 /// What a server says as it starts, before it has a session: how the commands of a session are confined for which
@@ -603,9 +619,10 @@ pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
 }
 
 /// How long closing the sessions may take once the client has left. All sessions close at the same
-/// time; a close waits up to 12 seconds for its cancelled turn to end, then ends the session's
-/// background jobs and stops its MCP servers. Past this the server returns anyway.
-pub(crate) const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+/// time, each within [`CLOSE_LIMIT`](ish_engine::session::CLOSE_LIMIT). Past this the server returns
+/// anyway.
+pub(crate) const CLOSE_DEADLINE: std::time::Duration =
+    std::time::Duration::from_secs(ish_engine::session::CLOSE_LIMIT.as_secs() + 2);
 
 /// Serves ACP until the client disconnects, then closes every session it opened: their background
 /// jobs end (unless the sandbox is isolated, where they outlive the session) and their MCP servers
@@ -881,7 +898,11 @@ mod tests {
         ) -> Result<ish_engine::session::JobEnd, UiError> {
             Err(invalid(format!("unknown job '{job_id}'")))
         }
-        fn end_all(&self, session_id: &str) -> ish_engine::session::JobsEnded {
+        fn end_all(
+            &self,
+            session_id: &str,
+            _within: std::time::Duration,
+        ) -> ish_engine::session::JobsEnded {
             if self.stuck.lock().unwrap().as_deref() == Some(session_id) {
                 let (released, changed) = &*self.release;
                 let mut done = released.lock().unwrap();
@@ -1178,6 +1199,30 @@ mod tests {
             default_names.iter().any(|n| n == "ENV_CUSTOM_KEY"),
             "{default_names:?}"
         );
+    }
+
+    /// The user starts a container and is told which of their programs it does not hold.
+    #[test]
+    fn a_start_in_a_container_names_the_users_servers_and_hooks() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SessionStore::open(&dir.path().join("sessions.db")).unwrap();
+        assert!(users_programs(&store).is_empty());
+        let settings = json!({
+            "mcp_servers": [
+                {"name": "deploy", "command": "/bin/deploy"},
+                {"name": "wiki", "url": "https://wiki.example/mcp"}
+            ],
+            "hooks": [{"id": "tidy", "event": "turn_end", "command": ["/bin/tidy", "words"]}]
+        });
+        std::fs::write(dir.path().join("settings.json"), settings.to_string()).unwrap();
+        let lines = crate::container::start_lines("in a container".into(), users_programs(&store));
+        let expected = [
+            "in a container",
+            "sandbox: MCP server 'deploy' runs on this machine, not in the sandbox",
+            "sandbox: MCP server 'wiki' is called from this machine, not from the sandbox",
+            "sandbox: hook 'tidy' (turn_end) runs on this machine, not in the sandbox",
+        ];
+        assert_eq!(lines, expected);
     }
 
     /// A server has no session yet: what it says as it starts holds only while nothing that counts more differs.

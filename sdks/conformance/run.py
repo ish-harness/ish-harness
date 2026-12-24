@@ -30,6 +30,8 @@ import operation_exercise
 import rust_api_links
 import rust_test_platforms
 import session_entries
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import own_home  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1546,6 +1548,9 @@ def run_one(sdk, case):
     mcp_notification_marker = Path(tempfile.gettempdir()) / f"ish-mcp-notification-{uuid.uuid4().hex}.json"
     case_json = json.dumps(case, separators=(",", ":"))
     case_file = None
+    # A case has a user's folder of its own: a session without a store given goes to `<the user's data folder>/ish/sessions.db`, which is
+    # neither the one of whoever runs the cases nor the one of another case.
+    home = tempfile.mkdtemp(prefix="ish-conformance-home-")
     env = os.environ.copy()
     # main() scrubbed the process environment; this holds when run_one is called on its own too
     scrub_credentials(env)
@@ -1569,11 +1574,11 @@ def run_one(sdk, case):
         # The same peer as the command line a McpClient takes ("$mcp_server" in a public_runs case).
         "ISH_CONFORMANCE_MCP_SERVER_LINE": shlex.join([sys.executable, str(HERE / "fixtures" / "mcp_stdio_server.py")]),
         "ISH_ABI_TRACE_FILE": str(trace_file),
+        **own_home.variables(home),
     })
     if case.get("storage_path"):
         env["ISH_CONFORMANCE_STORAGE_DIR"] = case["storage_path"]
-    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...), and where it keeps the user's data: one
-    # whose sessions have no store of their own names its temporary directory there ("$ISH_CONFORMANCE_STORAGE_DIR").
+    # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...); "$NAME" is the value of NAME.
     for name, value in case.get("environment", {}).items():
         env[name] = env[value[1:]] if value.startswith("$") else value
     # Linux limits each environment string to roughly 128 KiB. The full ABI
@@ -2081,7 +2086,7 @@ def run_one(sdk, case):
                 raise AssertionError("\n".join(f"{sdk}: {failure}" for failure in filled["failures"]))
         # These public-surface probes must match their complete expected result.
         for key in ("agent_run_options_results", "agent_run_host_overrides_results", "fleet_registered_order_results", "fleet_drains_to_completed_results", "wasi_module_bytes_results",
-                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_container_options_results",
+                    "host_subagent_usage_results", "fleet_job_usage_results", "stream_attempts_results", "chunk_refused_results", "pinned_close_results", "sandbox_backend_results", "sandbox_backend_sessions_results", "sandbox_container_options_results",
                     "durable_state_results", "storage_connector_results", "session_functions_results"):
             check_result(expected, output, key)
         # u-errors: each unified behaviour reports one result object per case kind; every runner must match.
@@ -2448,6 +2453,7 @@ def run_one(sdk, case):
         if case_file is not None:
             case_file.unlink(missing_ok=True)
         mcp_notification_marker.unlink(missing_ok=True)
+        shutil.rmtree(home, ignore_errors=True)
         if artifact_path is not None:
             artifact_path.unlink(missing_ok=True)
 

@@ -300,6 +300,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"pinned_close":                simplePinnedClose,
 	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
 	"sandbox_backend":             simpleSandboxBackend,
+	"sandbox_backend_sessions":    simpleSandboxBackendSessions,
 	"sandbox_container_options":   simpleSandboxContainerOptions,
 }
 
