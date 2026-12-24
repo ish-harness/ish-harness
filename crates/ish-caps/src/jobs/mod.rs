@@ -3368,6 +3368,43 @@ mod controller_tests {
         }
     }
 
+    /// A job that survived the end of its session's jobs is not one ish is killing any longer: an end of its own
+    /// records no signal.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_job_that_survived_the_end_is_not_being_killed_any_more() {
+        use std::io::{BufRead, Write};
+        let dir = tempfile::Builder::new().tempdir_in("/tmp").unwrap();
+        let endpoint = dir.path().join("s").display().to_string();
+        let listener = std::os::unix::net::UnixListener::bind(&endpoint).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut asked = String::new();
+                std::io::BufReader::new(&stream)
+                    .read_line(&mut asked)
+                    .unwrap();
+                let said = match asked.trim() {
+                    "ENDALL" => "WARN cleanup_incomplete pids=4\nEND\n",
+                    _ => "END\n",
+                };
+                let _ = stream.write_all(said.as_bytes());
+            }
+        });
+        let controller = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let mut rec = call("k", job("k", 1, vec![(std::process::id(), 1)]));
+        rec.backend = Backend::Supervisor {
+            endpoint,
+            pid: std::process::id(),
+            start: 0,
+        };
+        controller.inner.calls.lock().insert("k".into(), rec);
+        assert_eq!(controller.end_where(|_| true).await, vec![4]);
+        let calls = controller.inner.calls.lock();
+        assert_eq!(calls["k"].jobs[0].state, JobState::Running);
+        assert!(calls["k"].killing.is_empty(), "{:?}", calls["k"].killing);
+    }
+
     /// A recorded pid that now belongs to another process is not read: the job does not take its command.
     #[cfg(unix)]
     #[test]

@@ -386,8 +386,7 @@ class ClassesMixin(CallsMixin):
         if call.get("host_key"):
             # the agent's functions are opened for the call; Rust releases the handle, and the sessions and servers it made keep their own share
             start = next(i for i, line in enumerate(lines) if "Ish.call(operation, body" in line)
-            # (a request that cannot be sent is refused before anything is opened for it)
-            lines.insert(start, f"    Wire.text(body);\n    body.put({lit(call['host_key'])}, openHost(composed));\n")
+            lines.insert(start, f"    body.put({lit(call['host_key'])}, openHost(composed));\n")
         self.performs = getattr(self, "performs", 0) + 1
         impl = f"perform{self.performs}"
         op_arg = lit(call["op"]) if call.get("op") else "null"

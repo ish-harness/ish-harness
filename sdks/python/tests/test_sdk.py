@@ -2238,3 +2238,14 @@ def test_a_pull_cancelled_before_its_thread_started_takes_nothing_and_ends():
     asyncio.run(main())
     assert [event.event_type for event in stream] == expected
     stream.close()
+
+
+def test_a_request_that_cannot_be_sent_opens_nothing_for_it(monkeypatch):
+    opened = []
+    real = _kernel.open_agent_host
+    monkeypatch.setattr(_kernel, "open_agent_host", lambda *args: opened.append(args) or real(*args))
+    with pytest.raises(Exception):
+        Agent().start_session(title=object())
+    assert opened == []
+    Agent().start_session().close()
+    assert len(opened) == 1

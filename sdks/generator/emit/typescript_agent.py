@@ -286,8 +286,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
             out += f"    rejectUnknown(options, [{', '.join(lit(n) for n in allowed)}]);\n"
         out += self.assign_group(opts.get("members", []), "options", is_async)
         out += f"    request[{lit(call['members_key'])}] = composed.request;\n"
-        out += f"    requireSendable({lit(call['op'])}, request);\n"
-        out += f"    const host = openAgentHost({lit(sessions['entry'])}, {lit(sessions['closed_notice'])}, composed.routes, composed.mask);\n"
+        out += f"    const host = openAgentHost({lit(sessions['entry'])}, {lit(sessions['closed_notice'])}, composed.routes, composed.mask, {lit(call['op'])}, request);\n"
         out += f"    request[{lit(call['host_key'])}] = host;\n"
         answer = f"callOp{suffix}({lit(call['op'])}, request)"
         if m["result"]["kind"] == "ack":

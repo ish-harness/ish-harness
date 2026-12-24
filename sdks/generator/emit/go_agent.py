@@ -98,12 +98,10 @@ func (a Agent) openHost(top map[string]any) error {
 		return err
 	}
 	top[SESSIONS_MEMBERS] = request
-	// a request that cannot be sent is refused before anything is opened for it
-	if _, err := core.Encode(top); err != nil {
-		return err
-	}
 	library, err := core.LoadedLibrary()
-	if err != nil {
+	// a request that cannot be sent is refused before anything is opened for it
+	_, unsent := core.Encode(top)
+	if err = errors.Join(unsent, err); err != nil {
 		return err
 	}
 	session := core.NewSession(nil, routes, nil, true, []string{SESSIONS_NOTICE})
@@ -529,6 +527,7 @@ package ish
 
 import (
 	"encoding/json"
+	"errors"
 	"iter"
 	"reflect"
 	"sync/atomic"
