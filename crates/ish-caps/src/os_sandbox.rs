@@ -890,7 +890,8 @@ impl LocalSandbox {
     pub fn mask_session_output_dir(id: &str, masker: &ish_data_plane::redact::Redactor) {
         if let Ok(Some(base)) = output_base() {
             let folder = base.join(session_folder_name(id));
-            crate::output_mask::mask_folder(&folder, masker, crate::output_mask::Reach::Session);
+            use crate::output_mask::{mask_folder, Reach, Trust};
+            mask_folder(&folder, masker, Reach::Session, Trust::Process);
         }
     }
 

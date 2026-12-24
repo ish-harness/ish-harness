@@ -347,17 +347,26 @@ internal static class SessionCases
     /// function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what the fleet says of it.</summary>
     private static JsonObject DriveFleetJob(JsonNode spec, Persistence store)
     {
+        using var turned = new ManualResetEventSlim();
+        using var ran = new ManualResetEventSlim();
         using var closed = new ManualResetEventSlim();
         var copy = (JsonObject)spec.DeepClone();
         var observed = new ObservedAgent(copy);
         var permissions = new JsonArray();
         object Work(JsonObject args, Cancellation cancellation)
         {
+            string Run(string prompt)
+            {
+                var agent = observed.Agent(null, spec["tools"]);
+                agent.Name = "worker";
+                agent.Delegation = Js.Clone(Js.At(args, "delegation"));
+                return agent.Run(prompt).Content!;
+            }
+            if (!turned.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("the turn never ended");
+            Run("Get ready.");
+            ran.Set();
             if (!closed.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("the session was never closed");
-            var agent = observed.Agent(null, spec["tools"]);
-            agent.Name = "worker";
-            agent.Delegation = Js.Clone(Js.At(args, "delegation"));
-            return agent.Run(Js.Str(Js.At(args, "prompt"))!).Content!;
+            return Run(Js.Str(Js.At(args, "prompt"))!);
         }
         var fleet = new Fleet([new Subagent("worker", "Works", Work)]);
         var turns = new JsonArray();
@@ -370,15 +379,18 @@ internal static class SessionCases
             try
             {
                 foreach (var prompt in Items(spec["prompts"])) turns.Add((JsonNode)Turn(observed, session, prompt, new Queue<string>(), permissions));
+                turned.Set();
+                if (!ran.Wait(TimeSpan.FromSeconds(30))) throw new InvalidOperationException("the job never ran");
             }
             finally
             {
+                turned.Set();
                 session.Close();
             }
             closed.Set();
             fleet.Drain(timeoutSeconds: 30);
             var done = fleet.List()[0];
-            job = Js.Obj(("status", done.Status), ("result", done.Result), ("prompt_tokens", done.Usage!.Total.PromptTokens));
+            job = Js.Obj(("status", done.Status), ("names_the_close", done.Error?.Contains("the session that started this work is closed") ?? false), ("prompt_tokens", done.Usage!.Total.PromptTokens));
         }
         finally
         {
@@ -389,6 +401,7 @@ internal static class SessionCases
         output["function_cancelled"] = false;
         output["permissions"] = permissions;
         output["turns"] = turns;
+        output["model_requests"] = observed.RequestCount();
         output["job"] = job;
         return output;
     }

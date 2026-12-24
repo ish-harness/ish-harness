@@ -27,7 +27,7 @@ use crate::mcp::model_output::session_output_id;
 use crate::os_sandbox::{
     ensure_user_temp_root, output_base, real_folder, session_folder_name, user_temp_dir,
 };
-use crate::output_mask::{mask_folder, CallOutput, Reach, MARKS};
+use crate::output_mask::{mask_folder, CallOutput, Reach, Trust, MARKS};
 use crate::session_outputs::plain;
 use ish_data_plane::redact::Redactor;
 use std::collections::{BTreeMap, BTreeSet};
@@ -416,7 +416,7 @@ impl ForkedOutputs {
     /// no copy that trusts them.
     pub fn hide(&self) {
         for folder in self.folders.iter().filter(|folder| folder.held.is_some()) {
-            mask_folder(&folder.target, &self.masker, Reach::Forms);
+            mask_folder(&folder.target, &self.masker, Reach::Forms, Trust::Process);
         }
     }
 
@@ -562,7 +562,7 @@ fn finish_masking(folder: &Path, masker: &Redactor) {
         .flatten()
         .any(|entry| entry.file_name().to_string_lossy().ends_with(".mask"));
     if noted {
-        mask_folder(folder, masker, Reach::Forms);
+        mask_folder(folder, masker, Reach::Forms, Trust::Process);
     }
 }
 

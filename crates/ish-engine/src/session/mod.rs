@@ -688,8 +688,8 @@ impl HostInner {
                 let _load_guard = host.lock_session(&id).await;
                 // (the live sessions are not held while the store waits for its lock)
                 let live = host.live.lock().contains_key(&id);
-                // (a short wait each time: the sessions that still close use the store too)
-                let wait = || Some(RELEASE_RETRY_DELAY);
+                // (no wait on a locked store: the wait would hold the connection that closing sessions use)
+                let wait = || Some(Duration::ZERO);
                 if live || host.store.release_unless(&id, &host.owner, &wait).is_ok() {
                     return;
                 }
