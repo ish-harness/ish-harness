@@ -2622,7 +2622,7 @@ fn virtual_path(path: &Path) -> String {
 
 /// The files a call of [`LocalSandbox::execute_process_async`] writes; they go once the result has been read.
 #[derive(Debug)]
-pub(crate) struct CallOutput([PathBuf; 2]);
+struct CallOutput([PathBuf; 2]);
 
 impl Drop for CallOutput {
     fn drop(&mut self) {
