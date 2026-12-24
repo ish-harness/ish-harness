@@ -137,8 +137,12 @@
       ]
     },
     "stream_retry": {
-      "live": [],
-      "live_with_every_capability": [],
+      "live": [
+        "_ish/session_event"
+      ],
+      "live_with_every_capability": [
+        "notice"
+      ],
       "replay": [
         "_ish/session_event"
       ]

@@ -75,6 +75,8 @@ pub mod resumable;
 pub mod schedule;
 pub mod stuck;
 pub mod tool_args;
+#[cfg(test)]
+mod tool_order_tests;
 pub mod window;
 pub mod window_runtime;
 use context_archive::{

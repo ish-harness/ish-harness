@@ -113,7 +113,7 @@ impl Folder {
     async fn terminal(
         &self,
         more: &[&str],
-        model: Arc<Model>,
+        model: Arc<dyn ModelBackend>,
         input: impl BufRead + Send + 'static,
         interrupts: &Interrupts,
     ) -> Seen {
@@ -272,6 +272,35 @@ impl ModelBackend for Model {
     }
 }
 
+/// Says that it waits as long as a provider asked, and answers.
+struct Waits;
+
+#[async_trait::async_trait]
+impl ModelBackend for Waits {
+    async fn generate(&self, _: &[ChatMessage]) -> Result<ModelResponse, String> {
+        Ok(reply(Some("after the wait"), vec![]))
+    }
+
+    async fn call(
+        &self,
+        _: &[ChatMessage],
+        _: &[Value],
+        _: Option<&Value>,
+        _: &ish_models::ModelCallOptions,
+        on_event: &mut (dyn FnMut(ish_models::ModelEvent) + Send),
+    ) -> Result<ish_models::ModelReply, ish_models::ModelError> {
+        on_event(ish_models::ModelEvent::Retry {
+            attempt: 1,
+            reason: "HTTP 429: the provider asked to wait 120 s".into(),
+            status: Some(429),
+            delay_ms: 120_000,
+            usage: None,
+        });
+        let answer = reply(Some("after the wait"), vec![]);
+        Ok(ish_models::ModelReply::from_response(answer))
+    }
+}
+
 /// Input whose lines come when the test sends them, and that ends when the sender goes.
 struct Typing(Receiver<&'static str>);
 
@@ -332,14 +361,64 @@ async fn a_prompt_is_answered_and_the_session_goes_on_after_a_restart() {
 }
 
 #[tokio::test]
-async fn a_session_in_which_no_turn_was_started_is_not_kept() {
-    let folder = Folder::new("empty");
+async fn a_wait_before_a_retry_is_told() {
+    let folder = Folder::new("wait");
+    let input = Cursor::new(b"go\n".to_vec());
     let seen = folder
-        .typed(&[], Model::new(vec![]), "/history\n/clear\n")
+        .terminal(&[], Arc::new(Waits), input, &Interrupts::default())
         .await;
-    assert_eq!(seen.left, Ok(false));
-    assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
-    assert!(folder.stored().await.is_empty());
+    let told = "ish code: HTTP 429: the provider asked to wait 120 s; trying again in 120 s\n";
+    assert!(seen.notes.contains(told), "{}", seen.notes);
+}
+
+impl Folder {
+    /// A hook that writes down each start of a session.
+    fn hook_starts(&self) {
+        let starts = format!("echo start >> '{}'", self.0.join("starts").display());
+        self.settings(json!({"sandbox": "off", "hooks": [
+            {"id": "starts", "event": "session_start", "command": ["sh", "-c", starts]},
+        ]}));
+    }
+
+    fn starts(&self) -> usize {
+        let starts = std::fs::read_to_string(self.0.join("starts"));
+        starts.map_or(0, |text| text.lines().count())
+    }
+}
+
+/// What the terminal answers itself needs no session: none is stored, so none has to be deleted, and no hook runs.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_terminal_left_without_a_prompt_has_started_no_session() {
+    for lines in ["", "/help\n/model\n/history\n/clear\n/history\n"] {
+        let folder = Folder::new("empty");
+        folder.hook_starts();
+        let seen = folder.typed(&[], Model::new(vec![]), lines).await;
+        assert_eq!(seen.left, Ok(false));
+        assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
+        // (what the settings say is told before there is a session)
+        assert_eq!(seen.notes.matches("sandbox: off: ").count(), 1);
+        assert_eq!(seen.answers.contains("/undo"), !lines.is_empty());
+        assert_eq!(seen.answers.contains("Current model: "), !lines.is_empty());
+        assert!(folder.stored().await.is_empty());
+        assert_eq!(folder.starts(), 0);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_first_prompt_or_command_that_needs_one_starts_the_session_which_is_kept() {
+    for lines in ["/status\n", "hello\n", "/status\nhello\n/status\n"] {
+        let folder = Folder::new("first");
+        folder.hook_starts();
+        let seen = folder.typed(&[], Model::new(vec![]), lines).await;
+        let [id] = &folder.stored().await[..] else {
+            panic!("{lines:?}: one session is kept")
+        };
+        let how = format!("ish code --resume {id}");
+        assert!(seen.notes.contains(&how), "{}", seen.notes);
+        assert_eq!(folder.starts(), 1, "{lines:?}");
+    }
 }
 
 /// ish deletes no session in which a turn ran, whatever is left of its conversation.
