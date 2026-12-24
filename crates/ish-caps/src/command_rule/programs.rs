@@ -327,7 +327,7 @@ pub(super) fn needs_a_look(words: &[String]) -> bool {
 
 /// Programs that run what their arguments or their input say. A rule may name such a command exactly, never by how
 /// it starts.
-const RUNNERS: &[&str] = &[
+pub(super) const RUNNERS: &[&str] = &[
     "ansible",
     "arch",
     "ash",
@@ -348,6 +348,7 @@ const RUNNERS: &[&str] = &[
     "csh",
     "dash",
     "deno",
+    "direnv",
     "doas",
     "docker",
     "dotnet",
@@ -360,10 +361,17 @@ const RUNNERS: &[&str] = &[
     "fish",
     "flock",
     "gawk",
+    "gchroot",
     "gdb",
+    "genv",
     "gmake",
+    "gnice",
+    "gnohup",
     "gradle",
     "gsed",
+    "gstdbuf",
+    "gtimeout",
+    "gxargs",
     "ionice",
     "ipython",
     "irb",
@@ -412,6 +420,7 @@ const RUNNERS: &[&str] = &[
     "pypy",
     "python",
     "r",
+    "rbash",
     "rscript",
     "rsync",
     "ruby",
@@ -444,6 +453,7 @@ const RUNNERS: &[&str] = &[
     "toybox",
     "ts-node",
     "tsx",
+    "unbuffer",
     "unshare",
     "uv",
     "uvx",
@@ -678,6 +688,32 @@ const FILTERS: &[&str] = &[
 /// Whether `words` may read another command's output without running it.
 pub(super) fn reads_input_as_data(words: &[String]) -> bool {
     entry(words).is_some() || FILTERS.contains(&words[0].as_str())
+}
+
+/// The words of a command that may be a command for it to run: what its program is given, unless that is known to
+/// be data for it. Of a program that is not known nothing else can be said.
+pub(super) fn may_be_run(words: &[String]) -> &[String] {
+    let callback = matches!(words[0].as_str(), "mapfile" | "readarray");
+    let data = changes_the_shell(words) && !callback || is_builtin(&words[0]);
+    if data || FILTERS.contains(&words[0].as_str()) {
+        return &[];
+    }
+    // The project's script or program gets what stands after `--`.
+    let after_dashes = |from: usize| {
+        let dashes = words[from..].iter().position(|word| word == "--");
+        dashes.map_or(&[][..], |at| &words[from + at + 1..])
+    };
+    match entry(words) {
+        Some(known) if known.after_dashes || known.start == ["cargo", "run"] => {
+            after_dashes(known.start.len())
+        }
+        Some(_) => &[],
+        // `gh pr`, `yarn start`: a command of the program's own.
+        None if WITH_COMMANDS.contains(&base_name(&words[0]).as_str()) => {
+            words.get(2..).unwrap_or(&[])
+        }
+        None => &words[1..],
+    }
 }
 
 /// Commands every shell here has in itself: `PATH` has no say in what they run.

@@ -505,34 +505,86 @@ fn restricts_on(rule: &CommandRule, text: &str, shell: &Path, windows: bool) -> 
     };
     let mut found = least;
     for command in &commands {
-        let words = &command.words;
-        if programs::base_name(&words[0]) == programs::base_name(&wanted[0]) {
-            let (rest, wanted) = (&words[1..], &wanted[1..]);
-            let same = rest.iter().zip(wanted).take_while(|(a, b)| a == b).count();
-            if same == wanted.len() {
-                if !exact || rest.len() == same {
-                    return Match::Yes;
-                }
-                found = Match::Unknown;
-            } else {
-                let option = |word: &String| word.starts_with('-');
-                // `git -C . push`, `docker compose -f x up`: options in between; `rm -fr`: other spellings;
-                // `rm x -rf`: the option comes later.
-                let later = option(&wanted[same]) && rest[same..].iter().any(option);
-                // Of a runner the rule names itself, what it is given says which command is meant, unless that is
-                // another runner.
-                let others = if programs::is_runner(&words[0]) {
-                    rest.iter().any(|word| programs::is_runner(word))
-                } else {
-                    programs::may_run_others(words)
-                };
-                if later || rest.get(same).is_some_and(option) || others {
-                    found = Match::Unknown;
-                }
-            }
-        } else if programs::may_run_others(words) {
-            found = Match::Unknown;
+        match names(&command.words, &wanted, exact) {
+            Match::Yes => return Match::Yes,
+            Match::Unknown => found = Match::Unknown,
+            Match::No if carries(command, &wanted, exact) => found = Match::Unknown,
+            Match::No => {}
         }
     }
     found
+}
+
+/// Whether a command is the one a rule names with `wanted` (`exact`: and nothing after it).
+fn names(words: &[String], wanted: &[String], exact: bool) -> Match {
+    if programs::base_name(&words[0]) != programs::base_name(&wanted[0]) {
+        return if programs::may_run_others(words) {
+            Match::Unknown
+        } else {
+            Match::No
+        };
+    }
+    let (rest, wanted) = (&words[1..], &wanted[1..]);
+    let same = rest.iter().zip(wanted).take_while(|(a, b)| a == b).count();
+    if same == wanted.len() {
+        return if !exact || rest.len() == same {
+            Match::Yes
+        } else {
+            Match::Unknown
+        };
+    }
+    let option = |word: &String| word.starts_with('-');
+    // `git -C . push`, `docker compose -f x up`: options in between; `rm -fr`: other spellings;
+    // `rm x -rf`: the option comes later.
+    let later = option(&wanted[same]) && rest[same..].iter().any(option);
+    // Of a runner the rule names itself, what it is given says which command is meant, unless that is
+    // another runner.
+    let others = if programs::is_runner(&words[0]) {
+        rest.iter().any(|word| programs::is_runner(word))
+    } else {
+        programs::may_run_others(words)
+    };
+    if later || rest.get(same).is_some_and(option) || others {
+        Match::Unknown
+    } else {
+        Match::No
+    }
+}
+
+/// Whether a command of another program is given the one a rule names, or a program that runs others. There are more
+/// wrappers than any list has: every program that is not known to take its words as data may be one.
+fn carries(command: &SimpleCommand, wanted: &[String], exact: bool) -> bool {
+    let named = |words: &[String]| {
+        if programs::base_name(&words[0]) != programs::base_name(&wanted[0]) {
+            return false;
+        }
+        // `… | wrapper git`: the rest of the command may come from the input.
+        let begun = command.piped_input && words.len() < wanted.len() && wanted.starts_with(words);
+        begun || names(words, wanted, exact) != Match::No
+    };
+    // A path that depends on the folder is a file, not the system's program.
+    let runner = |words: &[String]| {
+        (words.len() > 1 || command.piped_input)
+            && (words[0].starts_with('/') || !words[0].contains('/'))
+            && programs::is_runner(&words[0])
+    };
+    let given = programs::may_be_run(&command.words);
+    (0..given.len()).any(|at| {
+        let mut words = given[at..].to_vec();
+        // `--run=git push`
+        if let Some((_, value)) = words[0]
+            .split_once('=')
+            .filter(|_| words[0].starts_with('-'))
+        {
+            words[0] = value.to_string();
+        }
+        if named(&words) || runner(&words) {
+            return true;
+        }
+        // `-c 'cd x; git push'`: a line in one word.
+        let cut = |c: char| c.is_whitespace() || ";|&()<>{}`$\"'=".contains(c);
+        let line = words[0].split(cut).filter(|word| !word.is_empty());
+        let line: Vec<String> = line.map(str::to_string).collect();
+        line.len() > 1 && (0..line.len()).any(|at| named(&line[at..]))
+    })
 }

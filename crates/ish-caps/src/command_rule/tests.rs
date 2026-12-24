@@ -327,6 +327,23 @@ fn a_program_that_runs_others_is_allowed_exactly_or_not_at_all() {
     }
 }
 
+#[test]
+fn no_rule_allows_a_program_that_runs_others_by_its_start() {
+    let place = place();
+    for program in programs::RUNNERS {
+        let wide = CommandRule::prefix(vec![program.to_string()], None).unwrap();
+        assert!(wide.allow_refusal().is_some(), "{program}");
+        assert!(
+            !place.covered(&[wide], &format!("{program} safe")),
+            "{program}"
+        );
+        let reject = &rules(&["git push"])[0];
+        let text = format!("{program} git push");
+        let found = restricts_on(reject, &text, Path::new("/bin/bash"), false);
+        assert_eq!(found, Match::Unknown, "{program}");
+    }
+}
+
 /// The text is compared before it is read: nothing in it has a meaning, and nothing but itself is covered.
 #[test]
 fn an_exact_rule_is_one_text_in_one_folder() {
@@ -1133,6 +1150,53 @@ fn a_rejected_command_is_found_wherever_it_stands_in_a_line() {
             continue;
         }
         assert_eq!(deny("git push", text), Match::No, "{text}");
+    }
+    // Programs nothing is known of, given the command.
+    for text in [
+        "wrapper git push",
+        "./wrapper -n 5 /usr/bin/git push origin",
+        "wrapper git -C . push",
+        "wrapper --run=git push",
+        "wrapper -c 'git push'",
+        "wrapper -c 'cd x; git push -f'",
+        "wrapper '--run=git push'",
+        "wrapper sh -c x",
+        "wrapper /bin/bash x.sh",
+        "echo x | wrapper bash",
+        "echo push | wrapper git",
+        "gh extension exec git push",
+        "cargo run -- git push",
+        "npm run wrap -- git push",
+        "mapfile -C 'git push' -c 1 lines",
+        "gtimeout 5 git push",
+        "rbash -c 'git push'",
+    ] {
+        assert_eq!(deny("git push", text), Match::Unknown, "{text}");
+    }
+    let made = deny("rm -rf", "wrapper rm -fr x");
+    assert_eq!(made, Match::Unknown);
+    // What is known to be data, or is another command.
+    for text in [
+        "wrapper git status",
+        "wrapper push git",
+        "mkdir git",
+        "wrapper src/bash x",
+        "grep -r 'git push' .",
+        "git commit -m 'before git push'",
+        "printf '%s' 'git push'",
+        "cd git && ls",
+        "test git = push",
+        "echo git push | tr a b",
+        "npm run watch",
+        "yarn start x",
+        "cargo test git",
+    ] {
+        let unlike = if text.starts_with("git") {
+            "git pull"
+        } else {
+            "git push"
+        };
+        assert_eq!(deny(unlike, text), Match::No, "{text}");
     }
     let compose = deny("docker compose up", "docker compose -f x up");
     assert_eq!(compose, Match::Unknown);
