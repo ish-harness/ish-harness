@@ -61410,6 +61410,113 @@
       }
     },
     {
+      "id": "an_application_supplies_the_sandbox_of_sessions",
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "environment": {
+        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
+        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
+      },
+      "kind": "sandbox_backend_sessions",
+      "level": "sdk",
+      "description": "SandboxBackend in sessions: every call of a session's tools reaches the application's functions with the id of that session, two sessions have two ids, and a loaded session has its own again; with scope shared no session is named. The close of a session tells the application once that its sandbox is over, and not before; the close of the Sandbox tells it with no id. The model is told what a function failed with, also that a sandbox is gone; one that is unavailable ends the turn, and the session goes on. No command runs on this machine.",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "sandbox_backend_sessions_results": {
+          "session": {
+            "ids_differ": true,
+            "state": {
+              "mode": "app",
+              "backend": "app",
+              "files": "delegated",
+              "network": "delegated"
+            },
+            "told": [
+              "ran in the app",
+              "ran in the app",
+              "ran in the app"
+            ],
+            "ran_for": {
+              "first step": [
+                "one"
+              ],
+              "next step": [
+                "one"
+              ],
+              "other step": [
+                "two"
+              ]
+            },
+            "uploaded_for": [
+              "two"
+            ],
+            "written": "kept",
+            "direct": {
+              "download": [
+                "one"
+              ],
+              "execute": [
+                "two"
+              ],
+              "outside": [
+                null
+              ]
+            },
+            "refused": "Error executing tool 'bash': the box is full",
+            "gone": "Error executing tool 'bash': the box is gone",
+            "unavailable": {
+              "code": "sandbox_unavailable",
+              "message": "there is no box"
+            },
+            "after_the_errors": "ran in the app",
+            "closed_before": [],
+            "closed_with_one": [
+              "one"
+            ],
+            "closed_session": "session_not_found",
+            "loaded": "ran in the app",
+            "loaded_for": [
+              "one"
+            ],
+            "closed_with_both": [
+              "one",
+              "one",
+              "two"
+            ],
+            "closed_at_the_end": [
+              "one",
+              "one",
+              "two",
+              null
+            ],
+            "ran_on_this_machine": false
+          },
+          "shared": {
+            "ran_for": {
+              "first step": [
+                null
+              ],
+              "other step": [
+                null
+              ]
+            },
+            "uploaded_for": [
+              null
+            ],
+            "closed_with_the_sessions": [],
+            "closed_at_the_end": [
+              null
+            ],
+            "ran_on_this_machine": false
+          }
+        }
+      }
+    },
+    {
       "id": "a_container_refuses_options_of_a_folder",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,

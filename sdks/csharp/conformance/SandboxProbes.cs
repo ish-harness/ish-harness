@@ -18,7 +18,9 @@ internal static class SandboxProbes
         private readonly ConcurrentDictionary<string, byte[]> _files = new();
         private readonly ManualResetEventSlim _second = new();
         public readonly ConcurrentQueue<SandboxCommand> Asked = new();
-        public readonly ConcurrentQueue<string?> Closed = new();
+        public readonly ConcurrentQueue<string?> Closed = new(), UploadedFor = new(), DownloadedFor = new();
+
+        public string Text(string path) => _files.TryGetValue(path, out var content) ? System.Text.Encoding.UTF8.GetString(content) : "";
 
         public SandboxCommandResult Execute(SandboxCommand request)
         {
@@ -36,11 +38,28 @@ internal static class SandboxProbes
             else if (command.Contains("the second"))
                 _second.Set();
             var mark = Regex.Match(command, "#ISH-[0-9A-Za-z_-]+").Value;
+            if (Written(command) is { } word)
+                return new SandboxCommandResult { Output = $"\n{mark} {word}\n{mark} end\n", ExitCode = 0 };
             return new SandboxCommandResult { Output = $"\n{mark} done 0 {said.Length}\n{mark} end\n{said}", ExitCode = 0 };
+        }
+
+        /// <summary>The answer to the two scripts around the upload of a file that is written: nothing is at its path yet, and it is put there under its
+        /// name.</summary>
+        private string? Written(string command)
+        {
+            var moved = Regex.Match(command, "p='([^']*)'; t='([^']*)'");
+            if (moved.Success && command.Contains("say ok"))
+            {
+                _files.TryRemove(moved.Groups[2].Value, out var content);
+                _files[moved.Groups[1].Value] = content!;
+                return "ok";
+            }
+            return command.Contains("say missing") ? "missing" : null;
         }
 
         public IReadOnlyList<SandboxFile> Upload(SandboxUpload request)
         {
+            UploadedFor.Enqueue(request.SessionId);
             var failed = new List<SandboxFile>();
             foreach (var file in request.Files)
             {
@@ -52,10 +71,13 @@ internal static class SandboxProbes
             return failed;
         }
 
-        public IReadOnlyList<SandboxFile> Download(SandboxDownload request) =>
-            request.Paths.Select(path => _files.TryGetValue(path, out var content)
+        public IReadOnlyList<SandboxFile> Download(SandboxDownload request)
+        {
+            DownloadedFor.Enqueue(request.SessionId);
+            return request.Paths.Select(path => _files.TryGetValue(path, out var content)
                 ? new SandboxFile { Path = path, Content = content }
                 : new SandboxFile { Path = path, Error = SandboxFileProblem.FileNotFound }).ToList();
+        }
     }
 
     private static JsonArray Shown(IReadOnlyList<SandboxFile> files) =>
@@ -138,6 +160,143 @@ internal static class SandboxProbes
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    /// <summary>An agent whose sandbox is an application's functions, asked in sessions over one store. The text of a prompt is the command (`write` and a
+    /// path: the file) its model calls a tool with; the model then answers with what it was told of the call.</summary>
+    private sealed class SandboxSessions
+    {
+        private readonly List<(string Id, string Name)> _names = [];
+        private readonly string _mark; // a command that ran on this machine would leave this file
+        private readonly SandboxBackend _backend;
+        private readonly Persistence _store;
+        public readonly AppSandbox App = new();
+        public readonly Sandbox Sandbox;
+        public readonly Agent Agent;
+
+        public SandboxSessions(string folder, SandboxScope? scope = null)
+        {
+            _mark = Path.Combine(folder, "ran-here");
+            _backend = new SandboxBackend(execute: App.Execute, uploadFiles: App.Upload, downloadFiles: App.Download, close: session => App.Closed.Enqueue(session.SessionId),
+                workingDir: "/work", scope: scope);
+            Sandbox = new Sandbox(backend: _backend);
+            _store = new Persistence(path: Path.Combine(folder, "sessions.db"));
+            Agent = new Agent(modelHandler: Answer, sandbox: Sandbox, persistence: _store);
+        }
+
+        private ModelResponse Answer(HostModelRequest request, ModelChunks chunks)
+        {
+            var last = request.Messages[^1];
+            var text = string.Concat((last.Content ?? []).OfType<TextPart>().Select(part => part.Text));
+            if (last.Role == "tool") return new ModelResponse { Content = text };
+            var call = text.StartsWith("write ", StringComparison.Ordinal)
+                ? new ToolCall { Id = "call-1", Name = "write", Arguments = new JsonObject { ["path"] = text[6..], ["content"] = "kept" } }
+                : new ToolCall { Id = "call-1", Name = "bash", Arguments = new JsonObject { ["command"] = $"{text}; echo x > '{_mark.Replace('\\', '/')}'" } };
+            return new ModelResponse { ToolCalls = [call] };
+        }
+
+        public AgentSession Start(string name)
+        {
+            var session = Agent.StartSession(mode: SessionMode.Auto);
+            _names.Add((session.Id()!, name));
+            return session;
+        }
+
+        /// <summary>What the model said of the call it made for this prompt.</summary>
+        public string? Ask(AgentSession session, string text)
+        {
+            var stream = session.Prompt(text);
+            foreach (var _ in stream) { }
+            return stream.Result().Content;
+        }
+
+        /// <summary>The ids the functions were given, under the names of the sessions here.</summary>
+        public JsonArray Who(IEnumerable<string?> ids) =>
+            new(ids.Select(id => (JsonNode?)(id is null ? null : _names.Where(known => known.Id == id).Select(known => known.Name).FirstOrDefault("unknown"))).ToArray());
+
+        /// <summary>For whom the commands with this text ran, each once.</summary>
+        public JsonArray RanFor(string text) => Who(App.Asked.Where(command => command.Command.Contains(text)).Select(command => command.SessionId).Distinct());
+
+        public JsonObject RanForEach(params string[] texts) => Js.Obj(texts.Select(text => (text, (object?)RanFor(text))).ToArray());
+
+        public bool RanHere => File.Exists(_mark);
+
+        public void Close()
+        {
+            Sandbox.Close();
+            _backend.Close();
+            _store.Close();
+        }
+    }
+
+    /// <summary>`scope: "session"`, the default: each session is told apart by its id, and is closed with it.</summary>
+    private static JsonObject SessionsOfTheirOwn(string folder)
+    {
+        var here = new SandboxSessions(folder);
+        var app = here.App;
+        var one = here.Start("one");
+        var two = here.Start("two");
+        var oneId = one.Id()!;
+        var output = Js.Obj(("ids_differ", oneId != two.Id()));
+        var state = one.Info().Sandbox;
+        output["state"] = Js.Obj(("mode", state.Mode.ToString()), ("backend", state.Backend.ToString()), ("files", state.Files.ToString()), ("network", state.Network.ToString()));
+        output["told"] = new JsonArray(here.Ask(one, "first step"), here.Ask(one, "next step"), here.Ask(two, "other step"));
+        output["ran_for"] = here.RanForEach("first step", "next step", "other step");
+        here.Ask(two, "write /work/two.txt");
+        output["uploaded_for"] = here.Who(app.UploadedFor.Distinct());
+        output["written"] = app.Text("/work/two.txt");
+        app.DownloadedFor.Clear();
+        here.Sandbox.DownloadFiles(["/work/two.txt"], sessionId: oneId);
+        here.Sandbox.Execute("asked directly", sessionId: two.Id());
+        here.Sandbox.Execute("outside a session");
+        output["direct"] = Js.Obj(("download", here.Who(app.DownloadedFor)), ("execute", here.RanFor("asked directly")), ("outside", here.RanFor("outside a session")));
+        output["refused"] = here.Ask(one, "refuse this");
+        output["gone"] = here.Ask(one, "lost the box");
+        output["unavailable"] = Failure(() => here.Ask(one, "no box today"));
+        output["after_the_errors"] = here.Ask(one, "step after");
+        output["closed_before"] = here.Who(app.Closed);
+        one.Close();
+        output["closed_with_one"] = here.Who(app.Closed);
+        output["closed_session"] = Failure(() => here.Sandbox.Execute("too late", sessionId: oneId))["code"]?.DeepClone();
+        var again = here.Agent.LoadSession(oneId);
+        output["loaded"] = here.Ask(again, "loaded step");
+        output["loaded_for"] = here.RanFor("loaded step");
+        again.Close();
+        two.Close();
+        output["closed_with_both"] = here.Who(app.Closed);
+        here.Close();
+        output["closed_at_the_end"] = here.Who(app.Closed);
+        output["ran_on_this_machine"] = here.RanHere;
+        return output;
+    }
+
+    /// <summary>`scope: "shared"`: no session is told of, and none closes it.</summary>
+    private static JsonObject SandboxSharedBySessions(string folder)
+    {
+        var here = new SandboxSessions(folder, SandboxScope.Shared);
+        var one = here.Start("one");
+        var two = here.Start("two");
+        here.Ask(one, "first step");
+        here.Ask(two, "other step");
+        here.Ask(two, "write /work/two.txt");
+        var output = Js.Obj(("ran_for", here.RanForEach("first step", "other step")), ("uploaded_for", here.Who(here.App.UploadedFor.Distinct())));
+        one.Close();
+        two.Close();
+        output["closed_with_the_sessions"] = here.Who(here.App.Closed);
+        here.Close();
+        output["closed_at_the_end"] = here.Who(here.App.Closed);
+        output["ran_on_this_machine"] = here.RanHere;
+        return output;
+    }
+
+    /// <summary>An application's functions as the sandbox of sessions: whose sandbox each call means, when it is told that one is over, and what a failure
+    /// becomes.</summary>
+    public static JsonNode SandboxBackendSessions(JsonNode? testCase)
+    {
+        JsonObject In(string scope, Func<string, JsonObject> sessions) =>
+            sessions(Directory.CreateDirectory(Path.Combine(Js.Str(Js.At(testCase, "storage_path"))!, scope)).FullName);
+
+        return Js.Obj(("session", In("session", SessionsOfTheirOwn)), ("shared", In("shared", SandboxSharedBySessions)));
     }
 
     /// <summary>What a container is refused for before any engine is asked.</summary>
