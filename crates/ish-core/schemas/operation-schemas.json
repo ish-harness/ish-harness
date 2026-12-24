@@ -2906,7 +2906,7 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
               },
               "sse_max_line_bytes": {
                 "type": [
@@ -3093,7 +3093,7 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                      "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
                     },
                     "sse_max_line_bytes": {
                       "type": [
@@ -25051,7 +25051,7 @@
                     "null"
                   ],
                   "exclusiveMinimum": 0,
-                  "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                  "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
                 },
                 "sse_max_line_bytes": {
                   "type": [
@@ -25754,7 +25754,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+            "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
           },
           "sse_max_line_bytes": {
             "type": [
@@ -25948,7 +25948,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+            "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
           },
           "sse_max_line_bytes": {
             "type": [
@@ -39269,7 +39269,7 @@
               "null"
             ],
             "exclusiveMinimum": 0,
-            "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+            "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
           },
           "sse_max_line_bytes": {
             "type": [
@@ -39352,7 +39352,7 @@
                   "null"
                 ],
                 "exclusiveMinimum": 0,
-                "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
               },
               "sse_max_line_bytes": {
                 "type": [
@@ -39539,7 +39539,7 @@
                         "null"
                       ],
                       "exclusiveMinimum": 0,
-                      "description": "Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."
+                      "description": "Longest delay between request attempts in seconds when the provider's Retry-After does not ask for more; omitted/null keeps the Rust default (60)."
                     },
                     "sse_max_line_bytes": {
                       "type": [

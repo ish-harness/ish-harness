@@ -113,7 +113,7 @@ impl Folder {
     async fn terminal(
         &self,
         more: &[&str],
-        model: Arc<Model>,
+        model: Arc<dyn ModelBackend>,
         input: impl BufRead + Send + 'static,
         interrupts: &Interrupts,
     ) -> Seen {
@@ -272,6 +272,35 @@ impl ModelBackend for Model {
     }
 }
 
+/// Says that it waits as long as a provider asked, and answers.
+struct Waits;
+
+#[async_trait::async_trait]
+impl ModelBackend for Waits {
+    async fn generate(&self, _: &[ChatMessage]) -> Result<ModelResponse, String> {
+        Ok(reply(Some("after the wait"), vec![]))
+    }
+
+    async fn call(
+        &self,
+        _: &[ChatMessage],
+        _: &[Value],
+        _: Option<&Value>,
+        _: &ish_models::ModelCallOptions,
+        on_event: &mut (dyn FnMut(ish_models::ModelEvent) + Send),
+    ) -> Result<ish_models::ModelReply, ish_models::ModelError> {
+        on_event(ish_models::ModelEvent::Retry {
+            attempt: 1,
+            reason: "HTTP 429: the provider asked to wait 120 s".into(),
+            status: Some(429),
+            delay_ms: 120_000,
+            usage: None,
+        });
+        let answer = reply(Some("after the wait"), vec![]);
+        Ok(ish_models::ModelReply::from_response(answer))
+    }
+}
+
 /// Input whose lines come when the test sends them, and that ends when the sender goes.
 struct Typing(Receiver<&'static str>);
 
@@ -329,6 +358,17 @@ async fn a_prompt_is_answered_and_the_session_goes_on_after_a_restart() {
         .typed(&["--resume", "nope"], Model::new(vec![]), "x\n")
         .await;
     assert!(unknown.left.unwrap_err().contains("nope"));
+}
+
+#[tokio::test]
+async fn a_wait_before_a_retry_is_told() {
+    let folder = Folder::new("wait");
+    let input = Cursor::new(b"go\n".to_vec());
+    let seen = folder
+        .terminal(&[], Arc::new(Waits), input, &Interrupts::default())
+        .await;
+    let told = "ish code: HTTP 429: the provider asked to wait 120 s; trying again in 120 s\n";
+    assert!(seen.notes.contains(told), "{}", seen.notes);
 }
 
 #[tokio::test]

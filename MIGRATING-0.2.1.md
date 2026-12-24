@@ -114,9 +114,10 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **`timeout` of a model is one limit for the whole call**, its retries and the waits between them included, and has no default. In 0.2.0 it limited each attempt and
   was 120 s. Without it only the connect (30 s; 15 s in 0.2.0), headers (300 s) and idle (1,800 s) limits apply.
 - **Retries of a model call:** 429 and every 5xx status but 501 and 505 are retried (0.2.0: 429, 500, 502, 503 and 504), five times by default (three before). The
-  first wait is 1 s (0.5 s before), doubled each time, with up to 25% added. A `Retry-After` longer than `retry_backoff_max` (60 s) ends the call at once with an
-  error that names both; with a `timeout` that leaves enough time, the call waits as long as asked. In 0.2.0 such a wait was cut to the maximum. `Retry-After` may
-  also be a date.
+  first wait is 1 s (0.5 s before), doubled each time, with up to 25% added. When the provider asks for a wait with
+  `Retry-After` (seconds or a date), the call waits as long as asked, also above `retry_backoff_max` (60 s): up to 600 s, or with a `timeout` as long as that
+  leaves time. A longer one ends the call at once with an error that names the seconds. In 0.2.0 such a wait was cut to the maximum. A `stream_retry` event tells
+  each wait before it begins (`delay_ms`), and a cancel ends it. `model.decide`, which has no events, does not wait longer than `retry_backoff_max`.
 - **An optional field an endpoint refuses is left out and the request sent again**, and later requests of that model leave it out from the start: `stream_options`,
   `parallel_tool_calls`, `include` (encrypted reasoning) and `thinking.display`; `max_completion_tokens` becomes `max_tokens`. In 0.2.0 the call failed.
 - **`temperature` and Anthropic models:** models from Claude Opus 4.7 on, and a Claude name ish does not know, accept only temperature 1, so another value is not

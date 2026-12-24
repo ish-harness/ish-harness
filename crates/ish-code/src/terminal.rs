@@ -4,7 +4,7 @@
 
 use crate::acp::{self, EnvFn};
 use crate::agent::{approval_preview, collapsed_blanks, expand_mentions, visible, visible_lines};
-use crate::cli::{failed_turn, kept_outputs, Interrupts, Options, Pressed};
+use crate::cli::{failed_turn, kept_outputs, retry_note, Interrupts, Options, Pressed};
 use crate::config::RunSettings;
 use crate::trust;
 use ish_data_plane::events::{
@@ -414,6 +414,14 @@ impl TerminalSession<'_> {
                         self.screen.say("");
                     }
                     self.request(&event, cancel).await;
+                }
+                kind::STREAM_RETRY => {
+                    if let Some(note) = retry_note(&event.kind, data) {
+                        if std::mem::take(&mut line_open) {
+                            self.screen.say("");
+                        }
+                        self.screen.note(&note);
+                    }
                 }
                 kind::TURN_END => {
                     if std::mem::take(&mut line_open) {
