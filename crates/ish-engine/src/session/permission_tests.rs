@@ -2374,6 +2374,38 @@ async fn a_hook_is_given_no_secret() {
     );
 }
 
+/// The start of a call and the request about it name a file alike: relative to the folder it lies in.
+#[tokio::test]
+async fn a_request_names_a_file_of_the_folder_relative_to_it() {
+    let work = work();
+    let session = work.start(Some("ask"), true).await;
+    for (path, title) in [
+        (
+            work.path("main/src/new.txt"),
+            "write src/new.txt".to_string(),
+        ),
+        (
+            work.path("extra/new.txt"),
+            format!("write {}", work.path("extra/new.txt")),
+        ),
+    ] {
+        let args = json!({"path": path, "content": "x"});
+        let turn = work.turn(&session, "write", args, "reject_once").await;
+        let started = turn.of("tool_start")[0];
+        let slashes = |text: &str| text.replace('\\', "/");
+        let shown = started["title"].as_str().unwrap();
+        assert_eq!(slashes(shown), slashes(&title));
+        assert_eq!(started["locations"][0]["path"], json!(path));
+        for asked in turn.of("permission_requested") {
+            assert_eq!(asked["title"], started["title"]);
+            assert_eq!(asked["locations"], started["locations"]);
+        }
+    }
+    let inside = json!({"path": work.path("main/a"), "content": "x"});
+    let turn = work.turn(&session, "write", inside, "reject_once").await;
+    assert_eq!(turn.asked(), 1);
+}
+
 /// A stored session that is deleted is opened for it, but starts no server and runs no hook of the settings files.
 #[tokio::test]
 async fn a_delete_of_a_stored_session_starts_no_server_and_runs_no_hook() {

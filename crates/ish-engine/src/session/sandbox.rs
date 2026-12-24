@@ -344,6 +344,12 @@ impl Session {
         *self.sandbox.turn_places.lock() = Some((cwd, folders));
     }
 
+    /// The folder the running turn works in, else the session's.
+    pub(super) fn turn_cwd(&self) -> Option<String> {
+        let kept = self.sandbox.turn_places.lock().clone();
+        kept.map_or_else(|| self.cwd(), |(cwd, _)| cwd)
+    }
+
     /// The turn that starts now has `tools`.
     pub(super) fn turn_has_tools(&self, tools: &[Arc<dyn ToolBackend>]) {
         let bash = tools.iter().filter(|tool| {

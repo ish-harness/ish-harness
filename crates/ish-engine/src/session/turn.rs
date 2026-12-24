@@ -87,7 +87,9 @@ pub fn current_scope() -> Option<SessionScope> {
         .ok()
 }
 
-pub(crate) fn tool_title(tool: &str, arguments: &Value) -> String {
+/// What a call is shown to a person as. A path in the session's folder `cwd` is shown relative to it, one outside it
+/// with its full path; both as the file tools find them ([`resolve`]). One that the model wrote relative stays as it is.
+pub(crate) fn tool_title(tool: &str, arguments: &Value, cwd: Option<&str>) -> String {
     let command = arguments.get("command").and_then(Value::as_str);
     if let Some(command) = command {
         let first: String = command
@@ -103,8 +105,20 @@ pub(crate) fn tool_title(tool: &str, arguments: &Value) -> String {
         .first()
         .and_then(|l| l["path"].as_str().map(str::to_string))
     {
-        Some(path) => format!("{tool} {path}"),
+        Some(path) => format!("{tool} {}", shown_path(&path, cwd)),
         None => tool.to_string(),
+    }
+}
+
+fn shown_path(path: &str, cwd: Option<&str>) -> String {
+    let (Some(cwd), true) = (cwd, std::path::Path::new(path).is_absolute()) else {
+        return path.to_string();
+    };
+    let file = resolve(None, path);
+    match file.strip_prefix(resolve(None, cwd)) {
+        Ok(inside) if inside.as_os_str().is_empty() => ".".to_string(),
+        Ok(inside) => inside.to_string_lossy().into_owned(),
+        Err(_) => file.to_string_lossy().into_owned(),
     }
 }
 
@@ -1152,7 +1166,7 @@ impl Session {
                     .flatten();
                 let mut started = json!({
                     "id": id, "name": name, "kind": tool_kind.as_str(),
-                    "title": tool_title(&name, &arguments),
+                    "title": tool_title(&name, &arguments, self.turn_cwd().as_deref()),
                     "arguments": arguments, "locations": locations,
                 });
                 if let Some(confinement) = confinement {
@@ -2438,6 +2452,42 @@ mod masking_tests {
         let mut message = ChatMessage::with_parts("assistant", content);
         drop_secret_reasoning(&mut message, &masker);
         assert_eq!(message.content, kept);
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::tool_title;
+    use serde_json::json;
+
+    #[test]
+    fn a_title_names_a_file_of_the_folder_relative_to_it() {
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        let at = |path: &str| {
+            let path = format!("{root}{path}");
+            path.replace('/', std::path::MAIN_SEPARATOR_STR)
+        };
+        let own = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let ws = at("ws");
+        let title = |path: &str, cwd: Option<&str>| tool_title("edit", &json!({"path": path}), cwd);
+        for (path, shown) in [
+            (at("ws/src/a.rs"), own("src/a.rs")),
+            (at("ws/new/.././src/a.rs"), own("src/a.rs")),
+            (at("ws"), ".".into()),
+            (at("ws/src/.."), ".".into()),
+            (at("other/a.rs"), at("other/a.rs")),
+            (at("ws/../other/a.rs"), at("other/a.rs")),
+            (at("ws-other/a.rs"), at("ws-other/a.rs")),
+            ("src/../a.rs".into(), "src/../a.rs".into()),
+        ] {
+            assert_eq!(title(&path, Some(&ws)), format!("edit {shown}"), "{path}");
+        }
+        let inside = at("ws/src/a.rs");
+        assert_eq!(title(&inside, None), format!("edit {inside}"));
+        let command = json!({"command": format!("cat {inside}\nls")});
+        let shown = tool_title("bash", &command, Some(&ws));
+        assert_eq!(shown, format!("cat {inside}"));
+        assert_eq!(tool_title("task", &json!({}), Some(&ws)), "task");
     }
 }
 

@@ -201,7 +201,7 @@ impl Session {
         let ask = Ask::Permission(Box::new(PermissionAsk {
             tool: tool.to_string(),
             kind: kind_text,
-            title: turn::tool_title(tool, arguments),
+            title: turn::tool_title(tool, arguments, self.turn_cwd().as_deref()),
             arguments: arguments.clone(),
             locations,
             options: offers.iter().map(|(option, _)| option.clone()).collect(),
