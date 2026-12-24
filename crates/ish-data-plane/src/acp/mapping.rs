@@ -62,6 +62,16 @@ pub struct Mapper {
     outputs: std::collections::HashMap<String, LiveOutput>,
 }
 
+/// The events whose last one says how the session is now: its commands, title, usage, task list and
+/// presented plan.
+pub const STATE_KINDS: [&str; 5] = [
+    kind::AVAILABLE_COMMANDS,
+    kind::SESSION_INFO_CHANGED,
+    kind::USAGE,
+    kind::PLAN,
+    kind::PLAN_PRESENTED,
+];
+
 /// The most bytes of a running command's output its call shows: the end of it.
 pub const OUTPUT_SHOWN: usize = 32 * 1024;
 
@@ -520,20 +530,12 @@ impl Mapper {
         update
     }
 
-    /// What a client that has the history needs to show the session as it is: the last commands,
-    /// title, usage and task list in `events` (its history view).
+    /// What a client that has the history needs to show the session as it is: `events` holds the
+    /// last one of each of [`STATE_KINDS`]. A presented plan is shown and not asked again.
     pub fn current_state(&mut self, events: &[CoreEvent]) -> Vec<Outbound> {
-        let kinds = [
-            kind::AVAILABLE_COMMANDS,
-            kind::SESSION_INFO_CHANGED,
-            kind::USAGE,
-            kind::PLAN,
-        ];
-        let last = kinds.iter().filter_map(|kind| {
-            let mut own = events.iter().rev();
-            own.find(|event| event.kind == *kind && event.parent_tool_call_id.is_none())
-        });
-        last.flat_map(|event| self.map(event)).collect()
+        let mut shown: Vec<Outbound> = events.iter().flat_map(|event| self.map(event)).collect();
+        shown.retain(|outbound| !matches!(outbound, Outbound::Plan { .. }));
+        shown
     }
 
     /// Extension events still waiting (flush them as `_ish/session_event` between turns, or put
@@ -2079,6 +2081,53 @@ mod tests {
         }
     }
 
+    /// `docs/ui-contract.md` is written from `contract.json`: the ACP form of each event kind and
+    /// the error codes. `ISH_WRITE_ACP_CONTRACT=1` writes the file anew.
+    #[cfg(feature = "acp-validate")]
+    fn the_forms_are_those_of_the_ui_contract(samples: &[(&str, Value)]) {
+        let forms = |mapper: &mut Mapper, event: &CoreEvent| -> Value {
+            let sent = mapper.map(event).into_iter().map(|out| match out {
+                Outbound::Update(params) => params["update"]["sessionUpdate"].clone(),
+                Outbound::Permission { .. } | Outbound::Plan { .. } => {
+                    json!(crate::acp::method::SESSION_REQUEST_PERMISSION)
+                }
+                Outbound::Question { .. } => json!(crate::acp::method::ELICITATION_CREATE),
+                Outbound::Extension(_) => json!(crate::acp::method::ISH_SESSION_EVENT),
+            });
+            sent.collect()
+        };
+        let events: Map<String, Value> = samples
+            .iter()
+            .map(|(name, payload)| {
+                let event = event(name, 1, payload.clone());
+                let every = Mapper::live().for_client(every_capability());
+                let row = json!({
+                    "live": forms(&mut Mapper::live(), &event),
+                    "live_with_every_capability": forms(&mut { every }, &event),
+                    "replay": forms(&mut Mapper::replay(std::slice::from_ref(&event)), &event),
+                });
+                (name.to_string(), row)
+            })
+            .collect();
+        let errors: Vec<Value> = UiErrorCode::ALL
+            .iter()
+            .map(|code| {
+                json!({"code": code.as_str(), "http": code.http_status(), "json_rpc": code.jsonrpc()})
+            })
+            .collect();
+        let now = json!({"events": events, "errors": errors});
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/acp/contract.json");
+        if std::env::var_os("ISH_WRITE_ACP_CONTRACT").is_some() {
+            let text = serde_json::to_string_pretty(&now).unwrap();
+            std::fs::write(path, text + "\n").unwrap();
+        }
+        let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(
+            now, kept,
+            "run this test with ISH_WRITE_ACP_CONTRACT=1, then sdks/conformance/ui_contract.py"
+        );
+    }
+
     /// Every core event kind has a defined ACP form (standard message, `_meta.ish` extension or
     /// `_ish/session_event`), and every standard message validates against the official schema.
     #[cfg(feature = "acp-validate")]
@@ -2228,6 +2277,7 @@ mod tests {
             (kind::SESSION_FORKED, json!({"from_session_id": "s0"})),
         ];
         assert_eq!(samples.len(), kind::ALL.len(), "a sample for every kind");
+        the_forms_are_those_of_the_ui_contract(&samples);
         let mut validator = Validator::new();
         let mut next_id = 1;
         let (nothing, everything) = (ClientCaps::default(), every_capability());

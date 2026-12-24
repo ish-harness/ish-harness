@@ -16,6 +16,7 @@ pub mod commands;
 mod compact;
 mod delegate;
 mod deletes;
+pub mod features;
 mod fork;
 pub mod gate;
 mod history;
@@ -32,19 +33,15 @@ mod meter_tests;
 mod open_mark;
 mod operations;
 pub(crate) use operations::built;
-#[cfg_attr(not(test), allow(dead_code))]
-mod questions;
-// No plan is presented yet.
-#[cfg_attr(not(test), allow(dead_code))]
-mod plan;
-// Questions and plans are not asked yet.
-#[cfg_attr(not(test), allow(dead_code))]
 mod pause;
 mod permissions;
+mod plan;
 #[cfg(test)]
 pub(crate) mod process_jobs;
+mod questions;
 mod queue;
 mod queue_ops;
+mod resumed;
 pub mod rules;
 mod sandbox;
 pub mod sandbox_jobs;
@@ -75,6 +72,7 @@ pub use supervised_jobs::SupervisedJobs;
 pub use turn::{current_scope, forward_child_event, SessionScope};
 pub(crate) use turn::{is_prompt_cancelled, ChildEdits};
 
+use crate::blocking::off_the_worker;
 use crate::models::ModelBackend;
 use crate::RunnerConfig;
 use async_trait::async_trait;
@@ -94,7 +92,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{broadcast, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 /// What a session needs to build for one turn.
@@ -197,6 +195,8 @@ impl From<Option<Vec<McpServerSpec>>> for LoadOptions {
 pub struct SessionContext {
     /// `None` before the session has an id.
     pub session_id: Option<String>,
+    /// The agent options the session was created with, as [`TurnBuild::agent`] has them.
+    pub agent: Option<Value>,
     pub cwd: Option<String>,
     /// The folders added to `cwd`.
     pub folders: Vec<String>,
@@ -274,8 +274,8 @@ pub trait SessionFactory: Send + Sync {
     fn settings_file(&self) -> Option<PathBuf> {
         None
     }
-    /// Whether the program was started with a value of its own for `key` (`mode`, or the key of a config option), which
-    /// then counts before the settings files.
+    /// Whether the program was started with a value of its own for `key` (`mode`, `models`, or the key of a config
+    /// option), which then counts before the settings files.
     fn given(&self, _key: &str) -> bool {
         false
     }
@@ -311,7 +311,8 @@ pub trait SessionFactory: Send + Sync {
     /// It can be called twice for one id: a delete that was stopped is finished later.
     fn session_deleted(&self, _id: &str) {}
     /// Called once a live session `id` closed, whatever closed it (the idle expiry included):
-    /// the place to drop what the factory keeps only while a session is live.
+    /// the place to drop what the factory keeps only while a session is live. The session's locks
+    /// are held: it must not call the session.
     fn session_closed(&self, _id: &str) {}
     /// A server's policy on what a client may ask for, checked on the parsed options before a
     /// session is created or loaded (whatever route or spelling reached it): its `agent` options,
@@ -658,9 +659,9 @@ impl HostInner {
                 delay *= 2;
                 // under the load lock: a session this host opened again keeps its row
                 let _load_guard = host.lock_session(&id).await;
-                if host.live.lock().contains_key(&id)
-                    || host.store.release(&id, &host.owner).is_ok()
-                {
+                // (the live sessions are not held while the store waits for its lock)
+                let live = host.live.lock().contains_key(&id);
+                if live || host.store.release(&id, &host.owner).is_ok() {
                     return;
                 }
             }
@@ -1076,7 +1077,7 @@ impl SessionHost {
                     *session.mcp_guard.lock() = origin.and_then(|origin| origin.mcp_guard);
                     inner.live.lock().insert(id, session.clone());
                     session.sandbox_changed();
-                    session.spawn_job_listener();
+                    session.spawn_job_listener(session.host.jobs.subscribe());
                     Box::pin(session.open_servers(stop)).await;
                     session.announce_commands();
                     Ok(session)
@@ -1287,28 +1288,33 @@ impl SessionHost {
                 // held before the load lock is given back: a close that spares a held session
                 // takes that lock first
                 let hold = session.hold_for_load(held);
-                // a close that has since found the session held may have given up a start
-                let given_up = held && session.start_given_up.swap(false, Ordering::SeqCst);
-                let moved = cwd.is_some_and(|cwd| {
+                let (moved, changed) = {
                     let mut state = session.state.lock();
-                    let moved = state.cwd.as_deref() != Some(cwd.as_str());
-                    state.cwd = Some(cwd);
+                    // on a copy: a refused load changes nothing
+                    let mut next = state.clone();
+                    let moved = cwd.is_some_and(|cwd| {
+                        let moved = next.cwd.as_deref() != Some(cwd.as_str());
+                        next.cwd = Some(cwd);
+                        moved
+                    });
                     if moved {
-                        self.factory.session_opened(id, state.cwd.as_deref());
-                        state.client_set.cwd = origin.is_some();
+                        next.client_set.cwd = origin.is_some();
                     }
-                    moved
-                });
-                let changed = {
-                    let mut state = session.state.lock();
                     let may =
                         |state: &SessionState| (state.unconfined_allowed, state.trust_allowed);
-                    let before = may(&state);
-                    self.apply_load(&mut state, &settings, origin.as_ref())?;
-                    settings != SettingsChange::default() || may(&state) != before
+                    let before = may(&next);
+                    self.apply_load(&mut next, &settings, origin.as_ref())?;
+                    let changed = settings != SettingsChange::default() || may(&next) != before;
+                    if moved {
+                        self.factory.session_opened(id, next.cwd.as_deref());
+                    }
+                    *state = next;
+                    (moved, changed)
                 };
                 let folders = session.state.lock().all_folders();
                 self.inner.jobs.opened(id, &folders);
+                // a close that has since found the session held may have given up a start
+                let given_up = held && session.start_given_up.swap(false, Ordering::SeqCst);
                 // with servers given, the replacement starts them in the folder of now
                 if moved || changed {
                     session.save_state();
@@ -1501,6 +1507,9 @@ impl SessionHost {
             session.log_ended.store(true, Ordering::SeqCst);
             session.state_sealed.store(true, Ordering::SeqCst);
         }
+        // Whoever finds the session from here on starts no turn in it before the last turn has its
+        // end, a restore that was cut short is finished, and the jobs are taken over.
+        let loading = (!deleting).then(|| session.hold_while_loading());
         if !deleting {
             let mut live = self.inner.live.lock();
             live.insert(id.to_string(), session.clone());
@@ -1534,9 +1543,15 @@ impl SessionHost {
         if !deleting {
             session.recover_changes().await;
         }
+        // from before the jobs are checked: one that ends right after its check is not missed
+        let notices = session.host.jobs.subscribe();
         session.adopt_jobs().await;
-        session.spawn_job_listener();
-        Box::pin(session.open_servers(stop)).await;
+        session.spawn_job_listener(notices);
+        drop(loading);
+        if !deleting {
+            // for a session that is only removed no server starts and no hook runs
+            Box::pin(session.open_servers(stop)).await;
+        }
         session.announce_commands();
         let last_sequence = session.last_sequence();
         unlisted.0 = None;
@@ -1710,9 +1725,9 @@ impl SessionHost {
         Ok(())
     }
 
-    /// Delete a session: it closes with reason `deleted`, whereby its jobs end, also those that
-    /// would outlive a close; then its stored outputs, its state and its log are removed. The
-    /// answer names what is left: it is remembered, and looked at again when a host opens the store
+    /// Delete a session: it closes with reason `deleted`, whereby its jobs end, but for those in an
+    /// isolated sandbox that outlive a close (`jobs_not_ended` names them); then its stored outputs,
+    /// its state and its log are removed. The answer names what is left: it is remembered, and looked at again when a host opens the store
     /// or deletes another session. The delete runs to its end on a task of its own; one that the end
     /// of the process cuts short is finished when a host next opens the store.
     pub async fn delete_session(&self, id: &str) -> Result<SessionDeleted, UiError> {
@@ -1765,7 +1780,11 @@ impl SessionHost {
         let _load_guard = self.inner.lock_session(id).await;
         let live = self.inner.live.lock().get(id).cloned();
         let (session, unread_jobs) = match live {
-            Some(session) => (session, None),
+            Some(session) => {
+                // it may have become live while this waited for the lock
+                self.known(id)?;
+                (session, None)
+            }
             None => {
                 if !self.known_deletable(id)? {
                     return self.delete_again(id).await;
@@ -1950,7 +1969,14 @@ impl pause::PauseObserver for RequestLog {
         };
         // In one write: the session is never in the new mode without the approval, nor the
         // other way round.
+        let (mut late, cancelled) = (false, Settled::Cancelled);
         let stored = session.commit::<_, UiError>(|state, events| {
+            // The mode was changed just now: that is what holds, and the plan is not approved.
+            late = approved.is_some() && Mode::parse(&state.mode) != Some(Mode::Plan);
+            let (how, approved) = match late {
+                true => (&cancelled, None),
+                false => (how, approved),
+            };
             if let Some(plan) = state.plan.as_mut().filter(|p| p.request_id == request.id) {
                 plan::decided(plan, how);
             }
@@ -1966,11 +1992,11 @@ impl pause::PauseObserver for RequestLog {
             }
             Ok(())
         });
-        if stored.is_ok() && approved.is_some() {
+        if stored.is_ok() && approved.is_some() && !late {
             session.sandbox_changed();
             session.rebuild_turn();
         }
-        stored.is_ok()
+        stored.is_ok() && !late
     }
 
     fn mask(&self, text: &str) -> String {
@@ -1996,7 +2022,8 @@ struct ActiveTurn {
     cancel: CancellationToken,
     /// Cancelled when the turn stops being the running one: whoever looks later still sees it.
     done: Arc<CancellationToken>,
-    /// A compaction on request holds the slot: no turn that a message could steer.
+    /// A compaction on request, or the load of the session, holds the slot: no turn that a message
+    /// could steer.
     compaction: bool,
 }
 
@@ -2010,6 +2037,13 @@ impl ActiveTurn {
         };
         (turn, turn::Slot { cancel, done })
     }
+}
+
+/// Events that were not stored, without an id.
+struct Unstored {
+    events: Vec<CoreEvent>,
+    /// Why the store did not take a state without events. The session goes on.
+    refused: Option<store::StoreError>,
 }
 
 /// An event before it has its place in the log.
@@ -2096,9 +2130,11 @@ pub struct Session {
     /// The secret masker of the last turn built: what is stored of a conversation is masked with
     /// it, as the results of its tools are.
     masker: Mutex<Option<ish_data_plane::masking::SecretMasker>>,
-    /// The same for what the session's calls leave in files, and what is shown of a job's output;
-    /// one that knows secrets by their form when the agent has none.
-    output_masker: Mutex<Option<Arc<ish_data_plane::masking::SecretMasker>>>,
+    /// The [`Self::redactor`] for what the session's calls leave in files, and what is shown of a job's output:
+    /// there once an agent was built, whose secrets it then knows.
+    output_masker: Mutex<Option<Arc<Redactor>>>,
+    /// The same until then: a job of an earlier process may end before any agent is built.
+    _early_masker: Arc<Redactor>,
     /// What the agents built for each sender mask with, the last one first.
     maskers: Mutex<Vec<(Option<Value>, Option<ish_data_plane::masking::SecretMasker>)>>,
     turn_owner: Mutex<queue_ops::TurnOwner>,
@@ -2274,6 +2310,9 @@ impl Session {
         let redactor = Redactor::new(factory.secrets());
         let sandbox = sandbox::Sandbox::open(&host.store, &*factory, &id, &state);
         redactor.learn(state.mcp_servers.iter().flat_map(mcp::secrets));
+        let early_masker = Arc::new(redactor.clone());
+        let reach = ish_caps::output_mask::Reach::Forms;
+        ish_caps::jobs::set_output_masker(&id, &early_masker, reach);
         let (seq_tx, _) = watch::channel(last_sequence);
         let closing = CancellationToken::new();
         Arc::new_cyclic(|weak: &Weak<Self>| Self {
@@ -2298,6 +2337,7 @@ impl Session {
             rebuild: AtomicBool::new(false),
             masker: Mutex::new(None),
             output_masker: Mutex::new(None),
+            _early_masker: early_masker,
             streams: Mutex::default(),
             live_calls: Default::default(),
             maskers: Mutex::default(),
@@ -2370,6 +2410,14 @@ impl Session {
 
     fn factory(&self) -> Arc<dyn SessionFactory> {
         self.factory.lock().clone()
+    }
+
+    /// What builds the turns of this session, with the host's functions it holds, for as long as the session is
+    /// open. A copy of the session is served by it too, and keeps it when this session closes.
+    pub fn served_by(&self) -> Option<Arc<dyn SessionFactory>> {
+        let factory = self.factory();
+        // Read in this order: a close marks the session before it gives the factory up.
+        (!self.is_closed()).then_some(factory)
     }
 
     /// What the host knows the functions that serve this session by ([`SessionFactory::functions`]).
@@ -2524,7 +2572,7 @@ impl Session {
         };
         let recorded = self.record(None, None, vec![new]);
         recorded
-            .unwrap_or_else(|unstored| unstored)
+            .unwrap_or_else(|unstored| unstored.events)
             .pop()
             .expect("one event for one")
     }
@@ -2563,6 +2611,10 @@ impl Session {
                 *state = next;
                 Ok((out, events))
             }
+            Err(Unstored {
+                refused: Some(error),
+                ..
+            }) => Err(ui_store_error(error).into()),
             Err(_) => Err(self.unstored_error().into()),
         }
     }
@@ -2594,7 +2646,7 @@ impl Session {
         state: Option<&SessionState>,
         folder: Option<&store::FolderWrite>,
         new: Vec<NewEvent>,
-    ) -> Result<Vec<CoreEvent>, Vec<CoreEvent>> {
+    ) -> Result<Vec<CoreEvent>, Unstored> {
         let mut next = self.log.lock();
         // `session_closed` is the last event of this open: one that comes later (a turn that
         // outlived the close's wait) is not stored and takes no sequence, which a later open of the
@@ -2628,7 +2680,10 @@ impl Session {
                 event.event_id = String::new();
                 event.sequence = last;
             }
-            Err(events)
+            Err(Unstored {
+                events,
+                refused: None,
+            })
         };
         if ended {
             return unstored(events, *next);
@@ -2657,7 +2712,10 @@ impl Session {
         if let Err(error) = stored {
             let Some(event) = events.first() else {
                 report(format_args!("cannot save state of {}: {error}", self.id));
-                return Err(events);
+                return Err(Unstored {
+                    events,
+                    refused: Some(error),
+                });
             };
             // The event is not in the log, so it has no sequence: the log of this open ends at the
             // last stored event, its readers are told why, the running turn is stopped and the
@@ -3053,6 +3111,21 @@ impl Session {
         })?;
         #[cfg(test)]
         self.control_at("checked");
+        // Who chooses a mode while a plan waits has decided on the plan.
+        let decision = match parsed {
+            Mode::Auto => PlanDecision::Approved {
+                mode: pause::StartMode::Auto,
+            },
+            Mode::Ask => PlanDecision::Approved {
+                mode: pause::StartMode::Ask,
+            },
+            Mode::Plan | Mode::Readonly => PlanDecision::Rejected { text: None },
+        };
+        let approves = matches!(decision, PlanDecision::Approved { .. });
+        let decided = self.pauses.decide_plan(decision);
+        if decided.map_err(|_| self.unstored_error())? && approves {
+            return Ok(());
+        }
         self.commit(|state, events| {
             state.mode = parsed.as_str().to_string();
             events.push((
@@ -3073,13 +3146,15 @@ impl Session {
     }
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
-        let options = self.factory().config_options(&self.context_of(state));
+        let factory = self.factory();
+        let options = factory.config_options(&self.context_of(state));
         let mut options = with_values(options, state);
-        let files = self.factory().files();
+        let files = factory.files();
         options
             .iter_mut()
             .for_each(|option| files.fix_option(option));
-        if let Some(read) = self.settings_read() {
+        // (a list the program was started with counts before that of the files)
+        if let (Some(read), false) = (self.settings_read(), factory.given("models")) {
             read.offer_models(&mut options);
         }
         options
@@ -3132,11 +3207,26 @@ impl Session {
         if key == "sandbox" {
             self.sandbox_changed();
         }
+        if key == features::SKILLS {
+            self.announce_commands();
+        }
         Ok(options.swap_remove(index))
     }
 
+    /// The session's jobs. Waits for the calls of its own that were cancelled and have not returned.
     pub fn jobs(&self) -> Vec<JobInfo> {
-        self.host.jobs.list(&self.id)
+        off_the_worker(|| self.host.jobs.list(&self.id))
+    }
+
+    /// [`Self::jobs`] on the blocking pool, for a task: nothing else waits with it, on any runtime.
+    pub(super) async fn jobs_listed(&self) -> Vec<JobInfo> {
+        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+        match tokio::task::spawn_blocking(move || jobs.list(&id)).await {
+            Ok(listed) => listed,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            // the runtime shuts down
+            Err(_) => Vec::new(),
+        }
     }
 
     /// End a background job; emits `background_job_ended`. Ending waits for the job's processes
@@ -3144,8 +3234,13 @@ impl Session {
     pub async fn end_job(&self, job_id: &str) -> Result<JobEnd, UiError> {
         self.refuse_closed()?;
         let (jobs, id, job) = (self.host.jobs.clone(), self.id.clone(), job_id.to_string());
-        let end = match tokio::task::spawn_blocking(move || jobs.end(&id, &job)).await {
-            Ok(end) => end?,
+        let ending = move || (jobs.now(&id), jobs.end(&id, &job));
+        let end = match tokio::task::spawn_blocking(ending).await {
+            Ok((now, end)) => {
+                // the listener may be behind: the job's start is in the log before its end
+                self.catch_up_jobs(now);
+                end?
+            }
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return Err(shutting_down()),
         };
@@ -3153,18 +3248,54 @@ impl Session {
         Ok(end)
     }
 
+    /// Record that a job of this session started. The listener, `end_job` and the close can all come
+    /// here: only the first writes it.
+    fn record_job_start(
+        &self,
+        job: JobInfo,
+        start_token: Option<String>,
+        control: Option<Value>,
+        procs: Vec<(u32, u64)>,
+    ) {
+        let _ = self.commit(|state, events| {
+            if state.jobs.iter().any(|known| known.job_id == job.job_id) {
+                return Ok(());
+            }
+            events.push((
+                kind::BACKGROUND_JOB_STARTED.into(),
+                json!({"job_id": job.job_id, "pid": job.pid, "command": job.command,
+                       "started_at": job.started_at}),
+            ));
+            state.jobs.push(JobRecord {
+                job_id: job.job_id,
+                pid: job.pid,
+                command: job.command,
+                started_at: job.started_at,
+                start_token,
+                state: "running".into(),
+                exit_code: None,
+                signal: None,
+                tracking: job.tracking,
+                control,
+                procs,
+                log_path: job.log_path,
+            });
+            Ok::<_, UiError>(())
+        });
+    }
+
     fn record_job_end(&self, job_id: &str, exit_code: Option<i64>, signal: Option<String>) {
         // The job listener and `end_job` can both come here: the second finds the end stored. A
         // store that refuses it ends the session's log, which says why.
         let _ = self.commit(|state, events| {
-            match state.jobs.iter_mut().find(|j| j.job_id == job_id) {
-                Some(job) if job.state == "exited" => return Ok(()),
-                Some(job) => {
-                    job.state = "exited".into();
-                    job.exit_code = exit_code;
-                }
-                None => {}
-            }
+            // The end of a job whose start is not in the log is not told either.
+            let known = state.jobs.iter_mut().find(|j| j.job_id == job_id);
+            let Some(job) = known.filter(|job| job.state != "exited") else {
+                return Ok(());
+            };
+            job.state = "exited".into();
+            job.exit_code = exit_code;
+            job.signal = signal.clone();
             events.push((
                 kind::BACKGROUND_JOB_ENDED.into(),
                 json!({"job_id": job_id, "exit_code": exit_code, "signal": signal}),
@@ -3172,6 +3303,67 @@ impl Session {
             Ok::<_, UiError>(())
         });
         self.job_ended();
+    }
+
+    /// Record the starts and ends in `now` ([`JobHost::now`]) that this session has not recorded.
+    fn catch_up_jobs(&self, now: Vec<JobNotice>) {
+        for notice in now {
+            let state_of = |id: &str| {
+                let state = self.state.lock();
+                let job = state.jobs.iter().find(|job| job.job_id == id);
+                job.map(|job| job.state.clone())
+            };
+            match notice {
+                JobNotice::Started {
+                    job,
+                    start_token,
+                    control,
+                    procs,
+                    ..
+                } if state_of(&job.job_id).is_none() => {
+                    self.record_job_start(job, start_token, control, procs);
+                }
+                JobNotice::Ended {
+                    job_id,
+                    exit_code,
+                    signal,
+                    ..
+                } if state_of(&job_id).is_some_and(|state| state != "exited") => {
+                    self.record_job_end(&job_id, exit_code, signal);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Notices of the job host were lost: record what they said, as far as the host still knows it.
+    async fn recover_job_notices(&self) {
+        // Before the host is asked: a job that it does not know then has ended. One without
+        // `control` that was found after a restart is not the host's to know.
+        let running: Vec<String> = {
+            let state = self.state.lock();
+            let jobs = state.jobs.iter();
+            jobs.filter(|job| {
+                job.state == "running" || (job.state == "orphaned" && job.control.is_some())
+            })
+            .map(|job| job.job_id.clone())
+            .collect()
+        };
+        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+        let Ok(now) = tokio::task::spawn_blocking(move || jobs.now(&id)).await else {
+            return;
+        };
+        let known: HashSet<String> = now
+            .iter()
+            .filter_map(|notice| match notice {
+                JobNotice::Started { job, .. } => Some(job.job_id.clone()),
+                _ => None,
+            })
+            .collect();
+        self.catch_up_jobs(now);
+        for job_id in running.iter().filter(|id| !known.contains(*id)) {
+            self.record_job_end(job_id, None, None);
+        }
     }
 
     /// The running turn's cancel token and the token that says it ended.
@@ -3293,10 +3485,17 @@ impl Session {
         };
         self.closing.cancel();
         // stop a running turn and wait for its end event
-        if let Some((cancel, done)) = self.running_turn() {
+        let turn = self.running_turn();
+        if let Some((cancel, done)) = &turn {
             cancel.cancel();
             self.pauses.withdraw_all(Withdrawal::Closed);
-            let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(&done)).await;
+            let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+        }
+        if self.whole_ended().await {
+            // the turn (of an `/undo`) can come to its end only now
+            if let Some((_, done)) = &turn {
+                let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+            }
         }
         self.pauses.withdraw_all(Withdrawal::Closed);
         // Tool calls of the turn that have not returned are ended (or, in a session that keeps its jobs,
@@ -3305,8 +3504,19 @@ impl Session {
         let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
         let mut left = Vec::new();
         if !release || self.factory().end_jobs_on_close() {
-            let done = match tokio::task::spawn_blocking(move || jobs.end_all(&id)).await {
-                Ok(done) => done,
+            // The listener may be behind, and a call that is cancelled here can leave a job: the
+            // start of each is in the log before its end.
+            let ending = move || {
+                let mut now = jobs.now(&id);
+                let done = jobs.end_all(&id);
+                now.extend(jobs.now(&id));
+                (now, done)
+            };
+            let done = match tokio::task::spawn_blocking(ending).await {
+                Ok((now, done)) => {
+                    self.catch_up_jobs(now);
+                    done
+                }
                 Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
                 Err(_) => JobsEnded::default(),
             };
@@ -3333,10 +3543,15 @@ impl Session {
                            "pids": left}),
                 );
             }
-        } else if let Err(error) = tokio::task::spawn_blocking(move || jobs.cancel_calls(&id)).await
-        {
-            if error.is_panic() {
-                std::panic::resume_unwind(error.into_panic());
+        } else {
+            let cancelling = move || {
+                jobs.cancel_calls(&id);
+                jobs.now(&id)
+            };
+            match tokio::task::spawn_blocking(cancelling).await {
+                Ok(now) => self.catch_up_jobs(now),
+                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+                Err(_) => {}
             }
         }
         let connections = std::mem::take(&mut *self.mcp.lock().await);
@@ -3479,12 +3694,21 @@ impl Session {
 
     // ----- jobs -----
 
-    fn spawn_job_listener(self: &Arc<Self>) {
-        let mut rx = self.host.jobs.subscribe();
+    fn spawn_job_listener(self: &Arc<Self>, mut rx: broadcast::Receiver<JobNotice>) {
         let weak = Arc::downgrade(self);
         let shutdown = self.shutdown.clone();
         tokio::spawn(async move {
+            // After a loss: how many notices were still there. They are taken first, since they can
+            // say what the host has forgotten by now.
+            let mut after_loss: Option<usize> = None;
             loop {
+                if after_loss == Some(0) {
+                    after_loss = None;
+                    let Some(session) = weak.upgrade() else {
+                        return;
+                    };
+                    session.recover_job_notices().await;
+                }
                 let notice = tokio::select! {
                     _ = shutdown.cancelled() => return,
                     notice = rx.recv() => notice,
@@ -3492,6 +3716,9 @@ impl Session {
                 let Some(session) = weak.upgrade() else {
                     return;
                 };
+                if notice.is_ok() {
+                    after_loss = after_loss.map(|left| left - 1);
+                }
                 match notice {
                     Ok(JobNotice::Started {
                         session_id,
@@ -3500,29 +3727,7 @@ impl Session {
                         control,
                         procs,
                     }) if session_id == session.id => {
-                        {
-                            let mut state = session.state.lock();
-                            state.jobs.retain(|j| j.job_id != job.job_id);
-                            state.jobs.push(JobRecord {
-                                job_id: job.job_id.clone(),
-                                pid: job.pid,
-                                command: job.command.clone(),
-                                started_at: job.started_at,
-                                start_token,
-                                state: "running".into(),
-                                exit_code: None,
-                                tracking: job.tracking.clone(),
-                                control,
-                                procs,
-                                log_path: job.log_path.clone(),
-                            });
-                        }
-                        session.save_state();
-                        session.emit(
-                            kind::BACKGROUND_JOB_STARTED,
-                            json!({"job_id": job.job_id, "pid": job.pid, "command": job.command,
-                                   "started_at": job.started_at}),
-                        );
+                        session.record_job_start(job, start_token, control, procs);
                     }
                     Ok(JobNotice::Ended {
                         session_id,
@@ -3575,8 +3780,8 @@ impl Session {
                         }
                     }
                     Ok(_) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                    Err(broadcast::error::RecvError::Lagged(_)) => after_loss = Some(rx.len()),
+                    Err(broadcast::error::RecvError::Closed) => return,
                 }
             }
         });
@@ -3597,19 +3802,30 @@ impl Session {
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return,
         };
-        let newly_gone: Vec<String> = recorded
-            .iter()
-            .zip(&checked)
-            .filter(|(before, after)| before.state != "exited" && after.state == "exited")
-            .map(|(_, after)| after.job_id.clone())
-            .collect();
-        self.state.lock().jobs = checked;
-        self.save_state();
-        for job_id in newly_gone {
-            self.emit(
-                kind::BACKGROUND_JOB_ENDED,
-                json!({"job_id": job_id, "exit_code": null, "signal": null}),
-            );
+        let take = |state: &mut SessionState| {
+            let mut ended = Vec::new();
+            for after in &checked {
+                let known = state.jobs.iter_mut().find(|j| j.job_id == after.job_id);
+                // one ended meanwhile stays as it is recorded
+                let Some(job) = known.filter(|job| job.state != "exited") else {
+                    continue;
+                };
+                if after.state == "exited" {
+                    let how = json!({"job_id": after.job_id, "exit_code": after.exit_code,
+                                     "signal": after.signal});
+                    ended.push((kind::BACKGROUND_JOB_ENDED.to_string(), how));
+                }
+                job.clone_from(after);
+            }
+            ended
+        };
+        let stored = self.commit::<_, UiError>(|state, events| {
+            events.extend(take(state));
+            Ok(())
+        });
+        if stored.is_err() {
+            // a session that writes nothing (a delete opened it) goes by what was found all the same
+            take(&mut self.state.lock());
         }
     }
 
@@ -4170,6 +4386,8 @@ pub(crate) mod integrity_tests;
 #[cfg(test)]
 pub(crate) mod lifecycle_tests;
 #[cfg(test)]
+mod load_tests;
+#[cfg(test)]
 mod pause_tests;
 #[cfg(all(test, unix))]
 mod permission_tests;
@@ -4187,6 +4405,8 @@ mod store_wait_tests;
 pub(crate) mod tests;
 #[cfg(test)]
 mod turn_order_tests;
+#[cfg(all(test, unix))]
+mod wire_tests;
 
 /// Tests only: holds a session's first save between taking its state and writing it, until another save of that
 /// session has been written (or a second has passed), so a test can tell which of two saves lands last.

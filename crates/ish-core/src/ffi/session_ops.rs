@@ -4,7 +4,7 @@
 use super::sessions::{self, host_of, opened, session_handle, string_field, ui_error};
 use super::{agent_host, invalid_argument};
 use crate::engine::session::{call, call_host, LoadOptions};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match op {
@@ -88,10 +88,13 @@ fn delete(args: &Value) -> Result<Value, String> {
 fn fork(args: &Value) -> Result<Value, String> {
     let (_, entry) = session_handle(args)?;
     let members = members(args, &["handle"]);
-    let functions = agent_host::named(&json!({ "agent_host": entry.session.functions() }))?;
+    // From the source itself: the handle its functions were opened with is closed once a session has them.
+    let host = match entry.session.served_by() {
+        Some(factory) => entry.host.host().with_factory(factory),
+        None => entry.host.without_functions()?,
+    };
     sessions::open_owned(async move {
         let source = &entry.session;
-        let host = entry.host.serving(functions);
         let forked = call(&host, "session.fork", source.id(), members).await;
         let mut forked = forked.map_err(ui_error)?;
         let id = forked["session_id"]

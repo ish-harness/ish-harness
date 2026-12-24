@@ -1912,7 +1912,7 @@ field ish.types.AgentResumePlanResponse.status: String
 field ish.types.AgentResumePlanResponse.step_index: i64
 field ish.types.AgentResumePlanResponse.trace_id: String
 field ish.types.AgentRunRequest.approved_actions: Vec<ToolInvocation>
-field ish.types.AgentRunRequest.artifact_barrier: bool
+field ish.types.AgentRunRequest.artifact_barrier: Option<bool>
 field ish.types.AgentRunRequest.async_model_handler: Option<ModelHandler>
 field ish.types.AgentRunRequest.blob_table: BlobTable
 field ish.types.AgentRunRequest.cache_write_cost_per_million_tokens: Option<f64>
@@ -1933,7 +1933,7 @@ field ish.types.AgentRunRequest.context_prompt: String
 field ish.types.AgentRunRequest.context_storage_dir: String
 field ish.types.AgentRunRequest.context_tools: Option<Vec<Json>>
 field ish.types.AgentRunRequest.context_window_tokens: Option<i64>
-field ish.types.AgentRunRequest.cost_rate_provenance: CostRateProvenance
+field ish.types.AgentRunRequest.cost_rate_provenance: Option<CostRateProvenance>
 field ish.types.AgentRunRequest.data_plane_policy: Json
 field ish.types.AgentRunRequest.data_policy: DataPolicy
 field ish.types.AgentRunRequest.delegation: Json
@@ -1943,8 +1943,8 @@ field ish.types.AgentRunRequest.event_bus: EventBus
 field ish.types.AgentRunRequest.execution_fingerprint: Option<String>
 field ish.types.AgentRunRequest.expected_artifacts: Option<Vec<String>>
 field ish.types.AgentRunRequest.extra: BTreeMap<String, Json>
-field ish.types.AgentRunRequest.finish_gate: bool
-field ish.types.AgentRunRequest.guardrails: GuardrailSet
+field ish.types.AgentRunRequest.finish_gate: Option<bool>
+field ish.types.AgentRunRequest.guardrails: Option<GuardrailSet>
 field ish.types.AgentRunRequest.history: Vec<ChatMessage>
 field ish.types.AgentRunRequest.host_warnings: Option<Vec<String>>
 field ish.types.AgentRunRequest.inherited_source_data: Option<BTreeMap<String, String>>
@@ -1961,7 +1961,7 @@ field ish.types.AgentRunRequest.max_tool_result_chars: Option<i64>
 field ish.types.AgentRunRequest.max_total_tokens: Option<i64>
 field ish.types.AgentRunRequest.max_turns: Option<i64>
 field ish.types.AgentRunRequest.max_unfolded_calls: Option<i64>
-field ish.types.AgentRunRequest.mcp_clients: Vec<McpClient>
+field ish.types.AgentRunRequest.mcp_clients: Option<Vec<McpClient>>
 field ish.types.AgentRunRequest.mcp_servers: Option<Vec<String>>
 field ish.types.AgentRunRequest.memory: Memory
 field ish.types.AgentRunRequest.model: String
@@ -1973,7 +1973,7 @@ field ish.types.AgentRunRequest.on_budget_exceeded: Option<BudgetExitPolicy>
 field ish.types.AgentRunRequest.on_event: Option<StreamHandler>
 field ish.types.AgentRunRequest.on_lifecycle: Option<LifecycleHandler>
 field ish.types.AgentRunRequest.on_tool_stage: Option<ToolHandler>
-field ish.types.AgentRunRequest.pass_by_reference: bool
+field ish.types.AgentRunRequest.pass_by_reference: Option<bool>
 field ish.types.AgentRunRequest.persistence: Persistence
 field ish.types.AgentRunRequest.persistence_hooks: Option<BTreeMap<String, ToolHandler>>
 field ish.types.AgentRunRequest.plan: Plan
@@ -1985,17 +1985,17 @@ field ish.types.AgentRunRequest.registered_tools: Option<Vec<String>>
 field ish.types.AgentRunRequest.resolve_source_data_in_rust: Option<bool>
 field ish.types.AgentRunRequest.resume_checkpoint: bool
 field ish.types.AgentRunRequest.sandbox: Sandbox
-field ish.types.AgentRunRequest.sanitize_literal_arguments: bool
+field ish.types.AgentRunRequest.sanitize_literal_arguments: Option<bool>
 field ish.types.AgentRunRequest.secret_masker: SecretMasker
 field ish.types.AgentRunRequest.session_id: Option<String>
 field ish.types.AgentRunRequest.skill_paths: Option<Vec<String>>
 field ish.types.AgentRunRequest.skill_prompt: String
 field ish.types.AgentRunRequest.skills: Skills
-field ish.types.AgentRunRequest.skip_rust_deref: bool
-field ish.types.AgentRunRequest.sovereign: bool
-field ish.types.AgentRunRequest.speculative_draft_model: ModelConfig
+field ish.types.AgentRunRequest.skip_rust_deref: Option<bool>
+field ish.types.AgentRunRequest.sovereign: Option<bool>
+field ish.types.AgentRunRequest.speculative_draft_model: Option<ModelConfig>
 field ish.types.AgentRunRequest.speculative_gate: Option<String>
-field ish.types.AgentRunRequest.spent: RunSpent
+field ish.types.AgentRunRequest.spent: Option<RunSpent>
 field ish.types.AgentRunRequest.stream_handle: String
 field ish.types.AgentRunRequest.structured_output_retries: Option<i64>
 field ish.types.AgentRunRequest.structured_output_schema: Json
@@ -2003,12 +2003,12 @@ field ish.types.AgentRunRequest.subagent_definitions: Option<Vec<SubagentDefinit
 field ish.types.AgentRunRequest.subagents: Option<Vec<Subagent>>
 field ish.types.AgentRunRequest.timeout: Option<f64>
 field ish.types.AgentRunRequest.tool_errors: Option<ToolErrorPolicy>
-field ish.types.AgentRunRequest.tool_toggles: ToolToggles
+field ish.types.AgentRunRequest.tool_toggles: Option<ToolToggles>
 field ish.types.AgentRunRequest.tools: Option<Vec<Tool>>
 field ish.types.AgentRunRequest.trace_context: TraceContext
 field ish.types.AgentRunRequest.trace_id: String
 field ish.types.AgentRunRequest.user_prompt: String
-field ish.types.AgentRunRequest.web: bool
+field ish.types.AgentRunRequest.web: Option<bool>
 field ish.types.AgentRunRequest.worker_id: Option<i64>
 field ish.types.AgentRunRequest.workflows: Option<Vec<Tool>>
 field ish.types.AgentRunResponse.background_jobs: Vec<Job>
@@ -2521,7 +2521,7 @@ field ish.types.ContainerOptions.start_timeout: Option<f64>
 field ish.types.ContainerOptions.user: String
 field ish.types.ContainerOptions.working_dir: String
 field ish.types.ContextAgentToolsRequest.agent_name: String
-field ish.types.ContextAgentToolsRequest.blackboard_only: bool
+field ish.types.ContextAgentToolsRequest.blackboard_only: Option<bool>
 field ish.types.ContextAgentToolsRequest.default_key: String
 field ish.types.ContextAgentToolsRequest.specs_only_with_artifacts: Option<bool>
 field ish.types.ContextAgentToolsRequest.storage_dir: String
@@ -4638,11 +4638,11 @@ field ish.types.SandboxEvalExpressionRequest.code: String
 field ish.types.SandboxEvalExpressionResponse.output: String
 field ish.types.SandboxExecuteRequest.cancellation: Option<Cancellation>
 field ish.types.SandboxExecuteRequest.command: String
-field ish.types.SandboxExecuteRequest.kernel_isolation: bool
+field ish.types.SandboxExecuteRequest.kernel_isolation: Option<bool>
 field ish.types.SandboxExecuteRequest.max_cpu_seconds: Option<i64>
 field ish.types.SandboxExecuteRequest.max_memory_bytes: Option<i64>
-field ish.types.SandboxExecuteRequest.network: bool
-field ish.types.SandboxExecuteRequest.process_sandbox: bool
+field ish.types.SandboxExecuteRequest.network: Option<bool>
+field ish.types.SandboxExecuteRequest.process_sandbox: Option<bool>
 field ish.types.SandboxExecuteRequest.session_id: String
 field ish.types.SandboxExecuteRequest.strict_cpu: Option<bool>
 field ish.types.SandboxExecuteRequest.strict_memory: Option<bool>
@@ -4672,9 +4672,9 @@ field ish.types.SandboxProcessExecuteRequest.command: String
 field ish.types.SandboxProcessExecuteRequest.cpu_time_seconds: Option<i64>
 field ish.types.SandboxProcessExecuteRequest.disable_cpu_limit: bool
 field ish.types.SandboxProcessExecuteRequest.disable_memory_limit: bool
-field ish.types.SandboxProcessExecuteRequest.kernel_isolation: bool
+field ish.types.SandboxProcessExecuteRequest.kernel_isolation: Option<bool>
 field ish.types.SandboxProcessExecuteRequest.memory_bytes: Option<i64>
-field ish.types.SandboxProcessExecuteRequest.network: bool
+field ish.types.SandboxProcessExecuteRequest.network: Option<bool>
 field ish.types.SandboxProcessExecuteRequest.process_sandbox: bool
 field ish.types.SandboxProcessExecuteRequest.strict_cpu: Option<bool>
 field ish.types.SandboxProcessExecuteRequest.strict_memory: Option<bool>
@@ -5439,7 +5439,7 @@ field ish.types.SubagentDefinition.max_depth: Option<i64>
 field ish.types.SubagentDefinition.max_turns: Option<i64>
 field ish.types.SubagentDefinition.model: Json
 field ish.types.SubagentDefinition.name: String
-field ish.types.SubagentDefinition.pass_by_reference: bool
+field ish.types.SubagentDefinition.pass_by_reference: Option<bool>
 field ish.types.SubagentDefinition.return_direct: bool
 field ish.types.SubagentDefinition.subagents: Vec<Json>
 field ish.types.SubagentDefinition.tools: Option<Vec<String>>
@@ -5753,7 +5753,7 @@ field ish.types.WorkflowGraphAddParallelRequest.source: String
 field ish.types.WorkflowGraphAddParallelRequest.targets: Vec<String>
 field ish.types.WorkflowGraphBuildResponse.graph: WorkflowGraph
 field ish.types.WorkflowGraphBuildResponse.handlers: Vec<String>
-field ish.types.WorkflowGraphConfigureRequest.compensate_on_failure: bool
+field ish.types.WorkflowGraphConfigureRequest.compensate_on_failure: Option<bool>
 field ish.types.WorkflowGraphConfigureRequest.entry: Option<String>
 field ish.types.WorkflowGraphConfigureRequest.max_steps: Option<i64>
 field ish.types.WorkflowGraphCreateRequest.compensate_on_failure: bool
@@ -9356,7 +9356,6 @@ fn ish.types.HostStateRequireRequest::name(mut self, value: impl Into<String>) -
 fn ish.types.HostStateRequireRequest::new() -> types.HostStateRequireRequest
 fn ish.types.HostStateRequireRequest::state(mut self, value: impl Into<HostState>) -> types.HostStateRequireRequest
 fn ish.types.HostStateRequireRequest::subject(mut self, value: impl Into<HostSubject>) -> types.HostStateRequireRequest
-fn ish.types.HostStateRequireResponse::new() -> types.HostStateRequireResponse
 fn ish.types.HostSubagentRequest::context(mut self, value: impl Into<String>) -> types.HostSubagentRequest
 fn ish.types.HostSubagentRequest::delegation(mut self, value: impl Into<DelegationState>) -> types.HostSubagentRequest
 fn ish.types.HostSubagentRequest::new() -> types.HostSubagentRequest
@@ -13339,7 +13338,6 @@ impl ish.types.HostPrimitiveChoice: Default
 impl ish.types.HostPrimitiveKind: Default
 impl ish.types.HostState: Default
 impl ish.types.HostStateRequireRequest: Default
-impl ish.types.HostStateRequireResponse: Default
 impl ish.types.HostSubagentRequest: Default
 impl ish.types.HostSubject: Default
 impl ish.types.HostValueRequireRequest: Default
@@ -15017,7 +15015,6 @@ struct ish.types.HostPrimitiveChoice
 struct ish.types.HostPrimitiveKind(Cow<'static, str>)
 struct ish.types.HostState(Cow<'static, str>)
 struct ish.types.HostStateRequireRequest
-struct ish.types.HostStateRequireResponse
 struct ish.types.HostSubagentRequest
 struct ish.types.HostSubject(Cow<'static, str>)
 struct ish.types.HostValueRequireRequest

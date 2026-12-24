@@ -69,7 +69,7 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 	case "acp":
 		return agent.ServeAcp()
 	case "http":
-		server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{AllowSessionCwd: new(true), AuthToken: "conformance"})
+		server, err := agent.ServeHttpWith(types.SessionHttpServerOptions{AllowSessionCwd: new(true), AllowStdioMcpServers: new(true), AuthToken: "conformance"})
 		if err != nil {
 			return err
 		}
@@ -131,6 +131,12 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		if interactive, ok := call["interactive"].(bool); ok {
 			options.Interactive = interactive
 		}
+		if commands, ok := call["commands"].(bool); ok {
+			options.Commands = commands
+		}
+		if read, ok := call["settings_files"].(bool); ok {
+			options.SettingsFiles = read
+		}
 		return c.opened(c.agent.StartSessionWith(options))
 	case "load":
 		return c.opened(c.agent.LoadSession(text("session_id")))
@@ -150,6 +156,28 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		return c.session.SetMode(types.SessionMode(text("mode")))
 	case "set_config":
 		return c.session.SetConfig(text("key"), text("value"))
+	case "answer_question":
+		items, _ := call["selected"].([]any)
+		selected := make([]string, len(items))
+		for i, item := range items {
+			selected[i] = asString(item)
+		}
+		return c.session.AnswerQuestionWith(text("request_id"), types.SessionAnswerQuestionRequest{Selected: selected})
+	case "answer_plan":
+		mode := types.ApprovedPlanMode(text("mode"))
+		return c.session.AnswerPlanWith(text("request_id"), types.PlanDecision(text("decision")), types.SessionAnswerPlanRequest{Mode: &mode})
+	case "restore_checkpoint":
+		return c.session.RestoreCheckpoint(text("checkpoint_id"), types.RestoreScope(text("restore")))
+	case "clear_checkpoint_files":
+		return c.session.ClearCheckpointFiles()
+	case "enqueue":
+		delivery, id := types.MessageDelivery(text("delivery")), text("message_id")
+		parts := []types.ContentPart{types.TextPart{Type: "text", Text: text("text")}}
+		return c.session.EnqueueWith(parts, types.SessionEnqueueRequest{Delivery: &delivery, MessageID: &id})
+	case "add_folder":
+		return c.session.RegisterFolder(text("path"))
+	case "set_trust":
+		return c.session.SetTrust(text("path"), types.TrustDecision(text("decision")), text("content_hash"))
 	case "jobs":
 		return c.session.Jobs()
 	case "end_job":

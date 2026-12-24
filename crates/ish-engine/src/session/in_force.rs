@@ -26,7 +26,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 /// The options of a session that a settings file has a value for.
-const OF_SETTINGS: [&str; 5] = ["model", "effort", "planner", "subagents", "skills"];
+const OF_SETTINGS: [&str; 6] = [
+    "model",
+    "effort",
+    "planner",
+    "subagents",
+    "skills",
+    "sandbox",
+];
 
 pub(crate) struct InForce {
     /// `Err`: why no path of the session can be judged. So it is for a session whose files are in a sandbox apart, and
@@ -70,6 +77,37 @@ fn settings_file(factory: &dyn SessionFactory, store: &SessionStore) -> PathBuf 
 
 fn hook_copies(settings: &std::path::Path) -> PathBuf {
     settings.with_file_name("hook-files")
+}
+
+/// Makes the user's settings file and the folder of the hooks' copies where they are missing in one of the writable
+/// `folders`: hooks and servers start from them, and the sandbox cannot keep a command from making a file that is not
+/// there. One that cannot be made stays a limit the state names.
+pub(super) fn make_missing_files(
+    factory: &dyn SessionFactory,
+    store: &SessionStore,
+    folders: &[PathBuf],
+) {
+    let settings = settings_file(factory, store);
+    let copies = hook_copies(&settings);
+    let missing = |path: &std::path::Path| {
+        let at = ish_caps::confine::settled(path);
+        path.symlink_metadata().is_err() && folders.iter().any(|folder| at.starts_with(folder))
+    };
+    let mut folder = std::fs::DirBuilder::new();
+    let mut file = std::fs::OpenOptions::new();
+    file.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+        std::os::unix::fs::OpenOptionsExt::mode(&mut file, 0o600);
+    }
+    if missing(&copies) {
+        let _ = folder.recursive(true).create(&copies);
+    }
+    if missing(&settings) {
+        let made = file.open(&settings);
+        let _ = made.and_then(|mut file| std::io::Write::write_all(&mut file, b"{}\n"));
+    }
 }
 
 /// An added folder by the path it is kept under, which is its own: `None` when it is not there, or a link now leads
@@ -179,13 +217,17 @@ impl InForce {
                     wanted.mode.as_str()
                 )));
             }
+            let defaults = defaults(factory, state);
+            // What the program was started with counts before the files too, after what the client chose.
+            let started_with = factory.given("sandbox").then_some(defaults.sandbox);
             let client = ClientValues {
                 mode: starts_in,
-                sandbox: super::sandbox::chosen(state).map(sandbox_of_mode),
+                sandbox: super::sandbox::chosen(state)
+                    .map(sandbox_of_mode)
+                    .or(started_with),
                 mcp_servers: state.mcp_servers.clone(),
                 ..ClientValues::default()
             };
-            let defaults = defaults(factory, state);
             let mut resolved = resolve(&client, &read, defaults, Confinement::Off);
             // Where commands are confined, what they can write is not started from where it lies. The sandbox cannot
             // except single files of a folder.
@@ -311,7 +353,9 @@ impl InForce {
         let mut changed = Vec::new();
         for option in options {
             let key = option.key.as_str();
-            let chosen = state.config_set.contains(key) || factory.given(key);
+            // A sandbox apart is the agent's own: no settings file changes it.
+            let fixed = key == "sandbox" && !matches!(factory.files(), SessionFiles::Machine);
+            let chosen = state.config_set.contains(key) || factory.given(key) || fixed;
             if !OF_SETTINGS.contains(&key) || chosen {
                 continue;
             }
@@ -320,6 +364,9 @@ impl InForce {
                 "effort" => effective.effort.as_ref().map(|effort| json!(effort)),
                 "planner" => Some(json!(effective.planner)),
                 "subagents" => Some(json!(effective.subagents)),
+                "sandbox" => self
+                    .sandbox_mode(state.unconfined_allowed)
+                    .map(|mode| json!(mode)),
                 _ => Some(json!(effective.skills)),
             };
             let wanted = wanted.filter(|value| option.validate(value).is_ok());
@@ -332,8 +379,7 @@ impl InForce {
         changed
     }
 
-    /// The list of models of the settings files, as the values of the option `model`.
-    /// The sandbox the settings files want, where they could be read.
+    /// The sandbox that holds by the settings files and what counts before them, where the files could be read.
     pub(crate) fn sandbox_mode(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
         Some(match self.effective.as_ref()?.sandbox {
             Sandbox::Off if unconfined_allowed => SandboxMode::Off,
@@ -342,6 +388,7 @@ impl InForce {
         })
     }
 
+    /// The list of models of the settings files, as the values of the option `model`.
     pub fn offer_models(&self, options: &mut [ConfigOption]) {
         let models = self.effective.as_ref().and_then(|e| e.models.as_ref());
         let option = options.iter_mut().find(|option| option.key == "model");
@@ -449,10 +496,9 @@ impl Session {
         let confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
-        if !read
-            .configure(&mut state.clone(), &options, &*factory)
-            .is_empty()
-        {
+        let changes = read.configure(&mut state.clone(), &options, &*factory);
+        let skills = changes.iter().any(|key| key == super::features::SKILLS);
+        if !changes.is_empty() {
             self.commit::<_, UiError>(|state, events| {
                 for key in read.configure(state, &options, &*factory) {
                     let all = self.config_of(state);
@@ -466,6 +512,9 @@ impl Session {
             })?;
         }
         drop(_reading);
+        if skills {
+            self.announce_commands();
+        }
         if confinement {
             self.sandbox_changed();
         }

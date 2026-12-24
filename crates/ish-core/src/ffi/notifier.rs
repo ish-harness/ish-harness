@@ -58,13 +58,16 @@ fn start() -> Option<Sender<Notice>> {
     let (sender, notices) = channel::<Notice>();
     std::thread::Builder::new()
         .name("ish-notifier".into())
-        .spawn(move || notices.iter().for_each(|notice| notice.send()))
+        .spawn(move || {
+            notices.iter().for_each(|notice| notice.send());
+            super::host_threads::leave();
+        })
         .ok()
         .map(|_| sender)
 }
 
-/// End the notifier thread once the hosts are quiesced: what is still queued is dropped, because
-/// [`completion::notify_host`] calls no host any more. Waits for nothing.
+/// End the notifier thread's work once the hosts are quiesced: what is still queued is dropped,
+/// because [`completion::notify_host`] calls no host any more. Waits for nothing.
 pub(super) fn stop() {
     *QUEUE.lock() = None;
 }

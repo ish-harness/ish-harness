@@ -49,6 +49,9 @@ pub struct JobRecord {
     pub state: String,
     #[serde(default)]
     pub exit_code: Option<i64>,
+    /// The signal that ended it, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<String>,
     #[serde(default)]
     pub tracking: Option<String>,
     /// What a later process needs to take the job over: its call's supervisor (socket, pid and start time)
@@ -420,6 +423,8 @@ pub struct SessionOwner {
 /// another process that writes the file, waits on the caller's thread for up to some seconds. On a
 /// multi-thread tokio runtime the other tasks go on meanwhile; a runtime of one thread
 /// (`flavor = "current_thread"`) stands still for that time, streams, cancels and timers included.
+/// On a multi-thread runtime, a task of a `LocalSet` that `block_on` drives must not use the store:
+/// the wait is `tokio::task::block_in_place`, which panics there.
 pub struct SessionStore {
     pub(super) conn: Mutex<Connection>,
     path: Option<PathBuf>,
@@ -436,6 +441,9 @@ pub struct SessionStore {
     /// and the write is about to try again (tests: the lock is given up here).
     #[cfg(test)]
     pub(crate) on_busy: Mutex<Option<Box<dyn Fn() + Send>>>,
+    /// Called before the file system is asked where a session's folder is.
+    #[cfg(test)]
+    pub(crate) on_real_path: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Called at the start of each state write.
     #[cfg(test)]
     pub(crate) on_save_state: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -850,6 +858,8 @@ impl SessionStore {
             #[cfg(test)]
             on_busy: Mutex::new(None),
             #[cfg(test)]
+            on_real_path: Mutex::new(None),
+            #[cfg(test)]
             on_save_state: Mutex::new(None),
             #[cfg(test)]
             on_delete: Mutex::new(None),
@@ -954,10 +964,11 @@ impl SessionStore {
 
     pub fn create_session(&self, id: &str, state: &SessionState) -> Result<(), StoreError> {
         let now = Self::now_ms();
+        let folders = self.folder_to_index(id, state);
         let conn = self.connection();
         let tx = self.begin_write(&conn)?;
         self.insert_session(&tx, id, state, now)?;
-        self.index_row(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now, &folders)?;
         tx.commit()?;
         Ok(())
     }
@@ -987,10 +998,11 @@ impl SessionStore {
         owner: &SessionOwner,
     ) -> Result<(), StoreError> {
         let now = Self::now_ms();
+        let folders = self.folder_to_index(id, state);
         let conn = self.connection();
         let tx = self.begin_write(&conn)?;
         self.insert_session(&tx, id, state, now)?;
-        self.index_row(&tx, id, state, now)?;
+        self.index_row(&tx, id, state, now, &folders)?;
         tx.execute(
             "INSERT INTO ui_session_owners(session_id, host, pid, start_token, claimed_ms) VALUES (?1,?2,?3,?4,?5)",
             params![id, owner.host, owner.pid, owner.start_token, now],
@@ -1037,7 +1049,10 @@ impl SessionStore {
             hook();
         }
         let state = match state {
-            Some(state) => Some((state, saved_json(state)?)),
+            Some(state) => {
+                let folders = self.folder_to_index(id, state);
+                Some((state, saved_json(state)?, folders))
+            }
             None => None,
         };
         let payloads = events
@@ -1053,7 +1068,7 @@ impl SessionStore {
                     return Ok(false);
                 }
             }
-            if let Some((state, json)) = &state {
+            if let Some((state, json, folders)) = &state {
                 let now = Self::now_ms();
                 let changed = tx.execute(
                     "UPDATE ui_sessions SET updated_ms=?2, title=?3, closed_reason=?4, state_json=?5 WHERE id=?1 AND EXISTS (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?6)",
@@ -1066,7 +1081,7 @@ impl SessionStore {
                 super::queue::write_rows(&tx, id, &state.queue)?;
                 let first = events.first().map_or(0, |event| event.sequence);
                 crate::changes::write_rows(&tx, id, &state.checkpoint_writes.0, first)?;
-                self.index_row(&tx, id, state, now)?;
+                self.index_row(&tx, id, state, now, folders)?;
             }
             for (event, payload) in events.iter().zip(&payloads) {
                 if insert_event(&tx, event, payload, host)? == 0 {
@@ -1204,11 +1219,12 @@ impl SessionStore {
     }
 
     /// Whether a delete by agent `owner` can open session `id`: one that [`Self::exists_for`] finds,
-    /// also when its delete was begun, but no stub ([`Self::keep_stub`]).
+    /// also when its delete was begun, but no stub ([`Self::keep_stub`]). A row that is not JSON
+    /// does not say whose it is: whoever names it can delete it.
     pub(crate) fn deletable_for(&self, id: &str, owner: &str) -> Result<bool, StoreError> {
         let conn = self.connection();
         let found = conn.query_row(
-            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2 AND (closed_reason IS NOT 'deleted' OR json_type(state_json, '$.mode') IS NOT NULL)",
+            "SELECT 1 FROM ui_sessions WHERE id = ?1 AND CASE WHEN json_valid(state_json) THEN COALESCE(json_extract(state_json, '$.agent_name'), ?2) = ?2 AND (closed_reason IS NOT 'deleted' OR json_type(state_json, '$.mode') IS NOT NULL) ELSE 1 END",
             [id, owner],
             |_| Ok(()),
         );
@@ -1518,7 +1534,8 @@ impl SessionStore {
     }
 
     /// At most `limit` sessions agent `owner` made, the most recently used first, behind the one
-    /// `after` names (its `updated_ms` and id), and whether there are more.
+    /// `after` names (its `updated_ms` and id), and whether there are more. A row that is not JSON
+    /// is nobody's, and is left out.
     pub(crate) fn listed(
         &self,
         owner: &str,
@@ -1528,7 +1545,7 @@ impl SessionStore {
     ) -> Result<(Vec<ListedRow>, bool), StoreError> {
         let conn = self.connection();
         let mut statement = conn.prepare(
-            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0), json_extract(s.state_json, '$.cwd'), json_extract(s.state_json, '$.folders') FROM ui_sessions s WHERE json_extract(s.state_json, '$.agent_name') = ?1 AND s.closed_reason IS NOT 'deleted' AND (?2 IS NULL OR json_extract(s.state_json, '$.cwd') = ?2) AND (?3 IS NULL OR s.updated_ms < ?3 OR (s.updated_ms = ?3 AND s.id > ?4)) ORDER BY s.updated_ms DESC, s.id LIMIT ?5",
+            "SELECT s.id, s.created_ms, s.updated_ms, s.title, s.closed_reason, COALESCE((SELECT MAX(sequence) FROM ui_events e WHERE e.session_id = s.id), 0), CASE json_type(s.state_json, '$.cwd') WHEN 'text' THEN json_extract(s.state_json, '$.cwd') END, CASE json_type(s.state_json, '$.folders') WHEN 'array' THEN json_extract(s.state_json, '$.folders') END FROM ui_sessions s WHERE CASE WHEN json_valid(s.state_json) THEN json_extract(s.state_json, '$.agent_name') = ?1 AND (?2 IS NULL OR json_extract(s.state_json, '$.cwd') = ?2) ELSE 0 END AND s.closed_reason IS NOT 'deleted' AND (?3 IS NULL OR s.updated_ms < ?3 OR (s.updated_ms = ?3 AND s.id > ?4)) ORDER BY s.updated_ms DESC, s.id LIMIT ?5",
         )?;
         let (ms, id) = after.unzip();
         let rows = statement.query_map(
@@ -1609,7 +1626,9 @@ impl SessionStore {
         let changed = self.retry_busy(&|| None, |conn| {
             conn.execute(
                 "UPDATE ui_sessions SET closed_reason=?2, \
-                 state_json=json_set(state_json, '$.closed_reason', ?2) WHERE id=?1 AND EXISTS \
+                 state_json=CASE WHEN json_valid(state_json) \
+                 THEN json_set(state_json, '$.closed_reason', ?2) ELSE state_json END \
+                 WHERE id=?1 AND EXISTS \
                  (SELECT 1 FROM ui_session_owners WHERE session_id=?1 AND host=?3)",
                 [id, DELETED, host],
             )

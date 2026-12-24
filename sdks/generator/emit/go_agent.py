@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from go_native import retained_entries
-from go_util import BANNER, camel_words, doc, pascal_words
+from go_util import BANNER, doc, pascal_words
 
 MODULE = "github.com/ish-harness/ish-harness/sdks/go"
 
@@ -52,62 +52,47 @@ func newHostLayer() hostLayer {
 
 '''
 
-COMPOSE_TAIL = '''// layer lays the agent, the run's request and the prompt over each other through Rust (`agent.request.layer`).
-func (a Agent) layered(prompt string, options types.AgentRunRequest) (any, error) {
-	definition, err := core.OwnMembers(a, a.objects)
+COMPOSE_TAIL = '''// layered lays the agent and, for a run, its request and the prompt over each other through Rust (`agent.request.layer`); with it the host functions of each layer.
+func (a Agent) layered(prompt string, run *types.AgentRunRequest) (any, []hostLayer, error) {
+	own, err := core.OwnMembers(a, a.objects)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	run, err := core.OwnMembers(options, func() (map[string]any, error) { return optionObjects(options) })
-	if err != nil {
-		return nil, err
+	layers, hosts := []any{own}, []hostLayer{a.hosts()}
+	if run != nil {
+		members, err := core.OwnMembers(*run, func() (map[string]any, error) { return optionObjects(*run) })
+		if err != nil {
+			return nil, nil, err
+		}
+		layers, hosts = append(layers, members, map[string]any{PROMPT_KEY: prompt}), append(hosts, runHosts(*run))
 	}
-	return core.Layer(definition, run, map[string]any{PROMPT_KEY: prompt})
+	layered, err := core.Layer(layers...)
+	return layered, hosts, err
 }
 
-// compose lays the agent, the run's request and the prompt over each other through Rust (`agent.request.layer`), reports the host functions of both layers
-// to `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions Rust chose and their handler mask.
-func (a Agent) compose(prompt string, options types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
-	layered, err := a.layered(prompt, options)
+// compose reports the host functions of the layers to `agent.request.compose`, and returns the request Rust composed, the routes serving the host functions
+// Rust chose and their handler mask. Without a run (sessions) the agent is the one layer.
+func (a Agent) compose(prompt string, run *types.AgentRunRequest) (json.RawMessage, map[string]core.Route, uint32, error) {
+	layered, hosts, err := a.layered(prompt, run)
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	return composeLayers(layered, a.hosts(), runHosts(options))
-}
-
-// composeLayers reports the host functions of the layers to `agent.request.compose`: the request Rust composed, the routes serving the functions Rust chose
-// and their handler mask.
-func composeLayers(layered any, layers ...hostLayer) (json.RawMessage, map[string]core.Route, uint32, error) {
-	h := hostFunctions{layers: layers}
 	facts := []any{}
-	for _, layer := range layers {
+	for _, layer := range hosts {
 		facts = append(facts, map[string]any{"members": layer.members})
 	}
 	reply, err := core.Call[composeReply]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": facts}})
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	routes, mask := h.serve(reply)
+	routes, mask := (&hostFunctions{layers: hosts}).serve(reply)
 	return reply.Request, routes, mask, nil
-}
-
-// composeOwn composes the agent as a run does, without a prompt or run options.
-func (a Agent) composeOwn() (json.RawMessage, map[string]core.Route, uint32, error) {
-	own, err := core.OwnMembers(a, a.objects)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	layered, err := core.Layer(own)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	return composeLayers(layered, a.hosts())
 }
 
 // openHost opens the functions of the composed agent (`SESSIONS_ENTRY`) for the sessions of one call: the members that
 // carry the agent and its functions in the call's request, and the handle the call closes when it ends. Rust calls the functions until its closed notice.
 func (a Agent) openHost() (map[string]any, *core.HandleCell, error) {
-	request, routes, mask, err := a.composeOwn()
+	request, routes, mask, err := a.compose("", nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -169,9 +154,6 @@ class AgentMixin:
 
     def agent_runtime(self) -> dict:
         return self.d["runtime"]["agent"]
-
-    def agent_member(self, name: str) -> dict | None:
-        return next((m for m in self.agent_class()["members"] if m["name"] == name), None)
 
     def run_method(self, name: str) -> dict:
         return next(m for m in self.agent_class()["methods"] if m["name"] == name)
@@ -310,10 +292,10 @@ class AgentMixin:
         docs = doc(m.get("doc") or f"{go} runs the agent on the prompt.")
         keep = "\tdefer core.KeepAlive(a, options)\n"  # the agent and what it borrows stay reachable for the whole run
         if name == "run":
-            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, &options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn core.RunEntryAs[types.AgentRunResponse](options.Cancellation, {json.dumps(entry)}, payload, nil, routes, allowAsync, mask)\n")
         else:
-            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
+            body = (keep + f"\tpayload, routes, mask, err := a.compose(prompt, &options)\n\tif err != nil {{\n\t\treturn result, err\n\t}}\n"
                     f"\treturn openStream(payload, routes, mask, options.Cancellation, allowAsync, {json.dumps(self.agent_runtime()['run']['entry'])})\n")
         out = [f"func (a Agent) {impl}(prompt string, options types.AgentRunRequest, allowAsync bool) (result {result}, err error) {{\n{body}}}\n\n"]
         out.append(docs + f"func (a Agent) {go}(prompt string) (result {result}, err error) {{\n\treturn a.{impl}(prompt, types.AgentRunRequest{{}}, false)\n}}\n\n")

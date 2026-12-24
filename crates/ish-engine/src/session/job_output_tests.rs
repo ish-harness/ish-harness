@@ -2,6 +2,7 @@ use super::super::tests::{host_with, ScriptModel, TestFactory};
 use super::super::*;
 use super::*;
 use ish_data_plane::events::{SessionOptions, UiErrorCode};
+use ish_data_plane::masking::SecretMasker;
 use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -275,8 +276,39 @@ async fn deleting_a_session_removes_the_output_of_its_jobs() {
 /// A session whose agent was given `secret`, with one job whose log is `log`.
 async fn with_secret(secret: &str, log: &Path) -> (SessionHost, Arc<ProcessJobs>, Arc<Session>) {
     let (host, jobs, session) = with_job(Some(log)).await;
-    *session.output_masker.lock() = Some(Arc::new(SecretMasker::new(vec![secret.into()])));
+    *session.output_masker.lock() =
+        Some(Arc::new((&SecretMasker::new(vec![secret.into()])).into()));
     (host, jobs, session)
+}
+
+/// The agent was given no secret, but the session knows some: a provider key, a header of an MCP server.
+#[tokio::test]
+async fn what_the_events_hide_is_hidden_in_a_jobs_output_and_in_its_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("job.log");
+    let known = "header value without a form";
+    append(&log, format!("sent {known} on\n").as_bytes());
+    let (_host, jobs, session) = with_job(Some(&log)).await;
+    session.redactor().learn([known.to_string()]);
+    jobs.ended("j1", Some(0), None);
+    ended(&session).await;
+    let hidden = format!("sent {} on\n", "*".repeat(known.len()));
+    let part = read(&session, 0, None).await;
+    assert_eq!(part.text, hidden);
+    settle(|| std::fs::read_to_string(&log).unwrap() == hidden).await;
+}
+
+/// A job that was taken over may end before the session has built an agent.
+#[tokio::test]
+async fn a_session_masks_files_with_what_it_knows_before_its_first_agent() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.redactor().learn(["header value".to_string()]);
+    assert!(session.output_masker.lock().is_none());
+    let owner = Some(session.job_owner(Vec::new()));
+    let masker = async { ish_caps::jobs::session_redactor() };
+    let masker = ish_caps::jobs::with_job_owner(owner, masker).await.unwrap();
+    assert_eq!(masker.mask_in_place("a header value"), "a ************");
 }
 
 /// What is a secret only with what stands before or after the read is masked all the same.

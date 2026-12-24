@@ -18,6 +18,8 @@ struct Graph {
     /// `uses` from the other end: the users of each handle.
     used_by: HashMap<String, HashSet<String>>,
     serves: HashMap<Host, HashSet<String>>,
+    /// How many sessions of a host are open: a host may use the `user_data` of a call that is ending for the next one.
+    sessions: HashMap<Host, usize>,
     /// How many sessions serve each handle.
     servers: HashMap<String, usize>,
 }
@@ -55,6 +57,7 @@ impl Graph {
     }
 
     fn serve(&mut self, host: Host, ids: Vec<String>) {
+        *self.sessions.entry(host).or_default() += 1;
         let served = self.serves.entry(host).or_default();
         for id in ids {
             if served.insert(id.clone()) {
@@ -64,6 +67,13 @@ impl Graph {
     }
 
     fn unserve(&mut self, host: Host) {
+        if let Some(open) = self.sessions.get_mut(&host) {
+            *open -= 1;
+            if *open > 0 {
+                return;
+            }
+            self.sessions.remove(&host);
+        }
         for id in self.serves.remove(&host).into_iter().flatten() {
             if let Some(count) = self.servers.get_mut(&id) {
                 *count -= 1;
@@ -129,14 +139,25 @@ pub(super) fn spawned(host: Host, named: Vec<String>) {
 }
 
 /// The session `host` serves the callbacks of the handles `ids` (a retained session: the handle it
-/// opened; a spawned call: the handles its request names, its stream among them).
+/// opened; a spawned call: the streams its request names, which may be none). One [`served`] ends it.
 pub(super) fn serves(host: Host, ids: Vec<String>) {
-    if !ids.is_empty() {
-        graph().lock().serve(host, ids);
-    }
+    graph().lock().serve(host, ids);
 }
 
-/// The session `host` is over.
+/// The streams the sessions `hosts` serve; none when the graph stays locked for `wait`.
+pub(super) fn streams_within(hosts: &[Host], wait: std::time::Duration) -> Vec<String> {
+    let Some(graph) = graph().try_lock_for(wait) else {
+        return Vec::new();
+    };
+    let served = hosts.iter().filter_map(|host| graph.serves.get(host));
+    served
+        .flatten()
+        .filter(|id| id.starts_with(super::stream::STREAM_HANDLE_PREFIX))
+        .cloned()
+        .collect()
+}
+
+/// A session of `host` is over; what the host serves is forgotten with its last one.
 pub(super) fn served(host: Host) {
     graph().lock().unserve(host);
 }
@@ -211,6 +232,26 @@ mod tests {
             .all(|served| !served.contains(&stream)));
         drop(graph);
         served(store_host);
+    }
+
+    /// A host may use the `user_data` of a call that is ending for its next one: the end of the first takes nothing from
+    /// the second.
+    #[test]
+    fn the_end_of_a_session_leaves_the_next_one_of_its_host() {
+        let host = (5, 6);
+        let stream =
+            |name: &str| format!("{}uses_{name}", super::super::stream::STREAM_HANDLE_PREFIX);
+        spawned(host, vec![stream("first")]);
+        spawned(host, vec![stream("second")]);
+        served(host);
+        assert!(needed(&[stream("second")], host));
+        // A call that names no stream is a session too.
+        spawned(host, Vec::new());
+        served(host);
+        assert!(needed(&[stream("second")], host));
+        served(host);
+        assert!(!needed(&[stream("second")], host));
+        assert!(!graph().lock().serves.contains_key(&host));
     }
 
     /// Both ends of every relation agree after any order of relating, serving and forgetting.

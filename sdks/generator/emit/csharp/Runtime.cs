@@ -526,10 +526,6 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
-    /// <summary>A member of a JSON object value (none when the value is not an object or lacks it).</summary>
-    internal static JsonElement? ParseMember(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : null;
-
     /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
         element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();

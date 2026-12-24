@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(unix)]
 use crate::jobs::fallback::BgLog;
+use ish_data_plane::masking::SecretMasker;
 use std::cell::Cell;
 
 thread_local! {
@@ -21,8 +22,8 @@ pub(super) fn cut_short() -> io::Result<()> {
 
 const KNOWN: &str = "correct-horse-battery";
 
-fn masker() -> SecretMasker {
-    SecretMasker::new(vec![KNOWN.to_string()])
+fn masker() -> Redactor {
+    Redactor::from(&SecretMasker::new(vec![KNOWN.to_string()]))
 }
 
 struct Call {
@@ -139,7 +140,7 @@ fn a_masking_cut_short_anywhere_is_finished_by_the_next() {
         cuts += 1;
         assert!(call.output().note().exists());
         // Another masker, which does not even know the secret, finishes it.
-        let other = call.output().mask(&SecretMasker::default(), Reach::Forms);
+        let other = call.output().mask(&Redactor::default(), Reach::Forms);
         assert_eq!(other.unwrap(), Masked::Done);
         assert_eq!(call.texts(), whole.texts(), "cut after {after} places");
         assert!(!call.output().note().exists());
@@ -160,7 +161,7 @@ fn the_note_of_places_holds_no_text() {
 #[test]
 fn a_masked_file_is_marked_and_read_again_only_with_more_secrets_or_more_text() {
     let call = Call::new(KNOWN, "", "");
-    let forms = || call.output().mask(&SecretMasker::default(), Reach::Forms);
+    let forms = || call.output().mask(&Redactor::default(), Reach::Forms);
     forms().unwrap();
     assert_eq!(call.text(OUT), KNOWN, "no form gives it away");
     call.mask();
@@ -375,7 +376,7 @@ pub(super) fn files_taken(folder: &Path) {
 fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
     let dir = tempfile::tempdir().unwrap();
     let (mine, other) = (dir.path().join("bash-1.log"), dir.path().join("bash-2.log"));
-    let masker = SecretMasker::default();
+    let masker = Redactor::default();
     fs::write(&other, "text").unwrap();
     let of = |log: &Path| CallOutput::of_log(log).unwrap();
     of(&other).mask(&masker, Reach::Forms).unwrap();
@@ -383,7 +384,7 @@ fn a_log_removed_while_it_is_masked_leaves_nothing_behind() {
     let (taken, went_on) = pause_at(dir.path());
     let masking = std::thread::spawn({
         let call = of(&mine);
-        move || call.mask(&SecretMasker::default(), Reach::Forms).unwrap()
+        move || call.mask(&Redactor::default(), Reach::Forms).unwrap()
     });
     taken.recv_timeout(Duration::from_secs(20)).unwrap();
     crate::jobs::output::remove_log(&mine).unwrap();
@@ -559,9 +560,9 @@ fn a_value_masked_in_part_is_masked_whole_by_the_next_pass() {
     let text = format!("to {known} now ******** more=yes");
     let call = Call::new(&text, "", "");
     let output = call.output();
-    output.mask(&SecretMasker::default(), Reach::Forms).unwrap();
+    output.mask(&Redactor::default(), Reach::Forms).unwrap();
     assert!(call.text(OUT).contains("user:pw") && !call.text(OUT).contains(&key));
-    let knows = SecretMasker::new(vec![known.clone()]);
+    let knows = Redactor::from(&SecretMasker::new(vec![known.clone()]));
     assert_eq!(output.mask(&knows, Reach::Session).unwrap(), Masked::Done);
     let whole = format!("to {} now ******** more=yes", stars(known.len()));
     assert_eq!(call.text(OUT), whole);

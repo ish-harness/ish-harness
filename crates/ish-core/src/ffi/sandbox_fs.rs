@@ -428,7 +428,7 @@ async fn get_with_validated_redirects(
     for redirect_count in 0..=options.max_redirects {
         let target = validated_target(url, options.allow_private_hosts, timeout).await?;
         let client = super::ssrf::pin_builder(
-            reqwest::Client::builder()
+            ish_models::transport::client_builder()?
                 .timeout(timeout)
                 .user_agent(&options.user_agent)
                 // Environment-configured proxies can resolve the destination
@@ -487,9 +487,6 @@ fn local_of(reg: &UniversalHandleRegistry, handle: &str, op: &str) -> Result<Loc
 fn sandbox_error_code(error: String) -> String {
     if error.starts_with("Access denied") {
         super::coded_error("permission_denied", error)
-    } else if error.starts_with("process resource limits are unavailable") {
-        // A platform without per-process resource limits (Windows) refuses a strict limit: the catalogued `not_implemented`.
-        super::coded_error("not_implemented", error)
     } else {
         error
     }

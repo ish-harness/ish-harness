@@ -28,6 +28,8 @@ fn text_tokens(text: &str) -> u64 {
 struct Log {
     /// `(prompt + granted reply, whether it was a summary call)` of every request.
     requests: Vec<(u64, bool)>,
+    /// `(what the provider counted, what the loop had counted)` of the prompt of every request.
+    prompts: Vec<(u64, u64)>,
     refused: usize,
     /// Requests whose count the loop put below what the provider counted.
     undercounted: usize,
@@ -103,6 +105,8 @@ impl ModelBackend for Adversary {
         let prompt = self.count(history, tools);
         let mut log = self.log.lock();
         log.requests.push((prompt + granted, summary));
+        log.prompts
+            .push((prompt, options.prompt.map_or(0, |counted| counted.tokens)));
         if options
             .prompt
             .is_some_and(|counted| counted.tokens < prompt)
@@ -247,6 +251,76 @@ async fn run(
             "{name}: summaries are held to the limit too"
         );
     }
+}
+
+/// A run of `turns` calls whose results are `bytes` of ordinary text, four bytes a token.
+async fn ordinary_run(window: usize, reply_limit: usize, turns: usize, bytes: usize) -> Log {
+    let log = Arc::new(Mutex::new(Log::default()));
+    let model = Adversary {
+        window: window as u64,
+        limits: ResolvedLimits::default(),
+        script: vec![(bytes, false); turns],
+        log: log.clone(),
+    };
+    let config = RunnerConfig {
+        context_window_tokens: Some(window),
+        context_max_output_tokens: Some(reply_limit),
+        ..RunnerConfig::default()
+    };
+    let result = CoreRunner::with_config(
+        Arc::new(model),
+        vec![Arc::new(Fetch)],
+        turns + 2,
+        ArtifactBarrierConfig::default(),
+        config,
+    )
+    .run("ordinary".into(), Some("system".into()), "the task".into())
+    .await
+    .unwrap();
+    assert_eq!(result.content, "done");
+    let log = std::mem::take(&mut *log.lock());
+    assert_eq!((log.turns, log.refused, log.undercounted), (turns, 0, 0));
+    log
+}
+
+/// Text the provider has not counted yet is taken at a token a byte. Ordinary text has four bytes a
+/// token, so compaction comes early: by the part of the text added since the last report that was
+/// counted too high, and by no more.
+#[tokio::test]
+async fn compaction_of_ordinary_text_is_early_by_no_more_than_the_new_text_is_overcounted() {
+    const TRIGGER: u64 = 27_648; // of a 32k window with a reply limit of 1,024
+    const RESULT: u64 = 4_000;
+    // The call, the message frames and the reply the provider reported.
+    const AROUND: u64 = 300;
+    let log = ordinary_run(32_768, 1_024, 30, RESULT as usize).await;
+    let first = log.requests.iter().position(|(_, summary)| *summary);
+    let first = first.expect("30 results of 1,000 tokens outgrow a 32k window");
+    let (reported, counted) = log.prompts[first - 1];
+    assert!(
+        counted < TRIGGER,
+        "{counted}: compaction was due a request before"
+    );
+    // The request that was not sent, as the provider would have counted it.
+    let unsent = reported + RESULT / 4;
+    assert!(unsent < TRIGGER, "{unsent}: compaction came late");
+    let early = TRIGGER - unsent;
+    let overcounted = RESULT - RESULT / 4 + AROUND;
+    assert!(
+        early <= overcounted,
+        "compaction fired {early} tokens before the trigger, the new text was overcounted by {overcounted}"
+    );
+}
+
+/// The length of the conversation in messages is no reason to compact.
+#[tokio::test]
+async fn a_run_of_forty_messages_below_the_trigger_does_not_compact() {
+    let log = ordinary_run(131_072, 4_096, 20, 400).await;
+    assert_eq!(
+        log.requests.len(),
+        21,
+        "20 calls, their results and the end"
+    );
+    assert!(log.requests.iter().all(|(_, summary)| !summary));
 }
 
 #[tokio::test]

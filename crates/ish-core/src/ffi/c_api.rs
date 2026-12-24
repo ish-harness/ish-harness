@@ -300,12 +300,15 @@ fn answer_text(answer: Value) -> *mut c_char {
 /// `raw` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_envelope_normalize(raw: *const c_char) -> *mut c_char {
-    let answer = if raw.is_null() {
-        super::envelope::normalize("")
-    } else {
-        super::envelope::normalize(&CStr::from_ptr(raw).to_string_lossy())
-    };
-    answer_text(answer)
+    if raw.is_null() {
+        return answer_text(super::envelope::normalize(""));
+    }
+    let raw = CStr::from_ptr(raw);
+    let text = raw.to_string_lossy();
+    if matches!(text, std::borrow::Cow::Borrowed(_)) && super::envelope::is_success(&text) {
+        return raw.to_owned().into_raw();
+    }
+    answer_text(super::envelope::normalize(&text))
 }
 
 /// The typed details of error `code` with `details_json` per `schemas/error-codes.json`. Answers
@@ -1170,9 +1173,9 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         // persistence transition and its host callback off Tokio entirely:
         // Go's Windows callback runtime can disturb Tokio's thread-local
         // EnterGuard when entered from a Tokio blocking worker.
-        let output = std::thread::Builder::new()
-            .name("ish-side-effect-run".into())
-            .spawn(move || {
+        let output = super::host_threads::spawn(
+            std::thread::Builder::new().name("ish-side-effect-run".into()),
+            move || {
                 // The failed side-effect callback, if it failed: the persisted intent keeps the
                 // untagged text, and only the call's error names the callback.
                 let failed_callback = std::cell::Cell::new(None);
@@ -1275,10 +1278,11 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
                         }
                         other => other.to_string(),
                     })
-            })
-            .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
-            .join()
-            .map_err(|_| "side-effect runner thread panicked".to_string())??;
+            },
+        )
+        .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
+        .join()
+        .map_err(|_| "side-effect runner thread panicked".to_string())??;
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));
@@ -1300,10 +1304,10 @@ impl Drop for CStorageConnector {
         // The wait for the host is made off the worker (when this is one): the worker's queued
         // tasks move to another thread first, so none of them waits behind the host.
         super::off_the_worker(|| {
-            match std::thread::Builder::new()
-                .name("ish-storage-close-callback".into())
-                .spawn(move || unsafe { callback(user_data as *mut c_void) })
-            {
+            match super::host_threads::spawn(
+                std::thread::Builder::new().name("ish-storage-close-callback".into()),
+                move || unsafe { callback(user_data as *mut c_void) },
+            ) {
                 Ok(thread) => {
                     let _ = thread.join();
                 }
@@ -1320,9 +1324,9 @@ impl CStorageConnector {
         let user_data = self.user_data;
         // As in `drop`: a store written from a runtime worker waits for the host off the worker.
         super::off_the_worker(move || {
-            std::thread::Builder::new()
-                .name("ish-storage-callback".into())
-                .spawn(move || {
+            super::host_threads::spawn(
+                std::thread::Builder::new().name("ish-storage-callback".into()),
+                move || {
                     let request =
                         CString::new(request.to_string()).map_err(|error| error.to_string())?;
                     let mut response: *const c_char = std::ptr::null();
@@ -1374,10 +1378,11 @@ impl CStorageConnector {
                         return Err(super::host_failure::record("storage", None, message));
                     }
                     parsed
-                })
-                .map_err(|error| format!("failed to start storage callback thread: {error}"))?
-                .join()
-                .map_err(|_| "storage callback thread panicked".to_string())?
+                },
+            )
+            .map_err(|error| format!("failed to start storage callback thread: {error}"))?
+            .join()
+            .map_err(|_| "storage callback thread panicked".to_string())?
         })
     }
 }
@@ -1916,9 +1921,9 @@ unsafe fn agent_run_response(
         // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
         // Go callbacks on Windows can disturb Tokio's thread-local EnterGuard
         // when the shared runtime is entered directly on the foreign caller.
-        let outcome = std::thread::Builder::new()
-            .name("ish-agent-run".into())
-            .spawn(move || {
+        let outcome = super::host_threads::spawn(
+            std::thread::Builder::new().name("ish-agent-run".into()),
+            move || {
                 let stream_sink = stream;
                 let streaming = stream_sink.is_some() || on_event.is_some();
                 let mut emit = move |event: crate::types::StreamEvent| {
@@ -1972,10 +1977,11 @@ unsafe fn agent_run_response(
                     model_callbacks.map(|(callback, release)| (callback, release, context)),
                     extras,
                 )
-            })
-            .map_err(|error| format!("failed to start agent run thread: {error}"))?
-            .join()
-            .map_err(|_| "agent run thread panicked".to_string())?;
+            },
+        )
+        .map_err(|error| format!("failed to start agent run thread: {error}"))?
+        .join()
+        .map_err(|_| "agent run thread panicked".to_string())?;
         if let Some(stream) = &_finish.0 {
             stream.finish_and_wait_drained();
         }
@@ -4312,7 +4318,9 @@ unsafe fn serving(
         let mut served = super::handles::handles_named(&answer);
         served.retain(|id| !named.contains(id));
         super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
-        super::uses::serves((notify as usize, user_data as usize), served);
+        if !served.is_empty() {
+            super::uses::serves((notify as usize, user_data as usize), served);
+        }
     }
     out
 }
@@ -4493,7 +4501,10 @@ pub(super) unsafe fn spawn_completion(
         let payload = CStr::from_ptr(payload_json).to_owned();
         // Pinned before this call returns, so the handles stay open for the whole spawned call even when
         // the SDK objects that own them are collected while it runs (see `handles::Pins`).
-        let pins = super::handles::Pins::of_call(entry, &payload.to_string_lossy());
+        // One read of the request serves its pins and the handles it names.
+        let request: serde_json::Value =
+            serde_json::from_str(&payload.to_string_lossy()).unwrap_or_default();
+        let pins = super::handles::Pins::of_call(entry, &request);
         // A blocking call (the caller waits on its own thread) has Rust serve its handlers one at a time.
         let blocking = handlers & super::completion::SPAWN_BLOCKING_CALL != 0;
         let call = SpawnedCall {
@@ -4505,10 +4516,8 @@ pub(super) unsafe fn spawn_completion(
             handlers: handlers & !super::completion::SPAWN_BLOCKING_CALL,
         };
         // A blocking pull of the run's stream waits on this call's handlers (`uses`).
-        let named = serde_json::from_str(&payload.to_string_lossy()).map_or_else(
-            |_| Vec::new(),
-            |value| super::handles::handles_named(&value),
-        );
+        let named = super::handles::handles_named(&request);
+        drop(request);
         let host = (notify as usize, user_data as usize);
         super::uses::spawned(host, named);
         // Last before the thread: from here on `quiesce_hosts` ends the call.
@@ -4536,14 +4545,17 @@ pub(super) unsafe fn spawn_completion(
                 // The call's pins drop before the host hears it is done: a handle the host
                 // releases right after the done notice closes at once.
                 drop(pins);
-                super::completion::end_call(number, CStr::from_ptr(response));
+                // First: once `__ish_done` is out the host may use `user_data` for another call.
                 super::uses::served((call.notify as usize, call.user_data));
+                super::completion::end_call(number, CStr::from_ptr(response));
                 ish_ffi_free(response);
+                super::host_threads::leave();
             });
         // A call the quiesce already ended answers 0: its host heard `__ish_done`.
         if spawned.is_ok() || !super::completion::drop_call(number) {
             0
         } else {
+            super::uses::served(host);
             4
         }
     }))

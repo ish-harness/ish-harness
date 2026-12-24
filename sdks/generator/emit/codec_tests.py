@@ -460,6 +460,15 @@ func TestATypedValueSendsOnlyItsSetMembersAndAnAnyJSONValueAsGiven(t *testing.T)
 	}}
 }}
 
+func TestFalseGivenOverWhatAnObjectHasIsSent(t *testing.T) {{
+	text, err := core.Encode([]any{{types.SandboxExecuteRequest{{Network: new(false)}}, types.SandboxProcessExecuteRequest{{Network: new(false)}},
+		types.WorkflowGraphConfigureRequest{{CompensateOnFailure: new(false)}}, types.ContextAgentToolsRequest{{BlackboardOnly: new(false)}},
+		types.SubagentDefinition{{PassByReference: new(false)}}}})
+	if err != nil || strings.Count(text, ":false") != 5 {{
+		t.Fatalf("sent %s, %v", text, err)
+	}}
+}}
+
 func TestAPlainStringRunOptionLeftEmptyKeepsTheAgentsOwnValue(t *testing.T) {{
 	context := codecContext(t)
 	if _, err := context.Set("k", "v"); err != nil {{
@@ -1630,6 +1639,15 @@ fn a_typed_value_sends_only_its_set_members_and_an_any_json_value_as_given() {{
 }}
 
 #[test]
+fn false_given_over_what_an_object_has_is_sent() {{
+    let given = (SandboxExecuteRequest::new().network(false), SandboxProcessExecuteRequest::new().network(false), WorkflowGraphConfigureRequest::new().compensate_on_failure(false),
+        ContextAgentToolsRequest::new().blackboard_only(false), SubagentDefinition::new().pass_by_reference(false));
+    let sent = serde_json::to_string(&given).unwrap();
+    assert_eq!(sent.matches(":false").count(), 5, "{{sent}}");
+    assert!(AgentRunRequest::new().mcp_clients(Vec::<McpClient>::new()).mcp_clients.is_some_and(|clients| clients.is_empty()));
+}}
+
+#[test]
 fn a_plain_string_run_option_left_empty_keeps_the_agents_own_value() {{
     let context = Context::new(ContextOptions::new()).unwrap();
     context.set("k", "v").unwrap();
@@ -1683,6 +1701,12 @@ fn a_number_no_float_can_hold_is_refused_by_rust() {{
 
 #[test]
 fn a_value_nested_deeper_than_rust_reads_is_refused_and_no_stack_overflows() {{
+    // Dropping such a value is serde_json's own recursion, which on Windows takes more than the 2 MiB of a test's thread.
+    let test = std::thread::Builder::new().stack_size(8 << 20).spawn(refuses_deep_values).unwrap();
+    test.join().unwrap();
+}}
+
+fn refuses_deep_values() {{
     let nested = |levels: usize, wrap: fn(serde_json::Value) -> serde_json::Value| (0..levels).fold(json!("[\\"".repeat(300)), |value, _| wrap(value)); // brackets in a text are no nesting
     let context = Context::new(ContextOptions::new()).unwrap();
     let wraps: [fn(serde_json::Value) -> serde_json::Value; 2] = [|value| vec![value].into(), |value| serde_json::Value::Object([("a".to_string(), value)].into_iter().collect())];

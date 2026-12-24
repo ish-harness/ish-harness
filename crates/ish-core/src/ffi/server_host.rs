@@ -1051,7 +1051,7 @@ impl Server<'_> {
                 self.require_host("approval_resume")?;
                 let arguments = json!({
                     "snapshot_id": text("snapshot_id"),
-                    "approved": route.get("approved").and_then(Value::as_bool).unwrap_or(true),
+                    "approved": route.get("approved").and_then(Value::as_bool).unwrap_or(false),
                     "feedback": route.get("feedback").cloned().unwrap_or(Value::Null),
                 });
                 let result = self.call_with_deadline("approval_resume", arguments);

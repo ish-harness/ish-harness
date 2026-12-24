@@ -15,7 +15,6 @@ futures.workspace = true
 hex.workspace = true
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 ish-storage = { version = "0.2.1", path = "../ish-storage" }
-parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

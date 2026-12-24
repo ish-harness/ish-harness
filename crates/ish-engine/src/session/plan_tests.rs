@@ -193,6 +193,30 @@ async fn a_switch_to_readonly_binds_a_subagent_that_is_already_running() {
     assert!(seen[1].history.contains("worker done"), "{:?}", seen[1]);
 }
 
+/// Work beside a turn, as a background subagent, may only read once its session was closed or deleted,
+/// also while somebody still holds the session.
+#[tokio::test]
+async fn work_beside_a_turn_only_reads_once_its_session_is_closed() {
+    let write: Arc<dyn ToolBackend> = FixedTool::new("write", false, "written");
+    let look: Arc<dyn ToolBackend> = FixedTool::new("look", true, "seen");
+    for delete in [false, true] {
+        let (host, _) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        let beside = plan::access(&session).detached().unwrap();
+        assert_eq!(beside.refusal(write.as_ref()), None);
+        assert!(beside.admit(&write, &json!({})).await.is_ok());
+        if delete {
+            host.delete_session(session.id()).await.unwrap();
+        } else {
+            session.close().await;
+        }
+        assert!(beside.refusal(write.as_ref()).is_some());
+        assert!(beside.admit(&write, &json!({})).await.is_err());
+        assert_eq!(beside.refusal(look.as_ref()), None);
+        assert!(beside.admit(&look, &json!({})).await.is_ok());
+    }
+}
+
 #[tokio::test]
 async fn a_refused_tool_is_not_offered_and_a_call_to_it_does_not_run() {
     let write = FixedTool::new("write", false, "written");

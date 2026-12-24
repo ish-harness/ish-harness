@@ -122,6 +122,19 @@ impl JobHost for ProcessJobs {
         jobs
     }
 
+    fn now(&self, session_id: &str) -> Vec<JobNotice> {
+        let jobs = self.jobs.lock();
+        let own = jobs.values().filter(|e| e.session_id == session_id);
+        own.map(|entry| JobNotice::Started {
+            session_id: session_id.to_string(),
+            job: entry.info.clone(),
+            start_token: entry.start_token.clone(),
+            control: None,
+            procs: Vec::new(),
+        })
+        .collect()
+    }
+
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         let entry = {
             let jobs = self.jobs.lock();
@@ -1134,6 +1147,7 @@ mod tests {
             start_token: token.clone(),
             state: "running".into(),
             exit_code: None,
+            signal: None,
             tracking: None,
             control: None,
             procs: Vec::new(),

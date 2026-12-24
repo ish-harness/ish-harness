@@ -29,6 +29,18 @@ mod unix {
         });
     }
 
+    /// Closing an ordinary descriptor of a database would drop the locks SQLite holds on it.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn an_entry_only_names_its_file() {
+        use std::os::fd::AsRawFd;
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let entry = Entry::open(file.path()).unwrap();
+        // SAFETY: the entry's descriptor is open.
+        let flags = unsafe { libc::fcntl(entry.0.as_raw_fd(), libc::F_GETFL) };
+        assert_ne!(flags & 0x20_0000, 0, "O_PATH is not set: {flags:#o}");
+    }
+
     #[test]
     fn database_is_0600_and_existing_one_is_tightened_with_wal_and_shm() {
         with_umask_022(|| {

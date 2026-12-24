@@ -781,10 +781,24 @@ mod tests {
         let work = work();
         let mut runner = work.runner.clone();
         let inside = runner.folders[0].join("bin");
-        let path = format!("relative:{}:/usr/bin", inside.display());
-        runner.env.insert("PATH".into(), path);
+        let own = work.root.join("programs");
+        let entries = [Path::new("relative"), &inside, &own];
+        let path = std::env::join_paths(entries).unwrap();
+        // Windows names it as it likes.
+        let name = if cfg!(windows) { "Path" } else { "PATH" };
+        runner
+            .env
+            .retain(|name, _| !name.eq_ignore_ascii_case("PATH"));
+        runner.env.insert(name.into(), path.into_string().unwrap());
         runner.keep_path_outside(&FolderSet::new(&runner.folders[0]).unwrap());
-        assert_eq!(runner.env["PATH"], "/usr/bin");
+        assert_eq!(runner.env["PATH"], own.to_str().unwrap());
+        let names = runner.env.keys();
+        assert_eq!(
+            names
+                .filter(|name| name.eq_ignore_ascii_case("PATH"))
+                .count(),
+            1
+        );
     }
 
     fn words(words: &[&str]) -> Vec<String> {
@@ -823,7 +837,8 @@ mod tests {
                 event,
                 command,
                 tools: None,
-                timeout: Duration::from_secs(20),
+                // the first PowerShell of a busy machine takes its time
+                timeout: Duration::from_secs(120),
                 continues_on_failure: false,
                 origin: Origin::User,
             },

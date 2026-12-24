@@ -7,7 +7,7 @@ with `agent.stream.result` (rule 6.10, 6.11)."""
 
 from __future__ import annotations
 
-from typescript_util import camel, doc, lit, pascal, prop
+from typescript_util import doc, lit, prop
 
 
 class AgentMixin:

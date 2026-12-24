@@ -168,7 +168,7 @@ fn a_client_is_offered_the_built_in_commands_and_the_skills_a_line_can_name() {
         .filter(|command| command.hint.is_some())
         .map(|command| command.name.as_str())
         .collect();
-    assert_eq!(hinted, ["compact", "review"]);
+    assert_eq!(hinted, ["compact", "plan", "review"]);
     assert_eq!(offered[6].description, "Review a change");
     // what is offered is what runs
     for command in &offered {
@@ -306,16 +306,35 @@ pub(crate) const ANSWERS: [(&str, &str); 8] = [
         "/compact",
         "Nothing to compact: the conversation is short enough as it is.",
     ),
-    ("/plan", "No plan yet."),
+    (
+        "/plan",
+        "Mode: plan. The agent reads and plans; it changes nothing in this mode.\n\nNo plan yet.",
+    ),
     ("/context", "branch: \"main\""),
-    ("/status", "Mode: auto\nMessages: 0\nBackground jobs: 0"),
+    (
+        "/status",
+        "Mode: plan\nMessages: 0\nBackground jobs: 0\nWaiting messages: 0\nCost: $0.0000",
+    ),
     ("/skills", "review: Review a change\nundo: Not this one"),
     (
         "/status now",
         "/status takes nothing after it. Usage: /status",
     ),
-    ("/plan ", "No plan yet."),
+    (
+        "/plan ",
+        "Mode: plan. The agent reads and plans; it changes nothing in this mode.\n\nNo plan yet.",
+    ),
 ];
+
+/// `text` without the line about the sandbox, which differs from machine to machine.
+pub(crate) fn on_any_machine(text: &str) -> String {
+    let lines = text.lines().filter(|line| !line.starts_with("Sandbox: "));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn planning(plan: &str) -> String {
+    format!("{PLANNING}\n\n{plan}")
+}
 
 /// The workspace the suites of the adapters run the commands in.
 pub(crate) fn served() -> Bench {
@@ -338,7 +357,8 @@ async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
     };
     let (host, model) = bench_host(vec![response(Some("hello"), vec![])], bench);
     let session = host.start_session(commands_are(true)).await.unwrap();
-    assert_eq!(say(&session, "/plan").await, "No plan yet.");
+    assert_eq!(say(&session, "/plan").await, planning("No plan yet."));
+    session.set_mode("auto").unwrap();
     assert_eq!(host.info(session.id()).unwrap().title, None);
     turn(&session, text("hi")).await;
     let before = session.history();
@@ -353,7 +373,9 @@ async fn a_command_is_a_turn_that_the_conversation_has_nothing_of() {
         "review: Review a change\ntwo words: Spaces"
     );
     let status = say(&session, "/status").await;
-    assert_eq!(status, "Mode: auto\nMessages: 2\nBackground jobs: 0");
+    let status = on_any_machine(&status);
+    let expected = "Mode: auto\nMessages: 2\nBackground jobs: 0\nWaiting messages: 0\nCost: ";
+    assert!(status.starts_with(expected), "{status}");
     session.set_mode("readonly").unwrap();
     let status = say(&session, "/status").await;
     assert!(status.starts_with("Mode: readonly\n"), "{status}");
@@ -397,7 +419,7 @@ async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_lo
     let session = host.load_session(&id, None).await.unwrap().session;
     let undo = say(&session, "/undo").await;
     assert!(
-        undo.ends_with("Went back to before the latest turn."),
+        undo.contains("Went back to before the latest turn."),
         "{undo}"
     );
     assert_eq!(session.history(), before);
@@ -408,6 +430,49 @@ async fn an_undone_turn_leaves_the_conversation_also_after_a_compaction_and_a_lo
     let asked = model.seen.lock().last().unwrap().history.clone();
     assert!(asked.contains("one") && asked.contains("three"));
     assert!(!asked.contains("two") && !asked.contains("the summary"));
+}
+
+#[tokio::test]
+async fn an_undo_cancelled_before_it_begins_changes_nothing() {
+    let (host, _) = bench_host(vec![response(Some("first"), vec![])], Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    let before = session.history();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let undo = session.undo_turn(&cancel).await;
+    assert_eq!(undo, "Not undone, nothing was changed: it was cancelled");
+    assert_eq!(session.history(), before);
+    let restored = |session: &Session| {
+        let log = log(&host, session);
+        log.iter().any(|event| event.kind == "checkpoint_restored")
+    };
+    assert!(!restored(&session));
+    say(&session, "/undo").await;
+    assert!(restored(&session) && session.history() != before);
+}
+
+#[tokio::test]
+async fn a_compaction_and_a_command_are_of_their_session_only() {
+    let long = "a long answer ".repeat(4_000);
+    let script = [&*long, "second", "of the other", "the summary"];
+    let script = script.map(|answer| response(Some(answer), vec![]));
+    let (host, _) = bench_host(script.to_vec(), Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let other = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    turn(&session, text("two")).await;
+    turn(&other, text("hi")).await;
+    let before = other.history();
+    let (compact, status) = tokio::join!(say(&session, "/compact"), say(&other, "/status"));
+    assert!(compact.starts_with("Compacted"), "{compact}");
+    assert!(status.contains("Messages: 2\n"), "{status}");
+    assert_eq!(other.history(), before);
+    let compactions = log(&host, &other)
+        .iter()
+        .filter(|event| event.kind.starts_with("compaction"))
+        .count();
+    assert_eq!(compactions, 0);
 }
 
 #[tokio::test]
@@ -455,7 +520,7 @@ async fn text_that_is_no_known_command_and_any_text_without_the_option_goes_to_t
 async fn a_command_refuses_what_it_does_not_take() {
     let (host, _) = bench_host(vec![], Bench::default());
     let session = host.start_session(commands_are(true)).await.unwrap();
-    for name in ["undo", "plan", "context", "status", "skills"] {
+    for name in ["undo", "context", "status", "skills"] {
         let usage = format!("/{name} takes nothing after it. Usage: /{name}");
         assert_eq!(say(&session, &format!("/{name} now")).await, usage);
         // Another part of the message counts as well.
@@ -479,7 +544,7 @@ async fn plan_shows_the_presented_plan_and_the_steps() {
     ]});
     session.emit("plan", steps);
     let list = "- [x] read\n- [/] write\n- [ ] test";
-    assert_eq!(say(&session, "/plan").await, list);
+    assert_eq!(say(&session, "/plan").await, planning(list));
     let plan = json!({
         "request_id": "p1", "revision": 2, "text": "# Do it", "state": "presented",
         "updated_at": "2026-01-01T00:00:00Z",
@@ -491,7 +556,133 @@ async fn plan_shows_the_presented_plan_and_the_steps() {
     });
     set.unwrap();
     let expected = format!("Plan 2 (presented):\n\n# Do it\n\n{list}");
-    assert_eq!(say(&session, "/plan").await, expected);
+    assert_eq!(say(&session, "/plan").await, planning(&expected));
+}
+
+fn modes(events: &[CoreEvent]) -> Vec<&str> {
+    let changed = events.iter().filter(|event| event.kind == "mode_changed");
+    changed
+        .map(|event| event.payload["mode"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn plan_enters_the_mode_and_a_task_after_it_is_planned_there() {
+    let script = vec![
+        response(Some("first a, then b"), vec![]),
+        response(Some("and c"), vec![]),
+    ];
+    let (host, model) = bench_host(script, Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    let events = turn(&session, text("/plan add a flag")).await;
+    let start = events.iter().find(|e| e.kind == "turn_start").unwrap();
+    assert_eq!(start.payload["source"], "command");
+    assert_eq!(start.payload["command"], "plan");
+    assert_eq!(start.payload["prompt"][0]["text"], "/plan add a flag");
+    assert_eq!(session.mode(), Mode::Plan);
+    assert_eq!(modes(&log(&host, &session)), ["plan"]);
+    let asked = model.seen.lock().last().unwrap().history.clone();
+    assert!(asked.contains("add a flag") && !asked.contains("/plan"));
+
+    // A waiting one enters the mode as its turn comes, not before.
+    session.set_mode("auto").unwrap();
+    enqueue(&session, "/plan and a test", Delivery::Queue).await;
+    assert_eq!(
+        turns(&host, &session, 2).await,
+        [
+            started("command", "/plan add a flag"),
+            started("command", "/plan and a test")
+        ]
+    );
+    assert_eq!(modes(&log(&host, &session)), ["plan", "auto", "plan"]);
+
+    // The mode is not told again where the session is in it.
+    say(&session, "/plan").await;
+    assert_eq!(modes(&log(&host, &session)).len(), 3);
+}
+
+#[tokio::test]
+async fn status_says_the_sandbox_the_trust_the_queue_and_the_cost() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = ish_data_plane::paths::canonicalize(dir.path()).unwrap();
+    let folder = folder.join("project");
+    std::fs::create_dir_all(folder.join(".ish")).unwrap();
+    let asks = r#"{"rules": [{"kind": "tool", "tool": "write", "effect": "allow"}]}"#;
+    std::fs::write(folder.join(".ish/settings.json"), asks).unwrap();
+    let agent = TestFactory::new(ScriptModel::new(vec![]), vec![]);
+    let host = SessionHost::new(crate::session::SessionHostConfig {
+        store: Arc::new(crate::session::SessionStore::open(&dir.path().join("own/s.db")).unwrap()),
+        factory: Arc::new(WithWorkspace(agent, Arc::new(Bench::default()))),
+        jobs: crate::session::ProcessJobs::new(),
+    });
+    let options = SessionOptions {
+        cwd: Some(folder.to_string_lossy().into_owned()),
+        settings: SettingsChange {
+            settings_files: Some(true),
+            ..commands_are(true).settings
+        },
+        ..SessionOptions::default()
+    };
+    let session = host.start_session(options).await.unwrap();
+    let held = session.commit::<_, UiError>(|state, _| {
+        state
+            .queue
+            .hold(crate::session::queue::HoldReason::Cancelled);
+        Ok(())
+    });
+    held.unwrap();
+    enqueue(&session, "later", Delivery::Queue).await;
+    let sandbox = session.sandbox_state();
+    // (A prompt would let the queue go on.)
+    let status = session.status_text();
+    assert!(
+        status.contains(&format!("\nSandbox: {}", sandbox.mode.as_str())),
+        "{status}"
+    );
+    assert_eq!(status.contains("not enforced"), sandbox.is_open());
+    let trust = format!("\nSettings of {}: untrusted\n", folder.display());
+    assert!(status.contains(&trust), "{status}");
+    assert!(
+        status.ends_with("\nWaiting messages: 1 (held)\nCost: $0.0000"),
+        "{status}"
+    );
+}
+
+#[test]
+fn what_of_the_sandbox_does_not_hold_is_said() {
+    use ish_data_plane::events::{SandboxMode, SandboxReason};
+    let open = SandboxState::without_backend(SandboxMode::Workspace, SandboxReason::NoBackend);
+    assert_eq!(
+        sandbox_text(&open),
+        "workspace (not enforced for files and network: no backend)"
+    );
+    let off = SandboxState::without_backend(SandboxMode::Off, SandboxReason::NoBackend);
+    assert_eq!(sandbox_text(&off), "off");
+    let elsewhere = [
+        (
+            SandboxMode::Container,
+            "container",
+            "a container without network",
+        ),
+        (
+            SandboxMode::ContainerNetwork,
+            "container_network",
+            "a container with network",
+        ),
+        (
+            SandboxMode::App,
+            "app",
+            "the sandbox the application supplies",
+        ),
+    ];
+    for (mode, name, place) in elsewhere {
+        let state = SandboxState {
+            mode,
+            ..off.clone()
+        };
+        let text = format!("{name} (commands and file tools run in {place})");
+        assert_eq!(sandbox_text(&state), text);
+    }
 }
 
 #[tokio::test]
@@ -516,11 +707,31 @@ async fn a_skill_command_is_a_prompt_that_names_the_skill_and_the_arguments() {
     // A skill never takes the name of a command.
     let undo = say(&session, "/undo").await;
     assert!(
-        undo.ends_with("Went back to before the latest turn."),
+        undo.contains("Went back to before the latest turn."),
         "{undo}"
     );
     let told = announced(&host, &session);
     assert_eq!(told, [[&ALL[..], &["review"]].concat()]);
+}
+
+/// A message that cannot be read is not left out of the summary in silence.
+#[tokio::test]
+async fn a_conversation_that_cannot_be_read_is_not_compacted() {
+    let long = "a long answer ".repeat(4_000);
+    let script = vec![
+        response(Some(&long), vec![]),
+        response(Some("second"), vec![]),
+        response(Some("the summary"), vec![]),
+    ];
+    let (host, _) = bench_host(script, Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    turn(&session, text("two")).await;
+    session.state.lock().history.insert(1, json!({"role": 7}));
+    let before = session.history();
+    let said = say(&session, "/compact").await;
+    assert!(said.starts_with("Not compacted"), "{said}");
+    assert_eq!(session.history(), before);
 }
 
 #[tokio::test]
@@ -722,7 +933,7 @@ async fn the_commands_are_told_once_and_again_when_they_change() {
         turns(&host, &session, 1).await,
         [started("command", "/status")]
     );
-    assert_eq!(say(&session, "/plan").await, "No plan yet.");
+    assert_eq!(say(&session, "/plan").await, planning("No plan yet."));
 
     // Switched off, there is none; it stays so.
     let off = crate::session::LoadOptions {

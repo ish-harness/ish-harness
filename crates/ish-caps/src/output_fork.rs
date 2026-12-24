@@ -349,7 +349,7 @@ impl ForkedOutputs {
                     continue;
                 };
                 let before = folder.taken.get(&name);
-                if before.is_some_and(|before| *before == now || is_link(&source, &target)) {
+                if before.is_some_and(|before| before.is(&now) || is_link(&source, &target)) {
                     continue;
                 }
                 folder.taken.insert(name.clone(), now);
@@ -583,10 +583,9 @@ fn list(folder: &Path, prefix: &str, files: &mut Vec<(PathBuf, String)>) -> io::
 /// Which file is at a path, and as of when.
 #[derive(Debug, PartialEq)]
 struct Stamp {
-    #[cfg(unix)]
-    file: (u64, u64),
-    #[cfg(not(unix))]
-    file: Option<std::time::SystemTime>,
+    /// Its device and number: a log rotated into another's place may have the other's length and times.
+    /// `None`: the system does not tell.
+    file: Option<(u64, u64)>,
     length: u64,
     modified: Option<std::time::SystemTime>,
 }
@@ -602,29 +601,44 @@ impl Stamp {
             #[cfg(unix)]
             file: {
                 use std::os::unix::fs::MetadataExt;
-                (meta.dev(), meta.ino())
+                Some((meta.dev(), meta.ino()))
             },
-            #[cfg(not(unix))]
-            file: meta.created().ok(),
+            #[cfg(windows)]
+            file: file_id(path),
+            #[cfg(not(any(unix, windows)))]
+            file: None,
             length: meta.len(),
             modified: meta.modified().ok(),
         }))
     }
+
+    /// Whether the file seen as `now` is surely the one seen as this, unchanged.
+    fn is(&self, now: &Self) -> bool {
+        self.file.is_some() && self == now
+    }
 }
 
-/// Whether both names are of one file, so that a change of one is one of the other. (Windows does not
-/// tell; the file is linked again when it changed.)
+/// The volume and number of the file `path`, whoever has it open.
+#[cfg(windows)]
+fn file_id(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // Its attributes only, which no other program's open file prevents; a link itself, not what it leads to.
+    const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let file = OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let id = crate::file_tools::windows_replace::file_id(&file).ok()?;
+    // A file system without numbers says 0.
+    (id.1 != 0).then_some(id)
+}
+
+/// Whether both names are of one file, so that a change of one is one of the other.
 fn is_link(source: &Path, target: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        let of = |path| Stamp::of(path).ok().flatten().map(|stamp| stamp.file);
-        of(source).is_some_and(|file| of(target) == Some(file))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (source, target);
-        false
-    }
+    let of = |path| Stamp::of(path).ok().flatten().and_then(|stamp| stamp.file);
+    of(source).is_some_and(|file| of(target) == Some(file))
 }
 
 /// Link or copy the file `source` to `target`, in place of an earlier one. `false`: it was removed or

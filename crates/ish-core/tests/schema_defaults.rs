@@ -196,12 +196,8 @@ fn every_copy_of_a_transport_setting_states_its_default() {
 
 #[test]
 fn the_defaults_the_schema_states_for_model_decide_are_the_ones_rust_applies() {
-    let client = ish_core::models::decisions::DecisionsClient::new(
-        "openai".into(),
-        "m".into(),
-        None,
-        "k".into(),
-    );
+    let client =
+        ish_models::decisions::DecisionsClient::new("openai".into(), "m".into(), None, "k".into());
     let schemas = schemas();
     let properties = &schemas["operations"]["model.decide"]["request_schema"]["properties"];
     let unknown = check("model.decide", properties.as_object().unwrap(), |name| {

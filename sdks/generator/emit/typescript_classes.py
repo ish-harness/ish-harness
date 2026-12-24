@@ -21,9 +21,6 @@ class ClassesMixin(AgentMixin):
     def member(self, struct: str, key: str) -> dict:
         return next(f for f in self.T[struct]["fields"] if f["key"] == key)
 
-    def has_member(self, struct: str | None, key: str) -> bool:
-        return self.has_key(struct, key)
-
     def field_of(self, struct: str | None, key: str) -> dict | None:
         return next((f for f in self.T[struct]["fields"] if f["key"] == key), None) if struct else None
 
@@ -175,17 +172,6 @@ class ClassesMixin(AgentMixin):
         ms = [m for m in c.get("members", []) if not m.get("host")]
         return [m for m in ms if m.get("positional")], [m for m in ms if not m.get("positional")]
 
-    def ctor_params(self, c: dict, with_host: list[dict]) -> tuple[str, str]:
-        """(parameter list, the options interface text) of a class constructor: positional members, positional host members
-        (functions, tools), then the trailing options object."""
-        pos, rest = self.class_members(c)
-        host_pos = [m for m in c.get("members", []) if m.get("host") and m.get("positional")]
-        host_opt = [m for m in c.get("members", []) if m.get("host") and not m.get("positional")]
-        ordered = sorted(pos + host_pos, key=lambda m: c["members"].index(m))
-        params = ", ".join(f"{self.ident(m['name'])}: {self.member_ty(m)}" for m in ordered)
-        opts = rest + host_opt
-        return params, ""
-
     # ---- classes ----
     def classes_ts(self) -> str:
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
@@ -319,20 +305,6 @@ class ClassesMixin(AgentMixin):
 
     def cancellation_arg(self, m: dict) -> str:
         return "options?.cancellation" if any(p["kind"] == "cancellation" for p in (m.get("options") or {}).get("host", [])) else "undefined"
-
-    def function_table(self, m: dict, is_async: bool) -> str:
-        """The handler table of a call that serves functions: each function under the registered handler name its parameter names."""
-        entries = []
-        for p in m["params"] + (m.get("options") or {}).get("host", []):
-            if p["kind"] == "function":
-                src = self.ident(p["name"]) if p in m["params"] else f"options?.{prop(p['name'])}"
-                key = p.get("handler") or p.get("callback") or p["name"]
-                wrapped = self.wrap_function(p, src, is_async)
-                entries.append(f"...({src} === undefined ? [] : [[{lit(key)}, {wrapped}]])" if p not in m["params"] else f"[{lit(key)}, {wrapped}]")
-            elif p["kind"] == "tools":
-                src = self.ident(p["name"])
-                entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
-        return "Object.fromEntries([" + ", ".join(entries) + "])"
 
     def method_body(self, c: dict, m: dict, is_async: bool) -> str:
         m = self.normalized(m)

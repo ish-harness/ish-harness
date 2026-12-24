@@ -535,7 +535,9 @@ async fn read_server_output(
     shared.stderr.settle(STDERR_SETTLE).await;
     close_pending(
         &shared.pending,
-        "MCP server closed its output (the process exited or closed stdout)".to_string(),
+        "MCP server closed its output (the process exited or closed stdout) and is not started again by itself: load \
+         the session again, or connect again, to start it"
+            .to_string(),
     );
 }
 

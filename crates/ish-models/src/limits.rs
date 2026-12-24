@@ -89,19 +89,25 @@ pub struct AnthropicSurface {
     /// Claude 4.7). No model accepts one with thinking on, and the models from Claude 4.7 on
     /// accept none at all.
     pub temperature_without_thinking: bool,
+    /// Whether the API checks that the history before a thinking block is the one it was produced
+    /// after. Then a block whose history was rewritten is refused, or read and billed although it
+    /// is about something else; the other models read it as before.
+    pub checks_thinking_prefix: bool,
 }
 
 /// The rule for an Anthropic model name the table does not know: adaptive thinking with every
 /// effort level, no forced tool choice, and no `thinking` field for effort `none` / `off`. Every
 /// model released since adaptive thinking appeared takes it, the ones from Claude 4.7 on reject
 /// `budget_tokens` and take `xhigh`, and the newest reject a forced tool choice and
-/// `"disabled"`, while `auto` and a request without `thinking` work on every model. A model older
+/// `"disabled"`, while `auto` and a request without `thinking` work on every model. The newest
+/// also check what comes before a thinking block. A model older
 /// than the table (all of them retired on the Claude API) is the only kind this rule gets wrong.
 pub const UNKNOWN_ANTHROPIC: AnthropicSurface = AnthropicSurface {
     thinking: AnthropicThinking::Adaptive { xhigh: true },
     forced_tool_choice: false,
     thinking_off: AnthropicThinkingOff::Omit,
     temperature_without_thinking: false,
+    checks_thinking_prefix: true,
 };
 
 /// The Anthropic surface of `model`: its table entry, else for a Claude 3 name that of the
@@ -155,6 +161,7 @@ const CLAUDE_SRC: &[&str] = &[
     "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration",
     "https://platform.claude.com/docs/en/build-with-claude/effort",
     "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+    "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
 ];
 
 const IMAGE_FORMATS_4: &[&str] = &["png", "jpeg", "gif", "webp"];
@@ -188,7 +195,8 @@ const CLAUDE_STD_200K: ImageLimits = ImageLimits {
 // which models take `"adaptive"`, which `"enabled"` with `budget_tokens`, which think when the
 // field is left out and which accept `"disabled"`), the effort page (`xhigh` on Claude 4.7 and
 // later only), the tool definition page ("Forcing tool use": the models that return a 400 for
-// `tool_choice` `tool` / `any`) and the Messages reference (`temperature` with thinking).
+// `tool_choice` `tool` / `any`), the Messages reference (`temperature` with thinking) and the page
+// on prefix checks (the models "with preserved thinking" check what comes before a block).
 const fn surface(
     thinking: AnthropicThinking,
     forced_tool_choice: bool,
@@ -200,13 +208,24 @@ const fn surface(
         forced_tool_choice,
         thinking_off,
         temperature_without_thinking,
+        checks_thinking_prefix: false,
+    }
+}
+const fn checking_prefix(surface: AnthropicSurface) -> AnthropicSurface {
+    AnthropicSurface {
+        checks_thinking_prefix: true,
+        ..surface
     }
 }
 const ADAPTIVE: AnthropicThinking = AnthropicThinking::Adaptive { xhigh: true };
 const ADAPTIVE_NO_XHIGH: AnthropicThinking = AnthropicThinking::Adaptive { xhigh: false };
 /// Always thinks, refuses `disabled` and a forced tool choice.
-const ALWAYS_THINKS: AnthropicSurface =
-    surface(ADAPTIVE, false, AnthropicThinkingOff::LowEffort, false);
+const ALWAYS_THINKS: AnthropicSurface = checking_prefix(surface(
+    ADAPTIVE,
+    false,
+    AnthropicThinkingOff::LowEffort,
+    false,
+));
 /// Always thinks and refuses `disabled`; a forced tool choice is accepted.
 const ALWAYS_THINKS_FORCED: AnthropicSurface =
     surface(ADAPTIVE, true, AnthropicThinkingOff::LowEffort, false);
@@ -219,8 +238,12 @@ const ALWAYS_THINKS_NO_XHIGH: AnthropicSurface = surface(
     false,
 );
 /// Claude Sonnet 5.5: thinks unless sent `between_tools`.
-const THINKS_BETWEEN_TOOLS: AnthropicSurface =
-    surface(ADAPTIVE, false, AnthropicThinkingOff::BetweenTools, false);
+const THINKS_BETWEEN_TOOLS: AnthropicSurface = checking_prefix(surface(
+    ADAPTIVE,
+    false,
+    AnthropicThinkingOff::BetweenTools,
+    false,
+));
 /// Thinks unless sent `disabled`.
 const THINKS_BY_DEFAULT: AnthropicSurface =
     surface(ADAPTIVE, true, AnthropicThinkingOff::Disabled, false);
@@ -422,7 +445,7 @@ pub static TABLE: &[ModelLimits] = &[
         1_000_000,
         128_000,
         CLAUDE_HIRES,
-        THINKS_BY_DEFAULT
+        checking_prefix(THINKS_BY_DEFAULT)
     ),
     // ---- Anthropic: 1M context, 128K output, standard-resolution images ----
     claude!(

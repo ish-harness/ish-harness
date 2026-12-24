@@ -422,8 +422,6 @@ function decodeMap(value: unknown, of: Ref): JsonObject {
 
 const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };
 
-export const unsetNulls = encodeShape;
-
 function typesOf(operation: string): [Ref, Ref] {
   return OPERATIONS[operation] ?? [0, 0];
 }
@@ -1380,16 +1378,6 @@ export function adopted<T>(cls: Function, id: string, created?: unknown): T {
   return object as unknown as T;
 }
 
-/** The members of a handler list a caller left out: a member that is not given holds nothing. */
-export function listOf<T>(list: T[] | undefined): T[] {
-  return list === undefined ? [] : list;
-}
-
-/** The entries of a handler table a caller left out: a member that is not given holds nothing. */
-export function tableOf<T>(table: { [name: string]: T } | undefined): { [name: string]: T } {
-  return table === undefined ? {} : table;
-}
-
 /** Makes an instance of a class whose constructor is private: the SDK hands these classes out, the host never makes them. */
 export function construct<T>(cls: Function, ...args: unknown[]): T {
   return Reflect.construct(cls, args) as T;
@@ -1605,7 +1593,3 @@ export function handleOf(handle: string | null | undefined): string {
   return handle ?? (() => { throw hostError("no_handle"); })();
 }
 
-/** The names a call registers (`registered_handlers`): the primary handler's name, then the reserved callback names given. */
-export function registeredNames(primary: string | null | undefined, routes: Handlers): string[] {
-  return [...(primary === undefined || primary === null ? [] : [primary]), ...namesOf(routes)];
-}

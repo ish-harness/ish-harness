@@ -50,6 +50,14 @@ A successful answer has them in `_meta.ish.ext`.
 A session stays until the client deletes it with `session/delete`, which also removes its stored tool outputs. ish
 deletes none on its own, so the storage grows until then. A session closed for being idle can be loaded again.
 
+### Extensions
+
+`initialize` lists the requests that ish adds to the protocol in `_meta.ish.methods` (such as `_ish/session/rules/list`)
+and its notification `_ish/session_event` in `_meta.ish.notifications`. The notification carries, between turns, the
+events that no standard message has. The requests for rules, trust and folders are in
+[settings files](./settings-files.md#from-a-client), the others in the guide to
+[managing sessions](https://github.com/ish-harness/ish-harness/blob/main/docs/session-manage.md).
+
 ## Serve ACP from your own program
 
 `Agent.serve_acp()` serves the same protocol from an agent you define: Rust reads JSON-RPC from the process's standard

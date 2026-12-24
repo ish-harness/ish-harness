@@ -1157,6 +1157,12 @@ mod tests {
         read_as(&value.to_string(), Origin::User)
     }
 
+    /// The path of a program, absolute on this system.
+    fn absolute(name: &str) -> String {
+        let folder = if cfg!(windows) { r"C:\opt\" } else { "/opt/" };
+        format!("{folder}{name}")
+    }
+
     fn problems(value: Value) -> Vec<String> {
         user(value.clone())
             .err()
@@ -1175,7 +1181,7 @@ mod tests {
                 {"name": "web", "url": "https://example.com/mcp",
                  "headers": [{"name": "Authorization", "from_env": "WEB_TOKEN", "scheme": "Bearer"}]}
             ],
-            "hooks": [{"event": "session_start", "command": ["start-it"]}, {"event": "before_tool", "command": ["/opt/check", "a"], "tools": ["bash"], "timeout_seconds": 1.5,
+            "hooks": [{"event": "session_start", "command": ["start-it"]}, {"event": "before_tool", "command": [absolute("check"), "a"], "tools": ["bash"], "timeout_seconds": 1.5,
                                  "on_failure": "continue"}]
         }))
         .unwrap();
@@ -1559,7 +1565,22 @@ mod tests {
                 assert_eq!(project.is_ok(), !program.is_empty(), "{file}");
             }
         }
-        for program in ["check", "/opt/check"] {
+        if cfg!(windows) {
+            // Relative to the folder, to the drive the session is on, or to a drive's own folder.
+            for program in [
+                r".\check.cmd",
+                r"scripts\check",
+                r"\opt\check",
+                "/opt/check",
+                "C:check",
+            ] {
+                let hook = json!({"hooks": [{"event": "turn_end", "command": [program]}]});
+                assert!(user(hook).is_err(), "{program}");
+                let server = json!({"mcp_servers": [{"name": "a", "command": program}]});
+                assert!(user(server).is_err(), "{program}");
+            }
+        }
+        for program in ["check".to_string(), absolute("check")] {
             assert!(user(json!({"hooks": [{"event": "turn_end", "command": [program]}]})).is_ok());
             assert!(user(json!({"mcp_servers": [{"name": "a", "command": program}]})).is_ok());
         }

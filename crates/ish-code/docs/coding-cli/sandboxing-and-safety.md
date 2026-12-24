@@ -85,7 +85,10 @@ package from the project's `node_modules`, which a command can change. Nor is a 
 (`uv --directory ./mcp run server.py`, `npm --prefix ./tools`), or a file in a comma list or behind `@`.
 
 While the sandbox is on, the `PATH` of a server and of a hook leaves out relative entries and folders that commands write
-in, so that a `#!/usr/bin/env` script does not find its interpreter there.
+in, so that a `#!/usr/bin/env` script does not find its interpreter there. This holds for the servers an ACP client
+names too, and one named by a plain name (`npx`) that `PATH` finds in the workspace is not started. A file the client
+names by its path (`node ./server.js`) is the client's word: it starts as named, and its content is compared with
+nothing, also where a command could have changed it.
 
 A server that names a build product (`node ./dist/server.js`) is held back after each build until trust is answered
 again.
@@ -106,7 +109,11 @@ the option.
   `~/.pypirc` and `~/.gem/credentials`, in `$HOME` and in the home folder the system records for you. `~/.npmrc` stays
   readable, because npm needs it to install.
 - ish's own folders: its settings, sessions and stored outputs, `--config-dir`, `--log-dir` and the `--db` database.
-  The file tools do not open them either.
+  The file tools do not open them either. Where one of its files lies in a folder commands write in, as `sessions.db`
+  in the project does, macOS and Linux with a mount namespace keep it closed; Linux without one cannot, and nowhere on
+  Linux can a file be kept that does not exist yet. ish therefore makes its `settings.json` and `hook-files`, from which
+  hooks and servers start, before the first command. For what stays open, `session.info` lists the limit
+  `credentials_readable`.
 
 Every other file you can read, a command can read. On Linux the names of the hidden files stay visible and only their
 contents are closed. A key file that is made later in a folder commands may write in is not covered in calls that are
@@ -144,6 +151,8 @@ and Swift's module cache.
 ### What else is different
 
 - No Unix socket is opened, so the Docker client does not work.
+- A timeout or a cancel ends the shell's process group; a program that made a group of its own (`setsid`) runs on as a
+  background job. On Windows everything the call started is ended.
 - A command has no controlling terminal: `/dev/tty` does not open, and a program that asks for a password there fails.
   A command can make a pseudo-terminal of its own (`openpty`, `script`, `expect`, Python's `pty`). Linux needs a mount
   namespace for that; without one they fail.

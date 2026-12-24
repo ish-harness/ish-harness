@@ -17,6 +17,10 @@ pub(crate) enum FolderWrite {
         content: String,
         decision: TrustDecision,
     },
+    /// Every answer about the project is taken back.
+    ForgetTrust {
+        project: String,
+    },
     /// Rules that are not kept yet, with their rows; at most `most` in all.
     AddRules {
         project: String,
@@ -54,6 +58,13 @@ impl FolderWrite {
                     params![project, content, MAX_ANSWERS - 1],
                 )?;
                 Ok(stored > 0)
+            }
+            Self::ForgetTrust { project } => {
+                conn.execute(
+                    "DELETE FROM ui_trusted_folders WHERE project_key=?1",
+                    [project],
+                )?;
+                Ok(true)
             }
             Self::AddRules {
                 project,
@@ -121,8 +132,7 @@ impl SessionStore {
         Ok(word.as_deref().and_then(TrustDecision::parse))
     }
 
-    /// Writes it on its own, for tests of what is kept.
-    #[cfg(test)]
+    /// Writes it on its own: an answer given outside a session has no event.
     pub(crate) fn write_folder(&self, write: &FolderWrite) -> Result<bool, StoreError> {
         Ok(self.retry_busy(&|| None, |conn| {
             let tx = super::immediate(conn)?;

@@ -872,7 +872,8 @@ fn signatures(request: &Value) -> Vec<String> {
 
 /// A thinking block is valid only after the history it was produced after. When that history is
 /// rewritten under a kept turn (compaction puts a summary in place of the earlier turns), the
-/// kept turn's thinking blocks are left out before the request goes: no request is refused, and
+/// kept turn's thinking blocks are left out before the request goes, on the models that check it
+/// (and a name the table does not have): no request is refused, and
 /// on the models that take a stale block without an error none is sent and billed. Blocks the
 /// model produces after the rewrite stay, and a block left out stays out.
 #[tokio::test]
@@ -882,8 +883,6 @@ async fn anthropic_thinking_is_left_out_once_the_history_before_it_is_rewritten(
         "claude-opus-5-5",
         "claude-sonnet-5-5",
         "claude-haiku-5-5",
-        "claude-opus-4-8",
-        "claude-haiku-4-5",
         "claude-unknown-9",
     ] {
         let server = StubServer::start(vec![
@@ -933,6 +932,40 @@ async fn anthropic_thinking_is_left_out_once_the_history_before_it_is_rewritten(
         assert_eq!(signatures(&server.requests()[4].json()), ["SIG1"], "{name}");
         // no request was refused on the way
         assert_eq!(server.request_count(), 5, "{name}");
+    }
+}
+
+/// The models that do not check the history before a thinking block read it after a rewrite too. It
+/// stays there: without it the model loses its reasoning in the middle of a tool loop, and one that
+/// thinks to a budget is served with thinking off.
+#[tokio::test]
+async fn anthropic_thinking_stays_after_a_rewrite_on_a_model_that_does_not_check_it() {
+    for name in [
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-opus-4-8",
+        "claude-sonnet-4-6",
+        "claude-haiku-4-5",
+    ] {
+        let server = StubServer::start(vec![
+            thinking_tool_reply("SIG1", "tu_1"),
+            anthropic_stop("a"),
+        ])
+        .await;
+        let tools = [tool_def("read")];
+        let m = model("anthropic", name, &server).with_reasoning_effort(Some("high".into()));
+        let first = run(&m, &[user("go")], &tools, &opts()).await.0.unwrap();
+        // compacted while the tool loop runs: the call and its result come last
+        let compacted = vec![
+            user("summary of the earlier turns"),
+            assistant_of(&first),
+            ChatMessage::tool("result", "tu_1".to_string(), None),
+        ];
+        run(&m, &compacted, &tools, &opts()).await.0.unwrap();
+        let request = server.requests()[1].json();
+        assert_eq!(signatures(&request), ["SIG1"], "{name}");
+        let last = request["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(last[0]["type"], "thinking", "{name}: {request}");
     }
 }
 
@@ -1415,6 +1448,52 @@ async fn consecutive_requests_keep_the_prefix_byte_identical_between_compactions
     for (index, message) in am.iter().enumerate() {
         assert_eq!(message, &bm[index]);
     }
+}
+
+/// Each reply's reasoning is in every later request of the run, in its own place; and when a summary takes the place
+/// of the first turns, the turns kept word for word keep theirs.
+#[tokio::test]
+async fn the_reasoning_of_every_earlier_call_of_a_run_is_in_the_later_requests() {
+    let thought = |n: usize| {
+        chat_chunks(
+            vec![
+                json!({"reasoning_content": format!("thought {n}")}),
+                json!({"tool_calls":[{"index":0,"id":format!("c{n}"),
+                    "function":{"name":"read","arguments":"{}"}}]}),
+            ],
+            "tool_calls",
+            None,
+        )
+    };
+    let mut replies: Vec<Reply> = (0..4).map(thought).collect();
+    replies.push(chat_stop("after the compaction"));
+    let server = StubServer::start(replies).await;
+    let m = model("openai_chat", "any-model", &server);
+    let tools = [tool_def("read")];
+    let mut history = vec![user("go")];
+    for n in 0..4 {
+        let reply = run(&m, &history, &tools, &opts()).await.0.unwrap();
+        history.push(assistant_of(&reply));
+        history.push(ChatMessage::tool("result", format!("c{n}"), None));
+    }
+    // The task, a summary of the first two calls, and the last two calls as they were.
+    history.splice(1..5, [user("a summary of the first two calls")]);
+    run(&m, &history, &tools, &opts()).await.0.unwrap();
+
+    let reasoning = |request: usize| -> Vec<String> {
+        server.requests()[request].json()["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "assistant")
+            .map(|message| message["reasoning_content"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for n in 0..4 {
+        let earlier: Vec<String> = (0..n).map(|n| format!("thought {n}")).collect();
+        assert_eq!(reasoning(n), earlier, "request {n}");
+    }
+    assert_eq!(reasoning(4), ["thought 2", "thought 3"]);
 }
 
 fn png_b64() -> String {

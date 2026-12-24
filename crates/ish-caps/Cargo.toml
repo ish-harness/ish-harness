@@ -13,10 +13,10 @@ readme = "README.md"
 default = ["wasm", "native-tls"]
 # The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): `native-tls` (the platform library) or `rustls-tls`; a build with
 # neither is for tests that make no HTTPS calls. The top of a build chooses; every crate above forwards both.
-native-tls = ["reqwest/native-tls"]
-rustls-tls = ["reqwest/rustls-tls"]
+native-tls = ["reqwest/native-tls", "ish-models/native-tls"]
+rustls-tls = ["reqwest/rustls-tls", "ish-models/rustls-tls"]
 # `rustls-tls-native-roots` adds the system's root certificates (or those of SSL_CERT_FILE / SSL_CERT_DIR) to the built-in ones of `rustls-tls`.
-rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots"]
+rustls-tls-native-roots = ["reqwest/rustls-tls-native-roots", "ish-models/rustls-tls-native-roots"]
 wasm = ["dep:wasmtime", "dep:wasmtime-wasi"]
 # Hooks tests use: to watch and fail the steps of a file replace, to give commands an older system's confinement or none, and the job supervisor's `ISH_SUPERVISOR_TEST_*` switches; never for a
 # release build.
@@ -28,6 +28,7 @@ base64.workspace = true
 cap-std = "4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
+ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 ish-storage = { version = "0.2.1", path = "../ish-storage" }
 libc.workspace = true
 parking_lot.workspace = true

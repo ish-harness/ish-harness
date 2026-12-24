@@ -350,7 +350,6 @@ def csharp(description: dict) -> str:
 def rust(emitter, description: dict) -> str:
     """One test per value class: build it from placeholder arguments (no Rust call is made: rule 19), clone it. Handle classes are created at
     construction (they call Rust): `rust_handles` covers them."""
-    from rust_util import FUNCTIONS
 
     def placeholder(p: dict, depth: int = 0) -> str:
         kind = p["kind"]
@@ -490,18 +489,6 @@ def union_cases(description: dict) -> list[tuple[str, str, str]]:
     return rows
 
 
-def python_unions(description: dict) -> str:
-    rows = "".join(f"    ({n!r}, {v!r}, {text!r}),\n" for n, v, text in union_cases(description))
-    return (f"# {BANNER}\n"
-            '"""Every variant of every union decodes to its own variant, whatever order the variants are tried in."""\n\n'
-            "import json\n\nimport pytest\n\nimport ish\nfrom ish._kernel import decode\n\n"
-            "CASES = [\n" + rows + "]\n\n\n"
-            '@pytest.mark.parametrize(("union", "variant", "text"), CASES)\n'
-            "def test_a_variant_decodes_to_itself(union, variant, text):\n"
-            "    value = decode(getattr(ish, union), json.loads(text))\n"
-            "    assert type(value) is getattr(ish, variant)\n")
-
-
 def go_unions(description: dict) -> str:
     import json
     rows = "".join(f"\t\t{{{json.dumps(n)}, {json.dumps(v)}, {json.dumps(text)}, func(raw []byte) (any, error) {{ return decode{n}(raw) }}, func(value any) bool {{ _, ok := value.({v}); return ok }}}},\n"
@@ -515,18 +502,6 @@ def go_unions(description: dict) -> str:
             "\tfor _, c := range cases {\n\t\tt.Run(c.union+\"/\"+c.variant, func(t *testing.T) {\n"
             "\t\t\tvalue, err := c.decode([]byte(c.text))\n\t\t\tif err != nil {\n\t\t\t\tt.Fatal(err)\n\t\t\t}\n"
             "\t\t\tif !c.is(value) {\n\t\t\t\tt.Fatalf(\"%s decoded as %T, want %s\", c.union, value, c.variant)\n\t\t\t}\n\t\t})\n\t}\n}\n")
-
-
-def csharp_unions(description: dict) -> str:
-    import json
-    tests = "".join(f"    [Test]\n    public static void {n}{v}DecodesToItself()\n    {{\n"
-                    f"        var value = JsonSerializer.Deserialize<{n}>({json.dumps(text)});\n"
-                    f"        Check.That(value is {v}, \"{n} decoded as \" + value?.GetType().Name + \", want {v}\");\n    }}\n\n"
-                    for n, v, text in union_cases(description))
-    return (f"// {BANNER}\n\n"
-            "using System.Text.Json;\n\nnamespace Ish.Harness.Tests;\n\n"
-            "/// <summary>Every variant of every union decodes to its own variant, whatever order the variants are tried in.</summary>\n"
-            "public static class GeneratedUnionTests\n{\n" + tests.rstrip() + "\n}\n")
 
 
 def rust_roundtrip(description: dict) -> str:
@@ -607,48 +582,6 @@ def go_numbers() -> str:
 # ---- a value one call returns is the value another call takes, with no conversion ----
 # Two flows, the same in every SDK: the tool descriptors tool.from_descriptors returns go back into tool.from_descriptors, and the
 # graph workflow.graph.build returns goes into workflow.graph.validate. Each is one type in every SDK, so no JSON round trip stands between.
-
-def python_values() -> str:
-    return (f"# {BANNER}\n"
-            '"""A value one call returns is a value another call takes, with no conversion."""\n\n'
-            "import pytest\n\nimport ish\n\n\n"
-            "@pytest.fixture\ndef client():\n    opened = ish.IshClient.open(ish.ClientOptions())\n    yield opened\n    opened.close()\n\n\n"
-            "def test_returned_tool_descriptors_are_request_descriptors(client):\n"
-            "    first = client.tool_from_descriptors(ish.ToolFromDescriptorsRequest(descriptors=[ish.ToolDescriptor(name=\"t\", description=\"d\", parameters={})]))\n"
-            "    assert all(isinstance(tool, ish.ToolDescriptor) for tool in first.tools)\n"
-            "    again = client.tool_from_descriptors(ish.ToolFromDescriptorsRequest(descriptors=first.tools))\n"
-            "    assert [tool.name for tool in again.tools] == [\"t\"]\n\n\n"
-            "def test_a_built_graph_is_a_request_graph(client):\n"
-            "    handle = client.workflow_graph_create(ish.WorkflowGraphCreateRequest(entry=\"a\")).handle\n"
-            "    client.workflow_graph_add_node(ish.WorkflowGraphAddNodeRequest(handle=handle, node=ish.GraphNode(id=\"a\", handler=\"h\")))\n"
-            "    client.workflow_graph_add_edge(ish.WorkflowGraphAddEdgeRequest(handle=handle, from_=\"a\", to=\"END\"))\n"
-            "    built = client.workflow_graph_build(ish.WorkflowGraphBuildRequest(handle=handle))\n"
-            "    assert isinstance(built.graph, ish.WorkflowGraph)\n"
-            "    checked = client.workflow_graph_validate(ish.WorkflowGraphValidateRequest(graph=built.graph, registered_handlers=built.handlers))\n"
-            "    assert checked.valid\n\n\n"
-            "def test_a_handler_returns_typed_values(client):\n"
-            "    seen = []\n\n"
-            "    def model(request, chunks, cancellation):\n"
-            "        results = [m.content for m in request.messages or [] if m.role == \"tool\"]\n"
-            "        if not results:\n"
-            "            return ish.ModelResponse(tool_calls=[ish.ToolCall(id=\"1\", name=\"event\", arguments={}), ish.ToolCall(id=\"2\", name=\"record\", arguments={})])\n"
-            "        seen.extend(results)\n"
-            "        return ish.ModelResponse(content=\"done\")\n\n"
-            "    def tool(name, value):\n"
-            "        descriptor = ish.ToolDescriptor(name=name, description=name, parameters={})\n"
-            "        return ish.HostTool(descriptor=descriptor, handler=ish.ToolHandler.blocking(lambda _name, _arguments, _cancel: value))\n\n"
-            "    handlers = ish.AgentHandlers(\n"
-            "        tools=[tool(\"event\", ish.StreamEvent(event_type=\"token\", data={\"text\": \"hi\"})), tool(\"record\", ish.StorageRecord(revision=3))],\n"
-            "        model=ish.ModelHandler.blocking(model),\n    )\n"
-            "    assert client.agent_run(ish.AgentRunRequest(user_prompt=\"go\"), handlers).content == \"done\"\n"
-            "    assert any(\"event_type\" in str(result) and \"token\" in str(result) for result in seen), seen\n"
-            "    assert any(\"revision\" in str(result) for result in seen), seen\n\n\n"
-            "def test_a_whole_float_round_trips_as_a_float(client):\n"
-            "    handle = client.context_create(ish.ContextCreateRequest()).handle\n"
-            "    client.context_set(ish.ContextSetRequest(handle=handle, key=\"k\", value=150.0))\n"
-            "    value = client.context_get(ish.ContextGetRequest(handle=handle, key=\"k\")).entry.value\n"
-            "    assert isinstance(value, float) and value == 150.0, value\n")
-
 
 TYPESCRIPT_MODEL_CONFIG = """
 test("a ModelConfig is made of the members given", () => {
@@ -731,52 +664,6 @@ def go_values() -> str:
             "\tif value, ok := got.Value.(float64); !ok || value != 150.0 {\n\t\tt.Fatalf(\"value = %#v, want float64 150\", got.Value)\n\t}\n}\n")
 
 
-def csharp_values() -> str:
-    return (f"// {BANNER}\n\n"
-            "namespace Ish.Harness.Tests;\n\n"
-            "/// <summary>A value one call returns is a value another call takes, with no conversion.</summary>\n"
-            "public static class GeneratedValueTests\n{\n"
-            "    [Test]\n    public static void ReturnedToolDescriptorsAreRequestDescriptors()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var first = client.ToolFromDescriptors(new ToolFromDescriptorsRequest { Descriptors = [new ToolDescriptor { Name = \"t\", Description = \"d\", Parameters = System.Text.Json.JsonDocument.Parse(\"{}\").RootElement }] });\n"
-            "        var again = client.ToolFromDescriptors(new ToolFromDescriptorsRequest { Descriptors = first.Tools });\n"
-            "        Check.Equal(\"t\", again.Tools[0].Name, \"descriptor name\");\n    }\n\n"
-            "    [Test]\n    public static void ABuiltGraphIsARequestGraph()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var created = client.WorkflowGraphCreate(new WorkflowGraphCreateRequest { Entry = \"a\" });\n"
-            "        client.WorkflowGraphAddNode(new WorkflowGraphAddNodeRequest { Handle = created.Handle, Node = new GraphNode { Id = \"a\", Handler = \"h\" } });\n"
-            "        client.WorkflowGraphAddEdge(new WorkflowGraphAddEdgeRequest { Handle = created.Handle, From = \"a\", To = \"END\" });\n"
-            "        var built = client.WorkflowGraphBuild(new WorkflowGraphBuildRequest { Handle = created.Handle });\n"
-            "        var checkedGraph = client.WorkflowGraphValidate(new WorkflowGraphValidateRequest { Graph = built.Graph, RegisteredHandlers = built.Handlers });\n"
-            "        Check.That(checkedGraph.Valid == true, \"the built graph validates\");\n    }\n\n"
-            "    [Test]\n    public static void WholeFloatsKeepTheirFractionPart()\n    {\n"
-            "        var text = Codec.Encode(new Dictionary<string, object> { [\"whole\"] = 150.0, [\"fraction\"] = 1.5, [\"integer\"] = 150L, [\"list\"] = new object[] { -2.0 } });\n"
-            "        Check.Equal(\"{\\\"whole\\\":150.0,\\\"fraction\\\":1.5,\\\"integer\\\":150,\\\"list\\\":[-2.0]}\", text, \"encoded numbers\");\n    }\n"
-            "\n    [Test]\n    public static void AWholeFloatRoundTripsAsAFloat()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var created = client.ContextCreate(new ContextCreateRequest());\n"
-            "        client.ContextSet(new ContextSetRequest { Handle = created.Handle, Key = \"k\", Value = System.Text.Json.JsonDocument.Parse(\"150.0\").RootElement });\n"
-            "        var value = client.ContextGet(new ContextGetRequest { Handle = created.Handle, Key = \"k\" }).Entry!.Value!.Value;\n"
-            "        Check.Equal(\"150.0\", value.GetRawText(), \"the whole float comes back a float\");\n    }\n"
-            "\n    [Test]\n    public static void AHandlerReturnsTypedValues()\n    {\n"
-            "        using var client = IshClient.Open(new ClientOptions());\n"
-            "        var seen = new List<string>();\n"
-            "        var model = ModelHandler.Blocking((request, _, _) =>\n        {\n"
-            "            var results = (request.Messages ?? []).Where(message => message.Role == \"tool\").Select(message => message.Content ?? \"\").ToList();\n"
-            "            if (results.Count == 0)\n            {\n"
-            "                return new ModelResponse { ToolCalls = [new ToolCall { Id = \"1\", Name = \"event\", Arguments = System.Text.Json.JsonSerializer.SerializeToElement(new { }) }, new ToolCall { Id = \"2\", Name = \"record\", Arguments = System.Text.Json.JsonSerializer.SerializeToElement(new { }) }] };\n            }\n"
-            "            seen.AddRange(results);\n            return new ModelResponse { Content = \"done\" };\n        });\n"
-            "        HostTool Tool(string name, object value) => new()\n        {\n"
-            "            Descriptor = new ToolDescriptor { Name = name, Description = name, Parameters = System.Text.Json.JsonDocument.Parse(\"{}\").RootElement },\n"
-            "            Handler = ToolHandler.Blocking((_, _, _) => System.Text.Json.JsonSerializer.SerializeToElement(value)),\n        };\n"
-            "        var typedEvent = new StreamEvent { EventType = \"token\", Data = System.Text.Json.JsonSerializer.SerializeToElement(new { text = \"hi\" }) };\n"
-            "        var handlers = new AgentHandlers { Tools = [Tool(\"event\", typedEvent), Tool(\"record\", new StorageRecord { Revision = 3 })], Model = model };\n"
-            "        var response = client.AgentRun(new AgentRunRequest { UserPrompt = \"go\" }, handlers);\n"
-            "        Check.Equal(\"done\", response.Content, \"content\");\n"
-            "        Check.That(seen.Any(result => result.Contains(\"event_type\") && result.Contains(\"token\")), string.Join(\"|\", seen));\n"
-            "        Check.That(seen.Any(result => result.Contains(\"revision\")), string.Join(\"|\", seen));\n    }\n}\n")
-
-
 def rust_values() -> str:
     return (f"// {BANNER}\n"
             "//! A value one call returns is a value another call takes, with no conversion.\n\n"
@@ -809,5 +696,3 @@ def rust_values() -> str:
             "    let module: Vec<u8> = vec![0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0, 7, 10, 1, 6, 95, 115, 116, 97, 114, 116, 0, 0, 10, 4, 1, 2, 0, 11];\n"
             "    let answer = ish_harness::Sandbox::new(ish_harness::SandboxOptions::new())\n        .unwrap()\n        .run_wasi_module(module);\n"
             "    assert!(answer.is_ok(), \"{answer:?}\");\n}\n")
-
-

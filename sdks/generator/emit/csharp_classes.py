@@ -10,16 +10,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from csharp_util import BANNER, camel, doc, lit, member, pascal, tpl
+from csharp_util import BANNER, camel, doc, lit, member, pascal
 
 HERE = Path(__file__).resolve().parent
 
 USINGS = ("#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\nusing Ish.Harness.Errors;\n\nnamespace Ish.Harness;\n\n")
-VALUE_TYPES = {"bool", "long", "double"}
-
-
-def is_value_type(ty: str, enums: set[str]) -> bool:
-    return ty in VALUE_TYPES or ty in enums
 
 
 # `Next` and `NextAsync` of a pull stream (the agent's own and a session's events).
@@ -52,9 +47,6 @@ def next_cs(item: str, docs: str, ended: str) -> str:
 
 class ClassesMixin:
     # ------------------------------------------------------------------ helpers
-    def enum_names(self) -> set[str]:
-        return {self.qn(n) for n, t in self.T.items() if t["kind"] == "enum"}
-
     def opt(self, ty: str) -> str:
         """The nullable form of a C# type."""
         return ty if ty.endswith("?") else ty + "?"
@@ -263,9 +255,6 @@ class ClassesMixin:
                         problems.append(f"{cname} does not keep its {p['name']} handle member in a property")
         if problems:
             raise SystemExit("C#: an object does not keep what it was given reachable:\n  " + "\n  ".join(problems))
-
-    def members_of(self, c: dict) -> list[dict]:
-        return [m for m in c.get("members", []) if m["name"] != "is_async"]
 
     def prop_names(self, name: str, c: dict) -> dict[str, str]:
         """member name -> the C# property name of every member (never a method's name)."""
@@ -939,7 +928,6 @@ class AgentMixin:
             rt = "AgentStream" if stream else "AgentRunResponse"
             n = pascal(key)
             args = ", ".join(fwd)
-            fwd_async = ", ".join(f if not f.startswith("cancellation: ") else "cancellation: cancellation" for f in fwd)
             if stream:
                 out.append(doc(m["doc"], "    ") + f"    public {rt} {n}({', '.join(decl)})\n    {{\n{inits}        return Open(prompt, over, extra, cancellation, false, default);\n    }}\n\n")
                 out.append(f"    /// <summary>The async form of `{n}`: async functions are served.</summary>\n    public Task<{rt}> {n}Async({', '.join(decl + ['CancellationToken cancellationToken = default'])})\n    {{\n{inits}        return Task.Run(() => Open(prompt, over, extra, cancellation, true, cancellationToken));\n    }}\n\n")

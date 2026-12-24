@@ -1620,7 +1620,7 @@ const NOT_PUBLISHED: &[(&str, &str)] = &[
         "persistence.side_effect.prepare writes its own object",
     ),
     (
-        "ish-workflows::GraphRunOutcome",
+        "ish-workflows::WorkflowRunOutcome",
         "the C entry point of a graph run writes its own object",
     ),
     ("ish-workflows::WorkflowSequenceStep", "a step inside Rust"),

@@ -1092,7 +1092,11 @@ else say missing; fi"#,
             Err(SeparateError::Call(text)) => return Ok(format!("Error: {text}")),
             other => other?,
         };
-        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let Ok(text) = String::from_utf8(bytes) else {
+            return Ok(format!(
+                "Error: '{path}' is not valid UTF-8; edit works on text files."
+            ));
+        };
         let (updated, done) = match crate::os_sandbox::edit_once(path, &text, target, replacement) {
             Ok(edited) => edited,
             Err(refused) => return Ok(refused),

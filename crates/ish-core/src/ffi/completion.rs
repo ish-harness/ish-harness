@@ -46,6 +46,8 @@ pub const COMPLETION_FAILURE_ANSWERED: i32 = 4;
 pub const SPAWN_HOSTS_QUIESCED: i32 = 6;
 
 pub(crate) const CANCELLED: &str = "operation cancelled";
+/// The error of a tool request whose run was cancelled before its function started.
+pub(crate) const CANCELLED_BEFORE_START: &str = crate::engine::batch::CANCELLED_BEFORE_START;
 /// Prefix of the error of a request that missed its deadline. Error code `handler_timeout`.
 pub(crate) const HANDLER_TIMEOUT_PREFIX: &str = "HandlerTimeout:";
 /// Prefix of the error of a run whose host reported a handler failure. Error code
@@ -80,6 +82,9 @@ struct Slot {
     failure_answered: bool,
     /// What the rule of a blocked event loop reads ([`super::loops`]).
     asked: Option<super::loops::Asked>,
+    /// The tokens that keep the function of the host from starting ([`over_before_start`]): those of a plain tool
+    /// request, which is awaited through a cancel only once its function runs.
+    keeps_from_starting: Vec<CancellationToken>,
     /// Refused ([`refuse`]): a function of the host may still run, so its `__ish_cancel` notice is owed.
     refused: std::sync::atomic::AtomicBool,
 }
@@ -125,6 +130,20 @@ pub(super) fn over(id: u64) -> bool {
         |status| status == COMPLETION_ALREADY_COMPLETED,
         |slot| slot.completed.load(Ordering::SeqCst),
     )
+}
+
+/// Whether the function of the request `id`, which has not started, must not start: the request is [`over`], or it
+/// calls a tool of a run that was cancelled meanwhile. That request ends here, as one that never ran.
+pub(super) fn over_before_start(id: u64) -> bool {
+    let cancelled = pending(id).is_ok_and(|slot| {
+        slot.keeps_from_starting
+            .iter()
+            .any(CancellationToken::is_cancelled)
+    });
+    if cancelled {
+        finish(id, Err(CANCELLED_BEFORE_START.into()));
+    }
+    over(id)
 }
 
 /// Deliver partial output to the pending request `id`. Returns a `COMPLETION_*` status; a request
@@ -476,7 +495,10 @@ pub(super) fn notify_host<R>(call: impl FnOnce() -> R) -> Option<R> {
     // Recursive: a host may issue another request from inside `notify` while `quiesce_hosts` waits.
     let _notifying = NOTIFYING.read_recursive();
     // Read under the lock: `quiesce_hosts` sets it first and then waits for the lock.
-    (!hosts_quiesced()).then(call)
+    (!hosts_quiesced()).then(|| {
+        super::host_threads::called();
+        call()
+    })
 }
 
 /// Whether [`quiesce_hosts`] was called: nothing that would call a host is started any more.
@@ -572,6 +594,7 @@ pub(crate) fn quiesce_hosts() {
     for (notify, user_data) in open.into_values() {
         notify_done(notify, user_data, &refused);
     }
+    super::host_threads::wait_for_ending();
 }
 
 impl CompletionHost {
@@ -648,6 +671,11 @@ impl CompletionHost {
     /// all, and a request made once the deadline passed is not sent. A request the wait gave up on (or
     /// did not send) fails with "did not return after cancellation"; a late completion is answered
     /// `COMPLETION_ALREADY_COMPLETED` and ignored.
+    ///
+    /// All of that is for a function that runs. A tool's function that has not started when the token fires (its
+    /// request waits for the running handler, or the host has not taken it yet) never starts: the request fails with
+    /// [`CANCELLED_BEFORE_START`]. The requests Rust itself defines (`__ish_*`: a stage, a persistence hook) are made
+    /// all the same, because they end what the cancelled run began.
     pub(crate) fn request_text(&self, name: &str, args: &Value) -> Result<String, String> {
         self.request_text_until(name, args, None, false)
     }
@@ -675,6 +703,17 @@ impl CompletionHost {
         let run_token_fired = || self.token.as_ref().is_some_and(|t| t.is_cancelled());
         let cancelled_at_start = through_cancel
             && (run_token_fired() || cancel.is_some_and(CancellationToken::is_cancelled));
+        let keeps_from_starting: Vec<CancellationToken> =
+            if through_cancel && !name.starts_with(super::RESERVED_TOOL_PREFIX) {
+                self.token.iter().chain(cancel).cloned().collect()
+            } else {
+                Vec::new()
+            };
+        let must_not_start = || {
+            keeps_from_starting
+                .iter()
+                .any(CancellationToken::is_cancelled)
+        };
         let awaited_cancel = || {
             (awaited && request_cancelled())
                 || (through_cancel
@@ -706,12 +745,18 @@ impl CompletionHost {
             .get(&(self.notify as usize, self.user_data))
             .map(|(gate, _)| gate.clone());
         let _handler_slot = match gate {
-            Some(gate) => match gate.acquire(&|| cancelled() || request_cancelled()) {
-                Some(slot) => Some(slot),
-                None => return Err(CANCELLED.into()),
-            },
+            Some(gate) => {
+                match gate.acquire(&|| cancelled() || request_cancelled() || must_not_start()) {
+                    Some(slot) => Some(slot),
+                    None if must_not_start() => return Err(CANCELLED_BEFORE_START.into()),
+                    None => return Err(CANCELLED.into()),
+                }
+            }
             None => None,
         };
+        if must_not_start() {
+            return Err(CANCELLED_BEFORE_START.into());
+        }
         let registry = registry();
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(Slot {
@@ -722,6 +767,7 @@ impl CompletionHost {
                 awaited: through_cancel || awaited,
                 token: self.token.clone(),
             }),
+            keeps_from_starting,
             ..Slot::default()
         });
         let _asked = super::loops::Ended(id);
@@ -1155,8 +1201,8 @@ unsafe fn forward(
 /// cancellation (code `stream_cancelled`), never as an ordinary callback failure; other texts (the
 /// host's own report, a missed deadline) are unchanged.
 pub(crate) fn failure_report(text: String) -> String {
-    if text == CANCELLED {
-        json!({"type": "Cancelled", "message": CANCELLED, "code": "stream_cancelled"}).to_string()
+    if text == CANCELLED || text == CANCELLED_BEFORE_START {
+        json!({"type": "Cancelled", "message": text, "code": "stream_cancelled"}).to_string()
     } else {
         text
     }
@@ -1823,6 +1869,68 @@ mod tests {
         );
     }
 
+    /// A tool that may change something is awaited through a cancel once it runs. One whose request still waits for the
+    /// handler before it, or that the host has not started, never starts; a stage of a running call still does.
+    #[test]
+    fn a_tool_that_has_not_started_at_the_cancel_never_starts() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let user_data = 9_400_001;
+        let _bound = bound_handlers(record, user_data, BLOCKING_HANDLER_BOUND);
+        let token = CancellationToken::new();
+        let ask = |name: &'static str| {
+            let mut host = host(None, Some(token.clone()));
+            host.user_data = user_data;
+            std::thread::spawn(move || {
+                AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
+                host.request_text(name, &json!({}))
+            })
+        };
+        let running = ask("ns_running");
+        let first = id_of("ns_running");
+        assert_eq!(super::super::loops::place(first, 0), COMPLETION_OK);
+        let queued = ask("ns_queued");
+        std::thread::sleep(Duration::from_millis(50));
+        token.cancel();
+        // It does not wait for the running one to end.
+        assert_eq!(queued.join().unwrap().unwrap_err(), CANCELLED_BEFORE_START);
+        assert_eq!(finish(first, Ok("1".into())), COMPLETION_OK);
+        assert_eq!(running.join().unwrap().unwrap(), "1");
+        assert_eq!(
+            ask("ns_late").join().unwrap().unwrap_err(),
+            CANCELLED_BEFORE_START
+        );
+        let stage = ask("__ish_ns_stage");
+        let id = id_of("__ish_ns_stage");
+        assert_eq!(super::super::loops::place(id, 0), COMPLETION_OK);
+        assert_eq!(finish(id, Ok("2".into())), COMPLETION_OK);
+        assert_eq!(stage.join().unwrap().unwrap(), "2");
+        assert!(!NOTICES
+            .lock()
+            .iter()
+            .any(|n| n.1 == "ns_queued" || n.1 == "ns_late"));
+    }
+
+    /// The host asks before it starts the function: after the cancel the answer is that it is over.
+    #[test]
+    fn a_tool_the_host_is_about_to_start_after_the_cancel_is_refused() {
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        let token = CancellationToken::new();
+        let host = host(None, Some(token.clone()));
+        let call = std::thread::spawn(move || {
+            AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
+            host.request_text("ns_asked", &json!({}))
+        });
+        let id = id_of("ns_asked");
+        token.cancel();
+        assert_eq!(
+            super::super::loops::place(id, 0),
+            COMPLETION_ALREADY_COMPLETED
+        );
+        assert_eq!(call.join().unwrap().unwrap_err(), CANCELLED_BEFORE_START);
+    }
+
     #[test]
     fn a_request_awaited_through_cancel_outlives_the_runs_token() {
         let _serial = SERIAL.lock();
@@ -2017,7 +2125,7 @@ mod tests {
             let host = host.clone();
             std::thread::spawn(move || {
                 AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
-                host.call("gr_end_trace", &json!({}))
+                host.call("__ish_end_trace", &json!({}))
             })
         }
         .join()
@@ -2029,7 +2137,7 @@ mod tests {
             error.contains("did not return after cancellation"),
             "{error}"
         );
-        let id = id_of("gr_end_trace");
+        let id = id_of("__ish_end_trace");
         assert_eq!(finish(id, Ok("late".into())), COMPLETION_ALREADY_COMPLETED);
     }
 
@@ -2118,10 +2226,10 @@ mod tests {
             let host = later.clone();
             std::thread::spawn(move || {
                 AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
-                host.call("aw_late", &json!({}))
+                host.call("__ish_end_trace", &json!({}))
             })
         };
-        let id = id_of("aw_late");
+        let id = id_of("__ish_end_trace");
         std::thread::sleep(Duration::from_millis(30));
         assert!(!NOTICES.lock().iter().any(|n| n.1 == CANCEL_NOTICE));
         assert_eq!(finish(id, Ok("1".into())), COMPLETION_OK);

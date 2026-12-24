@@ -16,8 +16,7 @@ pub use step_store::DurableStepStore;
 use graph::DEFAULT_GRAPH_MAX_STEPS;
 pub use graph::{
     Condition, ConditionOp, ConditionalBranch, ConditionalEdges, GraphNode, GraphNodeKind,
-    GraphRunOutcome as WorkflowRunOutcome, GraphStepHandler as StepHandler, StateReducer,
-    WorkflowGraph, GRAPH_CANCELLED_ERROR,
+    StateReducer, StepHandler, WorkflowGraph, WorkflowRunOutcome, GRAPH_CANCELLED_ERROR,
 };
 
 use crate::persistence::SqliteWalLogger;
@@ -814,9 +813,6 @@ pub struct WorkflowStepDefinition {
     pub compensate: Option<Arc<dyn StepFn>>,
     pub dependencies: Vec<StepId>,
 }
-
-pub type WorkflowStep = WorkflowStepDefinition;
-pub type WorkflowEngine = Workflow;
 
 impl WorkflowStepDefinition {
     pub fn new(id: impl Into<StepId>, name: impl Into<String>, handler: Arc<dyn StepFn>) -> Self {

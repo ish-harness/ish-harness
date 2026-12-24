@@ -58,6 +58,7 @@ fn left_of(job_id: &str, log_path: Option<String>, procs: Vec<(u32, u64)>) -> Jo
         }
         .into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs,

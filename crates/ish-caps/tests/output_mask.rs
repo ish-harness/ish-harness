@@ -6,6 +6,7 @@ use ish_caps::jobs::{set_output_masker, with_job_owner};
 use ish_caps::output_mask::{CallOutput, Reach};
 use ish_caps::{LocalSandbox, ToolSelection};
 use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -21,13 +22,13 @@ struct Work {
     #[cfg(unix)]
     jobs: ish_caps::jobs::JobController,
     owner: String,
-    masker: Arc<SecretMasker>,
+    masker: Arc<Redactor>,
 }
 
 impl Work {
     fn new(owner: &str) -> Self {
         let work = Self::unknown(owner);
-        set_output_masker(owner, &work.masker);
+        set_output_masker(owner, &work.masker, Reach::Session);
         work
     }
 
@@ -38,7 +39,7 @@ impl Work {
         std::fs::create_dir(&root).unwrap();
         let sandbox =
             LocalSandbox::new(root.to_str().unwrap()).with_output_dir(dir.path().join("out"));
-        let masker = Arc::new(SecretMasker::new(vec![SECRET.into()]));
+        let masker = Arc::new(Redactor::from(&SecretMasker::new(vec![SECRET.into()])));
         #[cfg(unix)]
         let jobs = sandbox.job_controller().unwrap();
         let bash = Arc::new(sandbox)
@@ -188,7 +189,7 @@ async fn a_jobs_log_is_masked_with_what_is_known_when_it_ends() {
     let waits = format!("while [ ! -e '{}' ]; do sleep 0.02; done", go.display());
     work.run(&format!("({waits}; echo log {SECRET}) & echo out {SECRET}"))
         .await;
-    set_output_masker(&work.owner, &work.masker);
+    set_output_masker(&work.owner, &work.masker, Reach::Session);
     std::fs::write(&go, "").unwrap();
     until("the log is masked", || {
         let logs = work.files("out/jobs", ".log");

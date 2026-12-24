@@ -33,9 +33,9 @@ ish run --model gpt-4o-mini --workspace . --mode readonly \
 
 See the [root README](https://github.com/ish-harness/ish-harness#rust-headless-task-runner) for task-file input and the complete safety scope.
 
-## `ish code`: the coding agent and leaderboard runner
+## `ish code`: the coding agent
 
-`ish code` is the coding agent (the `ish-code` library crate): interactive, or headless for benchmark runners.
+`ish code` is the coding agent (the `ish-code` library crate): interactive, or headless for scripts and CI.
 
 ```bash
 ish code run --task-file task.md --workspace . --model <model> --output-format json

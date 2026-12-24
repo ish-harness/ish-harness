@@ -322,7 +322,8 @@ fn nested_repositories_and_submodules_are_watched() {
         log(&space, &tracker),
         ["lib/a.txt command a => lib2", "own/o.txt command o => o2"]
     );
-    assert_eq!(tracker.back(first, true).len(), 2);
+    let back = [("lib/a.txt", "restored"), ("own/o.txt", "restored")];
+    assert_eq!(tracker.back(first, true), pairs(&back));
     assert_eq!(space.read("lib/a.txt").unwrap(), "a\n");
 }
 
@@ -717,8 +718,10 @@ fn a_replaced_file_git_takes_for_its_own_goes_back_to_the_users_text() {
         set_date(&path);
         run(&space.root, &["add", "."]);
         run(&space.root, &["update-index", "--refresh"]);
-        // git compares the time of a change by the second
-        std::thread::sleep(std::time::Duration::from_millis(1100));
+        // The files written until now are settled when the tracker looks, and only the two changed below are
+        // not: a file that is not settled is read again at the next look, and a few such files are copied
+        // without asking git. (git compares the time of a change by the second.)
+        std::thread::sleep(scan::SETTLED_AFTER + std::time::Duration::from_millis(100));
         let text = "users!\n";
         assert_eq!(text.len(), space.read("many/0007.txt").unwrap().len());
         if by_rename {

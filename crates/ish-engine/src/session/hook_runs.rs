@@ -5,6 +5,7 @@ use super::user_hooks::{
     HookInput, HookMoment, HookOrigin, HookPhase, HookReport, HookStatus, HookTool, HookVerdict,
 };
 use super::Session;
+use crate::batch::mask_texts;
 use ish_data_plane::events::{
     kind, payload, HookEvent, HookOutcome, HookRun, HookSource, HookState,
 };
@@ -114,16 +115,16 @@ impl Session {
             turn_id: self.settings.turn_id.lock().clone(),
             mode: self.mode(),
         };
-        // A hook is another program: it gets what a client gets.
+        // A hook is another program: it gets what a client gets, and no secret the run was given.
         let (mut text, mut arguments) = (String::new(), Value::Null);
         let input = match *input {
             HookInput::PromptSubmit { prompt } => {
-                text.push_str(&self.redactor.mask(prompt));
+                text.push_str(&self.mask(prompt));
                 HookInput::PromptSubmit { prompt: &text }
             }
             HookInput::BeforeTool { tool } => {
                 arguments.clone_from(tool.arguments);
-                self.redactor.mask_value(&mut arguments);
+                mask_texts(&mut arguments, &|text| self.mask(text));
                 let arguments = &arguments;
                 HookInput::BeforeTool {
                     tool: HookTool { arguments, ..tool },
@@ -135,8 +136,8 @@ impl Session {
                 result,
             } => {
                 arguments.clone_from(tool.arguments);
-                self.redactor.mask_value(&mut arguments);
-                text.push_str(&self.redactor.mask(result));
+                mask_texts(&mut arguments, &|text| self.mask(text));
+                text.push_str(&self.mask(result));
                 let arguments = &arguments;
                 HookInput::AfterTool {
                     tool: HookTool { arguments, ..tool },

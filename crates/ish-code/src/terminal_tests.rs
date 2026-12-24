@@ -45,8 +45,9 @@ pub(crate) async fn typed(
     run(&options, "m", &host, &shared, input, Screen::standard()).await
 }
 
-/// A folder of the test's own, removed when it ends, with the workspace and the store in it.
-struct Folder(PathBuf);
+/// A folder of the test's own, removed when it ends, with the workspace and the store in it, and whether a person
+/// types what its sessions read.
+struct Folder(PathBuf, bool);
 
 impl Folder {
     fn new(name: &str) -> Self {
@@ -56,13 +57,28 @@ impl Folder {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)
         );
-        let folder = Self(std::env::temp_dir().join(unique));
+        let folder = Self(std::env::temp_dir().join(unique), false);
         std::fs::create_dir_all(folder.workspace()).unwrap();
         folder
     }
 
     fn workspace(&self) -> PathBuf {
         self.0.join("workspace")
+    }
+
+    /// The workspace's own settings, which allow a call.
+    fn add_settings(&self, tool: &str) {
+        let file = self.workspace().join(".ish/settings.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let rules = json!({"rules": [{"kind": "tool", "tool": tool, "effect": "allow"}]});
+        std::fs::write(file, rules.to_string()).unwrap();
+    }
+
+    fn trust(&self) -> TrustState {
+        let options = self.options(&[]);
+        let store = open_store(&options).unwrap();
+        let host = host(&options, env(), store, None, None).unwrap();
+        host.folder_trust(&self.workspace()).unwrap().state
     }
 
     fn add_skill(&self, name: &str) {
@@ -87,6 +103,12 @@ impl Folder {
         rows.map(|row| row.session_id).collect()
     }
 
+    /// The user's settings file.
+    fn settings(&self, settings: Value) {
+        std::fs::create_dir_all(self.0.join("config")).unwrap();
+        std::fs::write(self.0.join("config/settings.json"), settings.to_string()).unwrap();
+    }
+
     /// Runs a terminal session with these flags, over the folder's store.
     async fn terminal(
         &self,
@@ -106,6 +128,7 @@ impl Folder {
         let screen = Screen {
             answers: Box::new(answers.clone()),
             notes: Box::new(notes.clone()),
+            person: self.1,
         };
         let session = run(&options, "m", &host, &shared, input, screen);
         let left = tokio::time::timeout(std::time::Duration::from_secs(60), session)
@@ -309,14 +332,34 @@ async fn a_prompt_is_answered_and_the_session_goes_on_after_a_restart() {
 }
 
 #[tokio::test]
-async fn a_session_without_a_conversation_is_not_kept() {
+async fn a_session_in_which_no_turn_was_started_is_not_kept() {
     let folder = Folder::new("empty");
     let seen = folder
-        .typed(&[], Model::new(vec![]), "/status\n/clear\n")
+        .typed(&[], Model::new(vec![]), "/history\n/clear\n")
         .await;
     assert_eq!(seen.left, Ok(false));
     assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
     assert!(folder.stored().await.is_empty());
+}
+
+/// ish deletes no session in which a turn ran, whatever is left of its conversation.
+#[tokio::test]
+async fn a_session_whose_turns_were_undone_is_kept() {
+    let folder = Folder::new("undone");
+    let model = Model::new(vec![write("made.txt")]);
+    let seen = folder.typed(&[], model, "first\n/undo\n/history\n").await;
+    assert!(!folder.workspace().join("made.txt").exists());
+    assert!(!seen.answers.contains(" user: "), "{}", seen.answers);
+    let [id] = &folder.stored().await[..] else {
+        panic!("the session is kept")
+    };
+    let how = format!("ish code --resume {id}");
+    assert!(seen.notes.contains(&how), "{}", seen.notes);
+
+    // a command that runs as a turn counts too
+    let folder = Folder::new("command-only");
+    folder.typed(&[], Model::new(vec![]), "/status\n").await;
+    assert_eq!(folder.stored().await.len(), 1);
 }
 
 #[tokio::test]
@@ -363,6 +406,64 @@ async fn a_failed_turn_says_so_and_undo_takes_it_out_of_the_conversation() {
         seen.notes
     );
     assert!(seen.notes.contains("refused"), "{}", seen.notes);
+}
+
+// ----- flags and the settings file -----
+
+#[tokio::test]
+async fn the_mode_of_the_settings_file_holds_unless_one_is_given() {
+    let status = "/status\n/clear\n/status\n";
+    for (flags, mode) in [
+        (&[][..], "Mode: ask\n"),
+        (&["--mode", "readonly"], "Mode: readonly\n"),
+        (&["--mode", "auto"], "Mode: auto\n"),
+    ] {
+        let folder = Folder::new("default-mode");
+        folder.settings(json!({"default_mode": "ask"}));
+        let seen = folder.typed(flags, Model::new(vec![]), status).await;
+        // `/clear` goes on in the mode it had
+        let said = seen.answers.matches(mode).count();
+        assert_eq!(said, 2, "{flags:?}: {}", seen.answers);
+    }
+}
+
+/// The sandbox the log of the one stored session says last.
+async fn sandbox_in_force(folder: &Folder) -> Value {
+    let [id] = &folder.stored().await[..] else {
+        panic!("one session")
+    };
+    let store = open_store(&folder.options(&[])).unwrap();
+    let events = store.events_after(id, 0, 1000).unwrap();
+    let mut said = events.into_iter().filter(|e| e.kind == kind::SANDBOX_STATE);
+    said.next_back().unwrap().payload["mode"].clone()
+}
+
+#[tokio::test]
+async fn a_given_sandbox_counts_before_the_settings_file_and_what_is_said_is_in_force() {
+    for (flag, file, holds) in [
+        (Some("workspace"), "off", "workspace"),
+        (Some("off"), "workspace", "off"),
+        (None, "off", "off"),
+        (None, "workspace_network", "workspace_network"),
+    ] {
+        let folder = Folder::new("sandbox");
+        folder.settings(json!({"sandbox": file}));
+        let flags: Vec<&str> = flag.iter().flat_map(|mode| ["--sandbox", mode]).collect();
+        let seen = folder.typed(&flags, Model::new(vec![]), "go\n").await;
+        assert_eq!(sandbox_in_force(&folder).await, holds, "{flag:?} {file}");
+        let confines = ish_caps::confine::status().files;
+        let said = match holds {
+            "off" => "ish code: sandbox: off: ".to_string(),
+            _ if !confines => "ish code: warning: sandbox: not_enforced: ".to_string(),
+            mode => format!("ish code: sandbox: {mode}: "),
+        };
+        let lines = seen.notes.lines().filter(|line| line.contains("sandbox: "));
+        let lines: Vec<&str> = lines.collect();
+        assert!(
+            lines.len() == 1 && lines[0].starts_with(&said),
+            "{flag:?} {file}: {lines:?}"
+        );
+    }
 }
 
 // ----- what a turn asks -----
@@ -597,6 +698,50 @@ async fn a_failed_or_cancelled_compaction_leaves_the_conversation_as_it_was() {
     assert_eq!(interrupts.interrupt(), Pressed::Leave);
 }
 
+// ----- the trust of the folder's settings -----
+
+#[tokio::test]
+async fn a_person_is_asked_once_whether_the_folders_settings_are_trusted() {
+    let mut folder = Folder::new("trust");
+    folder.1 = true;
+    folder.add_settings("write");
+    let model = Model::new(vec![]);
+    let seen = folder.typed(&[], model.clone(), "\nhello\nagain\n").await;
+    assert!(
+        seen.notes.contains("allows without asking: "),
+        "{}",
+        seen.notes
+    );
+    assert_eq!(seen.notes.matches("Trust it? [y/N]").count(), 1);
+    assert_eq!(model.texts().len(), 2, "the answer is no prompt");
+    assert_eq!(folder.trust(), TrustState::Declined);
+    // the no is remembered for these settings, and only for them
+    let seen = folder.typed(&[], Model::new(vec![]), "hello\n").await;
+    assert!(!seen.notes.contains("Trust it?"), "{}", seen.notes);
+
+    folder.add_settings("edit");
+    let seen = folder.typed(&[], Model::new(vec![]), "y\n/status\n").await;
+    assert!(seen.answers.contains(": trusted\n"), "{}", seen.answers);
+    assert_eq!(folder.trust(), TrustState::Trusted);
+}
+
+#[tokio::test]
+async fn without_a_person_or_an_answer_nothing_is_trusted() {
+    let mut folder = Folder::new("no-trust");
+    folder.add_settings("write");
+    let model = Model::new(vec![]);
+    let seen = folder.typed(&[], model.clone(), "yes\n").await;
+    assert!(seen.notes.contains("is not trusted"), "{}", seen.notes);
+    assert!(!seen.notes.contains("Trust it?"), "{}", seen.notes);
+    assert!(model.last().ends_with("yes"), "the line is a prompt");
+    assert_eq!(folder.trust(), TrustState::Untrusted);
+
+    folder.1 = true;
+    let seen = folder.typed(&[], Model::new(vec![]), "").await;
+    assert!(seen.notes.contains("Trust it?"), "{}", seen.notes);
+    assert_eq!(folder.trust(), TrustState::Untrusted);
+}
+
 // ----- the commands -----
 
 #[tokio::test]
@@ -629,7 +774,7 @@ async fn only_text_and_skills_reach_the_model() {
         "/exit: ".to_string(),
         "/review [what to do with the skill]: Does review\n".into(),
         format!("Workspace: {}\nMode: auto\n", workspace.display()),
-        "Messages: 0\nBackground jobs: 0\n".into(),
+        "Messages: 0\nBackground jobs: 0\nWaiting messages: 0\nCost: $0.0000\n".into(),
         "No plan yet.\n".into(),
         "mode: \"auto\"\n".into(),
         "review: Does review\n".into(),
@@ -837,7 +982,7 @@ fn a_skill_of_the_folder_is_a_command_unless_a_built_in_has_its_name() {
     }
     let commands = crate::commands::FolderCommands {
         context: Default::default(),
-        skills: crate::agent::workspace_skills(&folder.workspace()),
+        skills: ish_engine::session::features::workspace_skills(&folder.workspace()),
     };
     let offered = advertised(&commands);
     let names: Vec<&str> = offered.iter().map(|c| c.name.as_str()).collect();

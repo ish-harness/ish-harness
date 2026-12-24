@@ -63,7 +63,7 @@ def _struct_wire(obj: Any) -> dict[str, Any]:
     wire.update(_extra_members(obj, plan))  # disjoint: struct-keys
     wire.update(getattr(obj, "_kept", {}))  # disjoint: struct-keys
     nulls = (*getattr(obj, "_nulls", ()), *getattr(obj, "_null_sent", ()))
-    wire.update({key: getattr(obj, attr) for attr, key, _hint in plan.fields if getattr(obj, attr) is not None or attr in nulls})  # disjoint: struct-keys
+    wire.update({key: getattr(obj, attr) for attr, key, _hint, _read in plan.fields if getattr(obj, attr) is not None or attr in nulls})  # disjoint: struct-keys
     return wire
 
 
@@ -136,7 +136,7 @@ class _Plan:
 
 
 def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
-    return (f.name, f.metadata.get("key", f.name), hint)
+    return (f.name, f.metadata.get("key", f.name), hint, _decoder(hint))
 
 
 def _store(cls: Any, hints: dict[str, Any]) -> str | None:
@@ -149,7 +149,7 @@ def _store(cls: Any, hints: dict[str, Any]) -> str | None:
 def _plan(cls: Any) -> _Plan:
     hints = _hints(cls)
     fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls))
-    return _Plan(fields, _store(cls, hints), frozenset(key for _, key, _ in fields) | frozenset(getattr(cls, "_filled", ())))
+    return _Plan(fields, _store(cls, hints), frozenset(key for _, key, *_ in fields) | frozenset(getattr(cls, "_filled", ())))
 
 
 def _relay(hint: Any, data: Any) -> Any:
@@ -256,7 +256,7 @@ def _hints(cls: type, extras: bool = False) -> dict[str, Any]:
 
 
 def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
-    return {attr: decode(hint, data[key]) for attr, key, hint in plan.fields if key in data}
+    return {attr: read(hint, data[key]) for attr, key, hint, read in plan.fields if key in data}
 
 
 def _remember(decoded: Any, name: str, value: Any) -> None:
@@ -276,7 +276,7 @@ def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
 
 def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
     # Rust sent these members as an explicit null: they are written back as one
-    _remember(decoded, "_nulls", frozenset(attr for attr, key, _hint in plan.fields if key in data and data[key] is None))
+    _remember(decoded, "_nulls", frozenset(attr for attr, key, _hint, _read in plan.fields if key in data and data[key] is None))
 
 
 def _decode_struct(cls: type, data: Any) -> Any:
@@ -323,10 +323,14 @@ _DECODERS = {
 }
 
 
+def _decoder(hint: Any) -> Callable[[Any, Any], Any]:
+    """The function that reads an answer of type `hint`."""
+    return _DECODERS.get(typing.get_origin(hint) or hint, _decode_named)
+
+
 def decode(hint: Any, data: Any) -> Any:
     """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
-    origin = typing.get_origin(hint) or hint
-    return _DECODERS.get(origin, _decode_named)(hint, data)
+    return _decoder(hint)(hint, data)
 
 
 # ---- the request walk (runtime.json json_codec): a typed member given as None is left out at any depth ----------------
@@ -536,6 +540,7 @@ def failure_report(error: BaseException) -> str:
         return json.dumps({"type": "HostError", "message": type(error).__name__}, separators=(",", ":"))
 
 
+@functools.cache  # a constant of the loaded library
 def interrupt_check() -> float:
     """How often a wait wakes to look again, in seconds."""
     return float(native_union_answer("InterruptCheck", None)["milliseconds"]) / 1000
@@ -996,10 +1001,6 @@ def settle_sync(result: Any) -> Any:
 def wire(value: Any) -> Any:
     """The plain JSON value of a typed request or response."""
     return parse(encode(value))
-
-
-def route_or_none(handler: Any) -> Route | None:
-    return None if handler is None else handler._route()
 
 
 def run_operation(operation: str, request: Any, cancel: Cancellation | None, loop: Any) -> Any:

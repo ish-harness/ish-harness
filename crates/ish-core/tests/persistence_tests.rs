@@ -2,14 +2,10 @@ use serde_json::json;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use ish_core::{
-    barrier::ArtifactBarrierConfig,
-    memory::MemoryStore,
-    models::MockModel,
-    persistence::SqliteWalLogger,
-    runner::{CoreRunner, RunnerConfig},
-    types::ModelResponse,
-};
+use ish_core::{barrier::ArtifactBarrierConfig, memory::MemoryStore, types::ModelResponse};
+use ish_engine::{CoreRunner, RunnerConfig};
+use ish_models::MockModel;
+use ish_storage::wal::SqliteWalLogger;
 
 #[tokio::test]
 async fn core_runner_persists_trace_and_model_spans_to_rust_logger() {
@@ -59,7 +55,7 @@ async fn core_runner_persists_trace_and_model_spans_to_rust_logger() {
 
 #[test]
 fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger};
 
     let logger = SqliteWalLogger::in_memory_with_capacity(2, OverflowPolicy::Reject).unwrap();
     for index in 0..5 {
@@ -98,7 +94,7 @@ fn memory_logger_does_not_reject_durable_writes_at_ring_capacity() {
 
 #[test]
 fn tiered_session_read_propagates_flush_failures() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger, WalMode};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger, WalMode};
 
     let path = std::env::temp_dir().join(format!(
         "ish-session-flush-error-{}.db",
@@ -137,7 +133,7 @@ fn tiered_session_read_propagates_flush_failures() {
 
 #[test]
 fn tiered_workflow_read_propagates_snapshot_flush_failures() {
-    use ish_core::persistence::{OverflowPolicy, SqliteWalLogger, WalMode};
+    use ish_storage::wal::{OverflowPolicy, SqliteWalLogger, WalMode};
 
     let path = std::env::temp_dir().join(format!(
         "ish-workflow-flush-error-{}.db",
@@ -462,7 +458,7 @@ async fn test_sqlite_wal_logger_concurrent_writes() {
 
 #[test]
 fn test_irreversible_side_effect_claim_is_atomic_across_connections() {
-    use ish_core::persistence::{
+    use ish_storage::wal::{
         CapabilityTier, DurabilityError, OverflowPolicy, SideEffectIntent, SideEffectStatus,
         WalMode,
     };
@@ -591,7 +587,7 @@ fn test_lww_scratchpad_crdt_merge() {
 #[test]
 fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
     use ish_core::ffi::{global_registry, ish_invoke_json};
-    use ish_core::persistence::SqliteWalLogger;
+    use ish_storage::wal::SqliteWalLogger;
     use serde_json::{json, Value};
 
     let handle = format!("eval_run_test_{}", uuid::Uuid::new_v4());
@@ -676,7 +672,7 @@ fn test_eval_run_persistence_round_trips_and_lists_through_generic_abi() {
 
 #[tokio::test]
 async fn test_phase3_bounded_durability_and_side_effects() {
-    use ish_core::persistence::{
+    use ish_storage::wal::{
         CapabilityTier, DurabilityError, OverflowPolicy, SideEffectIntent, SideEffectStatus,
         WalMode,
     };

@@ -226,7 +226,7 @@ async fn call_open(
         }
         "session.jobs" => {
             members.end()?;
-            Ok(json!({ "jobs": session.jobs() }))
+            Ok(json!({ "jobs": session.jobs_listed().await }))
         }
         "session.end_job" => {
             let id: String = members.required("job_id")?;

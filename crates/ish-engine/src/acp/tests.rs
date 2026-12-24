@@ -1936,7 +1936,7 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     let load = |id: String| {
         client.request(
             "session/load",
-            json!({"sessionId": id, "cwd": "/", "mcpServers": []}),
+            json!({"sessionId": id, "cwd": std::env::temp_dir(), "mcpServers": []}),
         )
     };
     load(before.id().to_string()).await.unwrap();
@@ -1948,7 +1948,7 @@ async fn a_disconnect_closes_the_sessions_the_connection_opened() {
     let _hold = s.host.session(&held).unwrap().hold();
     let making = client.start_request(
         "session/new",
-        json!({"cwd": "/", "mcpServers": [
+        json!({"cwd": std::env::temp_dir(), "mcpServers": [
             {"type": "http", "name": "slow", "url": stub.spec("slow", "127.0.0.1").url, "headers": []}]}),
     );
     while stub.seen("POST initialize") == 0 {
@@ -4877,6 +4877,116 @@ async fn questions_and_plans_are_answered_over_the_wire() {
     let second = payload(&planned, "plan_presented")[1]["request_id"].clone();
     let late = s.client.request(method, changes(&planned, &second)).await;
     assert_eq!(error_code(&late.unwrap_err()).1, "item_not_found");
+    s.client.finish().await;
+}
+
+/// A resume sends the state as it is now, the decided plan with it, and nothing of the history; it does not read a long
+/// log for that. In a turn it goes on with the turn's calls, and the plan that waits is not asked twice.
+#[tokio::test]
+async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
+    let presents = |id: &str, plan: &str| {
+        let plan = json!({"plan": plan});
+        response(None, vec![call(id, "present_plan", plan)])
+    };
+    let s = setup(
+        vec![
+            presents("p1", "1. look"),
+            response(Some("looked"), vec![]),
+            response(Some("resumed"), vec![]),
+            presents("p2", "2. write"),
+            response(Some("written"), vec![]),
+        ],
+        vec![],
+        defaults(),
+    );
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    s.client.set_handler(move |method, _| match method {
+        "session/request_permission" => {
+            match count.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0 => Reply::Result(
+                    json!({"outcome": {"outcome": "selected", "optionId": "approve_auto"}}),
+                ),
+                _ => Reply::Never,
+            }
+        }
+        other => Reply::Error(-32601, other.to_string()),
+    });
+    s.client.initialize(json!({"plan": {}})).await;
+    let id = s.client.new_session(json!([])).await;
+    let plan_mode = || async {
+        let mode = json!({"sessionId": id, "modeId": "plan"});
+        s.client.request("session/set_mode", mode).await.unwrap();
+    };
+    plan_mode().await;
+    s.client.prompt(&id, "go").await.unwrap();
+    let session = s.host.session(&id).unwrap();
+    for _ in 0..600 {
+        session.emit("x_note", json!({}));
+    }
+    drop(session);
+    let close = json!({"sessionId": id});
+    s.client.request("session/close", close).await.unwrap();
+
+    let resume = || async {
+        let before = s.client.updates(&id).len();
+        let open = json!({"sessionId": id, "cwd": tmp()});
+        let answer = s.client.request("session/resume", open).await.unwrap();
+        // what follows the answer is there once the next request is answered
+        let list = s.client.request("session/list", json!({})).await;
+        list.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        (answer, s.client.updates(&id).split_off(before))
+    };
+    let kinds = |updates: &[Value]| -> Vec<String> {
+        let kinds = updates.iter().map(|update| &update["sessionUpdate"]);
+        kinds.map(|kind| kind.as_str().unwrap().into()).collect()
+    };
+    // the first resume opens the session, the second finds it open: only that one is measured
+    resume().await;
+    let largest = || crate::session::store::LARGEST_READ.with(|largest| largest.replace(0));
+    largest();
+    let (answer, updates) = resume().await;
+    assert!(largest() < 100, "the log was read");
+    assert_eq!(answer["_meta"]["ish"]["turn_running"], false);
+    let last = s.host.session(&id).unwrap().last_sequence();
+    assert_eq!(answer["_meta"]["ish"]["last_sequence"], last);
+    assert!(answer["configOptions"].is_array() && answer["modes"].is_object());
+    let sent = kinds(&updates);
+    for history in ["user_message_chunk", "agent_message_chunk", "tool_call"] {
+        assert!(!sent.iter().any(|kind| kind == history), "{sent:?}");
+    }
+    let plans = |updates: &[Value]| -> Vec<Value> {
+        let updates = updates.iter();
+        updates
+            .filter(|update| update["sessionUpdate"] == "plan_update")
+            .map(|update| update["plan"]["content"].clone())
+            .collect()
+    };
+    assert_eq!(plans(&updates), ["1. look"]);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let reply = s.client.prompt(&id, "on").await.unwrap();
+    assert_eq!(reply["stopReason"], "end_turn");
+
+    plan_mode().await;
+    let turn = s.client.start_prompt(&id, "again");
+    tokio::time::timeout(WAIT, async {
+        while asked.load(std::sync::atomic::Ordering::SeqCst) < 2 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let (answer, updates) = resume().await;
+    assert_eq!(answer["_meta"]["ish"]["turn_running"], true);
+    assert_eq!(plans(&updates), ["2. write"]);
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2);
+    let request = s.host.session(&id).unwrap().open_requests().remove(0);
+    let approve = json!({"sessionId": id, "request_id": request, "decision": "approved"});
+    let method = "_ish/session/plan/answer";
+    s.client.request(method, approve).await.unwrap();
+    let reply = tokio::time::timeout(WAIT, turn.wait()).await.unwrap();
+    assert_eq!(reply.unwrap()["stopReason"], "end_turn");
     s.client.finish().await;
 }
 

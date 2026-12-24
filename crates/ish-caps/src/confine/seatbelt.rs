@@ -133,6 +133,13 @@ pub(super) fn profile(policy: &Policy) -> Result<String, String> {
         let rule = format!("(deny file-write* (regex #\"{}\"))", any_case(path));
         rules.push((path.components().count(), 1, rule));
     }
+    for path in &policy.hide {
+        let rule = format!(
+            "(deny file-read* file-write* (regex #\"{}\"))",
+            any_case(path)
+        );
+        rules.push((path.components().count(), 2, rule));
+    }
     rules.sort();
     rules.dedup();
     for (_, _, rule) in rules {

@@ -1766,7 +1766,6 @@ ish.types: @dataclass(kw_only=True) class HostModelRequest()
 ish.types: @dataclass(kw_only=True) class HostOptionsValidateResponse()
 ish.types: @dataclass(kw_only=True) class HostPersistenceRequest()
 ish.types: @dataclass(kw_only=True) class HostPrimitiveChoice()
-ish.types: @dataclass(kw_only=True) class HostStateRequireResponse()
 ish.types: @dataclass(kw_only=True) class HostSubagentRequest()
 ish.types: @dataclass(kw_only=True) class HostValueRequireResponse()
 ish.types: @dataclass(kw_only=True) class HttpRoutePlan()
@@ -2800,7 +2799,6 @@ ish.types: __all__ HostPrimitiveChoice
 ish.types: __all__ HostPrimitiveKind
 ish.types: __all__ HostState
 ish.types: __all__ HostStateRequireRequest
-ish.types: __all__ HostStateRequireResponse
 ish.types: __all__ HostSubagentRequest
 ish.types: __all__ HostSubject
 ish.types: __all__ HostValueRequireRequest
@@ -8143,7 +8141,7 @@ ish.types: field SubagentDefinition.max_depth: int | None
 ish.types: field SubagentDefinition.max_turns: int | None
 ish.types: field SubagentDefinition.model: Any
 ish.types: field SubagentDefinition.name: Required[str]
-ish.types: field SubagentDefinition.pass_by_reference: bool
+ish.types: field SubagentDefinition.pass_by_reference: bool | None
 ish.types: field SubagentDefinition.return_direct: bool
 ish.types: field SubagentDefinition.subagents: list[Any]
 ish.types: field SubagentDefinition.tools: list[str]

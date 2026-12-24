@@ -47,21 +47,39 @@ impl Gone {
     }
 }
 
+/// The name `folder` is kept and looked up by. On Windows one folder has more spellings than that of its real
+/// path: with `\\?\` before it, and in other letters.
+fn known_as(folder: &Path) -> PathBuf {
+    if !cfg!(windows) {
+        return folder.to_path_buf();
+    }
+    let plain = ish_data_plane::paths::simplify_windows_verbatim_path(folder.to_path_buf());
+    match plain.to_str() {
+        Some(text) => PathBuf::from(text.to_lowercase()),
+        None => plain,
+    }
+}
+
 /// Nothing makes `folder` again from now on, nor a folder in it.
 pub(crate) fn retire(folder: &Path) {
     let mut gone = GONE.write();
     // before it is removed: the name it goes by once it was made
     if let Ok(real) = ish_data_plane::paths::canonicalize(folder) {
-        gone.insert(real);
+        gone.insert(known_as(&real));
     }
-    gone.insert(folder.to_path_buf());
+    gone.insert(known_as(folder));
 }
 
 /// Make the folder `dir` with `make`, unless it was, or is in, one that was removed for good. A removal
 /// that begins meanwhile waits until it is made, and removes it.
 pub(crate) fn create(dir: &Path, make: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let gone = GONE.read();
-    if !gone.names.is_empty() && dir.ancestors().any(|folder| gone.names.contains(folder)) {
+    let is_gone = || {
+        known_as(dir)
+            .ancestors()
+            .any(|folder| gone.names.contains(folder))
+    };
+    if !gone.names.is_empty() && is_gone() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             "the session was deleted",
@@ -203,7 +221,15 @@ mod tests {
         let real = fs::canonicalize(&folder).unwrap();
         retire(&folder);
         remove(&folder).unwrap();
-        for name in [&folder, &real] {
+        let mut names = vec![folder.clone(), real.clone()];
+        if cfg!(windows) {
+            names.push(
+                ish_data_plane::paths::canonicalize(base.path())
+                    .unwrap()
+                    .join("SESSION"),
+            );
+        }
+        for name in &names {
             for dir in [name.clone(), name.join("jobs")] {
                 assert_eq!(make(&dir).unwrap_err().kind(), io::ErrorKind::NotFound);
             }

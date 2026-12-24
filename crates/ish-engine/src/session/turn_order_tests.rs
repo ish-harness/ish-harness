@@ -1330,3 +1330,56 @@ fn a_prompt_nobody_waits_for_any_more_lets_go_of_the_turn() {
 mod asking;
 #[path = "queue_ops_tests.rs"]
 mod queue_ops;
+
+/// A load of a live session that is refused leaves it as it is: in its folder, with the start of its
+/// servers that a close gave up still to be made up for.
+#[tokio::test]
+async fn a_refused_load_of_a_live_session_changes_nothing() {
+    use super::LoadOptions;
+    use ish_data_plane::events::{SandboxMode, SettingsChange};
+    use std::sync::atomic::Ordering;
+    let world = World::new(&Script::play(vec![]), RunnerConfig::default());
+    let folder = tempfile::tempdir().unwrap();
+    let there = folder.path().to_string_lossy().into_owned();
+    let mut options = SessionOptions::default();
+    options.settings.sandbox = Some(SandboxMode::Off);
+    let session = world.host.start_session(options).await.unwrap();
+    let before = session.state.lock().clone();
+    session.start_given_up.store(true, Ordering::SeqCst);
+    let elsewhere = |settings| LoadOptions {
+        cwd: Some(there.clone()),
+        settings,
+        ..Default::default()
+    };
+
+    let origin = crate::session::ClientOrigin {
+        allow_unconfined: false,
+        ..crate::session::ClientOrigin::unrestricted()
+    };
+    let asked = elsewhere(SettingsChange {
+        sandbox: Some(SandboxMode::Off),
+        ..Default::default()
+    });
+    let loading = world
+        .host
+        .load_session_for_client(session.id(), asked, origin);
+    assert_eq!(loading.await.err().unwrap().code.as_str(), "forbidden");
+    let asked = elsewhere(SettingsChange {
+        additional_folders: Some(vec!["not absolute".into()]),
+        ..Default::default()
+    });
+    let loading = world.host.load_session_held(session.id(), asked);
+    assert!(loading.await.is_err());
+
+    assert!(
+        *session.state.lock() == before,
+        "the load changed the session"
+    );
+    assert!(session.start_given_up.load(Ordering::SeqCst));
+    // one that is not refused moves it
+    let loading = world
+        .host
+        .load_session_with(session.id(), elsewhere(Default::default()));
+    loading.await.unwrap();
+    assert_ne!(session.state.lock().cwd, before.cwd);
+}

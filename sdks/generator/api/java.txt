@@ -8444,11 +8444,6 @@ HostStateRequireRequest: public String toString()
 HostStateRequireRequest: public boolean equals(Object other)
 HostStateRequireRequest: public final class HostStateRequireRequest
 HostStateRequireRequest: public int hashCode()
-HostStateRequireResponse: public HostStateRequireResponse()
-HostStateRequireResponse: public String toString()
-HostStateRequireResponse: public boolean equals(Object other)
-HostStateRequireResponse: public final class HostStateRequireResponse
-HostStateRequireResponse: public int hashCode()
 HostSubagentRequest: public DelegationState getDelegation()
 HostSubagentRequest: public HostSubagentRequest withContext(String value)
 HostSubagentRequest: public HostSubagentRequest withDelegation(DelegationState value)

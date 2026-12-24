@@ -21,8 +21,8 @@ from go_tests import TestsMixin
 
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 from targets import native_library  # noqa: E402
-from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, redacting_format, snake_words, with_fmt
-from client_name import client_type, resolve, resolve_text
+from go_util import BANNER, MODULE, SCALARS, doc, pascal_words, redacting_format, with_fmt
+from client_name import resolve
 
 HERE = Path(__file__).resolve().parent
 RESERVED_NAMES = {"ClientOptions", "Error", "Cancellation", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
@@ -501,34 +501,6 @@ type Future[T any] = core.Future[T]
         requires = "".join(f"\t{m['module']} v0.0.0\n" for m in modules)
         replaces = "".join(f"\t{m['module']} => ./{m['dir']}\n" for m in modules)
         return f"module {MODULE}\n\ngo 1.26\n\nrequire (\n{requires})\n\nreplace (\n{replaces})\n"
-
-
-_NAMED_RESULT = re.compile(r"^(func .*\)) (?:\(result (.+), err error\)|\(err error\)) \{$")
-
-
-def unnamed_results(source: str) -> str:
-    """Rewrite functions that return named results as `(T, error)` / `error`: the body's bare returns become explicit."""
-    out: list[str] = []
-    body: list[str] | None = None
-    head, result = "", ""
-    for line in source.split("\n"):
-        m = _NAMED_RESULT.match(line)
-        if m:
-            result = m.group(2) or ""
-            head = f"{m.group(1)} ({result}, error) {{" if result else f"{m.group(1)} error {{"
-            body = []
-            continue
-        if body is None:
-            out.append(line)
-        elif line == "}":
-            bare = any(re.fullmatch(r"\t+return", b) for b in body)
-            body = [b + (" result, err" if result else " err") if re.fullmatch(r"\t+return", b) else b for b in body]
-            decls = (["\tvar result " + result] if result and bare else []) + (["\tvar err error"] if any(re.search(r"\berr\b", b) for b in body) else [])
-            out += [head] + decls + body + [line]
-            body = None
-        else:
-            body.append(line)
-    return "\n".join(out)
 
 
 def _render_files(description: dict, header_text: str) -> dict[str, str]:

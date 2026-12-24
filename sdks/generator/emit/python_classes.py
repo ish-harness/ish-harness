@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import json
 import pprint
-from pathlib import Path
 
-from python_util import BANNER, docstring, ident
+from python_util import docstring, ident
 
 BUILTIN_TYPES = frozenset({"list", "dict", "set", "tuple", "str", "int", "float", "bool", "bytes", "type"})
 HOST_ANNOTATIONS = {"cancellation": "Cancellation", "function": "Callable", "functions_by_name": "dict[str, Callable]", "tools": "list[Tool]", "subagents": "list[Subagent]"}

@@ -3,7 +3,7 @@
 //! A command confined here
 //!
 //! * changes files only in its writable folders (contents, names, and what is created and deleted);
-//! * reads every file but the user's keys and logins ([`key_paths`]) and ish's own;
+//! * reads every file but the user's keys and logins (`key_paths`) and ish's own;
 //! * has no network unless it is allowed: no TCP, UDP or raw socket at all, `localhost` and DNS included;
 //! * never opens a Unix socket, network or not: behind one sit processes that are not confined (a container
 //!   daemon, the user's service manager, the keyring) and would do what they are asked. A connected pair of
@@ -151,7 +151,7 @@ impl ConfinementStatus {
     }
 
     /// What a sandbox profile can ask of this machine.
-    pub fn capabilities(&self) -> SandboxCapabilities {
+    pub(crate) fn capabilities(&self) -> SandboxCapabilities {
         let enforced = self.files;
         SandboxCapabilities {
             backend: self.backend.map(str::to_owned),
@@ -893,7 +893,7 @@ const KEYS: [&str; 14] = [
 
 /// The paths of the user's keys and logins, whose contents no confined command reads: in the home folder `env`
 /// names, and in the one the system records when that is another.
-pub fn key_paths(env: &BTreeMap<String, String>) -> Vec<PathBuf> {
+pub(crate) fn key_paths(env: &BTreeMap<String, String>) -> Vec<PathBuf> {
     let mut homes: Vec<PathBuf> = home_folder(env).into_iter().chain(system_home()).collect();
     homes.dedup();
     homes
@@ -905,7 +905,7 @@ pub fn key_paths(env: &BTreeMap<String, String>) -> Vec<PathBuf> {
 /// The folders of the repository `folder` is a linked worktree of (`git worktree add`), which `git` writes in
 /// and which lie outside it. Empty for an ordinary checkout, and unless the repository itself records this
 /// worktree: `.git` here is a file the confined commands can write, and it must not open just any folder.
-pub fn linked_worktree_folders(folder: &Path) -> Vec<PathBuf> {
+pub(crate) fn linked_worktree_folders(folder: &Path) -> Vec<PathBuf> {
     let read = |path: PathBuf| {
         // A real file and a short one, so nothing planted here can hold the reader.
         let kind = std::fs::symlink_metadata(&path).ok()?;
@@ -940,7 +940,7 @@ pub fn linked_worktree_folders(folder: &Path) -> Vec<PathBuf> {
 /// program must be able to write to work at all. A cache the user has set to a folder in `write` stays. The
 /// user's other caches (`~/.cargo`, `~/go/pkg/mod`) are read where they are and not written: what a command left
 /// there would run unconfined in another project.
-pub fn environment(
+pub(crate) fn environment(
     temp: &Path,
     write: &[PathBuf],
     env: &BTreeMap<String, String>,

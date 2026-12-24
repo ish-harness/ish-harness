@@ -68,17 +68,17 @@ For advanced run controls:
 
 ## Architecture
 
-`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents. It is built from these modules:
+`ish-core` provides the foundational execution primitives, sandbox isolation, content-addressed data plane, model wire protocols, and durable persistence for autonomous AI agents. It is built from these crates; name the crate for anything `ish_core` does not re-export at its root:
 
-- **`engine`**: Core turn execution loop, prompt assembly, trajectory recording, read-only batching, budget limits, context compaction, and typed error handling.
-- **`caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
-- **`data_plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
-- **`models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
-- **`storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
-- **`workflows`**: One durable workflow primitive for sequential execution, declarative routing, parallel branches, bounded maps and loops, replay, and Saga compensation.
-- **`context`**: Inverted-postings BM25 search, Markdown/YAML skill catalog discovery, and scoped SQLite memory store.
-- **`eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
-- **`testkit`**: Shared deterministic mock LLM and test harness tools.
+- **`ish-engine`**: Core turn execution loop, prompt assembly, trajectory recording, read-only batching, budget limits, context compaction, and typed error handling.
+- **`ish-caps`**: Capabilities and external isolation boundaries (Seatbelt, Bubblewrap, Wasmtime WASM engine, and native async MCP stdio/HTTP transports).
+- **`ish-data-plane`**: Content-addressed virtual memory (`$BLOB:`, `$DATA:`), 64 MiB FIFO blob storage, bounded capacity ObjectTable, secret unmasking (`SecretMasker`), and input/output guardrails.
+- **`ish-models`**: LLM provider protocol adapters (OpenAI Chat/Responses, Anthropic Messages with ephemeral prompt caching, Google Gemini, Ollama), SSE streaming, gateway header/cost extraction, and failover cascade.
+- **`ish-storage`**: Durable SQLite WAL persistence, transactional checkpoints with CAS revision concurrency, bounded event mailbox, and background job state machines.
+- **`ish-workflows`**: One durable workflow primitive for sequential execution, declarative routing, parallel branches, bounded maps and loops, replay, and Saga compensation.
+- **`ish-context`**: Inverted-postings BM25 search, Markdown/YAML skill catalog discovery, and scoped SQLite memory store.
+- **`ish-eval`**: Deterministic cryptographic artifact diffing, quality gate evaluations, and benchmark aggregation.
+- **`ish-testkit`**: Shared deterministic mock LLM and test harness tools, used by the tests only.
 
 ## Shared persistence with durable workflows
 

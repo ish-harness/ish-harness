@@ -37,8 +37,9 @@ ish code eval cases.jsonl --workspace .
 `ish code` also provides the `settings`, `serve-acp` and `serve-mcp` commands. Run `ish code --help` for the
 command-line options. The interactive session supports
 `/help`, `/status`, `/clear`, `/compact`, `/undo`, `/model`, `/context`,
-`/skills`, `/plan`, `/history`, and `/exit`. `/undo` puts the files of a Git workspace back as they were before the
-latest agent turn; taking the checkpoint leaves the working tree, the index and the stash list untouched.
+`/skills`, `/plan`, `/history`, and `/exit`. `/undo` puts the workspace's files and the conversation back as they were
+before the latest agent turn that is still shown, also after a restart. It needs no Git repository, and leaves commits,
+the index and the stash list untouched.
 
 ## General SDKs
 

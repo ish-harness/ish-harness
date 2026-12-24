@@ -2,7 +2,7 @@
 //!
 //! While a command writes, its output files hold what it wrote. Once nobody writes them any more,
 //! every secret in them is overwritten with `*`, one for each byte, so that positions in them stay
-//! valid. The rules are those of tool results ([`SecretMasker::mask_in_place`]).
+//! valid. The rules are those of tool results ([`Redactor::mask_in_place`]).
 //!
 //! **Which files.** What one call wrote is one text: its output file (`bash-<id>.out`), then its
 //! background log (`jobs/bash-<id>.log`) with the file kept when that was rotated (`.log.1`). They
@@ -25,7 +25,7 @@
 //! In a text longer than [`WINDOW`], a secret known only by its form is found when it is at most
 //! [`OVERLAP`] long.
 
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
@@ -42,9 +42,9 @@ const MAX_FOUND: usize = 4096;
 /// Which secrets a file was masked with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Reach {
-    /// Those every masker knows by their form.
+    /// Those known by their form.
     Forms,
-    /// Also those the session's agent was given.
+    /// Also those the session knows, or the run.
     Session,
 }
 
@@ -60,7 +60,7 @@ impl Reach {
 /// A masker, with what it knows.
 #[derive(Debug, Clone)]
 pub(crate) struct OutputMasker {
-    pub masker: Arc<SecretMasker>,
+    pub masker: Arc<Redactor>,
     pub reach: Reach,
 }
 
@@ -167,17 +167,12 @@ impl CallOutput {
     }
 
     /// Mask the files with `masker`, whose secrets are `reach`, unless one of them is written.
-    pub fn mask(&self, masker: &SecretMasker, reach: Reach) -> io::Result<Masked> {
+    pub fn mask(&self, masker: &Redactor, reach: Reach) -> io::Result<Masked> {
         self.mask_by(masker, reach, Instant::now() + OTHER_MASKING)
     }
 
     /// [`Self::mask`], which waits for other maskings of the files until `deadline`.
-    fn mask_by(
-        &self,
-        masker: &SecretMasker,
-        reach: Reach,
-        deadline: Instant,
-    ) -> io::Result<Masked> {
+    fn mask_by(&self, masker: &Redactor, reach: Reach, deadline: Instant) -> io::Result<Masked> {
         self.mask_marked(masker, reach, &Marks::read(&self.folder), deadline)
     }
 
@@ -193,7 +188,7 @@ impl CallOutput {
 
     fn mask_marked(
         &self,
-        masker: &SecretMasker,
+        masker: &Redactor,
         reach: Reach,
         marks: &Marks,
         deadline: Instant,
@@ -715,7 +710,7 @@ fn read_joined(parts: &mut [Part], at: u64, max: usize) -> io::Result<Vec<u8>> {
 fn secrets_in(
     parts: &mut [Part],
     lost: Option<usize>,
-    masker: &SecretMasker,
+    masker: &Redactor,
     window: usize,
     overlap: usize,
 ) -> io::Result<Vec<Place>> {
@@ -821,7 +816,7 @@ fn overwrite(parts: &mut [Part], places: &[Place]) -> io::Result<()> {
 }
 
 /// Mask every output file in `folder`, which ish made for a session, that nobody writes.
-pub(crate) fn mask_folder(folder: &Path, masker: &SecretMasker, reach: Reach) {
+pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
     let marks = Marks::read(folder);
     let mut calls = BTreeMap::new();
     for (dir, inside) in [(folder.to_path_buf(), false), (folder.join("jobs"), true)] {
@@ -853,7 +848,7 @@ pub(crate) fn mask_folder(folder: &Path, masker: &SecretMasker, reach: Reach) {
 }
 
 /// Mask what of a call's files nobody writes: all, or the output file while a job still logs.
-fn mask_unwritten(call: &CallOutput, masker: &SecretMasker, reach: Reach, marks: &Marks) {
+fn mask_unwritten(call: &CallOutput, masker: &Redactor, reach: Reach, marks: &Marks) {
     let deadline = Instant::now() + OTHER_MASKING;
     if let Ok(Masked::Written | Masked::Busy) = call.mask_marked(masker, reach, marks, deadline) {
         let _ = call.out_alone().mask_marked(masker, reach, marks, deadline);
@@ -878,7 +873,7 @@ fn owner_only_folder(folder: &Path) {
 /// `job_folders`, which hold logs only; each folder in the folders `results`; and the calls with the
 /// background logs `logs`.
 fn mask_left(base: Option<&Path>, job_folders: &[PathBuf], results: &[PathBuf], logs: &[PathBuf]) {
-    let masker = SecretMasker::default();
+    let masker = Redactor::default();
     for entry in base
         .and_then(|base| fs::read_dir(base).ok())
         .into_iter()

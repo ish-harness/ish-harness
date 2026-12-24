@@ -3,6 +3,7 @@
 Each prompt of a session has a checkpoint: the point before it. A client can list them, see what going back to one
 would do, bring back the files, the conversation or both, and list what the session changed. Every form does the same
 thing in the Rust core; the SDK names are Python's, the other five spell them in their own style.
+All operations and events of a session are in the [UI contract](ui-contract.md).
 
 | | SDK (`AgentSession`) | HTTP (`/api/sessions/{id}`) | ACP |
 | --- | --- | --- | --- |
@@ -59,8 +60,8 @@ first; a file whose content cannot be kept is not replaced.
 The conversation goes back to before the prompt, which the answer returns to edit or send again. Send it as a new
 message: under the `message_id` it had, a queued message is only answered with the turn that is now hidden. The later events stay in
 the log. `hidden` (here and in `info()`) names their sequences, and the history leaves them out. The checkpoints of the
-hidden prompts, the one the conversation went back to included, are not listed and answer `item_not_found` until the
-restore is undone. To bring back its files too, use `both`.
+hidden prompts, the one the conversation went back to included, are not listed and answer `item_not_found`, also to
+`fork`, until the restore is undone. To bring back its files too, use `both`. The session keeps its title.
 
 After a restore of files only, the next message tells the model which files went back. Hooks, permission rules and guardrails
 do not see a restore: it is the user's own act. A server that takes requests lets its clients restore.
@@ -95,8 +96,9 @@ copying there answers `unavailable` with `details.reason` `forked`.
 | The user or another session changed it too | `mixed` | no | leaves it as a conflict |
 | Only the user or another session changed it | not listed | | leaves it |
 
-A command that ran while the user saved a file cannot be told from the user. That is why such changes stay until they are
-asked for. A file that is new since a command began is deleted only when `paths` names it.
+A file the user saves while a command runs cannot be told from one the command changed. That is why `restore_checkpoint`
+leaves such changes until they are asked for. [`/undo`](#undo) asks for them, and names them apart. A file that is new since
+a command began is deleted only when `paths` names it.
 
 `preview_checkpoint` tells what a restore without `include_command_changes` would do. `paths` are absolute, or in the session's
 working directory; a session without one takes absolute paths only.
@@ -134,7 +136,16 @@ Limits:
 ## `/undo`
 
 The command `/undo` of a session restores the checkpoint of the latest turn the conversation shows, files and
-conversation, with what that turn's commands changed. Run again, it goes back one turn more.
+conversation, as `restore_checkpoint` does with `both` and `include_command_changes`. Run again, it goes back one turn more.
+
+- A file that changed while a command ran goes back too, also when it was the user who saved it then. The answer names each as
+  `Restored (changed during a command)`.
+- What it overwrites is kept first. The answer ends with the checkpoint that takes the `/undo` back: restore that one with
+  `restore_checkpoint`.
+- When the files of the turn were not recorded, only the conversation goes back, and the answer says so. A turn that has no
+  checkpoint at all is not taken back.
+- When the record cannot be read after files went back, it says that it did not finish. The next `/undo` finishes it.
+- It does not stop background jobs; the answer says when one still runs.
 
 ## Events
 

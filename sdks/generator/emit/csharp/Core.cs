@@ -16,12 +16,6 @@ internal static partial class Core
     internal static T Call<T>(string operation, object? request, Cancellation? cancel = null, Session? session = null) =>
         Codec.Decode<T>(Runtime.NativeCall(operation, Codec.Encode(request), cancel, session));
 
-    internal static async Task<T> CallAsync<T>(string operation, object? request, Cancellation? cancel = null, CancellationToken cancellationToken = default)
-    {
-        using var link = new TaskLink(cancel, cancellationToken);
-        return await Task.Run(() => Call<T>(operation, request, link.Cancellation)).ConfigureAwait(false);
-    }
-
     /// <summary>Runs `work` on a worker under a cancellation that also follows the host task token.</summary>
     internal static async Task<T> Work<T>(Func<Cancellation?, T> work, Cancellation? cancel, CancellationToken cancellationToken)
     {
@@ -47,32 +41,20 @@ internal static partial class Core
     /// When only the close fails, the object the call made is disposed: nobody gets it.</summary>
     internal static T Closing<T>(HandleCell opened, Func<T> call)
     {
-        T answer;
+        var answer = default(T);
+        var returned = false;
         try
         {
             answer = call();
+            returned = true;
+            return answer;
         }
-        catch
+        finally
         {
-            try
-            {
-                opened.Close();
-            }
-            catch
-            {
-            }
-            throw;
+            try { opened.Close(); }
+            catch when (!returned) { }
+            catch { (answer as IDisposable)?.Dispose(); throw; }
         }
-        try
-        {
-            opened.Close();
-        }
-        catch
-        {
-            (answer as IDisposable)?.Dispose();
-            throw;
-        }
-        return answer;
     }
 
     private sealed record LayerReply
@@ -189,14 +171,8 @@ internal sealed class Pulls(string operation, HandleCell stream)
 {
     private readonly object _lock = new();
     private Task _last = Task.CompletedTask;
-    private long? _after;
-
-    /// <summary>The event handed out last. Any thread may pull, and one that was cancelled does not wait for the pulls before it.</summary>
-    private long? After
-    {
-        get { lock (_lock) { return _after; } }
-        set { lock (_lock) { _after = value; } }
-    }
+    /// <summary>The event handed out last (a boxed long). Any thread may pull, and one that was cancelled does not wait for the pulls before it.</summary>
+    private volatile object? _after;
 
     internal Turn Enter()
     {
@@ -216,8 +192,8 @@ internal sealed class Pulls(string operation, HandleCell stream)
         try
         {
             turn.Wait(cancellation);
-            var answer = Core.Call<JsonElement>(operation, Core.Present(("stream", stream.OpenStream()), ("after", After)), cancellation);
-            After = Member(answer, "sequence")?.GetInt64();
+            var answer = Core.Call<JsonElement>(operation, Core.Present(("stream", stream.OpenStream()), ("after", _after)), cancellation);
+            _after = Member(answer, "sequence")?.GetInt64();
             var item = Member(answer, "event");
             return item is null ? null : Codec.Decode<T>(item.Value);
         }

@@ -9,7 +9,7 @@ use super::{tool_parts_text, ClientToolOutput};
 use crate::file_tools::ToolOutputRecord;
 use crate::os_sandbox::LocalSandbox;
 use crate::session_outputs::SessionOutputs;
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::types::MessagePart;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -167,7 +167,7 @@ impl McpOutputStore {
 
     /// Masks the results an earlier run of the session stored, now that the secrets of its agent are
     /// known ([`crate::output_mask`]).
-    pub fn mask(&self, masker: &ish_data_plane::masking::SecretMasker) {
+    pub fn mask(&self, masker: &ish_data_plane::redact::Redactor) {
         if let Some(folder) = &self.session {
             folder.mask(masker);
         }
@@ -264,7 +264,7 @@ impl McpOutputStore {
         &self,
         name: &str,
         bytes: &[u8],
-        run: Option<Arc<SecretMasker>>,
+        run: Option<Arc<Redactor>>,
     ) -> Result<Option<PathBuf>, String> {
         if let Some(root) = self.session.as_ref().and_then(SessionOutputs::root) {
             // on its own, so that it is as private as the folders in it
@@ -524,14 +524,17 @@ impl NativeMcpClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ish_data_plane::masking::SecretMasker;
 
     #[test]
     fn a_stored_result_is_masked_where_it_is_kept() {
         let kept = tempfile::tempdir().unwrap();
         for stored in [false, true] {
             let id = format!("mask-{}", uuid::Uuid::new_v4());
-            let masker = Arc::new(SecretMasker::new(vec!["correct-horse".into()]));
-            crate::jobs::set_output_masker(&id, &masker);
+            let masker = Arc::new(Redactor::from(&SecretMasker::new(vec![
+                "correct-horse".into()
+            ])));
+            crate::jobs::set_output_masker(&id, &masker, crate::output_mask::Reach::Session);
             let store = match stored {
                 false => McpOutputStore::for_session(None, &id),
                 true => McpOutputStore::for_session(Some(kept.path().join("sessions.db.mcp")), &id),
@@ -544,7 +547,9 @@ mod tests {
             assert_eq!(std::fs::read(&path).unwrap(), b"a ************* b");
             // one that was kept before the secret was known
             std::fs::write(path.with_file_name("mcp-2.out"), "a battery-staple b").unwrap();
-            store.mask(&SecretMasker::new(vec!["battery-staple".into()]));
+            store.mask(&Redactor::from(&SecretMasker::new(vec![
+                "battery-staple".into()
+            ])));
             let masked = std::fs::read(path.with_file_name("mcp-2.out")).unwrap();
             assert_eq!(masked, b"a ************** b");
             assert!(store.remove().unwrap());
@@ -556,7 +561,9 @@ mod tests {
     #[test]
     fn a_result_stored_without_a_session_is_masked_as_its_run_is() {
         let store = McpOutputStore::default().with_min_free(0);
-        let masker = Arc::new(SecretMasker::new(vec!["correct-horse".into()]));
+        let masker = Arc::new(Redactor::from(&SecretMasker::new(vec![
+            "correct-horse".into()
+        ])));
         for (name, run, kept) in [
             ("mcp-1.out", Some(masker), "a ************* b"),
             ("mcp-2.out", None, "a correct-horse b"),

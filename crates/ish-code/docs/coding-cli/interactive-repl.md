@@ -17,7 +17,7 @@ applies your approval mode before it changes files or runs commands.
 
 The conversation is a session in ish's session store, the one `ish code serve-acp` uses (`sessions.db`, in
 `--config-dir` when it is given). When it ends, ish prints how to go on with it: `ish code --resume ID`, in the folder
-and mode it had. A session in which nothing was asked is not kept.
+and mode it had. A session in which no turn was started (no prompt and no command such as `/status`) is not kept.
 
 ## What the agent asks
 
@@ -27,6 +27,11 @@ and mode it had. A session in which nothing was asked is not kept.
 - With `--mode plan` the agent changes nothing until you approve its plan: type the number of a decision, or what the plan
   must change.
 
+- A folder's `.ish/settings.json` can start MCP servers, run hooks and allow calls. Before it does, the session shows what
+  the file asks for and asks whether you trust it; only `y` does. The answer is kept for exactly these files: a changed one
+  is asked about again. `ish code trust [path]` shows the same and asks outside a session, and `--remove` takes every answer
+  about the folder back. Without a terminal nothing is asked and nothing is trusted.
+
 Input that is not a terminal is read the same way: the line after a prompt answers what that prompt's turn asks.
 
 ## Slash commands
@@ -35,12 +40,12 @@ Input that is not a terminal is read the same way: the line after a prompt answe
 | :--- | :--- |
 | `/help` | Show available REPL commands and shortcuts |
 | `/model` | Show the selected model; changing models requires restarting with `--model` |
-| `/plan` | Show the current structured plan |
+| `/plan [task]` | Enter plan mode and show the current plan; with a task, start planning it |
 | `/compact [instructions]` | Replace the older conversation with a summary |
 | `/<skill> [request]` | With `--skills`: start a turn that uses this workspace skill (a built-in command of the same name wins) |
 | `/undo` | Put the workspace's files and the conversation back as they were before the latest agent turn |
 | `/clear` | Start a new conversation; the one before stays stored |
-| `/status` | Show the workspace, mode, model, message count and running background jobs |
+| `/status` | Show the workspace, mode, model, sandbox, trust, message count, background jobs, waiting messages and cost |
 | `/history` | Show the conversation history |
 | `/context` / `/skills` | Inspect loaded workspace context and skills |
 | `/exit` (`/quit`, `/q`) | Exit the coding REPL |
@@ -77,7 +82,9 @@ session has: they are taken at each prompt, kept with the stored session (so `/u
 no Git repository. Nothing is written into the repository of the workspace.
 
 A file the user or another session changed since is left as it is, and so is a file that is new since a command and
-may not be the command's; `/undo` names each file it restored, removed, left and could not restore. What a checkpoint
+may not be the command's; `/undo` names each file it restored, removed, left and could not restore. A file you saved while
+a command ran goes back too, because it cannot be told from the command's: it is listed as `changed during a command`, and
+the checkpoint named in the last line of the answer holds what you saved. What a checkpoint
 records and what it does not is in the
 [session checkpoints guide](https://github.com/ish-harness/ish-harness/blob/main/docs/session-checkpoints.md).
 

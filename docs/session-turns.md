@@ -3,6 +3,7 @@
 What a client can do with a session during a turn: send more messages, answer the model's questions, decide on a plan,
 watch a command print and read what the session used. Every form does the same thing in the Rust core; the SDK names
 are Python's, the other five spell them in their own style (`enqueue`, `Enqueue`, `updateQueued`, ...).
+All operations and events of a session are in the [UI contract](ui-contract.md).
 
 | | SDK (`AgentSession`) | HTTP (`/api/sessions/{id}`) | ACP |
 | --- | --- | --- | --- |
@@ -125,11 +126,11 @@ of `POST /api/sessions`. A command is sent like any other prompt or queued messa
 
 | Command | Says |
 | --- | --- |
-| `/undo` | What it put back: the session's checkpoint of the latest turn that is shown, files and conversation. The same restore as `restore_checkpoint` with `both`, so it can be taken back too |
+| `/undo` | What it put back: the session's checkpoint of the latest turn that is shown, files and conversation. The same restore as `restore_checkpoint` with `both` and `include_command_changes`: a file that changed while a command ran goes back too, and is named apart. The answer names the checkpoint that [takes it back](session-checkpoints.md#undo) |
 | `/compact [what the summary must keep]` | What the compaction saved; the same as `compact(instructions=)` |
-| `/plan` | The plan that was presented, and the steps the agent works through |
+| `/plan [task]` | Alone: the session is in the mode `plan` from then on; the plan that was presented, and the steps the agent works through. With a task: the model's answer to it, in that mode |
 | `/context` | The entries of the context store |
-| `/status` | The folder, mode, model, messages and background jobs |
+| `/status` | The folders, mode, model, sandbox, trust of the folders' settings, messages, background jobs, waiting messages and cost |
 | `/skills` | The skills |
 | `/<skill> [what to do with it]` | The model's answer: a skill is a prompt for the model |
 
@@ -181,4 +182,10 @@ on. A request to the session that waits is answered once the store is free.
 
 This needs a runtime with more than one worker thread, which every SDK and `ish-server` have. A Rust program that uses
 `ish-engine` directly on a runtime of one thread (`#[tokio::main(flavor = "current_thread")]`) stands still while a
-session waits: its streams, cancels and timers come late.
+session waits: its streams, cancels and timers come late. On a runtime with more than one thread, the tasks of a tokio
+`LocalSet` that `block_on` drives must not use the engine's sessions: tokio panics when one of them has to wait there.
+
+A session is open in one process at a time. ish knows that by a lock on a file beside the database. On a file system
+without locks, and between containers that share the file but not their processes, it can take a session that is open
+elsewhere for one that was left behind, and open it. Nothing is stored twice then: the process that had the session is
+refused its next write, and closes it there with the reason `store_failed`.

@@ -3,7 +3,7 @@
 //! environment and arguments of its processes. Drives the built `ish` binary with the stub model;
 //! ACP messages of both directions are checked against the vendored schema.
 //!
-//! Every test ends by looking in each file of its scratch folder but `credentials.json`. The temp
+//! Every test ends by looking in each file of its scratch folder but `credentials.json` and [`BARE`]. The temp
 //! folder of `ish` is in it too, so job logs are looked at as well; a session's stored tool outputs are
 //! beside its store, in `config`.
 
@@ -19,6 +19,9 @@ use support::*;
 
 /// Has characters that JSON, percent-encoding and the base64 alphabets write differently.
 const KEY: &str = "kx7+Qm/leak~test?9f3c1a7e5b2d=/Zz&8Lw";
+
+/// The file of the workspace that holds the key, for a test whose commands print it.
+const BARE: &str = "bare.txt";
 
 /// A word of the stub's error replies: where it is, the reply's text was.
 const REPLY_WORD: &str = "stub-reply-text";
@@ -114,16 +117,48 @@ fn files(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every regular file of the scratch folder but the key file, with what it holds.
+#[cfg(not(windows))]
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    std::fs::read(path)
+}
+
+/// The file's bytes. Windows lets nobody read the bytes another process has locked, as a running ish locks a few
+/// of its store's index: those alone are 0 here, and every other byte is read.
+#[cfg(windows)]
+fn read(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::os::windows::fs::FileExt;
+    const ERROR_LOCK_VIOLATION: i32 = 33;
+    let locked = |error: &std::io::Error| error.raw_os_error() == Some(ERROR_LOCK_VIOLATION);
+    match std::fs::read(path) {
+        Err(error) if locked(&error) => {}
+        done => return done,
+    }
+    let file = std::fs::File::open(path)?;
+    let mut bytes = vec![0; file.metadata()?.len() as usize];
+    let mut unread = 0;
+    for (at, byte) in bytes.iter_mut().enumerate() {
+        match file.seek_read(std::slice::from_mut(byte), at as u64) {
+            Err(error) if locked(&error) => unread += 1,
+            done => drop(done?),
+        }
+    }
+    assert!(unread <= 8, "{unread} locked bytes in {}", path.display());
+    Ok(bytes)
+}
+
+/// Every regular file of the scratch folder but the key files, with what it holds.
 fn contents(dir: &Scratch) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     files(&dir.0, &mut found);
-    let stored = dir.path("config").join("credentials.json");
+    let stored = [
+        dir.path("config").join("credentials.json"),
+        dir.path("ws").join(BARE),
+    ];
     found
         .into_iter()
         // reading a pipe would wait
-        .filter(|path| *path != stored && path.is_file())
-        .filter_map(|path| match std::fs::read(&path) {
+        .filter(|path| !stored.contains(path) && path.is_file())
+        .filter_map(|path| match read(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             read => Some((path, read.unwrap())),
         })
@@ -139,11 +174,13 @@ fn assert_files_clean(dir: &Scratch, expected: &[(&str, &str)]) {
         assert_clean(&path.display().to_string(), bytes);
         assert_clean("a file name", path.to_string_lossy().as_bytes());
     }
+    // `expected` is written with `/` on every system
+    let written = |path: &Path| path.to_string_lossy().replace('\\', "/");
     for (name, text) in expected {
         assert!(
             contents
                 .iter()
-                .any(|(path, bytes)| path.to_string_lossy().contains(name) && holds(bytes, text)),
+                .any(|(path, bytes)| written(path).contains(name) && holds(bytes, text)),
             "no file {name} with {text}: {:?}",
             contents.iter().map(|(path, _)| path).collect::<Vec<_>>()
         );
@@ -584,6 +621,82 @@ fn an_isolated_bash_tool_gets_no_variable_with_the_key() {
 #[test]
 fn a_bash_tool_that_is_not_isolated_gets_no_variable_with_the_key() {
     the_bash_tool_gets_no_variable_with_the_key("leak-bash", false);
+}
+
+/// Commands that print the key itself, which has no form that shows it to be one: in a short output, in one that is
+/// stored, in two pieces, and in a background job that goes on after its call.
+#[cfg(unix)]
+fn printing_commands() -> Vec<Reply> {
+    let pieces = format!("head -c 9 {BARE}; sleep 0.4; tail -c +10 {BARE}");
+    let lines = "i=0; while [ $i -lt 9000 ]; do echo line-$i; i=$((i+1)); done";
+    vec![
+        bash(&format!("echo short-one; cat {BARE}; {pieces}")),
+        bash(&format!("cat {BARE}; {lines}; {pieces}; echo long-one")),
+        bash(&format!(
+            "(sleep 1; echo from-the-job; cat {BARE}; {pieces}; echo job-is-done) & echo started"
+        )),
+        Reply::Text("done".into()),
+    ]
+}
+
+#[cfg(unix)]
+#[test]
+fn a_key_that_commands_print_stays_out_of_all_that_is_kept_and_shown() {
+    let dir = Scratch::new("leak-printed");
+    let mut script = printing_commands();
+    script.extend(printing_commands());
+    let stub = Stub::start(script);
+    log_in(&dir, &stub);
+    std::fs::write(dir.path("ws").join(BARE), format!("{KEY}\n")).unwrap();
+
+    let mut server = Server::start(serve(&dir, &stub, false));
+    let session = server.new_session(&dir, json!([]));
+    let done = server.prompt(&session);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    let jobs = server.ok("_ish/session/jobs/list", json!({"sessionId": session}));
+    let job = jobs["jobs"][0]["job_id"].clone();
+    let mut output = Value::Null;
+    wait_until("the job ends", || {
+        output = server.ok(
+            "_ish/session/jobs/output",
+            json!({"sessionId": session, "job_id": job}),
+        );
+        output["end"] == true
+    });
+    let text = output["text"].as_str().unwrap();
+    let stars = "*".repeat(KEY.len());
+    assert_eq!(
+        text,
+        format!("from-the-job\n{stars}\n{stars}\njob-is-done\n")
+    );
+    // Whoever wrote a file lets go of it a moment later, and only then it is masked.
+    wait_until("the files are masked", || {
+        contents(&dir)
+            .iter()
+            .all(|(_, bytes)| leak(bytes).is_none())
+    });
+    assert_files_clean(
+        &dir,
+        &[
+            ("config/sessions.db.outputs/", "long-one"),
+            (".log", "job-is-done"),
+            ("config/sessions.db", "short-one"),
+        ],
+    );
+    assert!(server.finish().contains("from-the-job"));
+
+    let run = headless(&dir, &stub, false);
+    let said = clean_text(&run);
+    assert!(run.status.success(), "{said}");
+    assert_files_clean(
+        &dir,
+        &[
+            ("run-logs/tool-output", "long-one"),
+            ("trajectory.json", "short-one"),
+            ("run.db", "short-one"),
+        ],
+    );
+    assert_key_was_sent(&stub, 8);
 }
 
 /// A stdio MCP server with one tool, `probe`. It writes its environment and arguments to a file

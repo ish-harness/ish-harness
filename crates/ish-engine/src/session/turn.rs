@@ -12,6 +12,7 @@ use crate::steering::{Continue, SafePoint, SafePoints, Steer};
 use crate::types::{AgentResult, ChatMessage, MessagePart, StreamEvent};
 use crate::CoreRunner;
 use futures::FutureExt;
+use ish_caps::output_mask::Reach;
 use ish_data_plane::approvals::RunSpent;
 use ish_data_plane::events::{
     kind, payload, tool_locations, CompactStatus, CompactionTrigger, ContentPart, ForkedFiles,
@@ -87,7 +88,9 @@ pub fn current_scope() -> Option<SessionScope> {
         .ok()
 }
 
-pub(crate) fn tool_title(tool: &str, arguments: &Value) -> String {
+/// What a call is shown to a person as. A path in the session's folder `cwd` is shown relative to it, one outside it
+/// with its full path; both as the file tools find them ([`resolve`]). One that the model wrote relative stays as it is.
+pub(crate) fn tool_title(tool: &str, arguments: &Value, cwd: Option<&str>) -> String {
     let command = arguments.get("command").and_then(Value::as_str);
     if let Some(command) = command {
         let first: String = command
@@ -103,8 +106,20 @@ pub(crate) fn tool_title(tool: &str, arguments: &Value) -> String {
         .first()
         .and_then(|l| l["path"].as_str().map(str::to_string))
     {
-        Some(path) => format!("{tool} {path}"),
+        Some(path) => format!("{tool} {}", shown_path(&path, cwd)),
         None => tool.to_string(),
+    }
+}
+
+fn shown_path(path: &str, cwd: Option<&str>) -> String {
+    let (Some(cwd), true) = (cwd, std::path::Path::new(path).is_absolute()) else {
+        return path.to_string();
+    };
+    let file = resolve(None, path);
+    match file.strip_prefix(resolve(None, cwd)) {
+        Ok(inside) if inside.as_os_str().is_empty() => ".".to_string(),
+        Ok(inside) => inside.to_string_lossy().into_owned(),
+        Err(_) => file.to_string_lossy().into_owned(),
     }
 }
 
@@ -209,6 +224,7 @@ fn mark_prompt(state: &mut SessionState, turn_id: &str) {
         turn_id: turn_id.to_string(),
         epoch: state.history_epoch,
         messages: state.history.len(),
+        undone: state.undone.clone(),
     });
 }
 
@@ -1189,7 +1205,7 @@ impl Session {
                     .flatten();
                 let mut started = json!({
                     "id": id, "name": name, "kind": tool_kind.as_str(),
-                    "title": tool_title(&name, &arguments),
+                    "title": tool_title(&name, &arguments, self.turn_cwd().as_deref()),
                     "arguments": arguments, "locations": locations,
                 });
                 if let Some(confinement) = confinement {
@@ -1430,7 +1446,11 @@ impl Session {
     ) -> Result<(Message, u64), UiError> {
         let (begins, skill) = match self.asked(&parts) {
             Asked::Text => (TurnOrigin::prompt(), None),
-            Asked::Skill { name, parts } => (TurnOrigin::prompt().command(&name), Some(parts)),
+            Asked::Prompt { name, parts, mode } => {
+                // before the agent is built, which has the tools of the mode
+                mode.map_or(Ok(()), |mode| self.enter(mode))?;
+                (TurnOrigin::prompt().command(&name), Some(parts))
+            }
             Asked::BuiltIn { command, arguments } => {
                 self.turn_owner.lock().origin = origin;
                 let mut turn = self.command_turn(parts, TurnOrigin::prompt(), command, arguments);
@@ -1490,7 +1510,13 @@ impl Session {
                     let begins = TurnOrigin::queued(&message);
                     let (begins, skill) = match self.asked(&message.parts) {
                         Asked::Text => (begins, None),
-                        Asked::Skill { name, parts } => (begins.command(&name), Some(parts)),
+                        Asked::Prompt { name, parts, mode } => {
+                            // (`Err`: the session is closed or cannot be stored)
+                            if mode.is_some_and(|mode| self.enter(mode).is_err()) {
+                                return;
+                            }
+                            (begins.command(&name), Some(parts))
+                        }
                         Asked::BuiltIn { command, arguments } => {
                             let parts = message.parts.clone();
                             let turn = self.command_turn(parts, begins, command, arguments);
@@ -1733,15 +1759,7 @@ impl Session {
                 })
             });
         if let Ok(Ok(agent)) = &agent {
-            let masker = agent.config.secret_masker.clone();
-            // What is read later of a job's output, and what stays of any output in files, is masked as
-            // this run masks its results.
-            let outputs = Arc::new(masker.clone().unwrap_or_default());
-            ish_caps::jobs::set_output_masker(&self.id, &outputs);
-            *self.masker.lock() = masker;
-            if (self.output_masker.lock().replace(outputs.clone())).is_none() {
-                self.mask_earlier_outputs(outputs);
-            }
+            *self.masker.lock() = agent.config.secret_masker.clone();
         }
         agent
     }
@@ -1785,12 +1803,13 @@ impl Session {
         let agent = self.factory().build_turn(&build)?;
         let masker = agent.config.secret_masker.clone();
         self.redactor.learn(self.factory().secrets());
-        self.redactor
-            .learn(masker.iter().flat_map(SecretMasker::known_secrets));
-        // What is read later of a job's output, and what stays of any output in files, is masked as
-        // this run masks its results.
-        let outputs = Arc::new(masker.clone().unwrap_or_default());
-        ish_caps::jobs::set_output_masker(&self.id, &outputs);
+        if let Some(masker) = &masker {
+            self.redactor.follow(masker);
+        }
+        // What is read later of a job's output, and what stays of any output in files, hides what the
+        // events hide.
+        let outputs = Arc::new(self.redactor.clone());
+        ish_caps::jobs::set_output_masker(&self.id, &outputs, Reach::Session);
         {
             let mut maskers = self.maskers.lock();
             maskers.retain(|(who, _)| who.as_ref() != origin);
@@ -2183,7 +2202,7 @@ impl Session {
             object
                 .entry("stop_reason")
                 .or_insert(json!(reason.as_str()));
-            object.insert("jobs".into(), json!(self.jobs()));
+            object.insert("jobs".into(), json!(self.jobs_listed().await));
             // The run reports the warnings of its own store, which may be this one.
             let known = object.get("warnings").and_then(Value::as_array);
             let mut warnings = known.cloned().unwrap_or_default();
@@ -2465,6 +2484,42 @@ mod masking_tests {
         let mut message = ChatMessage::with_parts("assistant", content);
         drop_secret_reasoning(&mut message, &masker);
         assert_eq!(message.content, kept);
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::tool_title;
+    use serde_json::json;
+
+    #[test]
+    fn a_title_names_a_file_of_the_folder_relative_to_it() {
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        let at = |path: &str| {
+            let path = format!("{root}{path}");
+            path.replace('/', std::path::MAIN_SEPARATOR_STR)
+        };
+        let own = |path: &str| path.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let ws = at("ws");
+        let title = |path: &str, cwd: Option<&str>| tool_title("edit", &json!({"path": path}), cwd);
+        for (path, shown) in [
+            (at("ws/src/a.rs"), own("src/a.rs")),
+            (at("ws/new/.././src/a.rs"), own("src/a.rs")),
+            (at("ws"), ".".into()),
+            (at("ws/src/.."), ".".into()),
+            (at("other/a.rs"), at("other/a.rs")),
+            (at("ws/../other/a.rs"), at("other/a.rs")),
+            (at("ws-other/a.rs"), at("ws-other/a.rs")),
+            ("src/../a.rs".into(), "src/../a.rs".into()),
+        ] {
+            assert_eq!(title(&path, Some(&ws)), format!("edit {shown}"), "{path}");
+        }
+        let inside = at("ws/src/a.rs");
+        assert_eq!(title(&inside, None), format!("edit {inside}"));
+        let command = json!({"command": format!("cat {inside}\nls")});
+        let shown = tool_title("bash", &command, Some(&ws));
+        assert_eq!(shown, format!("cat {inside}"));
+        assert_eq!(tool_title("task", &json!({}), Some(&ws)), "task");
     }
 }
 

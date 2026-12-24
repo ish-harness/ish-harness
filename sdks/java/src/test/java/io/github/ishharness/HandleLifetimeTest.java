@@ -125,6 +125,31 @@ class HandleLifetimeTest {
     return agent.startSession();
   }
 
+  private static void leaveAfterTheFirstEvent(AgentStream stream) {
+    for (StreamEvent event : stream) {
+      break;
+    }
+  }
+
+  @Test
+  void aLoopLeftEarlyClosesTheStreamThatIsStillHeld() {
+    AgentStream stream = new Agent().withModelConfig(modelConfig).stream("x");
+    leaveAfterTheFirstEvent(stream);
+    collectEverything();
+    IshError error = assertThrows(IshError.class, stream::next);
+    assertEquals("stream_closed", error.getCode());
+  }
+
+  @Test
+  void aLoopThatReachedTheEndLeavesTheStreamOpenForItsResult() {
+    AgentStream stream = new Agent().withModelConfig(modelConfig).stream("x");
+    for (StreamEvent event : stream) {
+      assertNotNull(event);
+    }
+    collectEverything();
+    assertEquals("done", stream.result().getContent());
+  }
+
   @Test
   void aSessionPromptedAfterItsAgentAndContextAreUnreachableStillWorks() {
     String[] handle = new String[1];

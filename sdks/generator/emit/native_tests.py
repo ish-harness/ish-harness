@@ -826,7 +826,8 @@ func TestABaseInAFolderWhereOthersCanSwapItIsRefused(t *testing.T) {{
 	}}
 }}
 
-// The usual folders hold a base: this process's temporary directory and the system's shared one.
+// The usual folders hold a base: this process's temporary directory and the system's shared one. Where the machine gives every user full
+// control of the shared one (some Windows runner images do), it is refused as any such folder is.
 func TestTheUsualTemporaryFoldersHoldABase(t *testing.T) {{
 	folders := []string{{os.TempDir(), "/tmp"}}
 	if runtime.GOOS == "windows" {{
@@ -835,7 +836,12 @@ func TestTheUsualTemporaryFoldersHoldABase(t *testing.T) {{
 	for _, folder := range folders {{
 		base := filepath.Join(folder, "ish-test-"+strconv.Itoa(os.Getpid()))
 		t.Cleanup(func() {{ os.RemoveAll(base) }})
-		if _, err := native.ExtractBytesIn(base, false, "libprobe.so", []byte("ish native extraction probe usual "+t.Name())); err != nil {{
+		_, err := native.ExtractBytesIn(base, false, "libprobe.so", []byte("ish native extraction probe usual "+t.Name()))
+		if folder == folders[1] && runtime.GOOS == "windows" && regexp.MustCompile(`\\\\Users:(\\(I\\))?\\((F|M)\\)`).MatchString(accessList(t, folder)) {{
+			refused(t, err)
+			continue
+		}}
+		if err != nil {{
 			t.Fatalf("%q: %v", folder, err)
 		}}
 	}}

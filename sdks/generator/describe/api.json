@@ -4712,10 +4712,10 @@
      "required": false,
      "nullable": false,
      "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "speculative_draft_model",
@@ -4727,10 +4727,10 @@
      "required": false,
      "nullable": false,
      "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-     "plain": true,
+     "plain": false,
      "secret": true,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "speculative_gate",
@@ -4769,10 +4769,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "spent",
@@ -4784,9 +4784,9 @@
      "required": false,
      "nullable": true,
      "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "timeout",
@@ -4824,9 +4824,9 @@
      "required": false,
      "nullable": true,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "prompt_cost_per_million_tokens",
@@ -4975,10 +4975,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "resolve_source_data_in_rust",
@@ -5002,10 +5002,10 @@
      "required": false,
      "nullable": false,
      "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_unfolded_calls",
@@ -5065,10 +5065,10 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_artifact_retries",
@@ -5141,9 +5141,9 @@
      "required": false,
      "nullable": false,
      "doc": "",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "blob_table_handle",
@@ -5344,9 +5344,9 @@
      "required": false,
      "nullable": true,
      "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-     "plain": true,
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "finish_gate",
@@ -5357,10 +5357,10 @@
      "required": false,
      "nullable": false,
      "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "max_tool_result_chars",
@@ -5741,6 +5741,7 @@
       "list": true
      },
      "positional": false,
+     "empty_is_a_value": true,
      "render": "plain",
      "wire_type": {
       "k": "list",
@@ -5793,10 +5794,10 @@
      "required": false,
      "nullable": true,
      "doc": "Give the agent the web tools.",
-     "plain": true,
+     "plain": false,
      "default": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "host_persistence",
@@ -8755,10 +8756,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the agent that delegates has it.",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "return_direct",
@@ -18444,10 +18444,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the context was created (context.create).",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "storage_dir",
@@ -36147,7 +36146,7 @@
   "HostStateRequireRequest": {
    "kind": "struct",
    "name": "HostStateRequireRequest",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. stopped: event_loop (host_callback_failed 'the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). stopped: event_loop ('the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "fields": [
     {
      "key": "subject",
@@ -36287,20 +36286,6 @@
      "value": "stopped"
     }
    ],
-   "public": true
-  },
-  "HostStateRequireResponse": {
-   "kind": "struct",
-   "name": "HostStateRequireResponse",
-   "doc": "Never returned: the operation always fails with the coded error of the reported state.",
-   "fields": [],
-   "open": false,
-   "root": "response",
-   "string_shorthand": null,
-   "required_order": [],
-   "direction": "response",
-   "all_optional": false,
-   "extra": null,
    "public": true
   },
   "HostValueRequireRequest": {
@@ -54935,9 +54920,8 @@
      "required": false,
      "nullable": false,
      "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "max_cpu_seconds",
@@ -54972,9 +54956,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create.",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "strict_cpu",
@@ -55009,9 +54992,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "session_id",
@@ -55446,9 +55428,8 @@
      "required": false,
      "nullable": false,
      "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Omitted: as the sandbox was created (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "network",
@@ -55459,9 +55440,8 @@
      "required": false,
      "nullable": false,
      "doc": "Network access of a kernel-isolated command; omitted: the sandbox's network (sandbox.create).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "strict_cpu",
@@ -63290,7 +63270,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Replay the stored events after this sequence, then follow live ones; omitted: only live events.",
+     "doc": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events, then live ones.",
      "plain": false,
      "render": "optional"
     }
@@ -63478,7 +63458,7 @@
      },
      "required": true,
      "nullable": false,
-     "doc": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message. The type of each payload: turn_start TurnStart, token TextChunk, thought TextChunk, tool_start ToolStart, tool_update ToolUpdate, tool_end ToolEnd, plan PlanSteps, usage UsageReport, permission_requested PermissionRequested, permission_resolved PermissionResolved, mode_changed ModeChanged, config_changed ConfigChanged, available_commands AvailableCommands, background_job_started JobStarted, background_job_ended JobEnded, compaction CompactionEnded, stream_retry StreamRetry, warning SessionWarning, error ErrorReport, turn_end TurnEnd, session_closed SessionClosed, queue_changed QueueChanged, question_requested QuestionRequested, question_resolved QuestionResolved, plan_presented PlanPresented, plan_resolved PlanResolved, rules_changed RulesChanged, trust_changed FolderTrust, folders_changed FoldersChanged, hook_run HookRun, sandbox_state SandboxState, compaction_started CompactionStarted, checkpoint_created CheckpointCreated, checkpoint_restored CheckpointRestored, checkpoints_changed CheckpointsChanged, files_changed FilesChanged, session_info_changed SessionInfoChanged, session_forked SessionForked.",
+     "doc": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, from?, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, from?, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, from?, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}. error code `mcp_tool_rejected`: a tool of a session's MCP server was left out; the payload also has server, tool and message. error code `mcp_server_failed`: a session's MCP server did not start and its tools are absent; the payload also has server and message. The type of each payload: turn_start TurnStart, token TextChunk, thought TextChunk, tool_start ToolStart, tool_update ToolUpdate, tool_end ToolEnd, plan PlanSteps, usage UsageReport, permission_requested PermissionRequested, permission_resolved PermissionResolved, mode_changed ModeChanged, config_changed ConfigChanged, available_commands AvailableCommands, background_job_started JobStarted, background_job_ended JobEnded, compaction CompactionEnded, stream_retry StreamRetry, warning SessionWarning, error ErrorReport, turn_end TurnEnd, session_closed SessionClosed, queue_changed QueueChanged, question_requested QuestionRequested, question_resolved QuestionResolved, plan_presented PlanPresented, plan_resolved PlanResolved, rules_changed RulesChanged, trust_changed FolderTrust, folders_changed FoldersChanged, hook_run HookRun, sandbox_state SandboxState, compaction_started CompactionStarted, checkpoint_created CheckpointCreated, checkpoint_restored CheckpointRestored, checkpoints_changed CheckpointsChanged, files_changed FilesChanged, session_info_changed SessionInfoChanged, session_forked SessionForked.",
      "plain": false,
      "render": "required"
     },
@@ -78707,10 +78687,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Omitted: as the graph has it.",
+     "plain": false,
+     "render": "optional"
     }
    ],
    "open": false,
@@ -91174,8 +91153,8 @@
   },
   "host.state.require": {
    "request": "HostStateRequireRequest",
-   "response": "HostStateRequireResponse",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. stopped: event_loop (host_callback_failed 'the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "response": null,
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). stopped: event_loop ('the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "required_order": [
     "subject",
     "state"
@@ -99450,8 +99429,8 @@
    "name": "host_state_require",
    "op": "host.state.require",
    "request": "HostStateRequireRequest",
-   "response": "HostStateRequireResponse",
-   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. stopped: event_loop (host_callback_failed 'the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+   "response": null,
+   "doc": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). stopped: event_loop ('the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is refused.",
    "required_order": [
     "subject",
     "state"
@@ -105873,10 +105852,10 @@
         "required": false,
         "nullable": false,
         "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_draft_model",
@@ -105888,10 +105867,10 @@
         "required": false,
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-        "plain": true,
+        "plain": false,
         "secret": true,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_gate",
@@ -105930,10 +105909,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "spent",
@@ -105945,9 +105924,9 @@
         "required": false,
         "nullable": true,
         "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "timeout",
@@ -105985,9 +105964,9 @@
         "required": false,
         "nullable": true,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "prompt_cost_per_million_tokens",
@@ -106136,10 +106115,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "resolve_source_data_in_rust",
@@ -106163,10 +106142,10 @@
         "required": false,
         "nullable": false,
         "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_unfolded_calls",
@@ -106226,10 +106205,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_artifact_retries",
@@ -106302,9 +106281,9 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "blob_table_handle",
@@ -106485,9 +106464,9 @@
         "required": false,
         "nullable": true,
         "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "finish_gate",
@@ -106498,10 +106477,10 @@
         "required": false,
         "nullable": false,
         "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_tool_result_chars",
@@ -106857,6 +106836,7 @@
          "list": true
         },
         "positional": false,
+        "empty_is_a_value": true,
         "render": "optional"
        },
        {
@@ -106903,10 +106883,10 @@
         "required": false,
         "nullable": true,
         "doc": "Give the agent the web tools.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "host_persistence",
@@ -107541,10 +107521,10 @@
         "required": false,
         "nullable": false,
         "doc": "Use local in-memory persistence and default secret masking when explicit handles are not supplied.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_draft_model",
@@ -107556,10 +107536,10 @@
         "required": false,
         "nullable": false,
         "doc": "Optional provider-backed model configuration for one speculative read-only tool prefetch. `{\"host\": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {\"name\": <string>}, resolved by agent.run.",
-        "plain": true,
+        "plain": false,
         "secret": true,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "speculative_gate",
@@ -107598,10 +107578,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "spent",
@@ -107613,9 +107593,9 @@
         "required": false,
         "nullable": true,
         "doc": "What the run this one resumes had used when it paused for an approval: the `spent` of the approval_required error's details or of the resume plan, passed unchanged. The run counts its turns, tool calls, tokens, cost and time on from there, and the original run's caps bound it as well as its own.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "timeout",
@@ -107653,9 +107633,9 @@
         "required": false,
         "nullable": true,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "prompt_cost_per_million_tokens",
@@ -107804,10 +107784,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "resolve_source_data_in_rust",
@@ -107831,10 +107811,10 @@
         "required": false,
         "nullable": false,
         "doc": "Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle resolution.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_unfolded_calls",
@@ -107894,10 +107874,10 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_artifact_retries",
@@ -107970,9 +107950,9 @@
         "required": false,
         "nullable": false,
         "doc": "",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "blob_table_handle",
@@ -108153,9 +108133,9 @@
         "required": false,
         "nullable": true,
         "doc": "Turns on or off the built-in tools the preset leaves off (or on); a member left out keeps the preset's choice. Separate from `tools`, the caller's own tools.",
-        "plain": true,
+        "plain": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "finish_gate",
@@ -108166,10 +108146,10 @@
         "required": false,
         "nullable": false,
         "doc": "After the model's first final answer, ask once to check every stated requirement before finishing.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "max_tool_result_chars",
@@ -108525,6 +108505,7 @@
          "list": true
         },
         "positional": false,
+        "empty_is_a_value": true,
         "render": "optional"
        },
        {
@@ -108571,10 +108552,10 @@
         "required": false,
         "nullable": true,
         "doc": "Give the agent the web tools.",
-        "plain": true,
+        "plain": false,
         "default": false,
         "positional": false,
-        "render": "plain"
+        "render": "optional"
        },
        {
         "key": "host_persistence",
@@ -114102,10 +114083,9 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "doc": "Omitted: as the context was created (context.create).",
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "storage_dir",
@@ -120424,10 +120404,9 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "doc": "Omitted: as the graph has it.",
+        "plain": false,
+        "render": "optional"
        }
       ],
       "names": [
@@ -129542,9 +129521,8 @@
         "required": false,
         "nullable": false,
         "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "max_cpu_seconds",
@@ -129579,9 +129557,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. Per call: replaces the value set by sandbox.create.",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "strict_cpu",
@@ -129616,9 +129593,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Per call: replaces the value set by sandbox.create, so false runs this command unconfined, with the user's rights, also in a sandbox created with true.",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "session_id",
@@ -130286,9 +130262,8 @@
         "required": false,
         "nullable": false,
         "doc": "Run the command under OS kernel isolation (kernel_isolation_backend); it fails closed when no backend is available. Omitted: as the sandbox was created (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "network",
@@ -130299,9 +130274,8 @@
         "required": false,
         "nullable": false,
         "doc": "Network access of a kernel-isolated command; omitted: the sandbox's network (sandbox.create).",
-        "plain": true,
-        "default": false,
-        "render": "plain"
+        "plain": false,
+        "render": "optional"
        },
        {
         "key": "strict_cpu",
@@ -143732,7 +143706,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Replay the stored events after this sequence, then follow live ones; omitted: only live events.",
+        "doc": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events, then live ones.",
         "plain": false,
         "render": "optional"
        }
@@ -145947,7 +145921,6 @@
    "HostPrimitiveKind",
    "HostState",
    "HostStateRequireRequest",
-   "HostStateRequireResponse",
    "HostSubagentRequest",
    "HostSubject",
    "HostValueRequireRequest",
@@ -148027,7 +148000,7 @@
     "codes": [
      "not_implemented"
     ],
-    "doc": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. sandbox.execute and the other sandbox command operations refuse a strict CPU or memory limit on a platform without process resource limits (Windows): 'process resource limits are unavailable on this platform'; the limits apply on Unix.",
+    "doc": "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.",
     "details": {},
     "required": []
    },

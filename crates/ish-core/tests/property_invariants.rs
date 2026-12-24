@@ -5,9 +5,9 @@
 //! handle invariant below covers the actual reference format present today.
 
 use ish_core::abi::{validate_json, validate_schema};
-use ish_core::data_plane::ObjectTable;
 use ish_core::interceptors::{TraceContext, TraceParent};
 use ish_core::mcp::server_dispatch_json;
+use ish_data_plane::ObjectTable;
 use proptest::prelude::*;
 use serde_json::Value;
 

@@ -6,7 +6,8 @@
 With no model key in the environment and a fresh home folder, it requires that
   * `ish --version` prints `ish <version>`,
   * `ish code --help` exits 0 and names `serve-acp`,
-  * `ish code serve-acp` answers an ACP `initialize` over stdio and exits 0 when its input ends,
+  * `ish code serve-acp` answers an ACP `initialize` over stdio and exits 0 when its input ends (on Linux with a named pipe
+    in the temporary folder that nobody writes to: looking at what the sandbox can do must not wait for it),
   * one `ish code run` against the scripted stub model on the loopback address runs the `bash` tool through the job
     supervisor the binary carries (on Windows the shell is Git Bash, as for any user),
   * the same run with `--sandbox workspace` writes nothing beside the workspace, or its result warns that nothing confines
@@ -55,6 +56,10 @@ def smoke(ish: pathlib.Path, version: str, root: pathlib.Path) -> None:
     for folder in (home, work, root / "config", root / "logs"):
         folder.mkdir()
     env = clean_environment(home)
+    if sys.platform == "linux":
+        env["TMPDIR"] = str(root / "tmp")
+        (root / "tmp").mkdir()
+        os.mkfifo(root / "tmp" / "pipe")
 
     out = run([str(ish), "--version"], env, work).stdout.strip()
     if out != f"ish {version}":

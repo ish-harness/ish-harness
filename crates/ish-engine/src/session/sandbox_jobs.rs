@@ -159,6 +159,26 @@ impl JobHost for SandboxJobs {
         jobs
     }
 
+    fn now(&self, session_id: &str) -> Vec<JobNotice> {
+        let mut now = self.machine.now(session_id);
+        for (at, sandbox) in self.sandboxes.iter().enumerate() {
+            for job in sandbox.jobs().jobs_now() {
+                if job.owner.as_deref() != Some(session_id) {
+                    continue;
+                }
+                let ended = (job.state == JobState::Exited).then(|| JobEvent::Ended {
+                    job_id: job.id.clone(),
+                    owner: job.owner.clone(),
+                    exit_code: job.exit_code,
+                    signal: job.signal,
+                });
+                let events = [Some(JobEvent::Started(job)), ended];
+                now.extend(events.into_iter().flatten().filter_map(|it| notice(it, at)));
+            }
+        }
+        now
+    }
+
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         let running = self.running(session_id);
         let Some((sandbox, _)) = running.iter().find(|(_, job)| job.id == job_id) else {

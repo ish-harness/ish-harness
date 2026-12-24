@@ -15,16 +15,12 @@ import session_entries  # noqa: E402
 
 CASES = {case["id"]: case for case in json.loads((HERE / "cases.json").read_text(encoding="utf-8"))["cases"]}
 EVENTS = CASES["every_session_event_kind_is_the_same_through_the_sdk_http_and_acp"]
-# No session of an SDK agent emits them (the case's description says why).
-NOT_EMITTED = {"available_commands", "tool_update"}
-
-
 def test_every_event_kind_of_the_core_has_a_row():
     source = (HERE.parents[1] / "crates/ish-data-plane/src/events.rs").read_text(encoding="utf-8")
     kinds = set(re.findall(r'pub const [A-Z_]+: &str = "([a-z_]+)";', source.split("pub mod kind", 1)[1].split("pub const ALL", 1)[0]))
     rows = {row["row"] for row in EVENTS["rows"]}
     assert "turn_start" in kinds
-    assert rows == kinds - NOT_EMITTED, "a new event kind is one more row of the case"
+    assert rows == kinds, "a new event kind is one more row of the case"
 
 
 def test_every_row_shows_its_own_kind_and_says_why_an_entry_point_is_left_out():

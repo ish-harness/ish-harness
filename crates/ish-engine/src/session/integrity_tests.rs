@@ -571,6 +571,7 @@ async fn ending_a_job_and_checking_recorded_jobs_run_off_the_runtime_threads() {
         start_token: None,
         state: "running".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: Vec::new(),
@@ -1501,6 +1502,43 @@ async fn a_release_the_store_refused_is_tried_again() {
     assert!(other.load_session(&id, None).await.is_err());
     store.execute_batch("DROP TRIGGER keep_owner;");
     load_once_given_back(&other, &id).await;
+}
+
+/// The release that is tried again waits for the store without the live sessions of the host: they
+/// can be found meanwhile.
+#[tokio::test]
+async fn a_release_tried_again_holds_up_no_other_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let host = host_on(&store, quiet_factory());
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let id = session.id().to_string();
+    store.execute_batch(
+        "CREATE TRIGGER keep_owner BEFORE DELETE ON ui_session_owners \
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    );
+    session.close().await;
+    // the first release was refused; the next one finds the store locked
+    let other = rusqlite::Connection::open(&db).unwrap();
+    other
+        .execute_batch("BEGIN IMMEDIATE; DROP TRIGGER keep_owner;")
+        .unwrap();
+    let (tell, told) = tokio::sync::oneshot::channel();
+    let tell = Mutex::new(Some((other, tell)));
+    *store.on_busy.lock() = Some(Box::new({
+        let inner = host.inner.clone();
+        move || {
+            if let Some((other, tell)) = tell.lock().take() {
+                let _ = tell.send(inner.live.try_lock().is_some());
+                other.execute_batch("COMMIT").unwrap();
+            }
+        }
+    }));
+    let free = tokio::time::timeout(Duration::from_secs(60), told).await;
+    assert!(free.unwrap().unwrap(), "the live sessions are held");
+    *store.on_busy.lock() = None;
+    load_once_given_back(&host_on(&store, quiet_factory()), &id).await;
 }
 
 #[tokio::test]

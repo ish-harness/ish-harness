@@ -1,6 +1,6 @@
 #[test]
 fn test_local_sandbox_file_operations_and_traversal_guard() {
-    use ish_core::sandbox::LocalSandbox;
+    use ish_caps::os_sandbox::LocalSandbox;
 
     let tmp = tempfile::tempdir().unwrap();
     let sb = LocalSandbox::new(tmp.path().to_str().unwrap());

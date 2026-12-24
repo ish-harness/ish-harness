@@ -622,7 +622,7 @@ fn stored_output(db: &std::path::Path, id: &str) -> std::path::PathBuf {
 }
 
 /// Copy the store at `from` to `to`, its owners being of a process that is gone.
-fn copy_as_crashed(from: &std::path::Path, to: &std::path::Path) {
+pub(crate) fn copy_as_crashed(from: &std::path::Path, to: &std::path::Path) {
     let open = |path| rusqlite::Connection::open(path).unwrap();
     open(from)
         .execute("VACUUM INTO ?1", [to.to_str().unwrap()])
@@ -808,16 +808,17 @@ impl JobHost for Stubborn {
 /// The folders added to a session are checked at each load, as its working folder is, unless the load names others.
 #[tokio::test]
 async fn a_load_checks_the_stored_folders_again() {
+    use ish_data_plane::paths::canonicalize;
     let host = SessionHost::new(SessionHostConfig {
         store: Arc::new(SessionStore::open_in_memory().unwrap()),
         factory: Arc::new(Refusing(AtomicBool::new(false))),
         jobs: Arc::new(NoJobs),
     });
     let dir = tempfile::tempdir().unwrap();
-    let there = std::fs::canonicalize(dir.path()).unwrap();
+    let there = canonicalize(dir.path()).unwrap();
     let there = there.to_str().unwrap().to_owned();
     let refused = tempfile::tempdir().unwrap();
-    let refused = std::fs::canonicalize(refused.path())
+    let refused = canonicalize(refused.path())
         .map(|path| (path, refused))
         .unwrap();
     let folders = |path: &str| SettingsChange {
@@ -835,7 +836,8 @@ async fn a_load_checks_the_stored_folders_again() {
     let session = host.session(&id).unwrap();
     std::fs::write(refused.0.join("refused"), "").unwrap();
     let gone = refused.0.to_str().unwrap().to_owned();
-    session.state.lock().folders.push("/no/such/folder".into());
+    let missing = dir.path().join("missing").to_string_lossy().into_owned();
+    session.state.lock().folders.push(missing);
     session.close().await;
     host.load_session(&id, None).await.unwrap();
     let session = host.session(&id).unwrap();
@@ -875,6 +877,7 @@ async fn a_delete_asks_no_policy_ends_every_job_and_names_those_left() {
         start_token: None,
         state: "orphaned".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: vec![(pid, start)],

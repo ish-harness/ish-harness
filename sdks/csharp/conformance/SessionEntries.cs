@@ -43,7 +43,7 @@ internal sealed class SessionEntries
                 agent.ServeAcp();
                 return;
             case "http":
-                var server = agent.ServeHttp(allowSessionCwd: true, authToken: "conformance");
+                var server = agent.ServeHttp(allowSessionCwd: true, allowStdioMcpServers: true, authToken: "conformance");
                 Say(Js.Obj(("port", server.Address().Port)));
                 Console.In.ReadToEnd();
                 server.Close();
@@ -69,7 +69,7 @@ internal sealed class SessionEntries
         string Text(string member) => (string)call[member]!;
         switch (Text("do"))
         {
-            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>()));
+            case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>()));
             case "load": return Opened(_agent.LoadSession(Text("session_id")));
             case "event": return _events!.Next();
             case "prompt": _turn = _session!.Prompt(Text("text")); return null;
@@ -78,6 +78,17 @@ internal sealed class SessionEntries
             case "answer_permission": _session!.AnswerPermission(Text("request_id"), new PermissionOptionId(Text("option_id"))); return null;
             case "set_mode": return _session!.SetMode(new SessionMode(Text("mode")));
             case "set_config": return _session!.SetConfig(Text("key"), Text("value"));
+            case "answer_question":
+                return _session!.AnswerQuestion(Text("request_id"), selected: call["selected"]!.AsArray().Select(item => (string)item!).ToList());
+            case "answer_plan":
+                return _session!.AnswerPlan(Text("request_id"), new PlanDecision(Text("decision")), mode: new ApprovedPlanMode(Text("mode")));
+            case "restore_checkpoint": return _session!.RestoreCheckpoint(Text("checkpoint_id"), new RestoreScope(Text("restore")));
+            case "clear_checkpoint_files": return _session!.ClearCheckpointFiles();
+            case "enqueue":
+                return _session!.Enqueue(new ContentPart[] { new TextPart { Type = "text", Text = Text("text") } },
+                    delivery: new MessageDelivery(Text("delivery")), messageId: Text("message_id"));
+            case "add_folder": return _session!.RegisterFolder(Text("path"));
+            case "set_trust": return _session!.SetTrust(Text("path"), new TrustDecision(Text("decision")), Text("content_hash"));
             case "jobs": return _session!.Jobs();
             case "end_job": return _session!.EndJob(Text("job_id"));
             case "close": _session!.Close(); return null;

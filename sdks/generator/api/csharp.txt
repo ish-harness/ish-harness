@@ -8520,7 +8520,6 @@ Types.g: public sealed record HostPersistenceRequest
 Types.g: public sealed record HostPrimitive
 Types.g: public sealed record HostPrimitiveChoice
 Types.g: public sealed record HostStateRequireRequest
-Types.g: public sealed record HostStateRequireResponse
 Types.g: public sealed record HostSubagentRequest
 Types.g: public sealed record HostValueRequireRequest
 Types.g: public sealed record HostValueRequireResponse

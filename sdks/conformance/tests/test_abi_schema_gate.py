@@ -82,3 +82,25 @@ def test_integral_float_in_catalog_fails(monkeypatch, tmp_path):
     use_catalog(monkeypatch, tmp_path, catalog)
     with pytest.raises(ValueError, match="integers"):
         check_abi_manifest.check_payload_schemas(SOURCE, MANIFEST)
+
+
+def test_only_a_marked_operation_may_have_the_response_schema_nothing_satisfies(monkeypatch, tmp_path):
+    never = CATALOG["operations"]["host.state.require"]["response_schema"]
+    assert never == check_abi_manifest.never_succeeds_schema(CATALOG["schema_dialect"])
+    unmarked = copy.deepcopy(CATALOG)
+    del unmarked["operations"]["host.state.require"]["always_fails"]
+    other = copy.deepcopy(CATALOG)
+    other["operations"]["bm25.add"]["response_schema"] = never
+    for catalog, operation in ((unmarked, "host.state.require"), (other, "bm25.add")):
+        use_catalog(monkeypatch, tmp_path, catalog)
+        with pytest.raises(ValueError, match=rf"{operation}.response_schema uses keywords unsupported.*'not'"):
+            check_abi_manifest.check_payload_schemas(SOURCE, MANIFEST)
+
+
+@pytest.mark.parametrize("schema", [{"type": "object"}, {}, {"not": {"type": "string"}}, {"not": {}, "type": "object"}])
+def test_a_marked_operation_may_have_no_other_response_schema(monkeypatch, tmp_path, schema):
+    catalog = copy.deepcopy(CATALOG)
+    catalog["operations"]["host.state.require"]["response_schema"] = {"$schema": CATALOG["schema_dialect"], **schema}
+    use_catalog(monkeypatch, tmp_path, catalog)
+    with pytest.raises(ValueError, match="host.state.require is marked always_fails"):
+        check_abi_manifest.check_payload_schemas(SOURCE, MANIFEST)

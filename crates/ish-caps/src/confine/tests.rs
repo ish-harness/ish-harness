@@ -237,6 +237,7 @@ fn a_seatbelt_profile_ends_with_the_rules_that_decide() {
     let expected = r##"(allow file-read* file-write* (subpath "/work \"q\""))
 (deny file-write-create (literal "/work \"q\""))
 (deny file-write-unlink (literal "/work \"q\""))
+(deny file-read* file-write* (regex #"^/[sS][tT][aA][tT][eE](/|$)"))
 (deny file-read* file-write* (subpath "/state"))
 (allow file-read-metadata (literal "/state"))
 (allow file-read* (subpath "/state/a"))
@@ -733,4 +734,27 @@ async fn a_release_is_for_its_own_call_and_ends_with_it() {
     };
     with_job_owner(Some(owner), with_job_call("c1", given)).await;
     assert!(!sandbox.lets_out(&parent, "run"), "the call is over");
+}
+
+/// Naming a path for a file rule opens nothing: a named pipe nobody writes to would hold it up for good. The static
+/// builds use another C library, whose `O_ACCMODE` has the flag in it.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_path_is_named_for_a_rule_without_opening_it() {
+    use std::os::fd::AsRawFd;
+    let dir = tempfile::tempdir().unwrap();
+    let pipe = dir.path().join("pipe");
+    let text = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+    // SAFETY: `text` is a NUL-terminated string.
+    assert_eq!(unsafe { libc::mkfifo(text.as_ptr(), 0o600) }, 0);
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(apply::name(&pipe)));
+    let limit = std::time::Duration::from_secs(20);
+    let file = waited.recv_timeout(limit).expect("no wait").unwrap();
+    // SAFETY: `file` is an open descriptor.
+    let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
+    assert_eq!(flags & 0x20_0000, 0x20_0000, "{flags:#o}");
 }

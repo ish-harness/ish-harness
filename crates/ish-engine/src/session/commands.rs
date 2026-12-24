@@ -8,12 +8,17 @@
 //! In a session with the option `commands` a message that is a command runs as a turn of its own
 //! (`turn.rs`), whoever sent it and however it came.
 
+use super::checkpoints::Undone;
 use super::compact::{Compaction, NOTHING_TO_COMPACT};
 use super::title::{one_line, shortened};
-use super::Session;
+use super::{features, Session};
 use crate::CompactReport;
-use ish_data_plane::events::{kind, CheckpointRestored, ContentPart};
+use ish_data_plane::events::{
+    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement, SandboxMode,
+    SandboxState, TrustState, UiError,
+};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -38,6 +43,11 @@ pub enum BuiltIn {
     Context,
     Status,
     Skills,
+}
+
+/// Whether every host has a command of this name.
+pub(super) fn is_built_in(name: &str) -> bool {
+    BUILT_IN.iter().any(|entry| entry.1 == name)
 }
 
 /// The commands only the terminal session has. It runs them itself.
@@ -99,7 +109,12 @@ const BUILT_IN: [(BuiltIn, &str, &str, Option<&str>); 6] = [
         "Replace the older conversation with a summary",
         Some("what the summary must keep"),
     ),
-    (BuiltIn::Plan, "plan", "Show the current plan", None),
+    (
+        BuiltIn::Plan,
+        "plan",
+        "Plan before anything is changed: enter plan mode and show the plan",
+        Some("task"),
+    ),
     (
         BuiltIn::Context,
         "context",
@@ -109,7 +124,7 @@ const BUILT_IN: [(BuiltIn, &str, &str, Option<&str>); 6] = [
     (
         BuiltIn::Status,
         "status",
-        "Show the workspace, mode, model and size of the conversation",
+        "Show the workspace, mode, model, sandbox, trust, jobs, queue and cost",
         None,
     ),
     (
@@ -286,10 +301,12 @@ pub(super) fn parse_message(
 pub(super) enum Asked {
     /// The model gets it as it is.
     Text,
-    /// The model gets `parts` in its place.
-    Skill {
+    /// The model gets `parts` in its place: a skill's prompt, or the task of `/plan`.
+    Prompt {
         name: String,
         parts: Vec<ContentPart>,
+        /// The mode the session enters before the turn.
+        mode: Option<Mode>,
     },
     BuiltIn {
         command: BuiltIn,
@@ -410,11 +427,20 @@ fn skills_text(skills: &[SkillInfo]) -> String {
 impl Session {
     /// What the commands of this session work with; `None`: its messages are text only.
     pub fn workspace_commands(&self) -> Option<Arc<dyn WorkspaceCommands>> {
-        let context = {
-            let state = self.state.lock();
-            state.options.commands.then(|| self.context_of(&state))?
-        };
-        Some(self.factory().workspace(&context))
+        let on = self.state.lock().options.commands;
+        on.then(|| self.workspace())
+    }
+
+    /// The factory's, without the skills where the session has them switched off.
+    fn workspace(&self) -> Arc<dyn WorkspaceCommands> {
+        let context = self.context_of(&self.state.lock());
+        let workspace = self.factory().workspace(&context);
+        let config = self.config();
+        let skills = config.iter().find(|option| option.key == features::SKILLS);
+        if skills.is_some_and(|option| option.value == json!(false)) {
+            return Arc::new(features::WithoutSkills(workspace));
+        }
+        workspace
     }
 
     pub(super) fn asked(&self, parts: &[ContentPart]) -> Asked {
@@ -432,9 +458,19 @@ impl Session {
             Command::Skill(name) => {
                 let text = workspace.skill_prompt(&name, &call.arguments);
                 let prompt = std::iter::once(ContentPart::Text { text });
-                Asked::Skill {
+                Asked::Prompt {
                     parts: prompt.chain(others).collect(),
                     name,
+                    mode: None,
+                }
+            }
+            Command::BuiltIn(BuiltIn::Plan) if !call.arguments.is_empty() || !others.is_empty() => {
+                let task = Some(call.arguments).filter(|task| !task.is_empty());
+                let task = task.map(|text| ContentPart::Text { text });
+                Asked::Prompt {
+                    parts: task.into_iter().chain(others).collect(),
+                    name: BuiltIn::Plan.name().to_string(),
+                    mode: Some(Mode::Plan),
                 }
             }
             Command::BuiltIn(command) => Asked::BuiltIn {
@@ -462,8 +498,7 @@ impl Session {
         if command.entry().3.is_none() && !arguments.is_empty() {
             return command.usage();
         }
-        let context = self.context_of(&self.state.lock());
-        let workspace = self.factory().workspace(&context);
+        let workspace = self.workspace();
         match command {
             BuiltIn::Undo => self.undo_turn(cancel).await,
             BuiltIn::Compact => {
@@ -482,11 +517,22 @@ impl Session {
                 };
                 format!("Not compacted, the conversation is as it was: {why}")
             }
-            BuiltIn::Plan => self.plan_text(),
+            BuiltIn::Plan => match self.enter(Mode::Plan) {
+                Ok(()) => format!("{PLANNING}\n\n{}", self.plan_text()),
+                Err(error) => format!("Not in plan mode: {}", error.message),
+            },
             BuiltIn::Context => context_text(&workspace.context()),
             BuiltIn::Status => self.status_text(),
             BuiltIn::Skills => skills_text(&workspace.skills()),
         }
+    }
+
+    /// Switch to `mode`, unless the session is in it.
+    pub(super) fn enter(&self, mode: Mode) -> Result<(), UiError> {
+        if self.mode() == mode {
+            return Ok(());
+        }
+        self.set_mode(mode.as_str())
     }
 
     /// The files go back, and the conversation with them: a restore of the latest turn's
@@ -499,12 +545,19 @@ impl Session {
         let start = self.host.store.last_sequence_of(&self.id, kind::TURN_START);
         let done = match start {
             Ok(Some(start)) => self.undo_latest(start).await,
-            Ok(None) => Ok(None),
+            Ok(None) => Ok(Undone::Nothing),
             Err(error) => Err(super::ui_store_error(error)),
         };
         match done {
-            Ok(Some(done)) => undone_text(&done),
-            Ok(None) => "Nothing to undo.".into(),
+            Ok(Undone::Back {
+                done,
+                during_command,
+            }) => undone_text(&done, &during_command),
+            Ok(Undone::Nothing) => "Nothing to undo.".into(),
+            Ok(Undone::Unfinished(error)) => format!(
+                "Undo did not finish, files may have gone back already: {}\nRun /undo again to finish it.",
+                error.message
+            ),
             Err(error) => format!("Not undone, nothing was changed: {}", error.message),
         }
     }
@@ -529,6 +582,13 @@ impl Session {
         if let Some(workspace) = self.cwd() {
             lines.push(format!("Workspace: {workspace}"));
         }
+        let (added, waiting) = {
+            let state = self.state.lock();
+            (state.folders.clone(), state.queue.view())
+        };
+        if !added.is_empty() {
+            lines.push(format!("Added folders: {}", added.join(", ")));
+        }
         lines.push(format!("Mode: {}", self.mode().as_str()));
         let model = self
             .config()
@@ -538,12 +598,28 @@ impl Session {
         if let Some(model) = model.filter(|model| !model.is_empty()) {
             lines.push(format!("Model: {model}"));
         }
+        lines.push(format!("Sandbox: {}", sandbox_text(&self.sandbox_state())));
+        let read = self.settings_read();
+        for folder in read.iter().flat_map(|read| read.trust()) {
+            if folder.state != TrustState::None {
+                let state = folder.state.as_str();
+                lines.push(format!("Settings of {}: {state}", folder.path));
+            }
+        }
         let history = self.history();
         let messages = history.iter().filter(|message| message["role"] != "system");
         lines.push(format!("Messages: {}", messages.count()));
         let jobs = self.jobs();
         let running = jobs.iter().filter(|job| job.state != "exited");
         lines.push(format!("Background jobs: {}", running.count()));
+        let held = if waiting.held { " (held)" } else { "" };
+        lines.push(format!(
+            "Waiting messages: {}{held}",
+            waiting.messages.len()
+        ));
+        let cost = self.meter.read().cost_usd();
+        let cost = cost.map_or("not known".to_string(), |cost| format!("${cost:.4}"));
+        lines.push(format!("Cost: {cost}"));
         lines.join("\n")
     }
 
@@ -568,12 +644,50 @@ impl Session {
     }
 }
 
-/// What `/undo` says it did.
-fn undone_text(done: &CheckpointRestored) -> String {
+/// What `/plan` says of the mode.
+const PLANNING: &str = "Mode: plan. The agent reads and plans; it changes nothing in this mode.";
+
+/// The sandbox, and what of it does not hold on this machine.
+fn sandbox_text(state: &SandboxState) -> String {
+    let open = [
+        (state.files == FilesConfinement::NotEnforced).then_some("files"),
+        (state.network == NetworkConfinement::NotEnforced).then_some("network"),
+    ];
+    let open: Vec<&str> = open.into_iter().flatten().collect();
+    let mode = state.mode.as_str();
+    let place = match state.mode {
+        SandboxMode::Container => "in a container without network",
+        SandboxMode::ContainerNetwork => "in a container with network",
+        SandboxMode::App => "in the sandbox the application supplies",
+        SandboxMode::Off | SandboxMode::Workspace | SandboxMode::WorkspaceNetwork => "",
+    };
+    if !place.is_empty() {
+        return format!("{mode} (commands and file tools run {place})");
+    }
+    if open.is_empty() {
+        return mode.to_string();
+    }
+    let why = state.reason.as_ref().map(word).unwrap_or_default();
+    let why = if why.is_empty() {
+        why
+    } else {
+        format!(": {why}")
+    };
+    format!("{mode} (not enforced for {}{why})", open.join(" and "))
+}
+
+/// What `/undo` says it did. A file that changed during a command is named apart: the user may
+/// have saved it meanwhile.
+fn undone_text(done: &CheckpointRestored, during_command: &HashSet<String>) -> String {
     let mut lines = Vec::new();
     if let Some(files) = &done.files {
-        lines.extend(files.restored.iter().map(|path| format!("Restored {path}")));
-        lines.extend(files.deleted.iter().map(|path| format!("Removed {path}")));
+        for (did, paths) in [("Restored", &files.restored), ("Removed", &files.deleted)] {
+            let (theirs, own): (Vec<_>, Vec<_>) =
+                (paths.iter()).partition(|path| during_command.contains(*path));
+            lines.extend(own.iter().map(|path| format!("{did} {path}")));
+            let apart = |path: &&String| format!("{did} (changed during a command): {path}");
+            lines.extend(theirs.iter().map(apart));
+        }
         lines.extend(
             files
                 .left
@@ -593,6 +707,10 @@ fn undone_text(done: &CheckpointRestored) -> String {
     }
     lines.extend(done.notes.iter().cloned());
     lines.push("Went back to before the latest turn.".into());
+    lines.push(format!(
+        "Take this back: restore checkpoint {}",
+        done.undo_checkpoint_id
+    ));
     lines.join("\n")
 }
 

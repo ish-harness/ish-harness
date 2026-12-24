@@ -6,7 +6,7 @@ slug: /coding-cli/settings-files
 
 # Settings Files, Rules, Trust and Hooks
 
-`ish code serve-acp` reads two kinds of settings files. A session of an SDK or of the HTTP API reads them when it is
+The interactive `ish code` and `ish code serve-acp` read two kinds of settings files. A session of an SDK or of the HTTP API reads them when it is
 started with `settings_files`.
 
 | File | Whose |
@@ -15,7 +15,10 @@ started with `settings_files`.
 | `.ish/settings.json` in the session's folder, and in each added folder | the project's |
 
 What a client chose for the session counts first, then what the program was started with (a flag or a variable), then
-the project's file, then yours. For rules the strictest wins, wherever it stands: `reject`, then `ask`, then `allow`.
+the project's file, then yours. That holds for the model, the list of models, the effort, the mode, the features and
+the sandbox: `--sandbox workspace` confines commands also where a file says `off`, and `--sandbox off` leaves them
+unconfined where a file says `workspace`. The interactive session says as it starts which sandbox is in force, whatever
+chose it. For rules the strictest wins, wherever it stands: `reject`, then `ask`, then `allow`.
 
 ```json
 {
@@ -61,7 +64,8 @@ last two with `sandbox_image` for the image. A project's file with one of those 
 
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,
 `cargo test && rm -r x` is asked. What cannot be read for certain (a substitution, a wrapper that runs another command,
-an interpreter given its program) is asked too.
+an interpreter given its program) is asked too. So is a program ish does not know that is given a command a `reject` or
+an `ask` rule names: with `git push` rejected, `some-wrapper git push` is asked.
 
 A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
 may have one name and are different tools: neither rule says anything about the other. A rule about a function that
@@ -81,7 +85,8 @@ holds and has not saved is not in it.
 ## Trust
 
 A project's file comes with the repository, so until you trust the folder it can only make a session stricter: its
-`reject` and `ask` rules hold, and its servers, `allow` rules and hooks wait. The client is told with a
+`reject` and `ask` rules hold, a stricter mode or sandbox and a feature it switches off count, and its servers, `allow`
+rules and hooks wait. The client is told with a
 `trust_changed` event what the file asks for, and answers with the hash of what it showed. Trust holds for that
 content: when the file, or a file in the folder that one of its hooks or servers names, changes, the folder asks again.
 Trust is kept with your data, never in the project. To take trust back, decline the folder: that counts at once, in
@@ -120,8 +125,13 @@ It gets one JSON object on standard input:
 | `result`: `status` (`completed` or `failed`), `text` | `after_tool` |
 | `stop_reason` | `turn_end` |
 
-A prompt or a result is cut after 256 KiB. Known secrets in the input are replaced, as they are for a client. The
-environment of a hook has no provider key and no declared secret.
+A prompt or a result is cut after 256 KiB. Known secrets in the input are replaced, as they are for a client: provider
+keys and the credentials of MCP servers from 8 bytes on, the secrets the agent was given, and what has the form of a key.
+One in another encoding (base64, percent-encoded) is not found. The environment of a hook has no provider key and no
+declared secret.
+
+The files that hold the whole output of a command are masked in the same way, once nothing writes them any more: while
+a command or a background job runs, its file holds what it printed.
 
 A `before_tool` hook that ends with status 2 blocks the call, and what it wrote to standard error (else to standard
 output) is what the model is told. A hook that ends with another status, cannot start or takes too long blocks as well,
@@ -146,3 +156,18 @@ such a hook counts from a new session.
 Where the sandbox does not keep commands from writing those files, the hook starts from a private copy of the files its
 command names. What the script looks for beside itself (`dirname "$0"`, an import) is not there; use `ISH_PROJECT_DIR`.
 The report of the run says when it ran from a copy.
+
+## From a client
+
+| | SDK | HTTP | ACP |
+| --- | --- | --- | --- |
+| List the rules | `session.rules()` | `GET /api/sessions/{id}/rules` | `_ish/session/rules/list` |
+| Remove a kept rule | `session.delete_rule(rule_id)` | `DELETE /api/sessions/{id}/rules/{rule_id}` | `_ish/session/rules/remove` |
+| See what the folders ask for | `session.trust()` | `GET /api/sessions/{id}/trust` | `_ish/session/trust/get` |
+| Answer for a folder | `session.set_trust(path, decision, content_hash)` | `PUT /api/sessions/{id}/trust` | `_ish/session/trust/set` |
+| Add a folder | `session.register_folder(path)` | `POST /api/sessions/{id}/folders` | `_ish/session/folders/add` |
+| Take a folder away | `session.unregister_folder(path)` | `POST /api/sessions/{id}/folders/remove` | `_ish/session/folders/remove` |
+
+The members of an ACP request are `sessionId` and those of the HTTP body and path. A server started with
+`Agent.serve_http` lets its clients change trust only with `allow_stdio_mcp_servers`, and add folders only with
+`allow_session_cwd`; otherwise the answer is `forbidden` (403).

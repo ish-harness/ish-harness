@@ -16,6 +16,7 @@ use super::{
     stream,
 };
 use crate::engine::session::commands::{SkillInfo, WorkspaceCommands};
+use crate::engine::session::features::Features;
 use crate::engine::session::{
     CommandPlaces, EventCursor, FnSessionFactory, LoadOptions, NoJobs, Session, SessionFiles,
     SessionHost, SessionHostConfig, SessionStore, SupervisedJobs, TurnAgent, TurnBuild, TurnHooks,
@@ -153,6 +154,7 @@ impl WorkspaceCommands for AgentWorkspace {
 /// What the turns of an agent's sessions are built from.
 struct Definition {
     prepared: Arc<Value>,
+    features: Features,
     options: Vec<ConfigOption>,
     auth_env_names: Vec<String>,
     places: CommandPlaces,
@@ -169,10 +171,12 @@ impl Definition {
             Some(host) if host.has(completion::HANDLER_MODEL) => Vec::new(),
             _ => self.auth_env_names.clone(),
         };
+        let features = self.features;
         let prepared = self.prepared.clone();
         let mut factory = FnSessionFactory::new(move |build: &TurnBuild<'_>| {
             build_turn(
                 &prepared,
+                features,
                 super::global_registry(),
                 functions.as_ref(),
                 build,
@@ -208,6 +212,12 @@ impl HostEntry {
     pub(super) fn serving(&self, functions: Option<Arc<AgentHost>>) -> SessionHost {
         self.host
             .with_factory(Arc::new(self.definition.factory(functions)))
+    }
+
+    /// For a session that no function of the host serves; refused when the definition needs one.
+    pub(super) fn without_functions(&self) -> Result<SessionHost, String> {
+        check_host_members(&self.definition.prepared, None)?;
+        Ok(self.serving(None))
     }
 }
 
@@ -402,12 +412,15 @@ pub(super) fn host_of(
     };
     let secret_env_names = sandboxes.iter().flat_map(|s| s.secret_env_vars.clone());
     let secret_env_names = secret_env_names.collect();
-    let options = vec![
+    let features = features_of(&prepared, registry);
+    let mut options = vec![
         ConfigOption::model("The model the session's turns call.", &model_name, vec![]),
         ConfigOption::effort("default"),
     ];
+    options.extend(features.options());
     let definition = Definition {
         prepared: Arc::new(prepared),
+        features,
         options,
         auth_env_names,
         places,
@@ -583,14 +596,54 @@ fn work_in(value: &mut Value, session: &str, folder: Option<&str>) {
     }
 }
 
-/// The agent one turn runs: the definition with the session's model and reasoning effort.
+/// The features the agent was built with, which are on until a session switches one off. Read-only mode mounts none.
+fn features_of(prepared: &Value, reg: &UniversalHandleRegistry) -> Features {
+    if super::agent_request::read_only_run(prepared, reg) {
+        return Features::default();
+    }
+    let named = |key: &str| {
+        let handle = prepared.get(key).and_then(Value::as_str);
+        handle.is_some_and(|handle| !handle.is_empty())
+    };
+    let any = |key: &str| {
+        let list = prepared.get(key).and_then(Value::as_array);
+        list.is_some_and(|list| !list.is_empty())
+    };
+    let toggled = prepared.pointer("/tool_toggles/subagents") == Some(&json!(true))
+        && super::agent_request::workspace_sandbox(prepared).is_some();
+    Features {
+        planner: named("plan_handle").then_some(true),
+        subagents: (any("subagents") || any("host_subagents") || toggled).then_some(true),
+        skills: named("skill_catalog_handle").then_some(true),
+    }
+}
+
+/// Takes what is switched off out of the definition.
+fn switch_off(request: &mut serde_json::Map<String, Value>, features: Features) {
+    if features.planner == Some(false) {
+        request.remove("plan_handle");
+    }
+    if features.skills == Some(false) {
+        request.remove("skill_catalog_handle");
+    }
+    if features.subagents == Some(false) {
+        request.remove("subagents");
+        request.remove("host_subagents");
+        if let Some(Value::Object(toggles)) = request.get_mut("tool_toggles") {
+            toggles.remove("subagents");
+        }
+    }
+}
+
+/// The agent one turn runs: the definition with the session's model, reasoning effort and features.
 fn build_turn(
     prepared: &Value,
+    features: Features,
     reg: &UniversalHandleRegistry,
     functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, UiError> {
-    build_turn_agent(prepared, reg, functions, build).map_err(|message| {
+    build_turn_agent(prepared, features, reg, functions, build).map_err(|message| {
         let text = message
             .strip_prefix(super::CODED_ERROR_PREFIX)
             .and_then(|rest| rest.split_once(':').map(|(_, text)| text.to_string()))
@@ -601,12 +654,14 @@ fn build_turn(
 
 fn build_turn_agent(
     prepared: &Value,
+    features: Features,
     reg: &UniversalHandleRegistry,
     functions: Option<&Arc<AgentHost>>,
     build: &TurnBuild<'_>,
 ) -> Result<TurnAgent, String> {
     let mut request = prepared.clone();
     if let Some(object) = request.as_object_mut() {
+        switch_off(object, features.set_by(build.config));
         let model = object
             .entry("model")
             .or_insert_with(|| json!({}))

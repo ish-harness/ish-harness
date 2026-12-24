@@ -200,11 +200,13 @@ def _is_zero(value) -> bool:
 def typed_equivalent(value, ref: dict, types: dict):
     """The value as the wire's meaning, so SDKs that spell one request differently compare equal:
     * a `plain` member (the schema's zero value stands for "absent": rule 21) holding its zero value is absent, so an SDK that
-      sends `full: false` and one that omits it (Rust's typed value cannot tell them apart) send Rust the same request;
+      sends `full: false` and one that omits it send Rust the same request. A member whose zero value replaces another one (a run's
+      over the agent's, a command's over the sandbox's: Rust layers by presence) is not `plain` in the description, so it is kept;
     * the members of `extra` stand beside the object's own members (Rust writes each key of `extra` beside the known members
       before the request is checked), so `{x:1, extra:{y:2}}` is `{x:1, y:2}`; a key that collides with a declared or a
       supplied member is refused by Rust and is an invalid request here, never folded away.
-    Anything else (a non-zero value, an optional member, a member another SDK lacks) still differs."""
+    Anything else (a non-zero value, an optional member, an empty list or map that means something, a member another SDK lacks) still
+    differs."""
     kind = ref["k"]
     if kind == "list" and isinstance(value, list):
         return [typed_equivalent(item, ref["of"], types) for item in value]
@@ -231,7 +233,7 @@ def typed_equivalent(value, ref: dict, types: dict):
             out[key] = item
         elif item is None and (ref["name"], key) in NULL_IS_LEFT_OUT:
             continue
-        elif field.get("plain") and _is_zero(item):
+        elif field.get("plain") and _is_zero(item) and not (field.get("empty_is_a_value") and item in ([], {})):
             continue
         else:
             host = field.get("host") or {}

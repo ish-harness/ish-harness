@@ -17,9 +17,10 @@ The summary lists every change. Section 2 shows the construction call of each la
 
 ## Summary
 
+- **Members of JSON texts keep the order they were written in**; 0.2.0 sorted them by name.
 - **The `bash` of a session is confined by default.** Agents gain sessions, and in every session `bash` runs under the OS sandbox of Linux (5.19 or later) and macOS:
   it writes only in the session's folders and the sandbox's root, and has no network, `localhost` included. `sandbox` at start or load, or the config option `sandbox`,
-  changes that (`workspace`, `workspace_network`, `off`); a client of `serve_http` or `ish-server` may choose `off` only where the host allows it. Where the system has no
+  changes that (`workspace`, `workspace_network`, `off`); a client of `serve_http` or `ish-server` may choose `off` only where the host allows it (`allow_unconfined` for `serve_http`). Where the system has no
   sandbox (Windows, older Linux) commands run unconfined, and `sandbox_state`, `info().sandbox` and `tool_start.confinement` say so. `Agent.run` is unchanged.
   The sandbox limits what commands can do by accident or by simple means.
   It was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code.
@@ -60,8 +61,9 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Session messages after a compaction**: a `session_id` run goes on from the summary; the stored transcript keeps every message. The summary message has `name` `ish_compaction`: a host store must keep `name`.
 - **`Sandbox.grep`**: the request member `query` is `pattern`.
 - **`AcpServer` is removed**; `Agent.serve_acp()` runs the ACP server on stdin/stdout, `Agent.serve_http(options)` serves the session API over HTTP, and `Agent.start_session` / `Agent.load_session` return
-  an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 54 to 57 (`AgentSession`, `AgentHttpServer`,
+  an `AgentSession` (prompt, cancel, permissions, modes, config, jobs, `events()` returning a `SessionEventStream`). The top-level public names go from 56 to 59 (`AgentSession`, `AgentHttpServer`,
   `SessionEventStream` and `SandboxBackend` added, `AcpServer` removed).
+- **Rust crates, one name per item.** No public item of the Rust crates has a second name. `ish_core` no longer re-exports the other crates as modules: `caps`, `context`, `data_plane`, `engine`, `eval`, `models`, `storage` and `testkit` are the crates `ish_caps`, `ish_context`, `ish_data_plane`, `ish_engine`, `ish_eval`, `ish_models`, `ish_storage` and `ish_testkit`; `runner` is `ish_engine`, `sandbox` is `ish_caps::os_sandbox`, `sandbox_wasm` is `ish_caps::wasm`, `events` is `ish_storage::mailbox`, `persistence` is `ish_storage::wal` (its storage connectors are in `ish_storage`), and `eval_aggregate`, `eval_diff` and `eval_quality` are `aggregate`, `diff` and `quality` of `ish_eval`. The other crates' module aliases go too: `ish_caps::sandbox` is `os_sandbox`, `ish_data_plane::runner` is `tool_backend`, `ish_data_plane::permissions::secret_masker` is `ish_data_plane::masking` and `ish_engine::agent_tools` is `native_agent_tools`. The functions re-exported as `mcp_client_*`, `mcp_complete_*` and `mcp_server_dispatch` are in `ish_core::mcp` without the prefix `mcp_` (`mcp_complete_tool_call` is `mcp::complete_tool_call`). `WorkflowEngine` is `Workflow`, `WorkflowStep` is `WorkflowStepDefinition` (both in `ish_workflows`) and `DataPlanePolicy` of `ish_data_plane` is `NativeDataPlanePolicy`. `AcpSessionManager`, which nothing used, is removed.
 - **`McpClient.call_tool` returns a record**, `types.McpTransportCallToolResponse` (`text`, the text it returned before; `parts`, the tool's content
   in order, images as image parts), instead of a string. A result the server marks `isError` fails the call. MCP `http` is Streamable HTTP
   (revision 2025-11-25); an MCP server spec with transport `sse` is refused with `invalid_request`.
@@ -79,20 +81,30 @@ The summary lists every change. Section 2 shows the construction call of each la
   session, stream, eval run, fleet, server or call uses it (the internal operation `handle.release`). `close()` is unchanged.
 - **New error codes:** `job_not_ended` (HTTP 409, JSON-RPC -32603) and `chunk_refused` (a host model
   function's stream chunk was refused: `reason` `unknown_request`, `request_finished` or `invalid_text`).
-- **Kept sessions can be managed** through the SDKs, HTTP and ACP alike ([session-manage.md](../session-manage.md)). New: `AgentSession.set_title`, `history`, `fork`, `compact` and
+- **A client can act while a turn runs** ([session-turns.md](https://github.com/ish-harness/ish-harness/blob/main/docs/session-turns.md)). New: `AgentSession.enqueue`, `queue`, `update_queued`, `delete_queued` and `resume_queue` for messages
+  that wait or steer the running turn, `answer_question` for the model's tool `ask_user`, `answer_plan` for the mode `plan`, `tool_update` events with the output of a command that runs,
+  and `context_used`, `context_window` and `session_cost_usd` in `usage` events and `info().usage`. All operations and events with their SDK, HTTP and ACP form are in
+  [ui-contract.md](https://github.com/ish-harness/ish-harness/blob/main/docs/ui-contract.md).
+- **`kernel_isolation` of a `Sandbox` also confines its `bash`** and the background jobs that starts, not only `execute`; where the system has nothing to confine a command with, the command fails.
+  In 0.2.0 `bash` ran unconfined.
+- **Kept sessions can be managed** through the SDKs, HTTP and ACP alike ([session-manage.md](https://github.com/ish-harness/ish-harness/blob/main/docs/session-manage.md)). New: `AgentSession.set_title`, `history`, `fork`, `compact` and
   `job_output`, `Agent.search_sessions` and `Agent.delete_session`, the HTTP routes and `_ish/session/...` requests of the same names, and ACP's `session/resume`, which attaches to a
   session without a replay. The first prompt gives a session its title. In 0.2.0 only a route of `ish-server` could copy a session, and only a whole one.
 - **A client over HTTP can delete a stored session only when the server allows it:** `DELETE /api/sessions/{id}?stored=true` is refused (403, `forbidden`) without
   `Agent.serve_http(allow_session_delete=True)`, or `ISH_ALLOW_SESSION_DELETE=1` for `ish-server`. Closing a session needs no option.
 - **`SessionFactory::build_turn` has no side effects** (Rust hosts that write their own factory): it may be called without a turn that follows. The first message of
   a sender the session does not know builds an agent once, only to learn which secrets to hide in the message, and an approved plan builds the turn's agent again.
-- **Session errors have twelve codes:** `session_not_found` (JSON-RPC -32002, HTTP 404), `job_not_found` (404), `unknown_option`, `invalid_option_value`,
+- **Session errors have seventeen codes:** `session_not_found` (JSON-RPC -32002, HTTP 404), `job_not_found` and `item_not_found` (-32602, HTTP 404), `unknown_option`, `invalid_option_value`,
   `unknown_permission_option` and `invalid_argument` (-32602, HTTP 400; `invalid_argument` is a value that cannot be used, such as a prompt image), `invalid_request`
-  (-32600, HTTP 400, or the status of the refusal: see the next item), `auth_required` (-32000, HTTP 401), `context_overflow` (-32603, HTTP 422), `job_not_ended` and `interrupted` (-32603, HTTP 409) and
-  `model_failure` (-32603, HTTP 502). `job_not_found` is -32602.
+  (-32600, HTTP 400, or the status of the refusal: see the next item), `turn_running` (-32600, HTTP 409), `conflict` (-32010, HTTP 409), `unavailable` (-32011, HTTP 409),
+  `forbidden` (-32012, HTTP 403), `auth_required` (-32000, HTTP 401), `context_overflow` (-32603, HTTP 422), `job_not_ended` and `interrupted` (-32603, HTTP 409) and
+  `model_failure` (-32603, HTTP 502).
 - **The session server answers `invalid_request` with other statuses too:** 403 for a request from a browser page of another site, a wrong `Host` on a loopback
-  bind, and a session that asks for a stdio MCP server, an MCP server at a non-public address or a `cwd` that the server does not allow; 404 for an unknown
+  bind; 404 for an unknown
   route, 408 for a request that is sent too slowly, 413 for a body over the limit, 415 for a body that is not JSON, and 503 when connections, event streams or live sessions are at their limit.
+- **What `serve_http` does not allow its clients is `forbidden` (403)**, with the option that allows it in `details.option`: a stdio MCP server (`allow_stdio_mcp_servers`), an MCP server at a
+  non-public address (`allow_private_mcp_servers`), a `cwd` or an added folder (`allow_session_cwd`), the sandbox `off` (`allow_unconfined`) and the delete of a stored session
+  (`allow_session_delete`). `ish-server` refuses such an MCP server with `invalid_request` (400) and a `cwd` outside its workspace with `invalid_argument` (400).
 - **Error constructors take a details record.** `CancelledError`, `InvalidArgumentError` and `UnclassifiedError` are built from the message and `CancelledDetails`,
   `InvalidArgumentDetails` or `UnclassifiedDetails` in every SDK, like the new `InvalidRequestError` with `InvalidRequestDetails`. In 0.2.0 they took the message only.
 - **Details that are not known are left out, not null:** `history`, `source_data`, `inherited_source_data` and the new `spent` of `approval_required`, and `marker` of
@@ -135,9 +147,10 @@ The summary lists every change. Section 2 shows the construction call of each la
   tool, the `task` tool of subagents, or another MCP server's tool) is offered under a derived name, `<name>_<16 hex digits>`, as in a session.
   Before, an application tool of the same name hid the MCP tool and an MCP tool replaced a sandbox tool of the same name.
 - **Stdio MCP servers get the environment of a non-isolated shell:** the allowlisted variables (`PATH`, `HOME`, locale, toolchain variables and,
-  on Windows, the profile and system folders and `PATHEXT`) without ish's provider credentials, plus the spec's own `env`, which wins. Anything else a
-  server needs, such as a proxy or a CA bundle, goes in the spec's `env`. On Windows a command such as `npx` or `uvx` is found through `PATH` and
-  `PATHEXT`, so `.cmd` and `.bat` launchers start.
+  on Windows, the profile and system folders and `PATHEXT`) without ish's provider credentials, plus the spec's own `env`, which wins. The variables that
+  name a CA bundle (`SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO`, `PIP_CERT`,
+  `CARGO_HTTP_CAINFO`, `AWS_CA_BUNDLE`) are on the list. Anything else a server needs, such as a proxy, goes in the spec's `env`. On Windows a command
+  such as `npx` or `uvx` is found through `PATH` and `PATHEXT`, so `.cmd` and `.bat` launchers start.
 - **MCP server timeout.** `McpServerSpec` has a `timeout` member: the seconds each request to that server may take, above 0 and at most 86400.
   When it is absent, starting the server and listing its tools get 30 s each, as before, and a tool call gets 300 s (before, 30 s). The same holds
   for the `timeout` of an MCP client (`mcp.transport.start`, `start_stdio`, `start_http`): omitted, a tool call now gets 300 s and every other
@@ -411,7 +424,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **A session prompt with an image that cannot be decoded is refused at the call** with `invalid_argument` (`details.kind` `invalid_image`, `details.index`): no turn starts, nothing is stored
   and no model is called.
 - **A server session names at most 16 MCP servers** (400 with `details.max_mcp_servers`): split larger sets.
-- **MCP servers and a `cwd` a client chose are checked against the server's opt-ins at every load**: turn the opt-in on, or load with `"mcp_servers": []` (which does not clear `cwd`;
+- **MCP servers and a `cwd` a client chose are checked against the server's opt-ins (`allow_stdio_mcp_servers`, `allow_private_mcp_servers`, `allow_session_cwd`) at every load**: turn the opt-in on, or load with `"mcp_servers": []` (which does not clear `cwd`;
   the host can load the session with a `cwd` of its own).
   A client's MCP connections that are limited to public addresses use no proxy: allow private servers where a proxy is required.
 - **`ish-server` reads `ISH_MAX_SESSIONS`** (64) and `ISH_SESSION_IDLE_SECONDS` (1800; 0 means never): raise or disable them for sessions that stay idle long.
@@ -451,7 +464,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **A function of yours is read-only in a session only when you declare it so** (`read_only`), whatever its name. Mode `ask` asks before every other one and `readonly` does not offer it to the model. Before, a
   tool, also an MCP server's, that was named like a tool of ish that reads (`read`, `grep`, `fetch`, ...) counted as read-only.
 - **`requires_approval` in a session:** the tool is asked for in every mode and at every call, with the answers `allow_once` and `reject_once` and no "always", and the turn goes on with the answer (a run ends with `approval_required`).
-- **`AgentSessionOptions.interactive`:** with `False`, nobody answers permission requests: a call that needs permission is refused with a result that tells the model so. It is stored with the session; absent means `True`.
+- **`AgentSessionOptions.interactive`:** with `False`, nobody answers permission requests: a call that needs permission is refused with a result that tells the model so. It is stored with the session; absent means `False`.
 - **`load_session` takes the functions of the agent that loads.** A saved call to a tool that agent does not have gets a result saying that the tool is unknown. A session that is still live keeps the functions it was first
   opened with, whichever agent loads it again.
 - **Python: `async` functions of a session** run on the event loop that opened it while that loop runs, and on a worker thread's own loop after it ended. A blocking call on the thread of that
@@ -465,14 +478,15 @@ The summary lists every change. Section 2 shows the construction call of each la
   Without `cwd` the saved folder is used. A session saved by 0.2.0 with a `cwd` that was never checked is loaded the same way.
 - **A stored choice that no longer holds:** when a session is loaded and an option no longer takes the value the client chose, such as a model that is no longer configured, the option has its
   default again and a `config_changed` event says so; over ACP the answer of `session/load` also has the value now in force.
-- **Trusted roots of the `ish` binary:** it trusts the system's root certificates beside its built-in ones, or those `SSL_CERT_FILE` / `SSL_CERT_DIR` name, so calls work behind a proxy with
-  a private root. A model call with root certificates that cannot be used fails with a configuration error that names the variable (before, a panic). In Rust, `http_client_for`,
+- **Trusted roots of the `ish` binary:** it trusts the system's root certificates (on Linux beside its built-in ones) and those `SSL_CERT_FILE` / `SSL_CERT_DIR` name (on Linux in place of the system's), so calls work behind a proxy with
+  a private root. A model call with root certificates that cannot be used fails with a configuration error that names the variable. In Rust, `http_client_for`,
   `shared_http_client` and `TransportOptions::client` return a `Result`.
 - **A session asks only when it is `interactive`** (off by default for an SDK or HTTP session, on for an ACP client): otherwise a call that would ask is refused, with `refused` `not_interactive` on its `tool_end`.
   The answers `allow_always` and `reject_always` are gone; a stored decision about an MCP tool becomes a rule of its session, any other is dropped, so such a call is asked about again.
 - **Every call has one `tool_start` and one `tool_end`**, also one that did not run: `status` is then `failed` and `refused` says who or what refused it. `permission_resolved` has `outcome`, the option
   that was chosen or the reason, and names the call; it has a `request_id` only when someone was asked.
-- **ish deletes no stored session on its own:** a session stays until it is deleted, over ACP with `session/delete` or over HTTP with `DELETE /api/sessions/{id}`, and the storage grows until then.
+- **ish deletes no stored session on its own:** a session stays until it is deleted, over ACP with `session/delete` or over HTTP with `DELETE /api/sessions/{id}?stored=true` where the server allows it, and the storage grows until then.
+  The one exception: an interactive `ish code` session in which no turn was started is not kept.
   A session closed for being idle can be loaded again.
 
 ## 1. Agent
@@ -738,14 +752,14 @@ The summary lists every change. Section 2 shows the construction call of each la
 | Before (0.2.0) | After (0.2.1) | Change |
 |---|---|---|
 | — | `AgentSession.id` | new: the session id |
-| — | `AgentSession.prompt` | new: `prompt(text)` returns an `AgentStream`; a prompt while a turn runs raises `invalid_request` |
+| — | `AgentSession.prompt` | new: `prompt(text)` returns an `AgentStream`; a prompt while a turn runs raises `turn_running` |
 | — | `AgentSession.prompt_parts` | new: `prompt_parts(parts: list[ContentPart])` returns an `AgentStream` |
 | — | `AgentSession.cancel` | new: cancels the running turn; the turn returns a result with `stop_reason` `cancelled` |
 | — | `AgentSession.answer_permission` | new: `answer_permission(request_id, option_id)` |
 | — | `AgentSession.set_mode` | new |
 | — | `AgentSession.set_config` | new: returns the changed `ConfigOption` |
 | — | `AgentSession.config` | new: the `ConfigOption`s of the session |
-| — | `AgentSession.jobs` | new: the background jobs of the session (`list[Job]`) |
+| — | `AgentSession.jobs` | new: the background jobs of the session (`list[JobInfo]`) |
 | — | `AgentSession.end_job` | new: `end_job(job_id)` returns a `SessionEndJobResponse` (`job_id`, `exit_code`, `signal`) or raises `job_not_found` |
 | — | `AgentSession.events` | new: `events(after_sequence=None)` returns a `SessionEventStream` |
 | — | `AgentSession.answer_plan(request_id: str, decision: types.PlanDecision, /, **options: Unpack[types._SessionAnswerPlanRequestOptions]) -> types.PlanOutcome` | new: answer a presented plan: `approved`, `rejected` or `changes_requested` |
@@ -824,6 +838,14 @@ lock. `sdks/conformance/check_design_surface.py` compares the six locks with tho
 | Python | `Tool()` | new keyword arguments `max_result_chars` and `result_parts_field` |
 | Go, Rust | `Agent*.enable_circuit_breaker` | optional (`*bool`, `Option<bool>`), because the guard is on when it is not set |
 | Go, Rust | `ModelDecideRequest.temperature` | optional (`*float64`, `Option<f64>`), so 0 can be told from unset |
+| Go, Rust | `AgentRunRequest.artifact_barrier`, `AgentRunRequest.cost_rate_provenance`, `AgentRunRequest.guardrails`, `AgentRunRequest.pass_by_reference`, `AgentRunRequest.sanitize_literal_arguments`, `AgentRunRequest.skip_rust_deref`, `AgentRunRequest.sovereign`, `AgentRunRequest.speculative_draft_model`, `AgentRunRequest.web` | optional (a pointer, `Option<…>`): a run can now give `false` or an empty object over what the agent has; the Rust setters take what they took |
+| Python | `SubagentDefinition.pass_by_reference` | `bool \| None`: unset, the subagent does as the agent that delegates |
+| Go, Rust | `ContextAgentToolsRequest.blackboard_only`, `SandboxExecuteRequest.kernel_isolation`, `SandboxExecuteRequest.network`, `SandboxExecuteRequest.process_sandbox`, `SandboxProcessExecuteRequest.kernel_isolation`, `SandboxProcessExecuteRequest.network`, `SubagentDefinition.pass_by_reference`, `WorkflowGraphConfigureRequest.compensate_on_failure` | optional (`*bool`, `Option<bool>`): `false` replaces what the context, sandbox, graph or delegating agent has; before it was left out, so one command could not be refused the network its sandbox has |
+| Rust | `Agent.context_host_entries`, `Agent.context_keys`, `Agent.context_projections`, `Agent.context_tools`, `Agent.expected_artifacts`, `Agent.host_warnings`, `Agent.inherited_source_data`, `Agent.initial_source_data`, `Agent.known_secrets`, `Agent.lifecycle_observers`, `Agent.mcp_servers`, `Agent.registered_tools`, `Agent.skill_paths`, `Agent.subagent_definitions`, `AgentRunRequest.context_host_entries`, `AgentRunRequest.context_keys`, `AgentRunRequest.context_projections`, `AgentRunRequest.context_tools`, `AgentRunRequest.expected_artifacts`, `AgentRunRequest.host_warnings`, `AgentRunRequest.inherited_source_data`, `AgentRunRequest.initial_source_data`, `AgentRunRequest.known_secrets`, `AgentRunRequest.lifecycle_observers`, `AgentRunRequest.mcp_clients`, `AgentRunRequest.mcp_servers`, `AgentRunRequest.registered_tools`, `AgentRunRequest.skill_paths`, `AgentRunRequest.subagent_definitions`, `ApprovalResumeHistoryRequest.actions`, `ApprovalResumeSessionSettleRequest.history`, `ApprovalResumeSettleRequest.history`, `DecisionQuestion.choices`, `DecisionQuestion.levels`, `EvalAssertRequest.expected_tool_calls`, `EvalAssertRequest.expected_tool_sequence`, `EvalCaseRequest.expected_tool_calls`, `EvalCaseRequest.expected_tool_sequence`, `EvalDiffRequest.after_cases`, `EvalDiffRequest.before_cases`, `EvalRunFinishRequest.captures`, `EvalRunFinishRequest.cases`, `EvalSuiteRequest.captures`, `McpTransportStartRequest.env`, `McpTransportStartRequest.headers`, `MetricsObserverRequest.entity_types`, `MetricsObserverRequest.events`, `Model.messages`, `Model.tools`, `ModelGenerateRequest.messages`, `ModelGenerateRequest.tools`, `OtelExporterObserverRequest.entity_types`, `OtelExporterObserverRequest.events`, `PersistenceOpenConnectorRequest.connector_methods`, `SecurityMaskerUnmaskNestedHostRequest.secret_input_paths`, `SecurityMaskerUnmaskNestedRequest.secret_input_paths`, `ToolNamesValidateRequest.names`, `ToolNamesValidateRequest.tools`, `WorkflowConditionBuildRequest.conditions` | optional (`Option<Vec<…>>`, `Option<BTreeMap<…>>`): an empty list or map means something other than a missing one, so it can now be given; the setters take what they took |
+| all | `HostStateRequireResponse` | removed: `host.state.require` always fails, so it has no result |
+| Java | `HostStateRequireResponse()`, `HostStateRequireResponse.toString`, `HostStateRequireResponse.equals`, `HostStateRequireResponse.hashCode` | removed with the type |
+| Rust | `fn ish.types.HostStateRequireResponse::new() -> types.HostStateRequireResponse` | removed with the type |
+| Go | `func ops.HostStateRequire(request any) (types.HostStateRequireResponse, error)` | returns `any`: the operation has no result |
 | Python, TypeScript, Go, C#, Rust | `SandboxCreateResponse.root_dir` | null for a sandbox that is no folder of this machine |
 | Go | `Sandbox.GetRootDir` | returns `*string`: nil for a sandbox that is no folder of this machine |
 | Rust | `Agent.context_host_entries`, `Agent.context_keys`, `Agent.context_projections`, `Agent.context_tools`, `Agent.expected_artifacts`, `Agent.host_warnings`, `Agent.inherited_source_data`, `Agent.initial_source_data`, `Agent.known_secrets`, `Agent.lifecycle_observers`, `Agent.mcp_servers`, `Agent.registered_tools`, `Agent.skill_paths`, `Agent.subagent_definitions`, `AgentRunRequest.context_host_entries`, `AgentRunRequest.context_keys`, `AgentRunRequest.context_projections`, `AgentRunRequest.context_tools`, `AgentRunRequest.expected_artifacts`, `AgentRunRequest.host_warnings`, `AgentRunRequest.inherited_source_data`, `AgentRunRequest.initial_source_data`, `AgentRunRequest.known_secrets`, `AgentRunRequest.lifecycle_observers`, `AgentRunRequest.mcp_servers`, `AgentRunRequest.registered_tools`, `AgentRunRequest.skill_paths`, `AgentRunRequest.subagent_definitions`, `ApprovalResumeHistoryRequest.actions`, `ApprovalResumeSessionSettleRequest.history`, `ApprovalResumeSettleRequest.history`, `DecisionQuestion.choices`, `DecisionQuestion.levels`, `EvalAssertRequest.expected_tool_calls`, `EvalAssertRequest.expected_tool_sequence`, `EvalCaseRequest.expected_tool_calls`, `EvalCaseRequest.expected_tool_sequence`, `EvalDiffRequest.after_cases`, `EvalDiffRequest.before_cases`, `EvalRunFinishRequest.captures`, `EvalRunFinishRequest.cases`, `EvalSuiteRequest.captures`, `McpTransportStartRequest.env`, `McpTransportStartRequest.headers`, `MetricsObserverRequest.entity_types`, `MetricsObserverRequest.events`, `Model.messages`, `Model.tools`, `ModelGenerateRequest.messages`, `ModelGenerateRequest.tools`, `OtelExporterObserverRequest.entity_types`, `OtelExporterObserverRequest.events`, `PersistenceOpenConnectorRequest.connector_methods`, `SecurityMaskerUnmaskNestedHostRequest.secret_input_paths`, `SecurityMaskerUnmaskNestedRequest.secret_input_paths`, `ToolNamesValidateRequest.names`, `ToolNamesValidateRequest.tools`, `WorkflowConditionBuildRequest.conditions` | optional (`Option<Vec<…>>`, `Option<BTreeMap<…>>`): an empty list or map means something other than a missing one, so it can now be given; the setters take what they took |

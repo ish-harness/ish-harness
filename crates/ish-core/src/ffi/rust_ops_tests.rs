@@ -126,9 +126,8 @@ fn binary_members_are_base64_data() {
     );
 }
 
-/// A limit the call sets is strict (a limit that cannot be applied fails the command) unless `strict_cpu` is false. Unix applies a
-/// CPU limit; Windows has no process resource limits, so a strict one is refused with `not_implemented`, while a best-effort limit
-/// (`strict_cpu: false`) and a call with no limit run there as everywhere.
+/// A limit the call sets is strict (a limit that cannot be applied fails the command) unless `strict_cpu` is false. Every platform
+/// applies a CPU limit: Unix by `setrlimit`, Windows by the job supervisor.
 #[test]
 fn sandbox_execute_takes_per_call_limits() {
     let dir = tempfile::tempdir().unwrap();
@@ -156,22 +155,12 @@ fn sandbox_execute_takes_per_call_limits() {
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
                "strict_cpu": false, "kernel_isolation": false}),
     ));
-    // A strict limit (the default for a limit the call sets): applied on Unix, refused on Windows.
-    let strict = call(
+    // A strict limit (the default for a limit the call sets).
+    ran(&call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo limited", "max_cpu_seconds": 5,
                "kernel_isolation": false}),
-    );
-    if cfg!(unix) {
-        ran(&strict);
-    } else {
-        assert_eq!(strict["ok"], false, "{strict}");
-        assert_eq!(strict["code"], "not_implemented", "{strict}");
-        assert_eq!(
-            strict["error"], "process resource limits are unavailable on this platform",
-            "{strict}"
-        );
-    }
+    ));
     let wrong = call(
         "sandbox.execute",
         json!({"handle": handle, "command": "echo x", "max_cpu_seconds": "many"}),

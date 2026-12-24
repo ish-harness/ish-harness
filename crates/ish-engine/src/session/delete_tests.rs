@@ -667,3 +667,37 @@ async fn a_delete_the_store_refuses_from_the_start_removes_nothing() {
     host.delete_session(&id).await.unwrap();
     assert!(!folder.exists());
 }
+
+/// A row that is not JSON takes no other session out of the list, and can be deleted, also when its
+/// delete was begun before.
+#[tokio::test]
+async fn a_row_that_is_not_json_leaves_the_list_whole_and_can_be_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let mut ids = Vec::new();
+    {
+        let host = host_at(&db);
+        for _ in 0..3 {
+            let session = host.start_session(SessionOptions::default()).await.unwrap();
+            session.close().await;
+            ids.push(session.id().to_string());
+        }
+        host.store().execute_batch(&format!(
+            "UPDATE ui_sessions SET state_json='{{\"mode\": \"asi' WHERE id IN ('{}', '{}');
+             UPDATE ui_sessions SET closed_reason='deleted' WHERE id='{}';",
+            ids[0], ids[1], ids[1],
+        ));
+    }
+    let host = host_at(&db);
+    let listed = || -> Vec<String> {
+        let sessions = host.list_sessions().unwrap();
+        sessions.into_iter().map(|s| s.session_id).collect()
+    };
+    assert_eq!(listed(), [ids[2].clone()]);
+    for id in &ids[..2] {
+        host.delete_session(id).await.unwrap();
+        let gone = host.delete_session(id).await.unwrap_err();
+        assert_eq!(gone.code, UiErrorCode::SessionNotFound);
+    }
+    assert_eq!(listed(), [ids[2].clone()]);
+}

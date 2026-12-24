@@ -23,7 +23,7 @@ use ish_data_plane::events::{
     DiffOmitted, FileChange, FilesChanged, HiddenEvents, IncompleteRestore, ItemKind, LeftPath,
     LeftReason, PathReason, PreviewRequest, PreviewedConversation, PreviewedFile, RecordReason,
     RecordedFiles, RestoreAction, RestoreReadiness, RestoreRequest, RestoreScope,
-    RestoredConversation, RestoredCounts, RestoredFiles, SessionChanges, Warning,
+    RestoredConversation, RestoredCounts, RestoredFiles, SessionChanges, TurnSource, Warning,
 };
 use ish_data_plane::redact::Redactor;
 use parking_lot::Mutex;
@@ -49,6 +49,8 @@ pub(crate) struct Recorder {
     workspaces: Mutex<Vec<PathBuf>>,
     /// What the user was told already.
     said: Mutex<HashSet<String>>,
+    /// Held while files go back or copies are removed, which nothing can stop half way.
+    whole: Arc<Mutex<()>>,
     /// The end of the background jobs was recorded.
     #[cfg(test)]
     pub(super) jobs_over: tokio::sync::Notify,
@@ -139,7 +141,7 @@ fn count(number: i64) -> u64 {
 }
 
 /// Whether a restore of the conversation hides what stands at `sequence`.
-fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
+pub(super) fn hides(undone: &[HiddenEvents], sequence: u64) -> bool {
     let mut ranges = undone.iter();
     ranges.any(|(first, last)| (*first..=*last).contains(&sequence))
 }
@@ -369,8 +371,8 @@ impl Before {
     }
 }
 
-/// The turn slot, while a restore or a removal of copies has it.
-struct Held {
+/// The turn slot, while a load, a restore or a removal of copies has it.
+pub(super) struct Held {
     session: Arc<Session>,
     slot: turn::Slot,
 }
@@ -379,6 +381,21 @@ impl Drop for Held {
     fn drop(&mut self) {
         self.session.finish_turn(&self.slot.done);
         self.session.run_waiting();
+    }
+}
+
+impl Session {
+    /// The turn slot of a session that is being loaded and that nobody can find yet: until it is
+    /// dropped no turn runs in it.
+    pub(super) fn hold_while_loading(self: &Arc<Self>) -> Held {
+        let (mut turn, slot) = ActiveTurn::new(CancellationToken::new());
+        // no turn that a message could steer
+        turn.compaction = true;
+        *self.active.lock() = Some(turn);
+        Held {
+            session: self.clone(),
+            slot,
+        }
     }
 }
 
@@ -589,10 +606,16 @@ impl Session {
                 tracker.set_workspaces(&workspaces)?;
                 tracker.prepare_turn()
             };
-            let prepared = prepare();
-            if let Err(why) = &prepared {
-                session.not_recorded(why);
-            }
+            let prepared = prepare().or_else(|why| {
+                session.not_recorded(&why);
+                // `/undo` must not take this turn for a part of the one before
+                let apart = !matches!(session.factory().files(), super::SessionFiles::Machine);
+                let reason = match apart && session.recorded_folders(&workspaces).is_empty() {
+                    true => RecordReason::Sandbox,
+                    false => RecordReason::Interrupted,
+                };
+                Prepared::without_files(&session.host.store, &session.id, reason)
+            });
             Ok(prepared.ok())
         });
         async move {
@@ -790,7 +813,7 @@ impl Session {
         // on a task of its own: a caller that stops waiting does not cut it short
         self.alone(move |session, tracker| {
             let files = request.restore != RestoreScope::Conversation;
-            let done = session.restore_now(tracker, id, request, None);
+            let done = session.restore_now(tracker, id, request, None, &mut FileStep::default());
             // a settings file or a hook's program may be another one now, also after a restore that failed half way:
             // the trust of its folder is checked again. A file that cannot be read is said when a turn needs it.
             if files {
@@ -905,6 +928,33 @@ impl Session {
         self.jobs().iter().any(|job| job.state != "exited")
     }
 
+    /// Held by work on files or copies that cannot be stopped half way. A close waits for it however
+    /// long it takes: what follows a close (the next load, a delete) takes a restore that has not
+    /// ended for one that was cut short, and moves the files it is working with. Work that has not
+    /// begun when the session closes is refused. May block.
+    fn whole(&self) -> Result<parking_lot::MutexGuard<'_, ()>, UiError> {
+        let whole = self.recorder.whole.lock();
+        self.refuse_closed()?;
+        Ok(whole)
+    }
+
+    /// For a close, once the session refuses new work: wait until the work of [`Self::whole`] that
+    /// runs has ended. Whether there was any.
+    pub(super) async fn whole_ended(&self) -> bool {
+        if self.recorder.whole.try_lock().is_some() {
+            return false;
+        }
+        #[cfg(test)]
+        self.control_at("waits for files");
+        let whole = self.recorder.whole.clone();
+        let _ = blocking(move || {
+            drop(whole.lock());
+            Ok(())
+        })
+        .await;
+        true
+    }
+
     /// Run `work` in the turn slot, so that no turn runs meanwhile, to its end whoever waits.
     async fn alone<T: Send + 'static>(
         self: &Arc<Self>,
@@ -927,6 +977,10 @@ impl Session {
         let life = self.host.life.upgrade();
         let work = async move {
             let _life = life;
+            let work = |session: &Arc<Self>, tracker: &ChangeTracker| {
+                let _whole = session.whole()?;
+                work(session, tracker)
+            };
             let done = held.session.with_tracker(work).await;
             drop(held);
             done
@@ -1006,23 +1060,51 @@ impl Session {
         Ok(events[0].sequence)
     }
 
+    /// The id of the latest turn before the event `end` that the conversation shows and that is
+    /// no command of the session.
+    fn latest_turn(&self, end: u64) -> Result<Option<String>, UiError> {
+        let undone = self.undone();
+        let latest = self.host.store.read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT sequence, json_extract(payload_json,'$.turn_id'), json_extract(payload_json,'$.source'), json_extract(payload_json,'$.command') FROM ui_events WHERE session_id=?1 AND kind=?2 AND sequence<?3 ORDER BY sequence DESC",
+            )?;
+            let mut rows =
+                statement.query(rusqlite::params![self.id, kind::TURN_START, end as i64])?;
+            while let Some(row) = rows.next()? {
+                let source: Option<String> = row.get(2)?;
+                let command: Option<String> = row.get(3)?;
+                // a skill is a prompt for the model
+                let built_in = source.as_deref() == Some(TurnSource::Command.as_str())
+                    && command.is_some_and(|name| super::commands::is_built_in(&name));
+                if !built_in && !hides(&undone, count(row.get(0)?)) {
+                    return row.get(1);
+                }
+            }
+            Ok(None)
+        });
+        latest.map_err(|error| unreadable(&error))
+    }
+
     /// Go back to before the latest turn the conversation shows, files and conversation, from a
     /// turn that holds the slot already and starts with the event `from`, which stays shown.
     /// Where that turn's files were not recorded the conversation goes back alone, and the notes
-    /// say so. `None`: there is no such turn.
-    pub(super) async fn undo_latest(
-        self: &Arc<Self>,
-        from: u64,
-    ) -> Result<Option<CheckpointRestored>, UiError> {
+    /// say so. After an error nothing was changed.
+    pub(super) async fn undo_latest(self: &Arc<Self>, from: u64) -> Result<Undone, UiError> {
         self.with_tracker(move |session, tracker| {
+            let _whole = session.whole()?;
             let undone = session.undone();
+            let Some(turn) = session.latest_turn(from)? else {
+                return Ok(Undone::Nothing);
+            };
             let rows = tracker.checkpoints().map_err(broken)?.into_iter();
             let latest = rows.rev().find(|row| {
                 matches!(row.kind, CheckpointKind::Turn) && !hides(&undone, row.row.before_sequence)
             });
-            let Some(latest) = latest else {
-                return Ok(None);
-            };
+            // else it is the checkpoint of an earlier turn, and two would go back
+            let latest = latest.filter(|row| row.turn_id.as_ref() == Some(&turn));
+            let latest = latest.ok_or_else(|| {
+                UiError::invalid_request("the latest turn has no checkpoint to go back to")
+            })?;
             let unrecorded = latest.row.unavailable();
             let request = RestoreRequest {
                 restore: match unrecorded {
@@ -1034,19 +1116,31 @@ impl Session {
             };
             let id = checkpoint_id(latest.id);
             let files = request.restore != RestoreScope::Conversation;
-            let done = session.restore_now(tracker, id, request, Some(from));
+            let mut step = FileStep::default();
+            let done = session.restore_now(tracker, id, request, Some(from), &mut step);
             // as after a restore a client asks for
             if files {
                 let _ = session.read_settings();
             }
-            let mut done = done?;
+            let mut done = match done {
+                Ok(done) => done,
+                Err(why) if step.began => return Ok(Undone::Unfinished(why)),
+                Err(why) => return Err(why),
+            };
             if let Some(why) = unrecorded {
                 let why = why.as_str().replace('_', " ");
                 done.notes.push(format!(
                     "The files of that turn were not recorded ({why}): they are as it left them."
                 ));
             }
-            Ok(Some(done))
+            if session.jobs_run() {
+                let job = "A background job still runs: what it changes is not taken back.";
+                done.notes.push(job.into());
+            }
+            Ok(Undone::Back {
+                done: Box::new(done),
+                during_command: step.during_command,
+            })
         })
         .await
     }
@@ -1059,6 +1153,7 @@ impl Session {
         request: RestoreRequest,
         // the conversation goes back to before this event, not to before the restore's own
         until: Option<u64>,
+        step: &mut FileStep,
     ) -> Result<CheckpointRestored, UiError> {
         let scope = request.restore;
         let target = Target::find(self, tracker, &id, scope, request.paths)?;
@@ -1091,10 +1186,15 @@ impl Session {
                 });
                 done.map(drop).map_err(Fault::Session)
             };
+            // one that was cut short may have changed files before
+            let rows = tracker.checkpoints().map_err(broken)?;
+            let mut open = rows.iter().filter_map(|row| row.open.as_ref());
+            step.began = open.any(|mark| mark.to == row.id);
             let mut add = |row: NewCheckpoint| {
                 let seq = row.seq;
                 let first = self.add_restore(row, &recording).map_err(Fault::Session)?;
                 undo = Some((seq, first));
+                step.began = true;
                 Ok(())
             };
             let done = tracker
@@ -1122,6 +1222,7 @@ impl Session {
                 let found = rows.iter().find(|row| row.id == seq);
                 undo = found.map(|found| (seq, found.row.before_sequence));
             }
+            step.during_command = during_command(&done.report);
             files = Some(restored(done.report));
         }
         if undo.is_none() {
@@ -1133,7 +1234,8 @@ impl Session {
             undo = Some((seq, first));
         }
         let (undo, end) = undo.unwrap_or_default();
-        let end = until.unwrap_or(end);
+        // what undoes it stays shown, also when an earlier `/undo` made it
+        let end = until.map_or(end, |until| until.min(end));
         let from = row.row.before_sequence;
         let mut hidden = row.row.undone.clone();
         if from < end {
@@ -1214,6 +1316,28 @@ impl Session {
         self.tell(tracker.take_notices());
         Ok(answer)
     }
+}
+
+/// What became of an `/undo`.
+pub(super) enum Undone {
+    /// There is no turn to go back to.
+    Nothing,
+    /// It failed when files had gone back, or may have: the same again finishes it.
+    Unfinished(UiError),
+    Back {
+        done: Box<CheckpointRestored>,
+        /// Of the files that went back, those that changed during a command: by the command, or
+        /// by the user meanwhile.
+        during_command: HashSet<String>,
+    },
+}
+
+/// How far a restore got with the files.
+#[derive(Default)]
+struct FileStep {
+    /// From here on files may have changed.
+    began: bool,
+    during_command: HashSet<String>,
 }
 
 /// See [`Session::files_changed`].
@@ -1342,6 +1466,17 @@ fn previewed(file: changes::PlannedFile) -> PreviewedFile {
         state,
         reason,
     }
+}
+
+/// The files that went back and that changed during a command.
+fn during_command(report: &Report) -> HashSet<String> {
+    let files = report.files.iter().filter(|file| {
+        file.certainty == Certainty::DuringCommand
+            && !matches!(file.outcome, Outcome::NotRestored { .. })
+    });
+    files
+        .map(|file| whole(file.folder.as_deref(), &file.path))
+        .collect()
 }
 
 fn restored(report: Report) -> RestoredFiles {

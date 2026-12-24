@@ -220,6 +220,20 @@ fn agent_of(
             "name" => agent.name(value.as_str().unwrap_or_default()),
             "instructions" => agent.instructions(value.as_str().unwrap_or_default()),
             "max_turns" => agent.max_turns(value.as_i64().unwrap_or_default()),
+            "sovereign" => agent.sovereign(value == true),
+            "pass_by_reference" => agent.pass_by_reference(value == true),
+            "sanitize_literal_arguments" => agent.sanitize_literal_arguments(value == true),
+            "artifact_barrier" => agent.artifact_barrier(value == true),
+            "finish_gate" => agent.finish_gate(value == true),
+            "web" => agent.web(value == true),
+            "max_artifact_retries" => {
+                agent.max_artifact_retries(value.as_i64().unwrap_or_default())
+            }
+            "known_secrets" => agent.known_secrets(host::typed::<Vec<String>>(value)?),
+            "initial_source_data" => agent.initial_source_data(host::typed::<
+                std::collections::BTreeMap<String, Value>,
+            >(value)?),
+            "tool_toggles" => agent.tool_toggles(host::typed(value)?),
             "skill_paths" => agent.skill_paths(
                 value
                     .as_array()
@@ -392,10 +406,7 @@ fn agent_run_forms(case: &Value) -> Result<Value, InvokeError> {
     let run_options = case["run_options"].as_object().cloned().unwrap_or_default();
     let (public_model, form_model) = (Scripted::new(None), Scripted::new(None));
     let (agent, _held) = agent_of(case, None, &Calls::default(), Some(&public_model))?;
-    let mut options = AgentRunRequest::new();
-    if let Some(turns) = run_options.get("max_turns").and_then(Value::as_i64) {
-        options = options.max_turns(turns);
-    }
+    let options: AgentRunRequest = host::typed(Value::Object(run_options.clone()))?;
     let before = trace_rows().len();
     let public = agent.run_with(prompt_of(case), options)?;
     let public_requests = run_requests_since(before);

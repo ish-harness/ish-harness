@@ -233,10 +233,10 @@ fn refuse_unresolved(program: &std::ffi::OsStr) -> std::io::Result<()> {
 pub(crate) const STDERR_TAIL_BYTES: usize = 8 * 1024;
 
 /// How long `terminate` waits for the server to exit once its stdin is closed, before signalling it.
-const STDIN_CLOSE_GRACE: Duration = Duration::from_millis(500);
+const STDIN_CLOSE_GRACE: Duration = Duration::from_millis(250);
 /// How long `terminate` waits after the polite stop request before killing every process left.
 #[cfg(unix)]
-const TERM_GRACE: Duration = Duration::from_secs(2);
+const TERM_GRACE: Duration = Duration::from_secs(1);
 const EXIT_POLL: Duration = Duration::from_millis(10);
 /// How often `terminate` looks for members of the server's group still running during the grace
 /// period. Each look scans the process table, on a blocking thread.
@@ -1280,6 +1280,26 @@ mod tests {
             started.elapsed()
         );
         server.terminate().await;
+    }
+
+    /// A server that ignores both its closed stdin and SIGTERM does not hold up a close for long.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_server_that_ignores_every_request_to_stop_is_ended_soon() {
+        use tokio::io::AsyncReadExt;
+        let mut command = tokio::process::Command::new("sh");
+        let ignores = "trap '' TERM; echo ready; while :; do sleep 1; done";
+        command.args(["-c", ignores]);
+        command.stdout(std::process::Stdio::piped());
+        let mut server = super::ServerProcess::spawn(command).await.unwrap();
+        let mut ready = [0u8; 5];
+        let mut stdout = server.child.stdout.take().unwrap();
+        stdout.read_exact(&mut ready).await.unwrap();
+        let started = std::time::Instant::now();
+        server.terminate().await;
+        let took = started.elapsed();
+        assert!(took >= super::TERM_GRACE, "no time to stop: {took:?}");
+        assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
     }
 
     /// A server whose own process has exited (its group not yet reaped).

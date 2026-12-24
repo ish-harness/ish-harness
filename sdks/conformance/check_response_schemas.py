@@ -11,6 +11,10 @@ A response with a member the closed schema does not list (or a missing required 
 drift between Rust and the published spec. Error envelopes (``ok`` false) are skipped; they have no data schema. A line
 that is not an ``operation<TAB>envelope`` row fails the check (Rust writes each line whole).
 ``--require-all`` additionally fails when some operation produced no successful response in the trace.
+
+An operation whose contract is that it never succeeds names the codes it fails with (``always_fails``) and has the response
+schema ``{"not": {}}`` (beside its ``$schema``), which accepts nothing. For it any success fails the check, and ``--require-all`` requires that the codes
+of its failures are exactly the declared ones: a code never seen and a code not declared both fail.
 The validator is a small stdlib implementation of the JSON Schema subset the catalog uses.
 """
 
@@ -22,10 +26,13 @@ import binascii
 import json
 import re
 import sys
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "crates" / "ish-core" / "schemas" / "operation-schemas.json"
+ERROR_CODES = SCHEMAS.with_name("error-codes.json")
+UNSATISFIABLE = {"not": {}}
 
 
 def _type_ok(name: str, value) -> bool:
@@ -48,7 +55,7 @@ def _type_ok(name: str, value) -> bool:
 
 SUPPORTED = {
     "$schema", "$id", "$comment", "title", "description", "default", "examples", "type", "properties", "required",
-    "additionalProperties", "items", "enum", "const", "oneOf", "anyOf", "allOf", "minimum", "maximum", "minLength",
+    "additionalProperties", "items", "enum", "const", "oneOf", "anyOf", "allOf", "not", "minimum", "maximum", "minLength",
     "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref", "contentEncoding", "exclusiveMinimum",
     "exclusiveMaximum",
     # ISH annotations for the SDK generators; they do not constrain a value.
@@ -97,6 +104,8 @@ def validate(schema, value, path="$", root=None) -> list[str]:
             passing = sum(1 for option in schema[key] if not validate(option, value, path, root))
             if passing == 0 or (key == "oneOf" and passing != 1):
                 errors.append(f"{path}: matches {passing} {key} branches, needs {branch}")
+    if "not" in schema and not validate(schema["not"], value, path, root):
+        errors.append(f"{path}: matches the schema of 'not'")
     for option in schema.get("allOf", []):
         errors += validate(option, value, path, root)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -149,11 +158,37 @@ def load_catalog(path: Path = SCHEMAS) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))["operations"]
 
 
-def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str, dict]]:
+def marker_problems(catalog: dict, known_codes: Iterable[str]) -> list[str]:
+    """What is wrong with the ``always_fails`` markers: each names known codes, and stands exactly where nothing satisfies the response schema."""
+    known = set(known_codes)
+    problems = []
+    for op, entry in sorted(catalog.items()):
+        marked = "always_fails" in entry
+        unsatisfiable = {key: value for key, value in entry["response_schema"].items() if key != "$schema"} == UNSATISFIABLE
+        if marked != unsatisfiable:
+            problems.append(f"{op}: always_fails and the response schema {json.dumps(UNSATISFIABLE)} belong together")
+        codes = entry.get("always_fails", [])
+        if marked and (not codes or len(set(codes)) != len(codes)):
+            problems.append(f"{op}: always_fails must list its codes, each once")
+        problems.extend(f"{op}: always_fails names {code!r}, which is not in error-codes.json" for code in codes if code not in known)
+    return problems
+
+
+def failure_problems(catalog: dict, failures: dict[str, set]) -> list[str]:
+    """How the codes an ``always_fails`` operation failed with (``failures``) differ from the codes it declares."""
+    problems = []
+    for op, entry in sorted(catalog.items()):
+        if "always_fails" in entry:
+            declared, seen = set(entry["always_fails"]), failures.get(op, set())
+            problems.extend(f"{op}: never failed with its declared code {code!r}" for code in sorted(declared - seen))
+            problems.extend(f"{op}: failed with {code!r}, which always_fails does not declare" for code in sorted(seen - declared, key=str))
+    return problems
+
+
+def read_rows(lines: Iterable[str], malformed: list[str] | None = None) -> Iterator[tuple[str, dict]]:
     """The `operation<TAB>envelope` rows of a trace. Rust writes each line whole under a lock, so a line that is not such a row (no
     operation, no envelope, or an envelope that is not JSON) is a broken trace: it is appended to `malformed`, never dropped quietly."""
-    rows = []
-    for number, line in enumerate(text.splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
         op, tab, body = line.partition("\t")
@@ -162,19 +197,29 @@ def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str,
         try:
             if not op or not tab or not body:
                 raise ValueError("not an operation<TAB>envelope row")
-            rows.append((op, json.loads(body)))
+            row = op, json.loads(body)
         except ValueError as error:
             if malformed is not None:
-                malformed.append(f"line {number}: {error}: {line[:120]!r}")
-    return rows
+                malformed.append(f"line {number}: {error}: {line.rstrip()[:120]!r}")
+            continue
+        yield row
 
 
-def audit(rows, catalog) -> tuple[dict[str, list[str]], dict[str, int]]:
-    """Return ({operation: distinct violations}, {operation: successful responses checked})."""
+def parse_rows(text: str, malformed: list[str] | None = None) -> list[tuple[str, dict]]:
+    return list(read_rows(text.splitlines(), malformed))
+
+
+def audit(rows, catalog, failures: dict[str, set] | None = None) -> tuple[dict[str, list[str]], dict[str, int]]:
+    """Return ({operation: distinct violations}, {operation: successful responses checked}); the codes the ``always_fails`` operations
+    failed with are added to ``failures``."""
     violations: dict[str, list[str]] = {}
     checked: dict[str, int] = {}
     for op, envelope in rows:
-        if op not in catalog or envelope.get("ok") is not True:
+        if op not in catalog:
+            continue
+        if envelope.get("ok") is not True:
+            if failures is not None and "always_fails" in catalog[op]:
+                failures.setdefault(op, set()).add(envelope.get("code"))
             continue
         checked[op] = checked.get(op, 0) + 1
         for message in validate(catalog[op]["response_schema"], envelope.get("data")):
@@ -187,31 +232,46 @@ def audit(rows, catalog) -> tuple[dict[str, list[str]], dict[str, int]]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("trace", type=Path, nargs="+", help="file(s) written via ISH_ABI_RESPONSE_TRACE_FILE")
-    parser.add_argument("--require-all", action="store_true", help="fail when an operation has no successful response")
+    parser.add_argument("--require-all", action="store_true", help="fail when an operation has no successful response (one that always fails: when its codes are not the declared ones)")
     args = parser.parse_args()
     catalog = load_catalog()
     malformed: list[str] = []
-    rows = []
-    for path in args.trace:
-        bad: list[str] = []
-        rows += parse_rows(path.read_text(encoding="utf-8", errors="replace"), bad)
-        malformed += [f"{path}: {line}" for line in bad]
-    if not rows or not catalog:
+    count = 0
+
+    def rows() -> Iterator[tuple[str, dict]]:
+        # One line at a time: the trace of a full run over six SDKs is about a gigabyte.
+        nonlocal count
+        for path in args.trace:
+            bad: list[str] = []
+            with path.open(encoding="utf-8", errors="replace", newline="\n") as lines:
+                for row in read_rows(lines, bad):
+                    count += 1
+                    yield row
+            malformed.extend(f"{path}: {line}" for line in bad)
+
+    failures: dict[str, set] = {}
+    violations, checked = audit(rows(), catalog, failures)
+    if not count or not catalog:
         raise ValueError("response schema check requires nonempty traces and catalog")
     for line in malformed:
         print(f"MALFORMED {line}", file=sys.stderr)
-    violations, checked = audit(rows, catalog)
     for op in sorted(violations):
         for message in violations[op]:
             print(f"DRIFT {op}: {message}", file=sys.stderr)
-    unchecked = sorted(set(catalog) - set(checked))
-    print(f"{len(rows)} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
-          f"{len(violations)} operations drifting")
+    always_fail = {op for op, entry in catalog.items() if "always_fails" in entry}
+    unchecked = sorted(set(catalog) - set(checked) - always_fail)
+    contract = marker_problems(catalog, json.loads(ERROR_CODES.read_text(encoding="utf-8"))["codes"])
+    if args.require_all:
+        contract += failure_problems(catalog, failures)
+    for problem in contract:
+        print(f"ALWAYS FAILS {problem}", file=sys.stderr)
+    print(f"{count} responses, {len(checked)}/{len(catalog)} operations with a successful response, "
+          f"{len(violations)} operations drifting, {len(always_fail)} that always fail")
     if unchecked:
         print(f"no successful response recorded for {len(unchecked)} operations: {', '.join(unchecked)}")
     if malformed:
         print(f"{len(malformed)} trace lines are not an operation<TAB>envelope row")
-    if malformed or violations or (args.require_all and unchecked):
+    if malformed or violations or contract or (args.require_all and unchecked):
         return 1
     return 0
 

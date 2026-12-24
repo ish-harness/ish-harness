@@ -35,7 +35,7 @@ pub(crate) mod runtime_hold;
 pub use launcher::SupervisorLauncher;
 
 use crate::output_mask::{OutputMasker, Reach};
-use ish_data_plane::masking::SecretMasker;
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::tool_backend::ToolWarning;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -87,10 +87,10 @@ pub struct JobInfo {
     /// The exit code of an ended job. A job ish ended has the code of the kill on every system and under every
     /// kind of control: 128 + the signal, as a shell reports it (137 for `SIGKILL`), and on Windows, which has no
     /// signals, the 1 its processes were terminated with. A job that ended by itself has its first process's code
-    /// where the system tells it to the supervisor: Linux (the supervisor adopts the job's processes) and
-    /// Windows, not macOS (the system adopts them and keeps the status).
+    /// on Linux only, where the supervisor adopts the job's processes; on macOS the system adopts them and keeps the
+    /// status, and on Windows it is not looked up. (A call whose shell a signal ended reports `-signal` instead.)
     pub exit_code: Option<i32>,
-    /// The signal ish sent to end the job, if it did.
+    /// The signal that ended the job: ish's own or, on Linux, any other its first process died of.
     pub signal: Option<i32>,
     pub tracking: Tracking,
     /// The supervisor could not tell which job these processes belong to, so they are a job of their own.
@@ -455,24 +455,29 @@ pub fn current_job_owner() -> Option<JobOwner> {
 
 /// The maskers of the sessions that are open in this process, by session id. Each belongs to its session.
 static OUTPUT_MASKERS: parking_lot::Mutex<
-    std::collections::BTreeMap<String, std::sync::Weak<SecretMasker>>,
+    std::collections::BTreeMap<String, (std::sync::Weak<Redactor>, Reach)>,
 > = parking_lot::const_mutex(std::collections::BTreeMap::new());
 
 /// What the calls of session `owner` leave in files is masked with `masker` from now on, for as long as the
-/// caller keeps it ([`crate::output_mask`]).
-pub fn set_output_masker(owner: &str, masker: &Arc<SecretMasker>) {
+/// caller keeps it ([`crate::output_mask`]). `reach`: whether it knows the secrets of the session's agent yet; if
+/// not, the files are looked at again when it does.
+pub fn set_output_masker(owner: &str, masker: &Arc<Redactor>, reach: Reach) {
     let mut maskers = OUTPUT_MASKERS.lock();
-    maskers.retain(|_, masker| masker.strong_count() > 0);
-    maskers.insert(owner.to_string(), Arc::downgrade(masker));
+    maskers.retain(|_, (masker, _)| masker.strong_count() > 0);
+    maskers.insert(owner.to_string(), (Arc::downgrade(masker), reach));
 }
 
 /// The masker registered for session `owner`.
 fn registered_masker(owner: &str) -> Option<OutputMasker> {
-    let masker = OUTPUT_MASKERS.lock().get(owner)?.upgrade()?;
-    Some(OutputMasker {
-        masker,
-        reach: Reach::Session,
-    })
+    let (masker, reach) = OUTPUT_MASKERS.lock().get(owner)?.clone();
+    let masker = masker.upgrade()?;
+    Some(OutputMasker { masker, reach })
+}
+
+/// What the session whose work this is hides its secrets with ([`set_output_masker`]): also in a background
+/// subagent, which goes on without its turn.
+pub fn session_redactor() -> Option<Arc<Redactor>> {
+    registered_masker(&current_job_owner()?.id).map(|by| by.masker)
 }
 
 /// What masks the files of a call made by session `owner` in a run masked with `run`: the masker of the
@@ -480,7 +485,7 @@ fn registered_masker(owner: &str) -> Option<OutputMasker> {
 /// results are not masked has none.
 pub(crate) fn output_masker(
     owner: Option<&str>,
-    run: Option<Arc<SecretMasker>>,
+    run: Option<Arc<Redactor>>,
 ) -> Option<OutputMasker> {
     let of_run = |masker| OutputMasker {
         masker,
@@ -492,14 +497,14 @@ pub(crate) fn output_masker(
 }
 
 tokio::task_local! {
-    static RUN_MASKER: Arc<SecretMasker>;
+    static RUN_MASKER: Arc<Redactor>;
 }
 
 /// Runs `future`, a run whose tool results `masker` masks: what its calls leave in files is masked with it
 /// too, unless a session's is ([`set_output_masker`]). `None` runs `future` as it is: a run without one that
 /// another started has the masker of that.
 pub async fn with_output_masker<F: std::future::Future>(
-    masker: Option<Arc<SecretMasker>>,
+    masker: Option<Arc<Redactor>>,
     future: F,
 ) -> F::Output {
     match masker {
@@ -508,23 +513,29 @@ pub async fn with_output_masker<F: std::future::Future>(
     }
 }
 
+/// What hides secrets in the results of a run that masks none itself: the session it works for, else the run or the
+/// host that started it ([`with_output_masker`]).
+pub fn outer_redactor() -> Option<Arc<Redactor>> {
+    session_redactor().or_else(|| RUN_MASKER.try_with(|masker| masker.clone()).ok())
+}
+
 /// The masker [`with_output_masker`] set for the running task, if any; for a call that is part of no run,
 /// that of the host tools at work ([`HostCallbackAtWork`]). Code that moves work to another task or thread reads
 /// it first and sets it again there.
-pub fn current_run_masker() -> Option<Arc<SecretMasker>> {
+pub fn current_run_masker() -> Option<Arc<Redactor>> {
     let set = RUN_MASKER.try_with(|masker| masker.clone()).ok();
     let in_run = || current_job_run().is_some() || current_job_owner().is_some();
     set.or_else(|| (!in_run()).then(HostCallbackAtWork::masker).flatten())
 }
 
 /// The maskers of the runs whose host callbacks are at work, once for each such call.
-static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<SecretMasker>>> =
+static HOST_CALLBACKS: parking_lot::Mutex<Vec<Arc<Redactor>>> =
     parking_lot::const_mutex(Vec::new());
 
 /// A function of the host (a tool, a hook, an approval, a model) is at work for a run, until this is dropped.
 /// What it asks of a sandbox comes back from a thread of the host, which does not say what run it is part of:
 /// what it leaves in files is masked with the secrets of every run that has such a function at work.
-pub struct HostCallbackAtWork(Option<Arc<SecretMasker>>);
+pub struct HostCallbackAtWork(Option<Arc<Redactor>>);
 
 impl HostCallbackAtWork {
     /// To be called where the run is, not on the thread that calls the host.
@@ -536,15 +547,15 @@ impl HostCallbackAtWork {
 
     /// The masker of a call that says no run: with the secrets of all runs that have a function of the host at
     /// work, since any of them may have made it.
-    fn masker() -> Option<Arc<SecretMasker>> {
+    fn masker() -> Option<Arc<Redactor>> {
         let mut maskers = HOST_CALLBACKS.lock().clone();
         maskers.dedup_by(|next, last| Arc::ptr_eq(next, last));
         if maskers.len() < 2 {
             return maskers.pop();
         }
-        let all = SecretMasker::default();
-        for secret in maskers.iter().flat_map(|masker| masker.known_secrets()) {
-            all.register(&secret);
+        let all = Redactor::default();
+        for masker in &maskers {
+            all.join(masker);
         }
         Some(Arc::new(all))
     }
@@ -686,6 +697,13 @@ struct CallRec {
     stop_bound: Duration,
     /// Masks the call's files once its last job has ended; taken then. None for a call of no session.
     masker: Option<OutputMasker>,
+}
+
+impl CallRec {
+    /// A call of `owner` (or any) whose caller went away and that has not returned.
+    fn is_abandoned_of(&self, owner: Option<&str>) -> bool {
+        self.pending && self.abandoned && owner.is_none_or(|o| self.owner.as_deref() == Some(o))
+    }
 }
 
 struct Inner {
@@ -1380,23 +1398,20 @@ impl JobController {
             .collect()
     }
 
-    /// Whether a call whose caller went away (a cancelled run) is still finishing.
-    pub fn has_abandoned_calls(&self) -> bool {
-        self.inner
-            .calls
-            .lock()
-            .values()
-            .any(|c| c.pending && c.abandoned)
+    /// Whether a call of `owner` (or any call) whose caller went away (a cancelled run) is still finishing.
+    pub fn has_abandoned_calls(&self, owner: Option<&str>) -> bool {
+        let calls = self.inner.calls.lock();
+        calls.values().any(|c| c.is_abandoned_of(owner))
     }
 
-    /// Waits until every call whose caller went away has returned (each was cancelled when its caller went),
-    /// so the jobs that survived it are listed.
-    pub async fn settle_abandoned(&self) {
+    /// Waits until every call of `owner` (or every call) whose caller went away has returned (each was
+    /// cancelled when its caller went), so the jobs that survived it are listed.
+    pub async fn settle_abandoned(&self, owner: Option<&str>) {
         let (keys, bound) = {
             let calls = self.inner.calls.lock();
             let picked: Vec<&CallRec> = calls
                 .values()
-                .filter(|c| c.pending && c.abandoned)
+                .filter(|c| c.is_abandoned_of(owner))
                 .collect();
             (
                 picked.iter().map(|c| c.key.clone()).collect::<Vec<_>>(),
@@ -1644,7 +1659,7 @@ impl JobController {
     /// Brings every call's jobs up to date and emits `Ended` for jobs that finished since the last look. A call
     /// whose caller went away is waited for first, so the jobs that survived it are seen.
     pub async fn refresh(&self) {
-        self.settle_abandoned().await;
+        self.settle_abandoned(None).await;
         self.refresh_now().await;
     }
 
@@ -3057,6 +3072,28 @@ mod controller_tests {
             abandoned: false,
             stop_bound: Duration::ZERO,
             masker: None,
+        }
+    }
+
+    /// Whoever asks for the jobs of one owner waits for that owner's cancelled calls, not for another's.
+    #[tokio::test]
+    async fn only_the_cancelled_calls_of_the_owner_are_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let mut rec = call("stops", job("stops", 1, Vec::new()));
+        rec.owner = Some("a".into());
+        rec.pending = true;
+        rec.abandoned = true;
+        rec.stop_bound = Duration::from_secs(3600);
+        c.inner.calls.lock().insert("stops".into(), rec);
+        for (owner, waits) in [(Some("a"), true), (None, true), (Some("b"), false)] {
+            assert_eq!(c.has_abandoned_calls(owner), waits, "{owner:?}");
+            let settled = tokio::select! {
+                biased;
+                () = c.settle_abandoned(owner) => true,
+                () = std::future::ready(()) => false,
+            };
+            assert_eq!(settled, !waits, "{owner:?}");
         }
     }
 

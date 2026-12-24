@@ -37,6 +37,8 @@ fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
         pin::pin_library();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(shared_runtime_workers())
+            // A worker that waited for a host goes on as a blocking thread, which ends when idle.
+            .on_thread_stop(host_threads::leave)
             .enable_all()
             .build()
             .expect("failed to build shared Tokio runtime for the C ABI")
@@ -250,6 +252,8 @@ where
         .spawn(move || {
             let _at_work = at_work;
             let _ = result_tx.send(callback());
+            drop(_at_work);
+            host_threads::leave();
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
     result_rx
@@ -361,14 +365,12 @@ mod host_callback_threads {
 pub(crate) fn spawn_thread<T: Send + 'static>(
     name: &'static str,
     body: impl FnOnce() -> T + Send + 'static,
-) -> Result<std::thread::JoinHandle<T>, String> {
+) -> Result<host_threads::HostThread<T>, String> {
     #[cfg(test)]
     if test_pause::thread_refused(name) {
         return Err(format!("failed to start {name} thread: refused"));
     }
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(body)
+    host_threads::spawn(std::thread::Builder::new().name(name.into()), body)
         .map_err(|error| format!("failed to start {name} thread: {error}"))
 }
 
@@ -378,15 +380,14 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let _at_work = at_work;
-            callback()
-        })
-        .map_err(|error| format!("failed to start {name} thread: {error}"))?
-        .join()
-        .map_err(|_| format!("{name} thread panicked"))
+    let thread = std::thread::Builder::new().name(name.into());
+    host_threads::spawn(thread, move || {
+        let _at_work = at_work;
+        callback()
+    })
+    .map_err(|error| format!("failed to start {name} thread: {error}"))?
+    .join()
+    .map_err(|_| format!("{name} thread panicked"))
 }
 
 fn ensure_outside_tokio_runtime() -> Result<(), String> {
@@ -432,7 +433,7 @@ mod host_callback_thread_tests {
     async fn what_any_host_callback_asks_of_a_sandbox_is_masked_for_its_run() {
         use crate::caps::jobs::{current_run_masker, with_output_masker};
         let secret = "correct-horse-battery";
-        let masker = ish_data_plane::masking::SecretMasker::new(vec![secret.into()]);
+        let masker = ish_data_plane::redact::Redactor::new([secret.into()]);
         let shown = move || current_run_masker().map(|masker| masker.mask_in_place(secret));
         let run = async {
             let hook = super::run_on_host_callback_thread_for("test-hook", 0x5eed_0002, shown);
@@ -568,6 +569,7 @@ mod host_ops;
 mod host_persistence;
 mod host_runner;
 mod host_sandbox;
+mod host_threads;
 mod http_listener;
 mod lifecycle;
 mod loops;
@@ -1532,6 +1534,24 @@ pub(crate) fn classify_host_tool_failure(
     let mut parsed = HostError::parse(output);
     if failure.is_none() && parsed.code.is_none() && parsed.message == completion::CANCELLED {
         parsed.code = Some(ish_data_plane::host_error::STREAM_CANCELLED.into());
+    }
+    // Rust's own error of a function that missed its deadline: a run that raises tool errors ends with its code.
+    if raise
+        && failure.is_none()
+        && parsed.code.is_none()
+        && parsed
+            .message
+            .starts_with(completion::HANDLER_TIMEOUT_PREFIX)
+    {
+        let details = serde_json::Map::from_iter([("message".into(), json!(parsed.message))]);
+        return ToolCallError::Fatal(host_failure::fatal(
+            None,
+            "tool",
+            Some(tool),
+            "handler_timeout".into(),
+            parsed.message,
+            details,
+        ));
     }
     match classify_tool_failure(tool, &parsed, raise) {
         ToolFailure::Recoverable(_) => ToolCallError::Recoverable(parsed.message),
@@ -2525,6 +2545,29 @@ mod host_tool_callback_tests {
                 classify_host_tool_failure("t", text, None, false),
                 ToolCallError::Recoverable(text.into())
             );
+        }
+        // A function that missed its deadline: a run that raises tool errors ends with that code, the model
+        // reads it otherwise, and a host's own text that looks like it (it has a callback id) stays the host's.
+        let timeout = "HandlerTimeout: host callback 't' did not complete within 5 ms";
+        assert_eq!(
+            classify_host_tool_failure("t", timeout, None, false),
+            ToolCallError::Recoverable(timeout.into())
+        );
+        for (failure, code) in [
+            (None, "handler_timeout"),
+            (Some(9_300_002), "host_callback_failed"),
+        ] {
+            if let Some(id) = failure {
+                host_failure::note(id, "tool", Some("t"));
+            }
+            let ToolCallError::Fatal(raised) =
+                classify_host_tool_failure("t", timeout, failure, true)
+            else {
+                panic!("a raised failure is fatal");
+            };
+            let envelope = error_envelope(format!("ToolExecutionError: {raised}"));
+            assert_eq!(envelope["code"], code, "{envelope}");
+            assert_eq!(envelope["details"]["message"], timeout, "{envelope}");
         }
         // A cancelled request Rust abandoned ends the run as cancelled.
         let ToolCallError::Fatal(cancelled) =
@@ -3641,6 +3684,11 @@ pub(crate) fn coded_error_with_details(
 /// `TypeError: ` prefix; `details.message` is the bare message a host raises as its own type error.
 pub(crate) fn invalid_type(message: impl std::fmt::Display) -> String {
     coded_error("invalid_type", format!("TypeError: {message}"))
+}
+
+/// Whether a request approves ([`ish_data_plane::protocols::approval_answer`]): a value that is not a boolean is refused.
+pub(crate) fn approved(args: &Value) -> Result<bool, String> {
+    ish_data_plane::protocols::approval_answer(args).map_err(invalid_type)
 }
 
 /// A JSON request field as the text a store keeps: `<field>_text` verbatim (non-JSON text and exact
@@ -5731,16 +5779,22 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
 /// closed response schemas.
 #[doc(hidden)]
 pub fn trace_abi_response(op: &str, response_json: &str) {
+    if let Some(path) = response_trace_file() {
+        append_trace_line(path, op, response_json);
+    }
+}
+
+fn response_trace_file() -> Option<&'static std::path::PathBuf> {
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let Some(path) = TRACE_FILE.get_or_init(|| {
-        std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
-    }) else {
-        return;
-    };
-    append_trace_line(path, op, response_json);
+    TRACE_FILE
+        .get_or_init(|| {
+            std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
+        })
+        .as_ref()
 }
 
 /// [`trace_abi_response`] for the data of a call that answers outside `ish_invoke_json` (one with host handlers, a run).
+/// Only success data is traced here: the failure answers of those calls are not, so the response audit does not see them.
 fn trace_abi_data(op: &str, data: &Value) {
     if std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").is_some() {
         trace_abi_response(op, &success_envelope(data.clone()).to_string());
@@ -6047,7 +6101,7 @@ fn ish_invoke_json_unmutated(
                 let request = run_on_shared_ffi_runtime_no_enter(async move {
                     // The request carries the bearer key, so a redirect is never followed: it is
                     // a final error naming its status and target (see `redirect_refusal`).
-                    let client = reqwest::Client::builder()
+                    let client = ish_models::transport::client_builder()?
                         .timeout(std::time::Duration::from_secs_f64(
                             timeout.clamp(0.001, 86400.0),
                         ))
@@ -6204,9 +6258,7 @@ fn ish_invoke_json_unmutated(
                 let snapshot_json = serde_json::to_string(snapshot).map_err(|e| e.to_string())?;
                 crate::approvals::plan_agent_resume_json(
                     &snapshot_json,
-                    args.get("approved")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
+                    approved(&args)?,
                     args.get("feedback").and_then(Value::as_str),
                 )
             }
@@ -7404,7 +7456,7 @@ fn ish_invoke_json_unmutated(
                 let timeout_seconds = otel_exporter_timeout_seconds(&args);
                 // The headers can hold API keys, so an export never follows a redirect: the
                 // export ends there and logs `redirect_refusal`'s error (see lifecycle.rs).
-                let client = reqwest::Client::builder()
+                let client = ish_models::transport::client_builder()?
                     .timeout(std::time::Duration::from_secs_f64(timeout_seconds))
                     .default_headers(header_map)
                     .redirect(reqwest::redirect::Policy::none())

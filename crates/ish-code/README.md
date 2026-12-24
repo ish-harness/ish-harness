@@ -147,7 +147,7 @@ exit statuses.
 | `--subagents`, `--planner`, `--skills`, `--context-tools` | off |
 | `--max-turns` | none |
 | `--model`, `--base-url`, `--api-key-env`, `--provider-api`, `--effort`, `--context-window`, `--max-output-tokens`, `--images`, `--config-dir`, `--trajectory`, `--log-dir`, `--isolated` | see the headless guide |
-| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`; or `container`, `container_network`: commands and file tools run in a container of docker or podman that has the workspace. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
+| `--sandbox` | `workspace` (commands write only there, without network); `off` for `run` and `eval`; or `workspace_network`; or `container`, `container_network`: commands and file tools run in a container of docker or podman that has the workspace. The sandbox was not tested against deliberate attempts to break out, so do not rely on it alone for untrusted code. What a command left running ends with its session; on macOS a program that makes itself a session of its own and whose parent has ended can outlive it |
 | `--sandbox-image` | the image of that container (default `buildpack-deps:bookworm`) |
 | `--db` | none; selects the SQLite persistence file |
 
@@ -168,14 +168,16 @@ exit statuses.
 - `--models ID[,ID]` (repeatable) or `ISH_MODELS` names more models of the same provider that an ACP
   session can be switched to.
 
-- For HTTPS the `ish` binary trusts its built-in root certificates and the system's. `SSL_CERT_FILE` (a PEM file) or
-  `SSL_CERT_DIR` names other ones to trust in place of the system's, such as a company proxy's.
+- For HTTPS the released `ish` binary trusts the system's root certificates, on Linux beside its built-in ones. `SSL_CERT_FILE` (a
+  PEM file) or `SSL_CERT_DIR` names other ones to trust, such as a company proxy's: on Linux in place of the system's, on
+  macOS and Windows beside them.
 
 ### Sign in
 
 `ish code login` asks for the provider (default: the configured one) and its API key, which is typed without echo, and
 stores it; nothing is called. `ish code logout` removes the stored key of the configured provider, and `ish code status`
-says which key a run uses and which keys the file holds.
+says which key a run uses and names every stored key, also one of another provider or address. Neither it nor
+`ish code settings` asks the system's store for a key, so no prompt opens.
 
 The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
 folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every
@@ -191,6 +193,7 @@ ish starts.
 ### Stored sessions
 
 ish deletes no session on its own: each stays in `sessions.db` until you delete it, and the storage grows until then.
+The one exception: an interactive `ish code` session in which no turn was started is not kept.
 The full MCP tool results stored for it stay as long, in `sessions.db.mcp/`, and the full outputs of its commands and tools in `sessions.db.outputs/`. An ACP client deletes a session with
 `session/delete`. To remove all of them, with no `ish` running, delete `sessions.db`, its `sessions.db-*` files and the
 folders `sessions.db.open/`, `sessions.db.mcp/` and `sessions.db.outputs/`.

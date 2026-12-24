@@ -95,12 +95,9 @@ pub fn hold_all(mut look: impl FnMut() -> Vec<PathBuf>) -> Held {
     }
 }
 
+/// Only a build with test hooks can switch the hold off.
 fn switched_off() -> bool {
-    #[cfg(ish_test_hooks)]
-    if std::env::var_os("ISH_SUPERVISOR_TEST_NO_HOLD").is_some() {
-        return true;
-    }
-    false
+    cfg!(ish_test_hooks) && std::env::var_os("ISH_SUPERVISOR_TEST_NO_HOLD").is_some()
 }
 
 /// Called right before processes that may include a starting shell are ended.

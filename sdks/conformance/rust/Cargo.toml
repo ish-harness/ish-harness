@@ -20,7 +20,6 @@ native-tls = ["ish-harness/native-tls", "ish-core/native-tls"]
 abi-mutation-hook = ["ish-core/abi-mutation-hook"]
 
 [dependencies]
-async-trait = "0.1"
 ish-harness = { path = "../../../crates/ish-harness", default-features = false, features = ["conformance-internals"] }
 ish-core = { path = "../../../crates/ish-core", default-features = false }
 serde = { version = "1.0", features = ["derive"] }

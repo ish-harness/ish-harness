@@ -34,6 +34,8 @@ pub struct Options {
     pub login: bool,
     /// The session the terminal goes on with (`--resume`).
     pub resume: Option<String>,
+    /// `trust --remove`: take the answers about the folder back.
+    pub remove: bool,
 }
 
 /// Splits `--flag=value` into the flag and its value.
@@ -59,6 +61,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
     let takes_operand = command == "run" || command == "eval";
     let mut prompt: Option<String> = None;
     let mut task_file = false;
+    let mut folder_named = false;
     let mut out = Options {
         command,
         prompt: None,
@@ -76,6 +79,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
         format: "json".into(),
         login: false,
         resume: None,
+        remove: false,
     };
     while let Some(arg) = args.next() {
         let (flag, inline) = split_flag(&arg);
@@ -164,6 +168,7 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                 prompt = Some(contents);
             }
             "--subagents" => out.subagents = true,
+            "--remove" => out.remove = true,
             "--planner" => out.planner = true,
             "--skills" => out.skills = true,
             "--context-tools" => out.context_tools = true,
@@ -185,6 +190,12 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
                     return Err(format!("unexpected argument: {operand}"));
                 }
                 prompt = Some(operand.to_string());
+            }
+            folder if out.command == "trust" && !folder.starts_with('-') && inline.is_none() => {
+                if std::mem::replace(&mut folder_named, true) {
+                    return Err(format!("unexpected argument: {folder}"));
+                }
+                out.workspace = PathBuf::from(folder);
             }
             // not repeated: it may be the key
             _ if matches!(out.command.as_str(), "login" | "logout" | "status")
@@ -210,6 +221,9 @@ pub fn parse_options_from(args: impl Iterator<Item = String>) -> Result<Options,
     if out.login && out.command != "serve-acp" {
         return Err("--login is only supported by serve-acp".into());
     }
+    if out.remove && out.command != "trust" {
+        return Err("--remove is only supported by trust".into());
+    }
     if out.resume.is_some() && out.command != "code" {
         return Err("--resume is only supported by the interactive session".into());
     }
@@ -228,6 +242,7 @@ const COMMANDS: &[&str] = &[
     "login",
     "logout",
     "status",
+    "trust",
 ];
 
 /// The confinement of an invocation's commands: what the caller chose, else on for the sessions of a person or a
@@ -535,7 +550,7 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
     };
     let calls = !matches!(
         options.command.as_str(),
-        "help" | "version" | "settings" | "login" | "logout" | "status"
+        "help" | "version" | "settings" | "login" | "logout" | "status" | "trust"
     );
     if calls && !options.login {
         if let Some(warning) =
@@ -556,6 +571,17 @@ pub async fn main_with_args(args: Vec<String>) -> i32 {
         "run" => return headless::run(options).await,
         "settings" => return headless::print_settings(&options),
         "login" | "logout" | "status" => return crate::login::run(&options),
+        "trust" => {
+            let env = Arc::new(process_env);
+            let mut input = io::BufReader::new(io::stdin());
+            return match crate::trust::run(&options, env, &mut input, &mut io::stdout()) {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("ish code: {error}");
+                    1
+                }
+            };
+        }
         "serve-acp" if options.login => return crate::login::run(&options),
         "serve-acp" => {
             return match crate::acp::serve_stdio(&options).await {
@@ -626,7 +652,11 @@ pub async fn run_with_model(
 }
 
 pub const HELP: &str = "ish code [code] | run <prompt> | run --task-file <path|-> | settings | eval <jsonl> | serve-acp | serve-mcp
-                 login | logout | status
+                 login | logout | status | trust [path] [--remove]
+
+Trust: a folder's .ish/settings.json starts MCP servers, runs hooks and allows calls only once you trust it. `ish code trust`
+  shows what it asks for and asks you; `--remove` takes every answer about the folder back. The interactive session asks
+  as well; `run`, `eval` and input that is not a terminal never ask and trust nothing.
 
 Sign-in: `ish code login` asks for the provider and its key and stores it (macOS Keychain, Windows Credential Manager,
   elsewhere a file only you can read) for the provider's address; `logout` removes it; `status` says where the key comes
@@ -649,8 +679,8 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --max-output-tokens N         ISH_MAX_OUTPUT_TOKENS
   --images on|off               ISH_IMAGES
   --config-dir PATH             ISH_CONFIG_DIR (default: a fresh folder)
-  --trajectory PATH             ISH_TRAJECTORY (default: none; /logs/agent/trajectory.json when isolated)
-  --log-dir PATH                ISH_LOG_DIR (default: none; /logs/agent when isolated)
+  --trajectory PATH             ISH_TRAJECTORY (default: none)
+  --log-dir PATH                ISH_LOG_DIR (default: none)
   --isolated[=force]            the run is inside a container (checked), or force for a VM
   --sandbox MODE                ISH_SANDBOX: workspace (commands write only there, no network), workspace_network,
                                 container, container_network (commands and file tools run in a container of docker or

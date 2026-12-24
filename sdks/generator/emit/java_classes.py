@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 
 from java_calls import CallsMixin
-from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident, pascal, setter
+from java_util import ALL_IMPORTS, FUNCTIONS, constructors, getter, head, ident, javadoc, lit, method_ident
 
 def java_literal(value) -> str:
     """A constant of the description (a string, boolean or number) as a Java expression."""

@@ -2554,7 +2554,7 @@ async fn a_score_that_cannot_be_read_is_an_error_reply() {
 }
 
 #[test]
-fn every_routes_database_work_waits_off_the_async_worker() {
+fn the_database_work_of_the_routes_waits_off_the_async_worker() {
     let root = Root::new("db-threads");
     let state = Arc::new(state_with_keys(
         &root,
@@ -2583,7 +2583,7 @@ fn every_routes_database_work_waits_off_the_async_worker() {
     callers.block_on(database_work_leaves_the_worker_free(&state, server));
 }
 
-/// The requests of [`every_routes_database_work_waits_off_the_async_worker`].
+/// The requests of [`the_database_work_of_the_routes_waits_off_the_async_worker`].
 async fn database_work_leaves_the_worker_free(state: &AppState, server: Served) {
     let base = server.base.clone();
     let (status, body) = post(&base, ADMIN, "/api/sessions", json!({})).await;

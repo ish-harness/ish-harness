@@ -1224,11 +1224,15 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
         settings.allow_unconfined = allowed;
         let env = Env::start_with(&root, "control.sqlite3", settings);
         let id = env.create(json!({})).await;
+        // a folder that is there, on every system
+        let elsewhere = policy_root("elsewhere");
+        std::fs::create_dir_all(&*elsewhere).unwrap();
+        let elsewhere = elsewhere.to_str().unwrap();
         let trust = env
             .json(
                 "PUT",
                 &format!("/api/sessions/{id}/trust"),
-                Some(json!({"path": "/tmp", "decision": "trust", "content_hash": "0"})),
+                Some(json!({"path": elsewhere, "decision": "trust", "content_hash": "0"})),
             )
             .await;
         let off = env
@@ -1256,7 +1260,7 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
             .json(
                 "POST",
                 &format!("/api/sessions/{id}/folders"),
-                Some(json!({"path": "/tmp"})),
+                Some(json!({"path": elsewhere})),
             )
             .await;
         assert_eq!(status, 400, "{body}");
@@ -1266,6 +1270,76 @@ async fn trust_folders_and_the_open_sandbox_follow_what_the_operator_allows() {
         );
         env.stop();
     }
+}
+
+/// A session that works on the workspace can switch the features of `ish code` on; another one lists none.
+#[tokio::test]
+async fn a_session_with_the_workspace_tools_has_the_features_as_options() {
+    let env = Env::new();
+    let skill = env.root.join(".agents/skills/review");
+    std::fs::create_dir_all(&skill).unwrap();
+    let text = "---\nname: review\ndescription: Review a change\n---\nDo it.\n";
+    std::fs::write(skill.join("SKILL.md"), text).unwrap();
+    let factory = ServerSessionFactory::new(
+        env.root.clone(),
+        env.root.join("x.sqlite3"),
+        ResolvedSettings::default(),
+    );
+    let agent = json!({"provider": "mock", "workspace_tools": true});
+    let built = |config: &BTreeMap<String, Value>| {
+        let turn = factory.build_turn(&TurnBuild {
+            agent: Some(&agent),
+            ..TurnBuild::new("s", ish_data_plane::events::Mode::Auto, config)
+        });
+        let turn = turn.unwrap();
+        let tools = turn.tools.iter().map(|tool| tool.name().to_string());
+        (tools.collect::<Vec<_>>(), turn.system_prompt.unwrap())
+    };
+    let (tools, prompt) = built(&BTreeMap::new());
+    assert_eq!(tools, ["read_file", "list_dir", "grep"]);
+    assert!(!prompt.contains("Review a change"));
+    let on = ["planner", "subagents", "skills"].map(|key| (key.to_string(), json!(true)));
+    let (tools, prompt) = built(&BTreeMap::from(on));
+    for tool in ["task", "update_plan", "activate_skill"] {
+        assert!(tools.iter().any(|name| name == tool), "{tool}: {tools:?}");
+    }
+    assert!(prompt.contains("Review a change"), "{prompt}");
+    drop(factory);
+
+    let features = |body: &Value| -> Vec<(String, Value)> {
+        let options = body["options"].as_array().unwrap().iter();
+        options
+            .filter(|option| option["value_type"] == "bool")
+            .map(|option| {
+                let key = option["key"].as_str().unwrap().to_string();
+                (key, option["value"].clone())
+            })
+            .collect()
+    };
+    let plain = env.create(json!({"agent": {"provider": "mock"}})).await;
+    let path = |id: &str| format!("/api/sessions/{id}/config");
+    let (_, body) = env.json("GET", &path(&plain), None).await;
+    assert_eq!(features(&body), []);
+    let id = env.create(json!({"agent": agent, "commands": true})).await;
+    let set = Some(json!({"key": "skills", "value": true}));
+    let (status, body) = env.json("PATCH", &path(&id), set).await;
+    assert_eq!(status, 200, "{body}");
+    let (_, body) = env.json("GET", &path(&id), None).await;
+    let expected = [("planner", false), ("subagents", false), ("skills", true)];
+    assert_eq!(
+        features(&body),
+        expected.map(|(key, on)| (key.to_string(), json!(on)))
+    );
+    // the skills are offered as commands from then on
+    let history = format!("/api/sessions/{id}/history?limit=50");
+    let (_, body) = env.json("GET", &history, None).await;
+    let events = body["events"].as_array().unwrap().iter();
+    let offers: Vec<bool> = events
+        .filter(|event| event["kind"] == "available_commands")
+        .map(|event| event["payload"].to_string().contains("\"review\""))
+        .collect();
+    assert_eq!(offers, [false, true]);
+    env.stop();
 }
 
 /// The server's read-only tools reach a folder that was added, as the file tools do, and nothing beside it.
@@ -1353,9 +1427,15 @@ async fn a_rule_kept_for_a_project_and_one_removed_are_audited() {
     let mut settings = hermetic(ControlPlaneSettings::default());
     settings.allow_stdio_mcp = true;
     let env = Env::start_with(&root, "control.sqlite3", settings);
-    let bash = json!({"id": "c1", "name": "bash", "arguments": {"command": "cargo test"}});
-    let turn = [json!({"tool_calls": [bash]}), json!({"content": "done"})];
-    let agent = json!({"provider": "mock", "mock_tools": ["bash"], "mock_responses": [turn[0], turn[1], turn[0], turn[1]]});
+    // On Windows no command is read, so no rule is offered for one.
+    let (tool, arguments) = if cfg!(windows) {
+        ("write", json!({"path": "a.txt", "content": "x"}))
+    } else {
+        ("bash", json!({"command": "cargo test"}))
+    };
+    let asks = json!({"id": "c1", "name": tool, "arguments": arguments});
+    let turn = [json!({"tool_calls": [asks]}), json!({"content": "done"})];
+    let agent = json!({"provider": "mock", "mock_tools": [tool], "mock_responses": [turn[0], turn[1], turn[0], turn[1]]});
     let id = env
         .create(json!({"mode": "ask", "interactive": true, "cwd": "main", "agent": agent}))
         .await;

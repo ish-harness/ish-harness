@@ -308,6 +308,10 @@ impl Session {
         let mut announced = self.sandbox.announced.lock();
         let state = self.state.lock().clone();
         let wanted = self.wanted_sandbox(&state);
+        if wanted.mode != SandboxMode::Off && confine::status().files {
+            let factory = self.factory();
+            super::in_force::make_missing_files(&*factory, &self.host.store, &wanted.folders);
+        }
         let commands = &self.sandbox.commands;
         commands.set(
             wanted.mode,
@@ -354,6 +358,12 @@ impl Session {
     /// The turn that starts now works in `cwd` and the added `folders` until it ends.
     pub(super) fn sandbox_turn_starts(&self, cwd: Option<String>, folders: Vec<String>) {
         *self.sandbox.turn_places.lock() = Some((cwd, folders));
+    }
+
+    /// The folder the running turn works in, else the session's.
+    pub(super) fn turn_cwd(&self) -> Option<String> {
+        let kept = self.sandbox.turn_places.lock().clone();
+        kept.map_or_else(|| self.cwd(), |(cwd, _)| cwd)
     }
 
     /// The turn that starts now has `tools`.

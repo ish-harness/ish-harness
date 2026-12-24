@@ -7,7 +7,11 @@ use std::collections::BTreeSet;
 use support::*;
 
 /// A run with every optional tool asked for, whose model calls `calls` in order.
-fn run(mode: &str, calls: &BTreeSet<String>) -> (Vec<Recorded>, Value, Vec<String>, String) {
+fn run(
+    mode: &str,
+    isolated: bool,
+    calls: &BTreeSet<String>,
+) -> (Vec<Recorded>, Value, Vec<String>, String) {
     let dir = Scratch::new("read-only");
     std::fs::create_dir_all(dir.path("ws")).unwrap();
     std::fs::write(dir.path("ws/kept.txt"), "kept\n").unwrap();
@@ -17,9 +21,9 @@ fn run(mode: &str, calls: &BTreeSet<String>) -> (Vec<Recorded>, Value, Vec<Strin
             .map(|name| Reply::Tool {
                 name: name.clone(),
                 args: match name.as_str() {
-                    "bash" => json!({"command": "echo x > made-by-bash"}),
-                    "write" => json!({"path": "made-by-write", "content": "x"}),
-                    "edit" => {
+                    "bash" | "execute" => json!({"command": "echo x > made-by-bash"}),
+                    "write" | "write_file" => json!({"path": "made-by-write", "content": "x"}),
+                    "edit" | "edit_file" => {
                         json!({"path": "kept.txt", "old_string": "kept", "new_string": "changed"})
                     }
                     _ => json!({"path": "kept.txt", "name": "n", "query": "q"}),
@@ -33,6 +37,12 @@ fn run(mode: &str, calls: &BTreeSet<String>) -> (Vec<Recorded>, Value, Vec<Strin
         .args(["--base-url", &stub.base_url, "--api-key-env", "STUB_KEY"])
         .args(["--output-format", "json", "--mode", mode])
         .args(["--planner", "--subagents", "--skills", "--context-tools"])
+        .args(["--log-dir", &dir.path("logs").to_string_lossy()])
+        .args([
+            "--trajectory",
+            &dir.path("trajectory.json").to_string_lossy(),
+        ])
+        .args(isolated.then_some("--isolated=force"))
         .output()
         .unwrap();
     assert_eq!(status(&output), 0, "{}", text(&output.stderr));
@@ -48,8 +58,18 @@ fn run(mode: &str, calls: &BTreeSet<String>) -> (Vec<Recorded>, Value, Vec<Strin
 
 #[test]
 fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode() {
+    every_hidden_tool(false);
+}
+
+/// `isolated` says that a container confines the commands. It does not make a read-only agent less so.
+#[test]
+fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode_with_isolated() {
+    every_hidden_tool(true);
+}
+
+fn every_hidden_tool(isolated: bool) {
     let offered = |mode: &str| -> BTreeSet<String> {
-        let (requests, ..) = run(mode, &BTreeSet::new());
+        let (requests, ..) = run(mode, isolated, &BTreeSet::new());
         requests[0].tool_names().into_iter().collect()
     };
     let visible = offered("readonly");
@@ -61,8 +81,11 @@ fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode() {
     // The planner, skill and context tools are hidden as well.
     assert!(hidden.len() > 6, "{hidden:?}");
 
-    let (requests, result, files, kept) = run("readonly", &hidden);
-    assert_eq!(requests.len(), hidden.len() + 1);
+    // Names other agents have for the same tools, which a model may call by habit.
+    let mut called = hidden.clone();
+    called.extend(["execute", "write_file", "edit_file"].map(String::from));
+    let (requests, result, files, kept) = run("readonly", isolated, &called);
+    assert_eq!(requests.len(), called.len() + 1);
     assert_eq!(files, ["kept.txt"], "a hidden tool made a file");
     assert_eq!(kept, "kept\n");
     let last = &requests.last().unwrap().body["messages"];
@@ -73,7 +96,7 @@ fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode() {
         .filter(|message| message["role"] == "tool")
         .map(|message| message["content"].to_string())
         .collect();
-    assert_eq!(answers.len(), hidden.len(), "{last}");
+    assert_eq!(answers.len(), called.len(), "{last}");
     for answer in &answers {
         assert!(
             answer.contains("nknown tool") || answer.contains("not found"),
@@ -89,7 +112,7 @@ fn a_model_that_calls_every_hidden_tool_changes_nothing_in_readonly_mode() {
     }
 
     // The same calls do change the files in the default mode, so the calls themselves are good ones.
-    let (_, _, files, kept) = run("auto", &hidden);
+    let (_, _, files, kept) = run("auto", isolated, &hidden);
     for made in ["made-by-bash", "made-by-write"] {
         assert!(files.iter().any(|name| name == made), "{made}: {files:?}");
     }

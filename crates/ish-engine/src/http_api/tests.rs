@@ -232,6 +232,9 @@ async fn every_route_answers_with_its_documented_shape() {
     // close: the log ends with session_closed reason closed, then the route is gone
     let (status, body) = json(&api, request("DELETE", &base, None)).await;
     assert_eq!((status, body), (200, json!({})));
+    // it stays stored: to close it once more changes nothing
+    let again = json(&api, request("DELETE", &base, None)).await;
+    assert_eq!(again, (200, json!({})));
     let frames = drain(sse(&api, request("GET", &format!("{base}/events"), None)).await).await;
     let last = frames.last().unwrap();
     assert_eq!(last.event.as_deref(), Some("session_closed"));

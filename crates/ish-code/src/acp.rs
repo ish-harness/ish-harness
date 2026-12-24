@@ -2,7 +2,7 @@
 //! `coding` preset's agent for each turn. Modes, config options, cancel, `session/load` and permission requests
 //! (`ask` mode) are the session runtime's; this file only says how a turn's agent is made.
 
-use crate::agent::{create_coding_agent, first_context, workspace_skills, CodingAgentOptions};
+use crate::agent::{create_coding_agent, first_context, CodingAgentOptions};
 use crate::cli::{agent_options, Options};
 use crate::commands::FolderCommands;
 use crate::config::{validate_effort, RawFlags, RunSettings};
@@ -15,6 +15,7 @@ use ish_data_plane::events::{
 };
 use ish_engine::acp::{serve_acp, AcpError, AcpServerConfig};
 use ish_engine::session::commands::WorkspaceCommands;
+use ish_engine::session::features::{workspace_skills, Features};
 use ish_engine::session::{
     sandbox_option, CommandPlaces, SandboxJobs, SessionContext, SessionFactory, SessionFiles,
     SessionHost, SessionHostConfig, SessionStore, SignIn, SupervisedJobs, TurnAgent, TurnBuild,
@@ -56,19 +57,6 @@ fn start_mode(options: &Options) -> Result<Mode, String> {
             options.mode
         )
     })
-}
-
-/// A feature a session has on or off.
-fn feature(key: &str, name: &str, description: &str, on: bool) -> ConfigOption {
-    ConfigOption {
-        key: key.into(),
-        name: name.into(),
-        description: description.into(),
-        value_type: "bool".into(),
-        value: json!(on),
-        allowed_values: Vec::new(),
-        category: None,
-    }
 }
 
 fn invalid(message: impl Into<String>) -> UiError {
@@ -162,6 +150,15 @@ impl CodingSessionFactory {
 }
 
 impl CodingSessionFactory {
+    /// The features as the flags have them.
+    fn features(&self) -> Features {
+        Features {
+            planner: Some(self.options.planner),
+            subagents: Some(self.options.subagents),
+            skills: Some(self.options.skills),
+        }
+    }
+
     /// What `--sandbox` or `ISH_SANDBOX` says for a session that chose nothing. Where the settings cannot be read no
     /// turn runs.
     fn sandbox(&self, settings: Option<&RunSettings>) -> SandboxMode {
@@ -296,27 +293,8 @@ impl SessionFactory for CodingSessionFactory {
             self.model_option(current.as_ref()).into_iter().collect();
         let effort = current.and_then(|s| s.effort);
         options.push(ConfigOption::effort(effort.as_deref().unwrap_or("default")));
-        let (planner, subagents, skills) = (
-            self.options.planner,
-            self.options.subagents,
-            self.options.skills,
-        );
         options.push(sandbox_option(sandbox));
-        options.extend([
-            feature("planner", "Planner", "The agent keeps a task list", planner),
-            feature(
-                "subagents",
-                "Subagents",
-                "The agent can give work to subagents",
-                subagents,
-            ),
-            feature(
-                "skills",
-                "Skills",
-                "The skills of the workspace are offered",
-                skills,
-            ),
-        ]);
+        options.extend(self.features().options());
         options
     }
 
@@ -332,12 +310,18 @@ impl SessionFactory for CodingSessionFactory {
         let set = |name: &str| (self.env)(name).is_some_and(|value| !value.is_empty());
         match key {
             "mode" => self.options.mode_given,
-            "model" => self.options.flags.model.is_some() || set("ISH_MODEL"),
+            "sandbox" => self.options.flags.sandbox.is_some() || set("ISH_SANDBOX"),
+            "models" => !self.options.flags.models.is_empty() || set("ISH_MODELS"),
+            "model" => {
+                self.options.flags.model.is_some()
+                    || ["ISH_MODEL", "OPENAI_MODEL", "AZURE_AI_MODEL"]
+                        .into_iter()
+                        .any(set)
+            }
             "effort" => self.options.flags.effort.is_some() || set("ISH_EFFORT"),
             "planner" => self.options.planner,
             "subagents" => self.options.subagents,
             "skills" => self.options.skills,
-            "sandbox" => self.options.flags.sandbox.is_some() || set("ISH_SANDBOX"),
             _ => false,
         }
     }
@@ -364,10 +348,10 @@ impl SessionFactory for CodingSessionFactory {
         // built as `auto`, or `readonly` which mounts only `read`, `grep` and `glob`.
         let mut options: CodingAgentOptions = agent_options(&self.options, &settings);
         options.mode = agent_mode(build.mode).into();
-        let on = |key: &str| build.config.get(key).and_then(Value::as_bool);
-        options.planner = on("planner").unwrap_or(options.planner);
-        options.subagents = on("subagents").unwrap_or(options.subagents);
-        options.skills = on("skills").unwrap_or(options.skills);
+        let features = self.features().set_by(build.config);
+        options.planner = features.planner == Some(true);
+        options.subagents = features.subagents == Some(true);
+        options.skills = features.skills == Some(true);
         options.session_outputs = Some(build.outputs.clone());
         options.job_controller = self.jobs.clone();
         // Those of a container are confined there. On this machine the session confines its commands itself, as it
@@ -423,8 +407,8 @@ impl SessionFactory for CodingSessionFactory {
         let folder = folder.canonicalize().unwrap_or(folder);
         let mode = agent_mode(context.mode.unwrap_or(self.mode));
         // A read-only turn has no tool to activate one with.
-        let skills = self.options.skills && mode != "readonly";
-        let skills = skills.then(|| workspace_skills(&folder));
+        // (The session leaves them out while its option `skills` is off.)
+        let skills = (mode != "readonly").then(|| workspace_skills(&folder));
         Arc::new(FolderCommands {
             context: first_context(&folder.to_string_lossy(), mode),
             skills: skills.unwrap_or_default(),
@@ -556,15 +540,23 @@ pub(crate) fn host(
     let jobs = SupervisedJobs::new();
     jobs.attach(&controller);
     let container = container(options, &env, &store)?;
-    let jobs: Arc<dyn ish_engine::session::JobHost> = match &container {
-        Some(container) => {
-            eprintln!("ish code: {}", container.notice);
-            SandboxJobs::new(jobs, vec![container.sandbox().clone()])
+    let notice = container.as_ref().map(|container| container.notice.clone());
+    match &terminal {
+        // It says what holds for its session.
+        Some(shared) => {
+            if let Some(notice) = notice {
+                let _ = shared.container.set(notice);
+            }
         }
         None => {
-            say_sandbox(options, &env);
-            jobs
+            if let Some(line) = notice.or_else(|| sandbox_at_start(options, &env)) {
+                eprintln!("ish code: {line}");
+            }
         }
+    }
+    let jobs: Arc<dyn ish_engine::session::JobHost> = match &container {
+        Some(container) => SandboxJobs::new(jobs, vec![container.sandbox().clone()]),
+        None => jobs,
     };
     Ok(SessionHost::new(SessionHostConfig {
         store: Arc::new(store),
@@ -584,19 +576,27 @@ pub(crate) fn host(
     }))
 }
 
-/// Says once, as the server starts, how the sessions' commands are confined, or that they run without the sandbox
-/// they were to have.
-fn say_sandbox(options: &Options, env: &EnvFn) {
+/// What a server says as it starts, before it has a session: how the commands of a session are confined for which
+/// nothing that counts more says otherwise.
+fn sandbox_at_start(options: &Options, env: &EnvFn) -> Option<String> {
     let root = std::path::Path::new("/");
-    if let Ok(settings) = RunSettings::resolve(&options.flags, &|name| env(name), root, false) {
-        let mode = crate::cli::sandbox_mode(options, &settings);
-        if let (_, Some(warning)) = ish_caps::confine::for_mode(mode, "") {
-            eprintln!("ish code: warning: {warning}");
-        }
-        if let Some(notice) = ish_caps::confine::notice(mode, crate::agent::SANDBOX_SETTING) {
-            eprintln!("ish code: {notice}");
-        }
-    }
+    let settings = RunSettings::resolve(&options.flags, &|name| env(name), root, false).ok()?;
+    let mode = crate::cli::sandbox_mode(options, &settings);
+    let others = match settings.sandbox {
+        Some(_) => "the client chooses",
+        None => "the client or a settings file chooses",
+    };
+    let setting = crate::agent::SANDBOX_SETTING;
+    sandbox_line(mode, &format!("{setting}, unless {others} another"))
+}
+
+/// How commands under `mode` are confined on this machine, or that they run without the sandbox they were to have;
+/// `setting` is what changes it. `None`: they are not to be confined.
+pub(crate) fn sandbox_line(mode: SandboxMode, setting: &str) -> Option<String> {
+    let (_, warning) = ish_caps::confine::for_mode(mode, "");
+    warning
+        .map(|warning| format!("warning: {warning}"))
+        .or_else(|| ish_caps::confine::notice(mode, setting))
 }
 
 pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
@@ -1191,6 +1191,27 @@ mod tests {
         );
     }
 
+    /// A server has no session yet: what it says as it starts holds only while nothing that counts more differs.
+    #[test]
+    fn a_server_says_what_may_change_the_sandbox_it_starts_with() {
+        let said = |args: &[&str]| {
+            let args = ["serve-acp"].iter().chain(args).map(|arg| arg.to_string());
+            sandbox_at_start(&parse_options_from(args).unwrap(), &env_of(&[]))
+        };
+        assert_eq!(said(&["--sandbox", "off"]), None);
+        if !ish_caps::confine::status().files {
+            let line = said(&[]).unwrap();
+            assert!(line.starts_with("warning: sandbox: not_enforced"), "{line}");
+            return;
+        }
+        let line = said(&[]).unwrap();
+        assert!(line.starts_with("sandbox: workspace:"), "{line}");
+        assert!(line.ends_with("unless the client or a settings file chooses another"));
+        let line = said(&["--sandbox", "workspace_network"]).unwrap();
+        assert!(line.starts_with("sandbox: workspace_network:"), "{line}");
+        assert!(line.ends_with("unless the client chooses another"));
+    }
+
     /// Planner, subagents and skills are options of the session; what a flag or a variable says counts before the
     /// settings files.
     #[test]
@@ -1239,16 +1260,24 @@ mod tests {
             added.contains(&"task") && added.contains(&"update_plan"),
             "{added:?}"
         );
-        for key in ["mode", "model", "effort", "planner"] {
+        let keys = ["mode", "model", "models", "effort", "sandbox", "planner"];
+        for key in keys {
             assert!(!plain.given(key), "{key}");
         }
         let given = factory(
             &["--mode", "ask", "--planner", "--model", "m"],
-            &[("ISH_EFFORT", "low")],
+            &[
+                ("ISH_EFFORT", "low"),
+                ("ISH_SANDBOX", "off"),
+                ("ISH_MODELS", "a,b"),
+            ],
         );
-        for key in ["mode", "model", "effort", "planner"] {
+        for key in keys {
             assert!(given.given(key), "{key}");
         }
+        let flags = factory(&["--sandbox", "off", "--models", "a"], &[]);
+        assert!(flags.given("sandbox") && flags.given("models"));
+        assert!(factory(&[], &[("OPENAI_MODEL", "m")]).given("model"));
         assert_eq!(values(&given), json!([true, false, false]));
         std::fs::remove_dir_all(&dir).unwrap();
     }

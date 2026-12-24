@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// The most repositories one scan lists.
 const MOST_REPOSITORIES: usize = 64;
 /// How long ago a file must have been written for its time to tell the next write from it.
-const SETTLED_AFTER: Duration = Duration::from_secs(3);
+pub(super) const SETTLED_AFTER: Duration = Duration::from_secs(3);
 /// How long after a file's date it may have changed for git's word on it to be taken where git
 /// does not see that change: longer than writing one file at a checkout takes.
 const WRITTEN_WITHIN: Duration = Duration::from_secs(2);

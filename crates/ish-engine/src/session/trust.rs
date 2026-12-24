@@ -213,8 +213,13 @@ impl FolderStore {
         })
     }
 
-    /// Stores it on its own, for tests of what is kept.
-    #[cfg(test)]
+    /// Every answer about the folder's project, to be taken back.
+    pub(crate) fn forgetting(&self, folder: &Folder) -> Result<FolderWrite, String> {
+        let project = self.project_to_change(folder)?;
+        Ok(FolderWrite::ForgetTrust { project })
+    }
+
+    /// Stores it on its own, outside a session.
     pub(crate) fn write(&self, write: &FolderWrite) -> Result<bool, String> {
         self.store.write_folder(write).map_err(failed)
     }
@@ -661,7 +666,7 @@ mod tests {
             // Fine in the user's own file, but a folder's rule stays in the folder.
             rule(json!({"kind": "edit", "path": "/etc", "effect": "allow"})),
             rule(
-                json!({"kind": "command_exact", "command": "make", "folder": "/etc", "effect": "allow"}),
+                json!({"kind": "command_exact", "command": "make", "folder": work.path("elsewhere"), "effect": "allow"}),
             ),
             // Kept for good, a command would run outside the sandbox for good.
             rule(

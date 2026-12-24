@@ -88,14 +88,16 @@ impl Pump {
     }
 
     /// Take the next item, if any. A stream event taken is held until the host acknowledges it. A request that is over
-    /// (cancelled, timed out) by the time the host takes from the pump is dropped: its function never starts.
+    /// (cancelled, timed out) by the time the host takes from the pump is dropped, and so is one that a cancel keeps
+    /// from starting: its function never starts.
     fn take(&self) -> Option<Value> {
         self.take_item().map(|(item, _)| item)
     }
 
     fn take_item(&self) -> Option<Item> {
-        std::iter::from_fn(|| self.pop())
-            .find(|(item, _)| !super::completion::over(item["id"].as_u64().unwrap_or_default()))
+        std::iter::from_fn(|| self.pop()).find(|(item, _)| {
+            !super::completion::over_before_start(item["id"].as_u64().unwrap_or_default())
+        })
     }
 
     fn pop(&self) -> Option<Item> {
@@ -366,7 +368,8 @@ thread_local! {
 
 /// The thread that created pump `id` has ended (a worker the host terminated, which ran no exit
 /// handler): the watcher's thread ends, the requests the pump holds fail, and so does every later one
-/// of a session routed to it, whose `notify` is not called again. A lock that stays taken is left alone:
+/// of a session routed to it, whose `notify` is not called again. The streams of its calls close: nobody
+/// takes their events any more, and a run waits for its consumer. A lock that stays taken is left alone:
 /// at process exit Windows ends the threads that may hold it before this runs.
 fn abandon(id: u64) {
     let wait = Duration::from_secs(1);
@@ -387,6 +390,16 @@ fn abandon(id: u64) {
         pump.ready.notify_all();
         queue.items.drain(..).collect()
     };
+    // Read before the last notices end the routes.
+    let streams = served_streams(id, wait);
+    if !streams.is_empty() {
+        // On a thread of its own, not waited for: closing a stream takes locks that have no time limit.
+        let _ = super::spawn_thread("ish-pump-abandon", move || {
+            for stream in streams {
+                super::stream::close_handle(&stream);
+            }
+        });
+    }
     left.iter().for_each(over);
     // A pump that sessions are still routed to stays, to refuse their requests.
     let routed = registry
@@ -412,6 +425,22 @@ fn abandon(id: u64) {
             return;
         }
     }
+}
+
+/// The streams of the calls whose notifications go to pump `id`, its own and the routed ones.
+fn served_streams(id: u64, wait: Duration) -> Vec<String> {
+    let registry = registry();
+    let own = registry.calls.try_lock_for(wait).map(|calls| {
+        let own = calls.iter().filter(|(_, (pump, _))| *pump == id);
+        own.map(|(key, _)| (pump_notify as *const () as usize, *key as usize))
+            .collect::<Vec<_>>()
+    });
+    let routed = registry.routes.try_lock_for(wait).map(|routes| {
+        let routed = routes.iter().filter(|(_, target)| **target == id);
+        routed.map(|(host, _)| *host).collect::<Vec<_>>()
+    });
+    let hosts = own.into_iter().chain(routed).flatten().collect::<Vec<_>>();
+    super::uses::streams_within(&hosts, wait)
 }
 
 /// The answer of `body`, or `otherwise` when it panics: nothing unwinds into a host.
@@ -680,8 +709,14 @@ pub extern "C" fn ish_ffi_pump_release(pump_id: u64) -> i32 {
                 continue;
             };
             let id = item["id"].as_u64().unwrap_or_default();
-            let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-                notify(id, name.as_ptr(), args.as_ptr(), user as *mut c_void)
+            // As when the host takes it: the function of a request that is over never starts.
+            if super::completion::over_before_start(id) {
+                continue;
+            }
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                super::completion::notify_host(|| unsafe {
+                    notify(id, name.as_ptr(), args.as_ptr(), user as *mut c_void)
+                })
             }));
         }
         0
@@ -905,6 +940,122 @@ mod tests {
         }
         assert_eq!(taken, ["__ish_cancel", "__ish_cancel"]);
         assert_eq!(ish_ffi_pump_release(shared), 0);
+    }
+
+    /// Neither is a tool request whose run is cancelled while it waits for the host.
+    #[test]
+    fn a_tool_the_host_takes_after_the_cancel_is_not_handed_out() {
+        use crate::ffi::completion::{CompletionHost, AWAITED_THROUGH_CANCEL};
+        let shared = ish_ffi_pump_create();
+        let user = 9_200_002_usize;
+        assert_eq!(
+            ish_ffi_pump_route(shared, Some(ended), user as *mut c_void),
+            0
+        );
+        let cancelled = tokio_util::sync::CancellationToken::new();
+        let token = cancelled.clone();
+        let call = std::thread::spawn(move || {
+            AWAITED_THROUGH_CANCEL.with(|flag| flag.set(true));
+            let host = CompletionHost {
+                notify: ended,
+                user_data: user,
+                token: Some(token),
+                timeout: None,
+                closed: tokio_util::sync::CancellationToken::new(),
+                inflight: Default::default(),
+                answers_failures: false,
+            };
+            host.request_text("mutating", &json!({}))
+        });
+        let queued = pump(shared).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while queued.queue.lock().items.is_empty() {
+            assert!(std::time::Instant::now() < deadline, "never asked");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        cancelled.cancel();
+        loop {
+            let raw = ish_ffi_pump_next(0, shared);
+            if raw.is_null() {
+                break;
+            }
+            let item: Value = serde_json::from_str(&text(raw)).unwrap();
+            unsafe { ish_ffi_free(raw) };
+            assert_ne!(item["name"], "mutating");
+        }
+        let error = call.join().unwrap().unwrap_err();
+        assert!(error.contains("before the call started"), "{error}");
+        assert_eq!(ish_ffi_pump_release(shared), 0);
+    }
+
+    /// A released pump gives what it holds to the hosts, but not a request that is over.
+    #[test]
+    fn a_released_pump_starts_no_request_that_is_over() {
+        use crate::ffi::completion::CompletionHost;
+        static STARTED: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+        unsafe extern "C" fn started(
+            id: u64,
+            name: *const c_char,
+            _: *const c_char,
+            _: *mut c_void,
+        ) {
+            STARTED.lock().push((id, text(name)));
+        }
+        let shared = ish_ffi_pump_create();
+        let user = 9_200_003_usize;
+        assert_eq!(
+            ish_ffi_pump_route(shared, Some(started), user as *mut c_void),
+            0
+        );
+        let host = CompletionHost {
+            notify: started,
+            user_data: user,
+            token: None,
+            timeout: Some(Duration::from_millis(20)),
+            closed: tokio_util::sync::CancellationToken::new(),
+            inflight: Default::default(),
+            answers_failures: false,
+        };
+        assert!(host.request_text("late", &json!({})).is_err());
+        assert_eq!(ish_ffi_pump_release(shared), 0);
+        assert_eq!(*STARTED.lock(), [(0, "__ish_cancel".to_owned())]);
+    }
+
+    /// The host's thread ends while it streams a run: the stream closes, so the run does not wait for good
+    /// for a consumer that is gone.
+    #[test]
+    fn a_run_does_not_wait_for_the_stream_of_a_host_that_has_ended() {
+        use crate::ffi::{stream, uses};
+        let opened = stream::dispatch("agent.stream.open", &json!({}))
+            .unwrap()
+            .unwrap();
+        let handle = opened["stream"].as_str().unwrap().to_owned();
+        let (events, run) = stream::attach(&handle, None).unwrap();
+        let user = 9_200_004_usize;
+        let named = handle.clone();
+        std::thread::spawn(move || {
+            let shared = ish_ffi_pump_create();
+            assert_eq!(
+                ish_ffi_pump_route(shared, Some(ended), user as *mut c_void),
+                0
+            );
+            uses::spawned((ended as *const () as usize, user), vec![named]);
+        })
+        .join()
+        .unwrap();
+        let (over, ends) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for n in 0..=stream::STREAM_CAPACITY {
+                events.push(json!({ "n": n }));
+            }
+            events.finish_and_wait_drained();
+            let _ = over.send(());
+        });
+        ends.recv_timeout(Duration::from_secs(20))
+            .expect("the run waits for a consumer that is gone");
+        assert!(run.token.is_cancelled());
+        uses::served((ended as *const () as usize, user));
+        ish_ffi_pump_route(0, Some(ended), user as *mut c_void);
     }
 
     /// The host's environment ends (a Node worker that is terminated): a request it took and never
@@ -1259,6 +1410,9 @@ mod tests {
         assert!(host.join().unwrap(), "a released pump answers NULL");
     }
 
+    /// Request ids of no request Rust made: one it made and ended is not delivered at a release.
+    const NEVER_ISSUED: u64 = 1 << 40;
+
     /// A request of a routed session that races the release is either re-delivered by the release or
     /// refused to its sender (who then calls the host itself): never queued where nobody takes it.
     #[test]
@@ -1280,7 +1434,7 @@ mod tests {
                 .map(|_| {
                     std::thread::spawn(move || {
                         let mut accepted = 0usize;
-                        for id in 1..=50u64 {
+                        for id in NEVER_ISSUED..NEVER_ISSUED + 50 {
                             if routed(count, user, id, "s", "{}") {
                                 accepted += 1;
                             }
@@ -1356,7 +1510,7 @@ mod tests {
             let senders: Vec<_> = (0..4)
                 .map(|_| {
                     std::thread::spawn(move || {
-                        for id in 1..=50u64 {
+                        for id in NEVER_ISSUED..NEVER_ISSUED + 50 {
                             if !routed(count, user, id, "s", "{}") {
                                 // The sender calls the host itself, as `CompletionHost::send` does.
                                 unsafe {

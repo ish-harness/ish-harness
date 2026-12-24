@@ -821,6 +821,13 @@ impl CoreRunner {
             BudgetLimits::of(&self.config),
             self.config.usage_scope.as_deref(),
         );
+        // What a subagent was given is no less secret in the session it works for.
+        if let (Some(redactor), Some(masker)) = (
+            ish_caps::jobs::session_redactor(),
+            &self.config.secret_masker,
+        ) {
+            redactor.follow(masker);
+        }
         let result = RUN_USAGE
             .scope(
                 run_usage.clone(),
@@ -830,7 +837,10 @@ impl CoreRunner {
                     Some(crate::subagents::starting_delegation(&self.config)),
                     // What its calls leave in files is masked as their results are.
                     ish_caps::jobs::with_output_masker(
-                        self.config.secret_masker.clone().map(Arc::new),
+                        self.config
+                            .secret_masker
+                            .as_ref()
+                            .map(|m| Arc::new(m.into())),
                         // Boxed: a run's state is large, and every nesting would copy it.
                         Box::pin(self.run_with_history_events_inner(TurnLoopInnerArgs {
                             trace_id: trace_id.clone(),
@@ -3873,6 +3883,19 @@ impl CoreRunner {
         schemas
     }
 
+    /// `text` without what the session hides, from every model, that of a subagent too; in no session, without what
+    /// the host of a run with no masker of its own hides.
+    pub(crate) fn hide_result(&self, text: String) -> String {
+        let redactor = match self.config.secret_masker {
+            Some(_) => ish_caps::jobs::session_redactor(),
+            None => ish_caps::jobs::outer_redactor(),
+        };
+        match redactor {
+            Some(redactor) => redactor.mask(&text),
+            None => text,
+        }
+    }
+
     /// A call's result as the model gets it. A result over the tool's limit, or the run's
     /// (`max_tool_result_chars`), is cut and kept whole in the run's archive, which the archive
     /// reader pages through. It is left whole when that reader is not there: its name is taken by
@@ -3886,15 +3909,12 @@ impl CoreRunner {
         source_data: &mut HashMap<String, String>,
     ) -> String {
         use ish_data_plane::tool_backend::ResultLimit;
+        // Before the cut, which could divide a secret.
+        let text = self.hide_result(text);
         let limit = match tool.result_limit() {
             ResultLimit::Own => return text,
             ResultLimit::Run => self.config.max_tool_result_chars,
             ResultLimit::Chars(limit) => limit,
-        };
-        // A session hides its secrets before the cut, which could divide one.
-        let text = match crate::session::current_scope() {
-            Some(scope) => scope.session().redactor().mask(&text),
-            None => text,
         };
         let reader_taken = self
             .tools

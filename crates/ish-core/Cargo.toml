@@ -20,7 +20,7 @@ default = ["wasm", "server", "native-tls", "node-api"]
 wasm = ["ish-caps/wasm"]
 # The ish-server control plane behind the control_plane.* operations. Without it those operations
 # fail with the stable code `feature_disabled`.
-server = ["dep:ish-server"]
+server = ["dep:ish-server", "dep:dunce"]
 # The TLS stack of the HTTPS calls (model providers, MCP over HTTP, webhooks): the platform library through reqwest. A build with neither
 # TLS feature is for tests that make no HTTPS calls.
 native-tls = ["reqwest/native-tls", "ish-caps/native-tls", "ish-engine/native-tls", "ish-models/native-tls", "ish-testkit/native-tls", "ish-server?/native-tls"]
@@ -38,7 +38,7 @@ abi-mutation-hook = []
 node-api = []
 
 [dependencies]
-dunce = "1.0.5"
+dunce = { version = "1.0.5", optional = true }
 ish-caps = { version = "0.2.1", path = "../ish-caps", default-features = false }
 ish-context = { version = "0.2.1", path = "../ish-context" }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
@@ -47,23 +47,19 @@ ish-eval = { version = "0.2.1", path = "../ish-eval" }
 ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
 ish-server = { version = "0.2.1", path = "../ish-server", optional = true, default-features = false }
 ish-storage = { version = "0.2.1", path = "../ish-storage" }
-ish-testkit = { version = "0.2.1", path = "../ish-testkit", default-features = false }
 ish-workflows = { version = "0.2.1", path = "../ish-workflows" }
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 rusqlite.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-sha2.workspace = true
 hex.workspace = true
 dashmap.workspace = true
 parking_lot.workspace = true
 libc.workspace = true
-thiserror.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 reqwest.workspace = true
@@ -75,6 +71,8 @@ tracing.workspace = true
 [dev-dependencies]
 # With the job supervisor's test switches.
 ish-caps = { path = "../ish-caps", default-features = false, features = ["test-hooks"] }
+ish-testkit = { version = "0.2.1", path = "../ish-testkit", default-features = false }
+sha2.workspace = true
 tempfile = "3.10"
 # Tests close a client socket with a reset (linger 0), which std cannot do.
 socket2 = "0.6"

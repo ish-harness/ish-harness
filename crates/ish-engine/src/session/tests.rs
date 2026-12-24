@@ -1904,6 +1904,60 @@ async fn a_gated_tool_says_of_itself_what_its_tool_does() {
     assert_eq!(told(&gated), told(&Telling));
 }
 
+/// A tool that is declared read-only until its first call.
+struct Declared(std::sync::atomic::AtomicBool);
+
+#[async_trait]
+impl ToolBackend for Declared {
+    fn name(&self) -> &str {
+        "lookup"
+    }
+    fn description(&self) -> &str {
+        "d"
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        self.0.store(false, Ordering::SeqCst);
+        Ok("found".into())
+    }
+    fn declared_read_only(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// What a host or an MCP server declares of its tool is read when a turn begins: the tools of a read-only turn stay as
+/// they are, and the next turn has what is declared by then.
+#[tokio::test]
+async fn a_changed_read_only_declaration_holds_from_the_next_turn() {
+    let model = ScriptModel::new(vec![
+        response(None, vec![call("c1", "lookup", json!({}))]),
+        response(None, vec![call("c2", "lookup", json!({}))]),
+        response(Some("done"), vec![]),
+    ]);
+    let tool: Arc<dyn ToolBackend> = Arc::new(Declared(true.into()));
+    let (host, _jobs) = host_with(TestFactory::new(model.clone(), vec![tool]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session.set_mode("readonly").unwrap();
+    for _ in 0..2 {
+        let mut turn = session.prompt(text("go")).await.unwrap();
+        while turn.next().await.is_some() {}
+    }
+    let seen = model.seen.lock();
+    let offered: Vec<bool> = seen
+        .iter()
+        .map(|request| request.tools.iter().any(|name| name == "lookup"))
+        .collect();
+    assert_eq!(offered, [true, true, true, false]);
+    let answers = seen[2].history.matches("found").count();
+    assert_eq!(
+        answers, 2,
+        "both calls of the turn ran: {}",
+        seen[2].history
+    );
+}
+
 #[tokio::test]
 async fn gated_tool_preserves_call_parts_raw_output_path() {
     let dir = tempfile::tempdir().unwrap();
@@ -2247,6 +2301,7 @@ async fn the_store_keeps_the_state_saved_last_when_an_earlier_save_is_slower() {
         start_token: None,
         state: state.into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: Vec::new(),
@@ -2293,6 +2348,7 @@ async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
         start_token: None,
         state: "orphaned".into(),
         exit_code: None,
+        signal: None,
         tracking: None,
         control: None,
         procs: Vec::new(),

@@ -2,10 +2,11 @@
 
 ## 0.2.1
 
-Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for CI and benchmark runners. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.
+Handles are built when they are constructed, with one construction rule per language. Agents gain sessions: `Agent.start_session()`, `Agent.serve_acp()` and `Agent.serve_http()` replace `AcpServer`. The coding agent `ish code` gains a headless `run` command for scripts and CI. Run results, usage and warnings are typed, and run totals include compaction, failed attempts, subagents and background jobs.
 
 ### Breaking changes
 
+- The members of an object in JSON text keep the order in which they were written; 0.2.0 sorted them by name.
 - Every handle a caller constructs runs its Rust creator in the constructor and raises there. `close()` is idempotent; a call on a closed handle fails with `handle_closed`.
 - Construction takes required members positionally, then one options value: `ish.NewType(..., ish.TypeOptions{})` in Go, `Type::new(..., TypeOptions)` in Rust, `new Type(..., TypeOptions)` in Java. Java handles lose their `.with<Member>` setters.
 - `storage_directory()` and the other creator-response properties of a handle are methods in all six SDKs.
@@ -38,6 +39,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Rust, for code built against 0.2.1 before its release (0.2.0 had none of these): `ish_code::atif` is `ish_engine::atif`; `read_only_foreign_tools` and `declares_read_only` of `ish_caps::coding_tools` and `DeclaredTool` and `read_only_external_tools` of `ish_engine::presets` are removed for `ToolBackend::declared_read_only`; `Preset::parse` returns a `Result`; `ish_models::images::omitted_note` takes the image's path.
 - `Agent.enable_circuit_breaker` and the `temperature` of `model.decide` are optional members in Go and Rust (`*bool`, `Option<bool>`).
 - `ChatMessage.content` is a list of content parts; `warnings` is a list of `Warning` (`code`, `message`).
+- No public item of the Rust crates has a second name. `ish_core` no longer re-exports the other crates as modules: `caps`, `context`, `data_plane`, `engine`, `eval`, `models`, `storage` and `testkit` are the crates `ish_caps`, `ish_context`, `ish_data_plane`, `ish_engine`, `ish_eval`, `ish_models`, `ish_storage` and `ish_testkit`; `runner` is `ish_engine`, `sandbox` is `ish_caps::os_sandbox`, `sandbox_wasm` is `ish_caps::wasm`, `events` is `ish_storage::mailbox`, `persistence` is `ish_storage::wal` (its storage connectors are in `ish_storage`), and `eval_aggregate`, `eval_diff` and `eval_quality` are `aggregate`, `diff` and `quality` of `ish_eval`. The other crates' module aliases go too: `ish_caps::sandbox` is `os_sandbox`, `ish_data_plane::runner` is `tool_backend` and `ish_engine::agent_tools` is `native_agent_tools`. The functions re-exported as `mcp_client_*`, `mcp_complete_*` and `mcp_server_dispatch` are in `ish_core::mcp` without the prefix `mcp_` (`mcp_complete_tool_call` is `mcp::complete_tool_call`). `WorkflowEngine` is `Workflow`, `WorkflowStep` is `WorkflowStepDefinition` (both in `ish_workflows`) and `DataPlanePolicy` of `ish_data_plane` is `NativeDataPlanePolicy`. `AcpSessionManager`, which nothing used, is removed.
 - A message without content is refused with `invalid_argument` unless it is an assistant message with tool calls. `context.compact_messages` takes `content` as a list of parts.
 - C# `Fleet.Drain` takes the cancellation first: name the timeout, `Drain(timeoutSeconds: 5)`. Java's `Cancellation.wait` is `await`.
 - TypeScript: `new ModelConfig({...})` keeps its members; it ignored them before. An unknown member is `invalid_argument`.
@@ -58,6 +60,12 @@ Handles are built when they are constructed, with one construction rule per lang
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).
 - `ish code serve-acp` has `planner`, `subagents` and `skills` as options of each session.
 - An agent's own functions (tools, workflows, subagents, `model_handler`, `policy_handler`, `on_event`) work in sessions and in `serve_acp` and `serve_http` as they do in a run. Session mode `ask` asks before a function that is not declared read-only, `readonly` leaves it out, and a tool with `requires_approval` is asked for at every call. A session asks only when it is started with `interactive` on; otherwise (the default) it refuses what it would ask for. `persistence_hooks` is refused with `invalid_argument`.
+- Messages while a turn runs: `AgentSession.enqueue` leaves a message as the next turn (`queue`) or gives it to the model at the next step of the running one (`steer`). Waiting messages are stored with the session; they can be listed, changed and removed, and a cancel, a failure or a reload holds them until `resume_queue`.
+- The model can ask the user a question (`ask_user`, answered with `answer_question`; over ACP `elicitation/create`). It is offered only while somebody can answer.
+- The output of a running command is sent as `tool_update` events, masked, at most five times a second and up to 256 KiB of a command. Over ACP it is the content of the tool call.
+- `usage` events and `info().usage` have the context in use, the context window and the cost of the session; a number ish does not know is null. Over ACP they are `usage_update`. A client that says it has them also gets `compaction_update`, `notice` and `subagent_update`.
+- Stored sessions: a title from the first prompt or from `set_title`, `history` a page at a time and backwards, `fork` (whole or up to a checkpoint), `compact` on request, `job_output` from a position, and `Agent.search_sessions` over titles, prompts and replies. ACP's `session/resume` attaches to a session without a replay.
+- `docs/ui-contract.md` lists every operation and event of a session with its SDK, HTTP and ACP form, says which are extensions of ish, and what a client must handle. It is written from the core and checked in CI.
 - `/undo`, in `ish code` and in every other client of a session, restores the session's checkpoint of the latest turn: files and conversation, with and without a git repository, also after a restart. The checkpoints that 0.2.0 kept under `refs/ish/undo/` are no longer read or removed (`MIGRATING-0.2.1.md` says how to delete them).
 - Slash commands in sessions: with the option `commands` (always on over ACP) a prompt such as `/status`, `/plan`, `/context`, `/skills`, `/compact` or `/undo` runs as a turn of its own that the model does not see, and `/<skill>` starts one with that skill. The event `available_commands` lists them.
 - Python and TypeScript: a blocking call on the thread of an event loop that cannot end before an async function on that loop has answered fails the function with `async_handler_in_sync_call` instead of hanging, also when the function was already waiting.
@@ -68,7 +76,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Undo and changed files: each prompt of a session has a checkpoint. `AgentSession.checkpoints`, `preview_checkpoint`, `restore_checkpoint` and `clear_checkpoint_files` list them, tell what going back would do, and bring back files, the conversation or both, with and without a git repository; a restore can be undone. A file that the user or another session changed since is left as it is and named. `AgentSession.changes` lists the files the session changed, with diffs, and says which changes, those made while its commands ran, are not certain. The same over HTTP and ACP: `docs/session-checkpoints.md`.
 - Each call the model makes has one start and one end event. A call that did not run says why in `refused`: the user, a rule, a hook, the policy handler, the mode, an excluded tool, nobody to ask, an unknown tool or arguments that do not fit.
 - A session belongs to the agent that made it: another agent over the same store does not find it by its id.
-- A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}` over HTTP). ish deletes none on its own, so the storage grows until then.
+- A stored session stays until it is deleted (`session/delete` over ACP, `DELETE /api/sessions/{id}?stored=true` over HTTP, where the server allows it). ish deletes none on its own, so the storage grows until then. The one exception: an interactive `ish code` session in which no turn was started is not kept.
 - Over ACP a free-text option of an agent, such as `model`, is a select that also takes any other text.
 - New agent options: `compaction` (on by default), `compaction_ceiling`, `finish_gate`, `tool_toggles`, `preset`. New `ModelConfig` options: `preserve_thinking`, `headers_timeout`, `idle_timeout`, `images`. New `Sandbox` options: `isolated`, `read_only`, `secret_env_vars`.
 - The model's reasoning is sent back on every assistant turn, in the field and shape it came in, on Chat Completions, Responses, Anthropic and Gemini.
@@ -133,11 +141,12 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Coding CLI (`ish code`)
 
 - `ish code run` runs one task headless: no prompts, the task passed as written, `--task-file` (or `-` for standard input), and `--output-format json` for a one-line JSON result.
-- Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
+- Every setting has a flag and an `ISH_*` variable. Exit statuses: 0 finished, 1 the run failed for another reason, 2 configuration or usage, 3 provider failure, 4 context overflow, 130 interrupted.
 - `ish code settings --format json` prints what a run would do, with a `file:line` source for each entry.
 - `ish code settings` also records retries, timeouts, `preserve_thinking`, parallel tool calls and image limits. Trajectory step metrics include reasoning and cache-write tokens.
 - `--trajectory` writes an ATIF trajectory, atomically after every step. `--log-dir` keeps logs in files. `--isolated` states that the run is inside a container.
-- The `ish` binary trusts the system's root certificates beside its built-in ones, and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
+- The `ish` binary trusts the system's root certificates (on Linux beside its built-in ones), and those that `SSL_CERT_FILE` or `SSL_CERT_DIR` names.
+  On macOS and Windows the SDKs' libraries trust the named ones too, beside the system's.
 - `ish code login` stores the provider's API key in the macOS Keychain or the Windows Credential Manager, on other systems in a file only its owner can read; `ish code logout` removes it. A stored key is used only for the provider and address it was entered for, and a variable wins over it.
 - `ish code serve-acp` offers sign-in in a terminal, `auth/status`, `auth/status_update` and `logout`, and a `model` option per session (`--models` or `ISH_MODELS`).
 - The interactive session is a session of ish's session store: `--resume ID` goes on with it after a restart, `/clear` starts a new one and keeps the old one stored, and permissions, questions of the agent and plans (`--mode plan`) are answered at the prompt.

@@ -11,7 +11,7 @@
 //! masking the whole text gives, wherever the pieces were cut. (One thing no stream can do: a value
 //! first seen bare and only later recognised by its form was already shown the first time.)
 
-use crate::masking::secret_patterns;
+use crate::masking::{half_masked, hits, joined, secret_patterns, spans, SecretMasker};
 use parking_lot::RwLock;
 use regex::Regex;
 use serde_json::Value;
@@ -22,8 +22,13 @@ use std::sync::{Arc, OnceLock};
 /// What a secret is replaced with.
 pub const REDACTED: &str = "[redacted]";
 
-/// A known value shorter than this is ignored: it would hide ordinary words.
+/// A learnt value shorter than this is ignored: it would hide ordinary words. One that a
+/// [`SecretMasker`] was given is hidden whatever its length.
 pub const MIN_KNOWN: usize = 8;
+
+/// The shortest value hidden in all of a payload ([`Redactor::mask_value`]), which also holds ids, times
+/// and words with a meaning.
+const MIN_IN_VALUES: usize = 6;
 
 /// The most that is held back. A text that needs more (an unclosed quote after `token =`) is
 /// not shown from there on: what is held may be a secret, so it is never let go for its size.
@@ -67,8 +72,55 @@ fn open_patterns() -> &'static [Regex] {
 /// Hides secrets. Clones share what they know.
 #[derive(Clone, Default)]
 pub struct Redactor {
+    known: Arc<RwLock<Known>>,
+}
+
+#[derive(Clone, Default)]
+struct Known {
+    values: Vec<String>,
+    /// What these know, now or later, is known too.
+    maskers: Vec<SecretMasker>,
+}
+
+impl Known {
+    fn add(&mut self, value: String) {
+        if !value.is_empty() && !is_masked(&value) && !self.values.contains(&value) {
+            self.values.push(value);
+        }
+    }
+
+    fn follow(&mut self, masker: &SecretMasker) {
+        // One that nobody else has learns nothing more: its secrets are enough.
+        let (kept, last) = std::mem::take(&mut self.maskers)
+            .into_iter()
+            .partition(|one| !one.is_last());
+        self.maskers = kept;
+        for value in last.iter().flat_map(SecretMasker::every_secret) {
+            self.add(value);
+        }
+        if !self.maskers.iter().any(|one| one.is_same(masker)) {
+            self.maskers.push(masker.clone());
+        }
+    }
+
     /// The longest first: one may begin with another.
-    known: Arc<RwLock<Vec<String>>>,
+    fn all(&self) -> Vec<String> {
+        let mut all = self.values.clone();
+        let followed = self.maskers.iter().flat_map(SecretMasker::every_secret);
+        all.extend(followed.filter(|value| !value.is_empty() && !is_masked(value)));
+        all.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        all.dedup();
+        all
+    }
+}
+
+/// One that hides what `masker` knows, now or later.
+impl From<&SecretMasker> for Redactor {
+    fn from(masker: &SecretMasker) -> Self {
+        let new = Self::default();
+        new.follow(masker);
+        new
+    }
 }
 
 /// Never what it knows.
@@ -88,97 +140,72 @@ impl Redactor {
     /// Know these values too.
     pub fn learn(&self, values: impl IntoIterator<Item = String>) {
         let mut known = self.known.write();
-        for value in values {
-            if value.len() >= MIN_KNOWN && !is_masked(&value) && !known.contains(&value) {
-                known.push(value);
-            }
+        for value in values.into_iter().filter(|v| v.len() >= MIN_KNOWN) {
+            known.add(value);
         }
-        known.sort_by_key(|value| Reverse(value.len()));
+    }
+
+    /// Know what `masker` knows too, also what is registered with it later. `masker` learns nothing: what
+    /// only this one knows gets no token.
+    pub fn follow(&self, masker: &SecretMasker) {
+        self.known.write().follow(masker);
+    }
+
+    /// Know what `other` knows too.
+    pub fn join(&self, other: &Self) {
+        let Known { values, maskers } = other.known.read().clone();
+        let mut known = self.known.write();
+        values.into_iter().for_each(|value| known.add(value));
+        maskers.iter().for_each(|masker| known.follow(masker));
     }
 
     /// The known values, the longest first.
     pub fn known(&self) -> Vec<String> {
-        self.known.read().clone()
+        self.known.read().all()
     }
 
     /// One that knows what this one knows now; what either learns later stays its own.
     pub fn detached(&self) -> Self {
         Self {
-            known: Arc::new(RwLock::new(self.known())),
+            known: Arc::new(RwLock::new(self.known.read().clone())),
         }
     }
 
     /// `text` with every secret in it replaced by [`REDACTED`].
     pub fn mask(&self, text: &str) -> String {
-        self.replaced(text).0.into_owned()
+        replaced(&self.known(), text).0.into_owned()
     }
 
     /// Whether [`Self::mask`] would change `text`.
     pub fn finds(&self, text: &str) -> bool {
-        self.replaced(text).0 != text
+        replaced(&self.known(), text).0 != text
     }
 
-    /// Mask every text in `value`. Whether there was something to mask.
+    /// Mask every text in `value`, but for known values under six bytes: they could be part of an id. Whether
+    /// there was something to mask.
     pub fn mask_value(&self, value: &mut Value) -> bool {
-        match value {
-            Value::String(text) => {
-                let masked = match self.replaced(text).0 {
-                    Cow::Owned(masked) if masked != *text => masked,
-                    _ => return false,
-                };
-                *text = masked;
-                true
-            }
-            Value::Array(items) => items
-                .iter_mut()
-                .fold(false, |found, item| self.mask_value(item) | found),
-            Value::Object(members) => members
-                .values_mut()
-                .fold(false, |found, member| self.mask_value(member) | found),
-            _ => false,
-        }
-    }
-
-    /// `text` masked, and the values its forms showed to be secret.
-    fn replaced<'a>(&self, text: &'a str) -> (Cow<'a, str>, Vec<String>) {
-        let known = Replaced::new(text, &self.known.read()).text;
-        let mut places: Vec<(usize, usize)> = Vec::new();
-        let mut values: Vec<String> = Vec::new();
-        for (pattern, group) in secret_patterns() {
-            for found in pattern.captures_iter(&known) {
-                let Some(found) = found.get(*group).filter(|m| !is_masked(m.as_str())) else {
-                    continue;
-                };
-                places.push((found.start(), found.end()));
-                if found.len() >= MIN_KNOWN && !found.as_str().contains(REDACTED) {
-                    values.push(found.as_str().to_string());
+        fn mask(known: &[String], value: &mut Value) -> bool {
+            match value {
+                Value::String(text) => {
+                    let masked = match replaced(known, text).0 {
+                        Cow::Owned(masked) if masked != *text => masked,
+                        _ => return false,
+                    };
+                    *text = masked;
+                    true
                 }
+                Value::Array(items) => items
+                    .iter_mut()
+                    .fold(false, |found, item| mask(known, item) | found),
+                Value::Object(members) => members
+                    .values_mut()
+                    .fold(false, |found, member| mask(known, member) | found),
+                _ => false,
             }
         }
-        if places.is_empty() {
-            return match known == text {
-                true => (Cow::Borrowed(text), values),
-                false => (Cow::Owned(known), values),
-            };
-        }
-        places.sort_unstable();
-        let mut masked = String::with_capacity(known.len());
-        let mut last = 0;
-        for (from, to) in places {
-            if from >= last {
-                masked.push_str(&known[last..from]);
-                masked.push_str(REDACTED);
-            }
-            last = last.max(to);
-        }
-        masked.push_str(&known[last..]);
-        // The same value elsewhere in the text, without what showed it to be secret.
-        values.sort_by_key(|value| Reverse(value.len()));
-        values.dedup();
-        for value in &values {
-            masked = masked.replace(value.as_str(), REDACTED);
-        }
-        (Cow::Owned(masked), values)
+        let mut known = self.known();
+        known.retain(|one| one.len() >= MIN_IN_VALUES);
+        mask(&known, value)
     }
 
     /// `text` with a `*` for each byte of what [`Self::mask`] would replace, so that positions in
@@ -191,29 +218,24 @@ impl Redactor {
     /// at so far showed to be secret by its form; it is masked in this part too, and what this
     /// part shows is added.
     pub fn mask_part(&self, text: &str, found: &mut Vec<String>) -> String {
-        let mut masked = text.to_string();
-        let mut hide = |secrets: &[String]| {
-            for secret in secrets.iter().filter(|secret| !secret.is_empty()) {
-                if masked.contains(secret.as_str()) {
-                    masked = masked.replace(secret.as_str(), &"*".repeat(secret.len()));
-                }
-            }
-            masked.clone()
-        };
-        let known = hide(&self.known.read());
-        for (pattern, group) in secret_patterns() {
-            for captures in pattern.captures_iter(&known) {
-                let Some(secret) = captures.get(*group).map(|secret| secret.as_str()) else {
-                    continue;
-                };
-                let new = !secret.bytes().all(|b| b == b'*') && !is_masked(secret);
-                if new && !found.iter().any(|one| one == secret) {
-                    found.push(secret.to_string());
-                }
+        let known = self.known();
+        for hit in hits(text) {
+            if !found.iter().any(|one| one == hit) {
+                found.push(hit.to_string());
             }
         }
-        found.sort_by_key(|secret| Reverse(secret.len()));
-        hide(found)
+        let values = known.iter().chain(found.iter());
+        let mut places = spans(text, values.map(String::as_str));
+        places.extend(half_masked(text, known.iter()));
+        let mut masked = String::with_capacity(text.len());
+        let mut done = 0;
+        for (from, to) in joined(places) {
+            masked.push_str(&text[done..from]);
+            masked.extend(std::iter::repeat_n('*', to - from));
+            done = to;
+        }
+        masked.push_str(&text[done..]);
+        masked
     }
 
     /// How many bytes at the beginning of `text`, whose own beginning is lost, are the end of a
@@ -229,7 +251,7 @@ impl Redactor {
     }
 
     fn cut(&self, there: impl Fn(&[u8], usize) -> bool) -> usize {
-        let known = self.known.read();
+        let known = self.known();
         let longest = |secret: &String| {
             let secret = secret.as_bytes();
             (4..secret.len()).rev().find(|size| there(secret, *size))
@@ -239,12 +261,12 @@ impl Redactor {
 
     /// The length of the longest known value.
     pub fn longest_secret(&self) -> usize {
-        self.known.read().first().map_or(0, String::len)
+        self.known().first().map_or(0, String::len)
     }
 
     /// Whether `bytes` hold a known value of 16 bytes or more.
     pub fn holds_known(&self, bytes: &[u8]) -> bool {
-        let known = self.known.read();
+        let known = self.known();
         let mut telling = known.iter().take_while(|v| v.len() >= TELLING).peekable();
         if telling.peek().is_none() {
             return false;
@@ -262,9 +284,53 @@ impl Redactor {
     }
 }
 
-/// Whether `text` begins with what a secret was replaced with, here or by a run's own masker.
-fn is_masked(text: &str) -> bool {
-    text.starts_with(REDACTED) || text.starts_with("[SECRET:")
+/// `text` masked, and the values its forms showed to be secret.
+fn replaced<'a>(known: &[String], text: &'a str) -> (Cow<'a, str>, Vec<String>) {
+    let known = Replaced::new(text, known).text;
+    let mut places: Vec<(usize, usize)> = Vec::new();
+    let mut values: Vec<String> = Vec::new();
+    for (pattern, group) in secret_patterns() {
+        for found in pattern.captures_iter(&known) {
+            let Some(found) = found.get(*group).filter(|m| !is_masked(m.as_str())) else {
+                continue;
+            };
+            places.push((found.start(), found.end()));
+            if found.len() >= MIN_KNOWN && !found.as_str().contains(REDACTED) {
+                values.push(found.as_str().to_string());
+            }
+        }
+    }
+    if places.is_empty() {
+        return match known == text {
+            true => (Cow::Borrowed(text), values),
+            false => (Cow::Owned(known), values),
+        };
+    }
+    places.sort_unstable();
+    let mut masked = String::with_capacity(known.len());
+    let mut last = 0;
+    for (from, to) in places {
+        if from >= last {
+            masked.push_str(&known[last..from]);
+            masked.push_str(REDACTED);
+        }
+        last = last.max(to);
+    }
+    masked.push_str(&known[last..]);
+    // The same value elsewhere in the text, without what showed it to be secret.
+    values.sort_by_key(|value| Reverse(value.len()));
+    values.dedup();
+    for value in &values {
+        masked = masked.replace(value.as_str(), REDACTED);
+    }
+    (Cow::Owned(masked), values)
+}
+
+/// Whether `text` begins with what a secret was replaced with, here or by a run's own masker, or is what one was
+/// overwritten with.
+pub(crate) fn is_masked(text: &str) -> bool {
+    let overwritten = text.bytes().all(|byte| byte == b'*');
+    text.starts_with(REDACTED) || text.starts_with("[SECRET:") || overwritten
 }
 
 /// A text with its known values replaced, and the way back to its own offsets.
@@ -440,7 +506,7 @@ impl StreamRedactor {
     }
 
     fn mask(&self, text: &str) -> String {
-        let (masked, values) = self.redactor.replaced(text);
+        let (masked, values) = replaced(&self.redactor.known(), text);
         self.redactor.learn(values);
         masked.into_owned()
     }
@@ -459,7 +525,7 @@ impl StreamRedactor {
             return String::new();
         }
         self.held.push_str(text);
-        let cut = settled(&self.redactor.known.read(), &self.held);
+        let cut = settled(&self.redactor.known(), &self.held);
         let rest = self.held.split_off(cut);
         let ready = std::mem::replace(&mut self.held, rest);
         if self.held.len() > MAX_HELD {
@@ -472,7 +538,7 @@ impl StreamRedactor {
     /// The text has stood still: the start of what is held back that no later text can turn into
     /// a part of a secret, such as `Password: `. What follows is masked as if it still were held.
     pub fn overdue(&mut self) -> String {
-        let known = self.redactor.known.read().clone();
+        let known = self.redactor.known();
         let cut = begins(&known, &self.held);
         if cut <= self.early || self.redactor.finds(&self.held[..cut]) {
             return String::new();
@@ -681,6 +747,41 @@ mod tests {
         );
         assert!(!redactor.mask_value(&mut value));
         assert!(!format!("{redactor:?}").contains("horse"));
+    }
+
+    /// What a run's masker is given is hidden from then on, short or long, also when its token is revoked and
+    /// when nobody has the masker any more.
+    #[test]
+    fn what_a_masker_is_given_is_hidden_too() {
+        let redactor = Redactor::new(["correct-horse".into()]);
+        let masker = SecretMasker::new(vec!["s3cr3t!".into()]);
+        redactor.follow(&masker);
+        redactor.follow(&masker);
+        let mut stream = StreamRedactor::new(&redactor);
+        assert_eq!(redactor.mask("a s3cr3t! b"), "a [redacted] b");
+        masker.revoke_token(&masker.register("b4ttery"));
+        masker.register("pin42");
+        let text = "s3cr3t! b4ttery pin42 correct-horse";
+        let hidden = "[redacted] [redacted] [redacted] [redacted]";
+        assert_eq!(redactor.mask(text), hidden);
+        assert_eq!(stream.push(text) + &stream.finish(), hidden);
+        // Too short to be looked for in ids.
+        let mut value = serde_json::json!({"id": "turn-pin42", "text": "s3cr3t!"});
+        redactor.mask_value(&mut value);
+        assert_eq!(
+            value,
+            serde_json::json!({"id": "turn-pin42", "text": REDACTED})
+        );
+        // The masker learnt nothing: no token stands for what only the session knows.
+        assert_eq!(masker.mask("correct-horse"), "correct-horse");
+        drop((masker, stream));
+        redactor.follow(&SecretMasker::default());
+        assert_eq!(redactor.known.read().maskers.len(), 1);
+        assert_eq!(redactor.mask(text), hidden);
+        assert_eq!(redactor.mask_in_place("a pin42 b"), "a ***** b");
+        let all = Redactor::default();
+        all.join(&redactor);
+        assert_eq!(all.mask(text), hidden);
     }
 
     #[test]

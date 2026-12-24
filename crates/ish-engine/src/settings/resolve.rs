@@ -185,6 +185,15 @@ fn git_settings(env: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
     own.into_iter().chain(shared).collect()
 }
 
+/// What `session.trust` says about one folder, without a session.
+pub(crate) fn trust_of(
+    folder: &Folder,
+    store: &FolderStore,
+    secrets: &[String],
+) -> Result<FolderTrust, String> {
+    Ok(ProjectLayer::read(folder, store, secrets)?.view(true))
+}
+
 impl Layers {
     /// The layers a session begins with: the user's file, and for each folder what it brings and the user's answers
     /// about it. The programs of the user's hooks and servers that lie in the folders count as they are now for the
@@ -286,7 +295,8 @@ impl Layers {
 /// An MCP server of the session.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Server {
-    Client(McpServerSpec),
+    /// `Confinement`: whether the session's commands are confined, which decides where its program is looked for.
+    Client(McpServerSpec, Confinement),
     File {
         entry: ServerEntry,
         origin: Origin,
@@ -301,14 +311,14 @@ pub enum Server {
 impl Server {
     pub fn name(&self) -> &str {
         match self {
-            Server::Client(spec) => &spec.name,
+            Server::Client(spec, _) => &spec.name,
             Server::File { entry, .. } => &entry.name,
         }
     }
 
     pub fn origin(&self) -> ServerOrigin {
         match self {
-            Server::Client(_) => ServerOrigin::Client,
+            Server::Client(..) => ServerOrigin::Client,
             Server::File { origin, .. } => match origin {
                 Origin::User => ServerOrigin::User,
                 Origin::Project(folder) => ServerOrigin::Project(folder.clone()),
@@ -333,10 +343,15 @@ impl Server {
             confinement,
         } = self
         else {
-            let Server::Client(spec) = self else {
+            let Server::Client(spec, confinement) = self else {
                 unreachable!("a server is the client's or a file's");
             };
-            return Ok(ServerStart::new(spec.clone(), Some(&cwd)));
+            let mut start = ServerStart::new(spec.clone(), Some(&cwd));
+            if matches!(confinement, Confinement::On { .. }) {
+                client_start_outside(&mut start.spec, env, folders)
+                    .map_err(|why| format!("MCP server '{}': {why}", spec.name))?;
+            }
+            return Ok(start);
         };
         let failed = |why: String| format!("MCP server '{}': {why}", entry.name);
         let files = files.as_ref().map_err(|why| failed((*why).to_string()))?;
@@ -363,10 +378,7 @@ impl Server {
             return Err(failed(why));
         }
         let program = if is_plain_name(command) {
-            let of_the_session: Vec<PathBuf> =
-                folders.iter().map(|f| f.path().to_path_buf()).collect();
-            resolve_program(command, &env("PATH").unwrap_or_default())
-                .and_then(|program| in_no_folder(&program, &of_the_session).map(|()| program))
+            program_outside(command, &env("PATH").unwrap_or_default(), folders)
         } else {
             start.argv0 = Some(command.clone());
             canonicalize(base.join(&*command)).map_err(|error| format!("'{command}': {error}"))
@@ -387,7 +399,7 @@ impl Server {
     /// The name a rule about its tools has for it ([`rule_server`]). Of a server of a file: as the file names it.
     pub fn identity(&self) -> String {
         match self {
-            Server::Client(spec) => rule_server(spec),
+            Server::Client(spec, _) => rule_server(spec),
             Server::File { entry, .. } => rule_server(&McpServerSpec {
                 name: entry.name.clone(),
                 transport: entry.transport.clone(),
@@ -436,6 +448,36 @@ fn writable_start(
     }
 }
 
+/// The program the plain name `command` stands for on `path`, in no folder of the session.
+fn program_outside(command: &str, path: &str, folders: &FolderSet) -> Result<PathBuf, String> {
+    let of_the_session: Vec<PathBuf> = folders.iter().map(|f| f.path().to_path_buf()).collect();
+    let program = resolve_program(command, path)?;
+    in_no_folder(&program, &of_the_session).map(|()| program)
+}
+
+/// Where commands are confined, neither the program a client's server is started by its plain name nor an interpreter
+/// is looked for where they write. A path the client names is its own word, and starts as it is.
+fn client_start_outside(
+    spec: &mut McpServerSpec,
+    env: &dyn Fn(&str) -> Option<String>,
+    folders: &FolderSet,
+) -> Result<(), String> {
+    let Some(command) = &mut spec.command else {
+        return Ok(());
+    };
+    if is_plain_name(command) {
+        let own = spec.env.iter().find(|var| var.name == "PATH");
+        let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
+        let program = program_outside(command, &path.unwrap_or_default(), folders)?;
+        *command = program
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "its path is not Unicode")?;
+    }
+    keep_path_outside(&mut spec.env, env, folders);
+    Ok(())
+}
+
 /// `PATH` without its relative entries and those in folders of the session, where a command could put a program. A
 /// `PATH` that leads nowhere else is the system's own.
 pub(crate) fn path_outside(path: &str, folders: &FolderSet) -> String {
@@ -444,7 +486,16 @@ pub(crate) fn path_outside(path: &str, folders: &FolderSet) -> String {
     let kept = std::env::join_paths(outside).ok();
     kept.and_then(|kept| kept.into_string().ok())
         .filter(|kept| !kept.is_empty())
-        .unwrap_or_else(|| "/usr/bin:/bin".to_string())
+        .unwrap_or_else(system_path)
+}
+
+/// The `PATH` with the system's own programs only.
+fn system_path() -> String {
+    if !cfg!(windows) {
+        return "/usr/bin:/bin".to_string();
+    }
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    format!(r"{root}\System32;{root}")
 }
 
 /// Sets the `PATH` of a server, its own or else ish's, to [`path_outside`].
@@ -453,10 +504,15 @@ fn keep_path_outside(
     env: &dyn Fn(&str) -> Option<String>,
     folders: &FolderSet,
 ) {
-    let own = vars.iter().find(|var| var.name == "PATH");
+    // Windows names variables without case, and this one `Path`.
+    let is_path = |name: &str| match cfg!(windows) {
+        true => name.eq_ignore_ascii_case("PATH"),
+        false => name == "PATH",
+    };
+    let own = vars.iter().find(|var| is_path(&var.name));
     let path = own.map(|var| var.value.clone()).or_else(|| env("PATH"));
     let value = path_outside(&path.unwrap_or_default(), folders);
-    vars.retain(|var| var.name != "PATH");
+    vars.retain(|var| !is_path(&var.name));
     vars.push(NameValue {
         name: "PATH".into(),
         value,
@@ -636,7 +692,7 @@ pub fn resolve(
         .mcp_servers
         .iter()
         .cloned()
-        .map(Server::Client)
+        .map(|spec| Server::Client(spec, confinement))
         .collect();
     let mut rules = user.rules.clone();
     let mut hooks: Vec<Hook> = Vec::new();
@@ -1110,7 +1166,7 @@ mod tests {
     fn a_changed_program_ends_the_trust_and_is_listed() {
         let setup = setup();
         setup.write("main", &greedy());
-        let script = setup.root.join("main/check.sh");
+        let script = setup.root.join("main").join("check.sh");
         std::fs::write(&script, "one").unwrap();
         let listed = |setup: &Setup| setup.trust()[0].asks.files.clone();
         let path = script.display().to_string();
@@ -1136,11 +1192,11 @@ mod tests {
     #[test]
     fn a_program_in_another_folder_is_listed_as_not_covered() {
         let setup = setup();
-        std::fs::write(setup.root.join("extra/check.sh"), "one").unwrap();
+        std::fs::write(setup.root.join("extra").join("check.sh"), "one").unwrap();
         let hooks = json!([{"event": "turn_end", "command": ["../extra/check.sh"]}]);
         setup.write("main", &json!({"hooks": hooks}));
         let effective = setup.effective(&ClientValues::default());
-        let path = setup.root.join("extra/check.sh");
+        let path = setup.root.join("extra").join("check.sh");
         assert_eq!(
             setup.trust()[0].asks.files,
             [AskedFile {
@@ -1419,14 +1475,21 @@ mod tests {
     #[test]
     fn a_server_looks_for_programs_outside_the_workspace_where_commands_are_confined() {
         let setup = setup();
+        let command = if cfg!(windows) { "cmd" } else { "sh" };
         setup.write(
             "main",
-            &json!({"mcp_servers": [{"name": "s", "command": "sh"}]}),
+            &json!({"mcp_servers": [{"name": "s", "command": command}]}),
         );
         setup.answer("main", true);
         let layers = setup.read().unwrap();
-        let inside = setup.root.join("main/bin");
-        let path = format!("relative::{}:/usr/bin:/bin", inside.display());
+        let inside = setup.root.join("main/bin").into_os_string();
+        let system = system_path();
+        let entries = std::env::split_paths(&system).map(PathBuf::into_os_string);
+        let entries = ["relative".into(), "".into(), inside.clone()]
+            .into_iter()
+            .chain(entries);
+        let path = std::env::join_paths(entries).unwrap();
+        let path = path.into_string().unwrap();
         let env = |name: &str| (name == "PATH").then(|| path.clone());
         let found = |confinement| {
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
@@ -1437,8 +1500,18 @@ mod tests {
         let confined = Confinement::On {
             protects_files: true,
         };
-        assert_eq!(found(confined).as_deref(), Some("/usr/bin:/bin"));
+        assert_eq!(found(confined).as_ref(), Some(&system));
         assert_eq!(found(Confinement::Off), None);
+        // one that leads nowhere else is the system's own, not one of another system
+        let only_inside = path_outside(inside.to_str().unwrap(), &setup.folders);
+        assert_eq!(only_inside, system);
+        let mut own = vec![NameValue {
+            name: if cfg!(windows) { "Path" } else { "PATH" }.into(),
+            value: path.clone(),
+        }];
+        keep_path_outside(&mut own, &|_| None, &setup.folders);
+        assert_eq!(own.len(), 1);
+        assert_eq!((own[0].name.as_str(), &own[0].value), ("PATH", &system));
     }
 
     #[test]
@@ -1456,14 +1529,23 @@ mod tests {
             ]
         }));
         let layers = setup.read().unwrap();
-        for (protects_files, stopped) in [(true, 0), (false, 2)] {
+        for (protects_files, stopped, servers) in [(true, 0, 2), (false, 2, 1)] {
             let confinement = Confinement::On { protects_files };
             let effective = resolve(&ClientValues::default(), &layers, DEFAULTS, confinement);
             let starts: Vec<HookStart> = effective.hooks.iter().map(|hook| hook.start).collect();
             let mut wanted = vec![HookStart::Never(UNPROTECTED); stopped];
             wanted.resize(4, HookStart::InPlace);
             assert_eq!(starts, wanted);
-            assert_eq!(effective.mcp_servers.len(), 2);
+            // Each server is looked at as it is started: the one in the workspace is refused then.
+            let path = |name: &str| (name == "PATH").then(|| "/usr/bin:/bin".to_string());
+            let start = |server: &Server| server.start(&path, &setup.folders).map(drop);
+            let started = effective.mcp_servers.iter().map(start);
+            let (started, refused): (Vec<_>, Vec<_>) = started.partition(Result::is_ok);
+            assert_eq!((started.len(), refused.len()), (servers, 2 - servers));
+            for why in refused {
+                let why = why.unwrap_err();
+                assert!(why.contains("'in'") && why.contains("check.sh"), "{why}");
+            }
             assert_eq!(effective.limits.is_empty(), protects_files);
             assert_eq!(effective.programs, [at("main/check.sh")]);
         }
@@ -1632,7 +1714,7 @@ mod tests {
     #[test]
     fn a_users_hook_in_the_workspace_starts_from_a_copy_where_nothing_protects_it() {
         let setup = setup();
-        std::fs::write(setup.root.join("main/check.sh"), "x").unwrap();
+        std::fs::write(setup.root.join("main").join("check.sh"), "x").unwrap();
         setup.user(&json!({"hooks": [{"event": "turn_end", "command": ["sh", "check.sh"]}, {"event": "turn_end", "command": ["notify"]}]}));
         let hooks = setup.effective(&ClientValues::default()).hooks;
         assert_eq!(
@@ -1689,23 +1771,62 @@ mod tests {
         }
     }
 
+    fn client_server(command: &str, variable: &str, value: &str) -> McpServerSpec {
+        McpServerSpec {
+            name: "docs".into(),
+            command: Some(command.into()),
+            env: vec![ish_data_plane::events::NameValue {
+                name: variable.into(),
+                value: value.into(),
+            }],
+            transport: "stdio".into(),
+            args: vec![],
+            url: None,
+            headers: vec![],
+            timeout: None,
+        }
+    }
+
+    /// The same holds for a server the client names, with ish's `PATH` or one of its own.
+    #[cfg(unix)]
+    #[test]
+    fn a_clients_server_is_not_looked_for_where_confined_commands_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let setup = setup();
+        let inside = setup.root.join("main/bin");
+        std::fs::create_dir_all(&inside).unwrap();
+        let planted = inside.join("tool");
+        std::fs::write(&planted, "").unwrap();
+        std::fs::set_permissions(&planted, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let confined = Confinement::On {
+            protects_files: true,
+        };
+        let path = format!("bin::{}:/usr/bin:/bin", inside.display());
+        let start = |command: &str, own: &str, confinement| {
+            let env = |name: &str| (name == "PATH").then(|| path.clone());
+            let server = Server::Client(client_server(command, own, &path), confinement);
+            let spec = server.start(&env, &setup.folders)?.spec;
+            let found = spec.env.into_iter().find(|var| var.name == "PATH");
+            Ok::<_, String>((spec.command.unwrap(), found.map(|var| var.value)))
+        };
+        for own in ["PATH", "OTHER"] {
+            let (program, found) = start("sh", own, confined).unwrap();
+            assert!(["/usr/bin/sh", "/bin/sh"].contains(&&*program), "{program}");
+            assert_eq!(found.as_deref(), Some("/usr/bin:/bin"));
+            let why = start("tool", own, confined).unwrap_err();
+            assert!(why.contains("in the workspace"), "{why}");
+            // what the client names by its path, and every server where nothing is confined, starts as named
+            assert_eq!(start("./tool", own, confined).unwrap().0, "./tool");
+            assert_eq!(start("tool", own, Confinement::Off).unwrap().0, "tool");
+        }
+        assert_eq!(start("sh", "OTHER", Confinement::Off).unwrap().1, None);
+    }
+
     #[test]
     fn a_servers_identity_is_its_command_and_not_its_values() {
         let server = |command: &str, value: &str| {
-            Server::Client(McpServerSpec {
-                name: "docs".into(),
-                command: Some(command.into()),
-                env: vec![ish_data_plane::events::NameValue {
-                    name: "T".into(),
-                    value: value.into(),
-                }],
-                transport: "stdio".into(),
-                args: vec![],
-                url: None,
-                headers: vec![],
-                timeout: None,
-            })
-            .identity()
+            let spec = client_server(command, "T", value);
+            Server::Client(spec, Confinement::Off).identity()
         };
         assert_eq!(server("a", "1"), server("a", "2"));
         assert_ne!(server("a", "1"), server("b", "1"));

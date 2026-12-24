@@ -198,7 +198,7 @@ func ExtractBytesIn(base string, shared bool, name string, data []byte) (string,
 	sum := sha256.Sum256(data)
 	native := filepath.Join(base, "%(folder)s")
 	directory := filepath.Join(native, strconv.Itoa(AbiMajor)+"."+strconv.Itoa(AbiMinor)+"-"+hex.EncodeToString(sum[:]))
-	if err := privateFolder(base, shared); err != nil {
+	if err := ownFolder(base, shared); err != nil {
 		return "", err
 	}
 	if err := privateFolders(native, directory); err != nil {
@@ -214,44 +214,35 @@ func ExtractBytesIn(base string, shared bool, name string, data []byte) (string,
 // privateFolders creates and checks folders that are the loader's alone.
 func privateFolders(folders ...string) error {
 	for _, folder := range folders {
-		if err := privateFolder(folder, false); err != nil {
+		if err := ownFolder(folder, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// privateFolder creates the folder (and any missing parent) owner-only and checks it, after the folder it is in (encloses): in one where
-// another user can swap it, nothing is created.
-func privateFolder(folder string, shared bool) error {
-	if err := enclosingFolder(filepath.Dir(folder)); err != nil {
-		return err
-	}
-	if err := errors.Join(os.MkdirAll(folder, 0o700), ownFolder(folder, shared)); err != nil {
-		return hostError("library_load_failed", err, map[string]any{"path": folder})
-	}
-	return nil
-}
-
-// enclosingFolder creates the folder another one is made in and checks it (encloses).
-func enclosingFolder(parent string) error {
-	made := os.MkdirAll(parent, 0o700)
-	if info, err := os.Stat(parent); err != nil || !info.IsDir() || !encloses(parent, info.Sys()) {
-		return hostError("library_load_failed", errors.Join(made, err), map[string]any{"path": parent})
-	}
-	return nil
-}
-
-// ownFolder is nil when the folder is a real folder of the current user that no one else can write. Lstat does not follow, and reports
-// a symbolic link, a Windows junction and every other reparse point as something that is not a folder: each is refused here, before its
-// owner or access list is read through it and before anything is written to it.
+// ownFolder creates the folder (and any missing parent) owner-only and checks it is a real folder of the current user that no one else can
+// write (passes). The folder it is in is checked first (encloses): in one where another user can swap it, nothing is created. That one is
+// read through a link: what counts is the folder the other is made in. The folder itself is not (Lstat), which reports a symbolic link, a
+// Windows junction and every other reparse point as something that is not a folder: each is refused here, before its owner or access list
+// is read through it and before anything is written to it.
 func ownFolder(folder string, shared bool) error {
-	info, err := os.Lstat(folder)
-	if err != nil {
+	enclosing := func(parent string, info os.FileInfo) bool { return encloses(parent, info.Sys()) }
+	if err := privateFolder(filepath.Dir(folder), os.Stat, enclosing); err != nil {
 		return err
 	}
-	if !info.IsDir() || !passes(shared, folder, info.Sys(), uint32(info.Mode().Perm())) {
-		return hostError("library_load_failed", nil, map[string]any{"path": folder})
+	return privateFolder(folder, os.Lstat, func(own string, info os.FileInfo) bool {
+		return passes(shared, own, info.Sys(), uint32(info.Mode().Perm()))
+	})
+}
+
+// privateFolder creates the folder (and any missing parent) owner-only; library_load_failed naming it when it cannot be made, is no folder
+// or fails the check.
+func privateFolder(folder string, read func(string) (os.FileInfo, error), check func(string, os.FileInfo) bool) error {
+	made := os.MkdirAll(folder, 0o700)
+	info, err := read(folder)
+	if err = errors.Join(made, err); err != nil || !info.IsDir() || !check(folder, info) {
+		return hostError("library_load_failed", err, map[string]any{"path": folder})
 	}
 	return nil
 }

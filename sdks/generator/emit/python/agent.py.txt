@@ -171,17 +171,14 @@ def own_request(agent: Any) -> dict[str, Any]:
     return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [agent_wire(agent)]}))["request"]
 
 
-def own_values(agent: Any, fields: list[dict[str, Any]]) -> dict[str, Any]:
-    return member_values(fields, lambda name: getattr(agent, name))
-
-
 def compose_agent(agent: Any, prompt: str, overrides: Mapping[str, object], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
     """The composition of one run: the members and overrides layered by Rust, with the facts of both layers' host members."""
-    return compose_request(layered_request(agent, prompt, overrides), [own_values(agent, fields), member_values(fields, overrides.get)], fields)
+    return compose_request(agent, layered_request(agent, prompt, overrides), [member_values(fields, overrides.get)], fields)
 
 
-def compose_request(request: dict[str, Any], values: list[dict[str, Any]], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
+def compose_request(agent: Any, request: dict[str, Any], run: list[dict[str, Any]], fields: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Route], int]:
     """Rust's composed request, the table of host functions it names and the mask of the callback kinds given, from the host members of each layer."""
+    values = [member_values(fields, lambda name: getattr(agent, name)), *run]
     composed = native_call(_ops.AGENT_REQUEST_COMPOSE, encode({"request": request, "host": {"layers": host_layers(values, fields)}}))
     chosen = chosen_values(composed, values)
     members = {field["name"]: chosen.get(field["name"]) for field in fields}  # a member no layer carries is unset
@@ -261,7 +258,7 @@ def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: t
     under their wire keys. The sessions keep the functions; the handle is closed when the operation ends, after `take` made the
     answer the object the caller gets."""
     reject_unknown(options, allowed)
-    composed, routes, mask = compose_request(own_request(agent), [own_values(agent, fields)], fields)
+    composed, routes, mask = compose_request(agent, own_request(agent), [], fields)
     request = {key: composed, **agent_rows(rows, nested)}
     request[host_key] = open_agent_host(*host, routes, mask, loop)
     return with_handle(request[host_key], lambda: take(decode(response, native_call(operation, encode(request_of(operation, request))))))

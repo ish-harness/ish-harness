@@ -9,6 +9,7 @@ use crate::{
     agent::{create_coding_agent, permission_mode},
     model::build_model,
 };
+use ish_data_plane::redact::Redactor;
 use ish_data_plane::types::StreamEvent;
 use ish_engine::atif::{final_metrics, write_atomic, TrajectoryWriter};
 use serde_json::{json, Value};
@@ -501,20 +502,20 @@ pub async fn run_with_model_interruptible(
     };
     let run_id = format!("ish-code-{run_key}");
     agent.set_run_id(&run_id);
-    let outcome = agent
-        .runner()
-        .run_with_history_events_typed(
-            run_id.clone(),
-            Some(agent.system_prompt().to_string()),
-            task,
-            None,
-            None,
-            Some(&mut on_event),
-            Some(token.clone()),
-            None,
-            None,
-        )
-        .await;
+    // A command may print the key: the run keeps, shows and sends as little of it as a session does.
+    let hides = Arc::new(Redactor::new([settings.api_key.to_string()]));
+    let run = agent.runner().run_with_history_events_typed(
+        run_id.clone(),
+        Some(agent.system_prompt().to_string()),
+        task,
+        None,
+        None,
+        Some(&mut on_event),
+        Some(token.clone()),
+        None,
+        None,
+    );
+    let outcome = ish_caps::jobs::with_output_masker(Some(hides), run).await;
     drop(on_event);
     // The run is over: a non-isolated run ends its background jobs; an isolated one leaves them running
     // (`keep_background_on_exit`). Either way they are listed in the result.

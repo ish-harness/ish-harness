@@ -14,7 +14,9 @@ use crate::session::{
     AddressGuard, ClientOrigin, LoadOptions, RequestNotice, Session, SessionHost, SessionState,
 };
 use crate::sse::SseStream;
-use ish_data_plane::events::{ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError};
+use ish_data_plane::events::{
+    ContentPart, McpServerSpec, SessionOptions, SettingsChange, UiError, UiErrorCode,
+};
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -1109,7 +1111,7 @@ impl SessionApi {
         Ok(ok(json!({ "option": option })))
     }
 
-    /// `DELETE …/{id}` closes the session, which stays stored; with `?stored=true` it is deleted.
+    /// `DELETE …/{id}` closes the session, which stays stored; one that is closed already is no error. With `?stored=true` it is deleted.
     async fn close(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
@@ -1119,7 +1121,11 @@ impl SessionApi {
                 hide_log_paths(&mut deleted["jobs_not_ended"]);
                 return Ok(ok(deleted));
             }
-            None | Some("false") => self.host.close_session(id).await?,
+            // one that is stored but not open, as after a time of no use, is closed already
+            None | Some("false") => match self.host.close_session(id).await {
+                Err(error) if error.code == UiErrorCode::SessionNotFound => self.host.known(id)?,
+                closed => closed?,
+            },
             Some(_) => return Err(bad("'stored' must be true or false")),
         }
         Ok(ok(json!({})))

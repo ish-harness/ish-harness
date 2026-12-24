@@ -17,7 +17,7 @@ from pathlib import Path
 from rust_agent import AgentMixin
 from rust_classes import ClassesMixin
 from rust_types import TypesMixin
-from rust_util import BANNER, FUNCTIONS, doc, ident, pascal_words, snake_words
+from rust_util import BANNER, doc, ident, pascal_words, snake_words
 from rust_values import ValuesMixin
 
 HERE = Path(__file__).resolve().parent

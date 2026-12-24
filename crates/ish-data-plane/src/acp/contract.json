@@ -1,0 +1,416 @@
+{
+  "events": {
+    "turn_start": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "user_message_chunk"
+      ]
+    },
+    "token": {
+      "live": [
+        "agent_message_chunk"
+      ],
+      "live_with_every_capability": [
+        "agent_message_chunk"
+      ],
+      "replay": [
+        "agent_message_chunk"
+      ]
+    },
+    "thought": {
+      "live": [
+        "agent_thought_chunk"
+      ],
+      "live_with_every_capability": [
+        "agent_thought_chunk"
+      ],
+      "replay": [
+        "agent_thought_chunk"
+      ]
+    },
+    "tool_start": {
+      "live": [
+        "tool_call"
+      ],
+      "live_with_every_capability": [
+        "tool_call"
+      ],
+      "replay": [
+        "tool_call"
+      ]
+    },
+    "tool_update": {
+      "live": [
+        "tool_call_update"
+      ],
+      "live_with_every_capability": [
+        "tool_call_update"
+      ],
+      "replay": [
+        "tool_call_update"
+      ]
+    },
+    "tool_end": {
+      "live": [
+        "tool_call_update"
+      ],
+      "live_with_every_capability": [
+        "tool_call_update"
+      ],
+      "replay": [
+        "tool_call_update"
+      ]
+    },
+    "plan": {
+      "live": [
+        "plan"
+      ],
+      "live_with_every_capability": [
+        "plan"
+      ],
+      "replay": [
+        "plan"
+      ]
+    },
+    "usage": {
+      "live": [
+        "usage_update"
+      ],
+      "live_with_every_capability": [
+        "usage_update"
+      ],
+      "replay": [
+        "usage_update"
+      ]
+    },
+    "mode_changed": {
+      "live": [
+        "current_mode_update"
+      ],
+      "live_with_every_capability": [
+        "current_mode_update"
+      ],
+      "replay": [
+        "current_mode_update"
+      ]
+    },
+    "config_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "available_commands": {
+      "live": [
+        "available_commands_update"
+      ],
+      "live_with_every_capability": [
+        "available_commands_update"
+      ],
+      "replay": [
+        "available_commands_update"
+      ]
+    },
+    "background_job_started": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "background_job_ended": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "compaction": {
+      "live": [],
+      "live_with_every_capability": [
+        "compaction_update"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "stream_retry": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "warning": {
+      "live": [],
+      "live_with_every_capability": [
+        "notice"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "error": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "permission_requested": {
+      "live": [
+        "session/request_permission"
+      ],
+      "live_with_every_capability": [
+        "session/request_permission"
+      ],
+      "replay": [
+        "tool_call_update"
+      ]
+    },
+    "permission_resolved": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "turn_end": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "session_closed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "queue_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "question_requested": {
+      "live": [],
+      "live_with_every_capability": [
+        "elicitation/create"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "question_resolved": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "plan_presented": {
+      "live": [
+        "session/request_permission"
+      ],
+      "live_with_every_capability": [
+        "plan_update",
+        "session/request_permission"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "plan_resolved": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "rules_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "trust_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "folders_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "hook_run": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "sandbox_state": {
+      "live": [],
+      "live_with_every_capability": [
+        "notice"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "compaction_started": {
+      "live": [],
+      "live_with_every_capability": [
+        "compaction_update"
+      ],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "checkpoint_created": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "checkpoint_restored": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "checkpoints_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "files_changed": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    },
+    "session_info_changed": {
+      "live": [
+        "session_info_update"
+      ],
+      "live_with_every_capability": [
+        "session_info_update"
+      ],
+      "replay": [
+        "session_info_update"
+      ]
+    },
+    "session_forked": {
+      "live": [],
+      "live_with_every_capability": [],
+      "replay": [
+        "_ish/session_event"
+      ]
+    }
+  },
+  "errors": [
+    {
+      "code": "session_not_found",
+      "http": 404,
+      "json_rpc": -32002
+    },
+    {
+      "code": "job_not_found",
+      "http": 404,
+      "json_rpc": -32602
+    },
+    {
+      "code": "job_not_ended",
+      "http": 409,
+      "json_rpc": -32603
+    },
+    {
+      "code": "unknown_option",
+      "http": 400,
+      "json_rpc": -32602
+    },
+    {
+      "code": "invalid_option_value",
+      "http": 400,
+      "json_rpc": -32602
+    },
+    {
+      "code": "unknown_permission_option",
+      "http": 400,
+      "json_rpc": -32602
+    },
+    {
+      "code": "invalid_argument",
+      "http": 400,
+      "json_rpc": -32602
+    },
+    {
+      "code": "invalid_request",
+      "http": 400,
+      "json_rpc": -32600
+    },
+    {
+      "code": "auth_required",
+      "http": 401,
+      "json_rpc": -32000
+    },
+    {
+      "code": "context_overflow",
+      "http": 422,
+      "json_rpc": -32603
+    },
+    {
+      "code": "interrupted",
+      "http": 409,
+      "json_rpc": -32603
+    },
+    {
+      "code": "model_failure",
+      "http": 502,
+      "json_rpc": -32603
+    },
+    {
+      "code": "turn_running",
+      "http": 409,
+      "json_rpc": -32600
+    },
+    {
+      "code": "item_not_found",
+      "http": 404,
+      "json_rpc": -32602
+    },
+    {
+      "code": "conflict",
+      "http": 409,
+      "json_rpc": -32010
+    },
+    {
+      "code": "unavailable",
+      "http": 409,
+      "json_rpc": -32011
+    },
+    {
+      "code": "forbidden",
+      "http": 403,
+      "json_rpc": -32012
+    }
+  ]
+}

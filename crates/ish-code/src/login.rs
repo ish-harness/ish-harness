@@ -173,14 +173,13 @@ fn logout(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Result<(),
     Ok(())
 }
 
-/// The key stored for the settings' provider and address: where it is.
-fn stored(
+/// The key stored for the settings' provider and address: where it is, without asking for the key.
+pub(crate) fn stored(
     settings: &RunSettings,
-    env: &dyn Fn(&str) -> Option<String>,
+    credentials: &Credentials,
 ) -> Result<Option<KeySource>, String> {
-    let found =
-        credentials(settings, env).read(settings.provider_api.provider(), &settings.base_url)?;
-    Ok(found.map(|(_, place)| KeySource::Stored(place)))
+    let found = credentials.place(settings.provider_api.provider(), &settings.base_url)?;
+    Ok(found.map(KeySource::Stored))
 }
 
 /// The key a run would use: a variable's, else the stored one, which is looked for only then.
@@ -190,7 +189,7 @@ fn source(
 ) -> Result<Option<KeySource>, String> {
     match &settings.key_source {
         Some(variable) => Ok(Some(variable.clone())),
-        None => stored(settings, env),
+        None => stored(settings, &credentials(settings, env)),
     }
 }
 
@@ -222,22 +221,38 @@ fn status_text(options: &Options, env: &dyn Fn(&str) -> Option<String>) -> Resul
     );
     if matches!(used, Some(KeySource::Variable(_))) {
         // the variable is used whatever became of the store
-        if let Ok(Some(stored)) = stored(&settings, env) {
+        if let Ok(Some(stored)) = stored(&settings, &credentials(&settings, env)) {
             text.push_str(&format!("\nNot used: a key {stored}"));
         }
     }
-    // every key of the file, also one of another provider or address
-    match credentials(&settings, env).in_file() {
-        Ok(None) => {}
-        Ok(Some((path, accounts))) => {
-            text.push_str(&format!("\nKeys in the file {}:", path.display()));
-            for account in accounts {
-                text.push_str(&format!("\n  {account}"));
-            }
-        }
-        Err(error) => text.push_str(&format!("\nNot used: {error}")),
-    }
+    text.push_str(&listed(&credentials(&settings, env)));
     Ok(text)
+}
+
+/// Every key that is stored, also one of another provider or address: by name, never the key.
+pub(crate) fn listed(credentials: &Credentials) -> String {
+    let mut text = String::new();
+    let mut list = |place: String, accounts: Vec<String>| {
+        text.push_str(&format!("\nKeys in {place}:"));
+        for account in accounts {
+            text.push_str(&format!("\n  {account}"));
+        }
+    };
+    let mut errors = Vec::new();
+    match credentials.in_system() {
+        Ok(None) => {}
+        Ok(Some((name, accounts))) => list(format!("the {name}"), accounts),
+        Err(error) => errors.push(error),
+    }
+    match credentials.in_file() {
+        Ok(None) => {}
+        Ok(Some((path, accounts))) => list(format!("the file {}", path.display()), accounts),
+        Err(error) => errors.push(error),
+    }
+    for error in errors {
+        text.push_str(&format!("\nNot used: {error}"));
+    }
+    text
 }
 
 /// Sets where the key of a run would come from, for the settings record; the key itself is not

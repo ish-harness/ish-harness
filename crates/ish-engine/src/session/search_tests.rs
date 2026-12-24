@@ -1376,6 +1376,35 @@ fn a_look_up_whose_time_is_up_goes_on_without_gaps() {
     assert_eq!(step_by_step(&store, &ask).0, whole.hits);
 }
 
+/// A look-up that took all its time leaves the texts theirs, and is not made again for the next page.
+#[test]
+fn the_texts_are_read_in_their_own_time_and_the_index_is_asked_once() {
+    let store = memory();
+    let _log = Log::new(&store, "s", &state("/w"));
+    fill(&store, SLICE_TEXTS, "needle");
+    fill(&store, 2 * SLICE_TEXTS, "other");
+    let mut ask = SearchQuery {
+        limit: Some(MAX_HITS),
+        ..query("needle")
+    };
+    let mut slices = 0;
+    let first = store.search_within(AGENT, &ask, &PLAIN, &mut || false, &mut || {
+        slices += 1;
+        true
+    });
+    let first = first.unwrap().unwrap();
+    assert_eq!((first.hits.len(), first.truncated), (MAX_HITS, false));
+    assert!(slices > 1);
+    let next = first.next.unwrap();
+    assert!(next.by_text);
+    assert_eq!(SearchCursor::parse(&next.text()), Some(next));
+    ask.after = Some(next);
+    let last = store.search_within(AGENT, &ask, &PLAIN, &mut || true, &mut || true);
+    let last = last.unwrap().unwrap();
+    assert_eq!(last.hits.len(), SLICE_TEXTS - MAX_HITS);
+    assert!(last.scanned > 0, "the index was asked again");
+}
+
 /// Of the matches that are not on the page not a text is read: one that cannot be read does not
 /// matter there.
 #[test]
@@ -1977,6 +2006,49 @@ fn a_session_in_a_linked_folder_is_found_by_its_real_path() {
     );
 }
 
+/// Where a folder really is can take the file system long to say: it is asked while the store is free, and
+/// only about a folder that is new for the session.
+#[test]
+fn a_folder_is_looked_for_while_the_store_is_free() {
+    let store = Arc::new(memory());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    *store.on_real_path.lock() = Some(Box::new({
+        let (store, asked) = (Arc::downgrade(&store), asked.clone());
+        move || {
+            assert!(!store.upgrade().unwrap().conn.is_locked());
+            asked.fetch_add(1, Ordering::SeqCst);
+        }
+    }));
+    let asked = || asked.swap(0, Ordering::SeqCst);
+    let host = SessionOwner {
+        host: "h".into(),
+        pid: 1,
+        start_token: None,
+    };
+    store
+        .create_session_owned("s", &state("/w"), &host)
+        .unwrap();
+    assert_eq!(asked(), 1);
+    store.save_state("s", &state("/w"), "h").unwrap();
+    assert_eq!(asked(), 0);
+    store.save_state("s", &state("/moved"), "h").unwrap();
+    assert_eq!(asked(), 1);
+    assert_eq!(folder_of(&store), real_path("/moved"));
+    // a search takes in what an earlier version stored
+    store.execute_batch("DELETE FROM ui_search_sessions");
+    page(&store, &query("needle"));
+    assert_eq!(asked(), 1);
+    assert_eq!(folder_of(&store), real_path("/moved"));
+    page(&store, &query("needle"));
+    assert_eq!(asked(), 0);
+}
+
+fn folder_of(store: &SessionStore) -> String {
+    let sql = "SELECT folder FROM ui_search_sessions";
+    let conn = store.conn.lock();
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
 /// A title is a better match than a prompt, and that one than a reply, whatever their age; of one kind the
 /// newest is first. So it is over all pages, with and without the index.
 #[test]
@@ -2081,8 +2153,16 @@ async fn a_secret_cut_by_two_chunks_is_not_in_the_index() {
 #[test]
 fn a_folder_no_session_names_is_not_looked_for() {
     let store = memory();
+    // a folder of this system: on Windows with a drive
+    let at = |path: &str| match cfg!(windows) {
+        true => format!("C:{}", path.replace('/', r"\")),
+        false => path.to_string(),
+    };
+    let (elsewhere, w, app) = (at("/elsewhere"), at("/w"), at("/w/app"));
+    let (through, around) = (at("/w/app/link/.."), at("/elsewhere/.."));
+    let the_app = json!([app]).to_string();
     for (id, folder) in [
-        ("a", "/w/app"),
+        ("a", app.as_str()),
         ("b", r"\\server\share"),
         ("c", "//server/share"),
     ] {
@@ -2091,14 +2171,14 @@ fn a_folder_no_session_names_is_not_looked_for() {
     let asked = std::cell::RefCell::new(Vec::new());
     let resolve = |folder: &str| {
         asked.borrow_mut().push(folder.to_string());
-        "/w/app".to_string()
+        app.clone()
     };
     for (folder, looked_for, found) in [
-        ("/elsewhere", false, "[]"),
-        ("/w", false, r#"["/w/app"]"#),
-        ("/w/app", true, r#"["/w/app"]"#),
-        ("/w/app/link/..", true, r#"["/w/app"]"#),
-        ("/elsewhere/..", false, "[]"),
+        (elsewhere.as_str(), false, "[]"),
+        (&w, false, &the_app),
+        (&app, true, &the_app),
+        (&through, true, &the_app),
+        (&around, false, "[]"),
         (r"\\server\share\x", false, "[]"),
         ("//server/share/x", false, "[]"),
         (r"\\server\share", false, r#"["\\\\server\\share"]"#),

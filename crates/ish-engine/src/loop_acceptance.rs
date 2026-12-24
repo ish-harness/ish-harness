@@ -880,6 +880,46 @@ async fn every_request_extends_the_previous_one_without_changing_it() {
     }
 }
 
+/// What is for long runs (compaction, its ceiling, the stuck guard) does not show in a short one.
+#[tokio::test]
+async fn a_short_run_sends_the_same_bytes_with_the_long_run_features_on_and_off() {
+    let mut sent = Vec::new();
+    for on in [true, false] {
+        let model = Scripted::new(|n, _| match n {
+            0..=2 => reply(
+                Some("looking"),
+                vec![call(
+                    &format!("c{n}"),
+                    "read",
+                    json!({"path": format!("f{n}")}),
+                )],
+            ),
+            _ => reply(Some("done"), vec![]),
+        });
+        let config = RunnerConfig {
+            context_window_tokens: Some(131_072),
+            compaction: on,
+            compaction_ceiling: on.then_some(100_000),
+            enable_circuit_breaker: on,
+            ..RunnerConfig::default()
+        };
+        let tool = Arc::new(Probe::new("read", true, true, false));
+        runner(model.clone(), vec![tool], 20, config)
+            .run("t".into(), Some("system text".into()), "go".into())
+            .await
+            .unwrap();
+        let requests: Vec<String> = model
+            .requests
+            .lock()
+            .iter()
+            .map(|request| serde_json::to_string(request).unwrap())
+            .collect();
+        assert_eq!(requests.len(), 4);
+        sent.push(requests);
+    }
+    assert_eq!(sent[0], sent[1]);
+}
+
 #[test]
 fn the_prefix_check_rejects_a_changed_earlier_message() {
     let a = vec![json!({"role":"user","content":"x"})];
