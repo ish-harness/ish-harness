@@ -8,7 +8,7 @@ use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
 use crate::session::store::{archive_texts, ClientSet, JobRecord, SessionOwner};
 use ish_caps::output_mask::{CallOutput, Reach};
-use ish_data_plane::events::{ForkedFiles, TitleSource};
+use ish_data_plane::events::{ForkedFiles, McpServerSpec, NameValue, TitleSource};
 use ish_data_plane::redact::Redactor;
 use serde_json::json;
 use std::borrow::Borrow;
@@ -1418,6 +1418,79 @@ async fn a_copy_hides_what_the_source_knows_in_a_file_that_was_masked_with_less(
     let stars = |hidden: &str| "*".repeat(hidden.len());
     let hidden = format!("a {} b {} c\n", stars(GIVEN), stars("learnt-by-the-source"));
     assert_eq!(copied, hidden);
+    session.close().await;
+}
+
+/// A process that dies once its copy is stored does nothing more to it: the files are masked before,
+/// whatever the marks that came along say.
+#[test]
+fn a_copy_is_stored_only_with_its_files_masked() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let store = SessionStore::open(&db).unwrap();
+    let mut source = Folders::beside(&db);
+    source.id = "source".into();
+    let secret = "learnt-by-the-source";
+    let named = source.put(false, "bash-1.out", secret);
+    let marks = format!("s {} bash-1.out\n", secret.len());
+    source.put(false, ".ish-masked", &marks);
+    let state = SessionState {
+        history: vec![json!(ChatMessage::user(named)).into()],
+        ..SessionState::default()
+    };
+    store.create_session("source", &state).unwrap();
+    let file = source.path("copy").join("bash-1.out");
+    let seen = Arc::new(parking_lot::Mutex::new(String::new()));
+    let at_commit = seen.clone();
+    ALL_COPIED.set(Some(Box::new(move || {
+        *at_commit.lock() = std::fs::read_to_string(file).unwrap();
+    })));
+    let hides = Redactor::new([secret.to_string()]);
+    let copied = store.fork_until(
+        "source",
+        "copy",
+        ForkPoint::Whole,
+        &Default::default(),
+        hides,
+    );
+    assert_eq!(copied.unwrap(), Copied::Made);
+    assert_eq!(*seen.lock(), "*".repeat(secret.len()));
+}
+
+/// A secret that comes with a server added to a live session is hidden in the files already there.
+#[tokio::test]
+async fn a_server_added_later_has_its_secrets_hidden_in_the_files_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let host = host_at(&db, model);
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let mut source = Folders::beside(&db);
+    source.id = session.id().to_string();
+    turn(&session, "go").await;
+    let token = "token-of-the-later-server";
+    source.put(false, "bash-1.out", token);
+    let server = McpServerSpec {
+        name: "later".into(),
+        transport: "http".into(),
+        command: None,
+        args: vec![],
+        env: vec![],
+        url: Some("http://127.0.0.1:9/mcp".into()),
+        headers: vec![NameValue {
+            name: "X-Key".into(),
+            value: token.into(),
+        }],
+        timeout: None,
+    };
+    session.replace_mcp_servers(vec![server], None).await;
+    let masking = session.hidden_in_files.lock().1.take();
+    masking.expect("masked anew").join().unwrap();
+    let file = source.path(&source.id).join("bash-1.out");
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        "*".repeat(token.len())
+    );
     session.close().await;
 }
 

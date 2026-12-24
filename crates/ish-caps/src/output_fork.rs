@@ -27,7 +27,7 @@ use crate::mcp::model_output::session_output_id;
 use crate::os_sandbox::{
     ensure_user_temp_root, output_base, real_folder, session_folder_name, user_temp_dir,
 };
-use crate::output_mask::{mask_folder, mask_folder_anew, CallOutput, Reach, MARKS};
+use crate::output_mask::{mask_folder, CallOutput, Reach, MARKS};
 use crate::session_outputs::plain;
 use ish_data_plane::redact::Redactor;
 use std::collections::{BTreeMap, BTreeSet};
@@ -411,13 +411,21 @@ impl ForkedOutputs {
         }
     }
 
+    /// Hide in the files brought what the copy's masker knows. The marks that came along may be of
+    /// one that knew less, so this is done before the copy is stored: a process that dies then leaves
+    /// no copy that trusts them.
+    pub fn hide(&self) {
+        for folder in self.folders.iter().filter(|folder| folder.held.is_some()) {
+            mask_folder(&folder.target, &self.masker, Reach::Forms);
+        }
+    }
+
     /// The copy is stored: its folders stay.
     pub fn keep(mut self) {
+        // A copy of a file that is still written has no writer of its own.
+        self.hide();
         for folder in &mut self.folders {
             if let Some(held) = folder.held.take() {
-                // A copy of a file that is still written has no writer of its own. The marks that
-                // came along, or were left here since, may be of one that knows less.
-                mask_folder_anew(&folder.target, &self.masker, Reach::Forms);
                 let _ = fs::remove_file(folder.target.join(NOTE));
                 drop(held);
             }

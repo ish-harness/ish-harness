@@ -559,6 +559,7 @@ impl Session {
         let values = read.secret_env_names().into_iter();
         self.redactor
             .learn(values.filter_map(|name| std::env::var(name).ok()));
+        self.hide_new_secrets();
     }
 
     /// Reads the settings, the folders and the answers about them anew, and says what is new about them.
@@ -904,6 +905,7 @@ impl Session {
             let specs = start.iter().map(|start| &start.spec);
             self.redactor.learn(specs.flat_map(mcp::secrets));
         }
+        self.hide_new_secrets();
         let names: Vec<String> = servers.iter().map(|(s, _)| s.name().to_string()).collect();
         let mut starting = tokio::spawn(futures::future::join_all(servers.into_iter().map(
             |(server, start)| async move {
