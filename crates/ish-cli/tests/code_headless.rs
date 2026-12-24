@@ -592,8 +592,7 @@ fn isolated_is_refused_without_a_marker() {
 }
 
 #[test]
-fn isolated_force_defaults_trajectory_and_log_dir_under_logs_agent() {
-    // /logs/agent may not be writable here: the settings record shows the defaults without writing.
+fn isolated_brings_no_trajectory_and_no_log_dir_of_its_own() {
     let stub = Stub::start(vec![]);
     let dir = Scratch::new("force");
     let mut args = base_args(&stub, &dir);
@@ -613,11 +612,8 @@ fn isolated_force_defaults_trajectory_and_log_dir_under_logs_agent() {
             .clone()
     };
     assert_eq!(entry("isolated")["value"], true);
-    assert_eq!(
-        entry("trajectory")["value"]["path"],
-        "/logs/agent/trajectory.json"
-    );
-    assert_eq!(entry("log_dir")["value"], "/logs/agent");
+    assert_eq!(entry("trajectory")["value"]["path"], Value::Null);
+    assert_eq!(entry("log_dir")["value"], Value::Null);
 }
 
 #[test]

@@ -146,9 +146,6 @@ pub struct RunSettings {
     pub log_dir: Option<PathBuf>,
 }
 
-pub const ISOLATED_TRAJECTORY: &str = "/logs/agent/trajectory.json";
-pub const ISOLATED_LOG_DIR: &str = "/logs/agent";
-
 /// Limits of a model the caller did not give: the table built into ish-models (no network); none when unknown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModelLimits {
@@ -361,8 +358,7 @@ impl RunSettings {
             env,
             "ISH_TRAJECTORY",
         )
-        .map(PathBuf::from)
-        .or_else(|| isolated.then(|| PathBuf::from(ISOLATED_TRAJECTORY)));
+        .map(PathBuf::from);
         let log_dir = pick(
             &raw.log_dir
                 .as_ref()
@@ -370,8 +366,7 @@ impl RunSettings {
             env,
             "ISH_LOG_DIR",
         )
-        .map(PathBuf::from)
-        .or_else(|| isolated.then(|| PathBuf::from(ISOLATED_LOG_DIR)));
+        .map(PathBuf::from);
         let config_dir = pick(
             &raw.config_dir
                 .as_ref()
@@ -601,8 +596,7 @@ mod tests {
         };
         let s = RunSettings::resolve(&forced, &env, &root, true).unwrap();
         assert!(s.isolated);
-        assert_eq!(s.trajectory, Some(PathBuf::from(ISOLATED_TRAJECTORY)));
-        assert_eq!(s.log_dir, Some(PathBuf::from(ISOLATED_LOG_DIR)));
+        assert_eq!((s.trajectory, s.log_dir), (None, None));
         for (marker, setup) in [
             ("dockerenv", ".dockerenv"),
             ("containerenv", "run/.containerenv"),

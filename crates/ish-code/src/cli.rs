@@ -670,8 +670,8 @@ Options (each has an ISH_* variable of the same meaning; the flag wins):
   --max-output-tokens N         ISH_MAX_OUTPUT_TOKENS
   --images on|off               ISH_IMAGES
   --config-dir PATH             ISH_CONFIG_DIR (default: a fresh folder)
-  --trajectory PATH             ISH_TRAJECTORY (default: none; /logs/agent/trajectory.json when isolated)
-  --log-dir PATH                ISH_LOG_DIR (default: none; /logs/agent when isolated)
+  --trajectory PATH             ISH_TRAJECTORY (default: none)
+  --log-dir PATH                ISH_LOG_DIR (default: none)
   --isolated[=force]            the run is inside a container (checked), or force for a VM
   --sandbox MODE                ISH_SANDBOX: workspace (commands write only there, no network), workspace_network,
                                 off (default: workspace; off for run and eval)
