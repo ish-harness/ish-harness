@@ -255,19 +255,8 @@ func passes(shared bool, folder string, sys any, perm uint32) bool {
 	return mine(folder, sys, perm)
 }
 
-// placed makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced first. Only the holder of the
-// lock beside the folder (<folder>.lock) changes the file, one process at a time: without it, processes that start together replace
-// each other's copy, and on Windows one that reads the copy while another replaces it is refused the file.
+// placed makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced first.
 func placed(directory, library string, data []byte) error {
-	if verified(library, data) {
-		return nil
-	}
-	unlock, err := lockFile(directory + ".lock")
-	if err != nil {
-		return hostError("library_load_failed", err, map[string]any{"path": directory + ".lock"})
-	}
-	defer unlock()
-	// Another process may have placed it meanwhile.
 	if verified(library, data) {
 		return nil
 	}
@@ -287,7 +276,7 @@ func verified(library string, data []byte) bool {
 	if err != nil || !info.Mode().IsRegular() || !mine(library, info.Sys(), uint32(info.Mode().Perm())) {
 		return false
 	}
-	content, err := os.ReadFile(library)
+	content, err := contents(library)
 	return same(content, err, data)
 }
 
@@ -303,8 +292,9 @@ func Private(path string) bool {
 	return err == nil && mine(path, info.Sys(), uint32(info.Mode().Perm()))
 }
 
-// publish writes the bytes beside the library and renames them into place. A file in the way that cannot be replaced directly is removed
-// first (some systems do not replace); one that cannot be removed (a loaded Windows DLL) is left to the caller's check.
+// publish writes the bytes to a file of its own beside the library and renames that into place. Processes that start together each do
+// so: a library that already holds the bytes is kept (another process may be loading it), any other file in the way is removed first;
+// one that cannot be removed (a loaded Windows DLL) is left to the caller's check.
 func publish(directory, library string, data []byte) error {
 	part, err := os.CreateTemp(directory, "part-*.tmp")
 	if err != nil {
@@ -320,9 +310,9 @@ func place(part io.WriteCloser, name, library string, data []byte) error {
 	if err = errors.Join(err, part.Close()); err != nil {
 		return hostError("library_load_failed", err, map[string]any{"path": library})
 	}
-	if os.Rename(name, library) != nil {
+	if move(name, library) != nil && !verified(library, data) {
 		os.Remove(library)
-		os.Rename(name, library)
+		move(name, library)
 	}
 	return nil
 }
@@ -529,25 +519,11 @@ import (
 	"syscall"
 )
 
-// lockFile takes the exclusive lock of the file at path (made owner-only when it is not there), waiting while another holds it;
-// unlock releases it. A process that ends releases its locks.
-func lockFile(path string) (unlock func(), err error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	for {
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX)
-		if err != syscall.EINTR {
-			break
-		}
-	}
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	return func() { file.Close() }, nil
-}
+// move renames the file into place. A file there is replaced in one step: who has it open goes on reading it.
+func move(from, to string) error { return os.Rename(from, to) }
+
+// contents is the bytes of the file.
+func contents(path string) ([]byte, error) { return os.ReadFile(path) }
 
 // UserTag names the user's own folder in the temporary directory: the user id.
 func UserTag() string { return strconv.Itoa(syscall.Getuid()) }
@@ -579,6 +555,7 @@ OWNER_WINDOWS_GO = """%(banner)s
 package native
 
 import (
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -586,31 +563,33 @@ import (
 	"unsafe"
 )
 
-// lockFile takes the exclusive lock of the file at path (made when it is not there), waiting while another holds it; unlock releases
-// it. A process that ends releases its locks.
-func lockFile(path string) (unlock func(), err error) {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+// move renames the file into place, never over another one: replacing a file that a process reads or has loaded fails, or takes it
+// away from under that process.
+func move(from, to string) error {
+	source, err := syscall.UTF16PtrFromString(from)
+	target, targetErr := syscall.UTF16PtrFromString(to)
+	if err != nil || targetErr != nil {
+		return syscall.EINVAL
+	}
+	return syscall.MoveFile(source, target)
+}
+
+// contents is the bytes of the file, also while the process that placed it still holds it to delete or rename it: os.Open does not
+// share that, so it is refused the file for that moment.
+func contents(path string) ([]byte, error) {
+	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
 	}
-	const exclusive = 0x2 // LOCKFILE_EXCLUSIVE_LOCK
-	var whole syscall.Overlapped
-	locked, _, failure := procLockFileEx.Call(file.Fd(), exclusive, 0, 1, 0, uintptr(unsafe.Pointer(&whole)))
-	if locked == 0 {
-		file.Close()
-		return nil, failure
+	const shared = syscall.FILE_SHARE_READ | syscall.FILE_SHARE_WRITE | syscall.FILE_SHARE_DELETE
+	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, shared, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
 	}
-	return func() {
-		procUnlockFileEx.Call(file.Fd(), 0, 1, 0, uintptr(unsafe.Pointer(&whole)))
-		file.Close()
-	}, nil
+	file := os.NewFile(uintptr(handle), path)
+	defer file.Close()
+	return io.ReadAll(file)
 }
-
-var (
-	kernel32         = syscall.NewLazyDLL("kernel32.dll")
-	procLockFileEx   = kernel32.NewProc("LockFileEx")
-	procUnlockFileEx = kernel32.NewProc("UnlockFileEx")
-)
 
 // The Windows security calls of advapi32 (the standard library's syscall package loads them; no other module is needed).
 var (

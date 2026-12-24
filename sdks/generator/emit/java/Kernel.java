@@ -14,15 +14,11 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.OpenOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
@@ -34,7 +30,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -196,28 +191,12 @@ public final class Kernel {
     ownFolder(directory, false);
     Path library = Path.of(directory.toString(), name);
     if (!verified(library, bytes)) {
-      place(directory, library, bytes);
-    }
-    return library.toString();
-  }
-
-  /** Makes the library the bundled copy, verified: a missing, damaged or foreign file is replaced. Only the holder of the lock beside the
-   * folder ({@code <folder>.lock}) changes the file, one process at a time: without it, processes that start together replace each other's
-   * copy, and on Windows one that reads the copy while another replaces it is refused the file. A JVM holds a file lock for all its
-   * threads, so these take their turns in the monitor. */
-  private static synchronized void place(Path directory, Path library, byte[] bytes) throws IOException {
-    Set<OpenOption> options = Set.of(StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-    try (FileChannel channel = FileChannel.open(Path.of(directory + ".lock"), options, ownerOnly("rw-------"))) {
-      channel.lock(); // released when the channel closes
-      // Another process may have placed it meanwhile.
-      if (verified(library, bytes)) {
-        return;
-      }
       publish(directory, library, bytes);
       if (!verified(library, bytes)) {
         throw HostErrors.raise("library_load_failed", Map.of("path", Wire.str(library.toString())), null);
       }
     }
+    return library.toString();
   }
 
   private static boolean posix() {
@@ -355,16 +334,19 @@ public final class Kernel {
     }
   }
 
-  /** Writes the bytes beside the library (owner-only) and renames them into place. A file in the way that cannot be replaced directly is
-   * deleted first; one that cannot be deleted (a loaded Windows DLL) is left to the caller's check. */
+  /** Writes the bytes to a file of its own beside the library (owner-only) and renames that into place. Processes that start together each
+   * do so: a library that already holds the bytes is kept (another process may be loading it), any other file in the way is deleted
+   * first; one that cannot be deleted (a loaded Windows DLL) is left to the caller's check. */
   private static void publish(Path directory, Path library, byte[] bytes) throws IOException {
     Path part = Files.createTempFile(directory, "part-", ".tmp", ownerOnly("rw-------"));
     try {
       Files.write(part, bytes);
       try {
-        Files.move(part, library, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        Files.move(part, library); // never over another file
       } catch (IOException first) {
-        replaceAfterDelete(part, library);
+        if (!verified(library, bytes)) {
+          replaceAfterDelete(part, library);
+        }
       }
     } finally {
       Files.deleteIfExists(part);
@@ -374,7 +356,7 @@ public final class Kernel {
   private static void replaceAfterDelete(Path part, Path library) {
     try {
       Files.deleteIfExists(library);
-      Files.move(part, library, StandardCopyOption.ATOMIC_MOVE);
+      Files.move(part, library);
     } catch (IOException second) {
       // A loaded Windows DLL in the way, or another JVM placed the file meanwhile: the caller checks what is there.
     }
