@@ -214,9 +214,8 @@ mod tests {
         assert_eq!(stubs, super::NOT_BUILT);
     }
 
-    /// Run before a release, with `--ignored`: every session operation has its body.
+    /// Every session operation has its body.
     #[test]
-    #[ignore = "session operations are still being built"]
     fn no_session_operation_answers_that_it_is_not_built() {
         let left = stubs();
         assert!(left.is_empty(), "not built: {left:?}");
