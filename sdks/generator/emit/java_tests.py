@@ -302,7 +302,6 @@ def extraction() -> str:
             "        IshError raised = assertThrows(IshError.class, () -> Kernel.extractBytesIn(base, false, \"libprobe.so\", library(UUID.randomUUID().toString())));\n"
             "        assertEquals(\"library_load_failed\", raised.getCode());\n        continue;\n      }\n"
             "      Path library = Path.of(Kernel.extractBytesIn(base, false, \"libprobe.so\", library(UUID.randomUUID().toString())));\n"
-            "      Files.deleteIfExists(Path.of(library.getParent() + \".lock\"));\n"
             "      for (Path made = library; !made.equals(folder); made = made.getParent()) {\n        Files.delete(made);\n      }\n    }\n  }\n\n"
             "  @Test\n  void theUserIdComesFromTheCLibraryElseFromAFileTheJvmCreates() throws Exception {\n"
             "    Assumptions.assumeTrue(posix(), \"Unix user ids\");\n"
