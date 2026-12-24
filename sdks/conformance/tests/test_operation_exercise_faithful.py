@@ -50,7 +50,7 @@ def test_any_json_values_keep_nulls_and_empty_containers():
 
 def test_a_plain_member_at_its_zero_is_still_absent():
     assert same("agent.run", {"name": "a", "model": ""}, {"name": "a"})
-    assert same("agent.run", {"name": "a", "sovereign": False}, {"name": "a"})
+    assert not same("agent.run", {"name": "a", "sovereign": False}, {"name": "a"})  # a run switches off what the agent has on
     assert not same("agent.run", {"name": "a", "max_turns": 0}, {"name": "a"})  # an optional member's zero is a value
 
 
