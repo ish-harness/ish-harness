@@ -61,6 +61,9 @@ const POLL: Duration = Duration::from_millis(5);
 thread_local! {
     /// Set on the host callback thread of a request the run awaits even after its token fired.
     pub(crate) static AWAITED_THROUGH_CANCEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the last request of this thread was kept from starting by the cancel of its run: no function of the host
+    /// ran. Its error text says the same, but a function that ran can fail with any text.
+    static NEVER_STARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Default)]
@@ -87,6 +90,8 @@ struct Slot {
     keeps_from_starting: Vec<CancellationToken>,
     /// Refused ([`refuse`]): a function of the host may still run, so its `__ish_cancel` notice is owed.
     refused: std::sync::atomic::AtomicBool,
+    /// Ended by [`over_before_start`]: no function of the host ran for it.
+    never_started: std::sync::atomic::AtomicBool,
 }
 
 /// Receiver of the partial output of one streaming request.
@@ -141,6 +146,9 @@ pub(super) fn over_before_start(id: u64) -> bool {
             .any(CancellationToken::is_cancelled)
     });
     if cancelled {
+        if let Ok(slot) = pending(id) {
+            slot.never_started.store(true, Ordering::SeqCst);
+        }
         finish(id, Err(CANCELLED_BEFORE_START.into()));
     }
     over(id)
@@ -695,6 +703,11 @@ impl CompletionHost {
         cancel: Option<&CancellationToken>,
         awaited: bool,
     ) -> Result<String, String> {
+        NEVER_STARTED.set(false);
+        let never_started = || {
+            NEVER_STARTED.set(true);
+            Err(CANCELLED_BEFORE_START.into())
+        };
         let through_cancel = AWAITED_THROUGH_CANCEL.with(std::cell::Cell::get);
         let follows_token = !through_cancel;
         let request_cancelled =
@@ -748,14 +761,14 @@ impl CompletionHost {
             Some(gate) => {
                 match gate.acquire(&|| cancelled() || request_cancelled() || must_not_start()) {
                     Some(slot) => Some(slot),
-                    None if must_not_start() => return Err(CANCELLED_BEFORE_START.into()),
+                    None if must_not_start() => return never_started(),
                     None => return Err(CANCELLED.into()),
                 }
             }
             None => None,
         };
         if must_not_start() {
-            return Err(CANCELLED_BEFORE_START.into());
+            return never_started();
         }
         let registry = registry();
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
@@ -842,6 +855,8 @@ impl CompletionHost {
                         // The callback this thread reports next is request `id`.
                         super::host_failure::mark_pending(id);
                     }
+                    // Last: the notice above may have made a request of its own on this thread.
+                    NEVER_STARTED.set(slot.never_started.load(Ordering::SeqCst));
                     return outcome;
                 }
             }
@@ -1028,6 +1043,10 @@ pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name:
     let _ = host.send(0, name, "{}");
 }
 
+/// The status with which [`tool_trampoline`] reports a call that was kept from starting ([`NEVER_STARTED`]). It means that
+/// only when that trampoline answers it: from a callback of the host it is a failure like every other nonzero status.
+pub(super) const TOOL_NEVER_STARTED: i32 = 2;
+
 /// Tool-shaped trampoline that lets agent entry points drive a [`CompletionHost`]: `user_data`
 /// is a `*const CompletionHost` that outlives the run.
 pub(super) unsafe extern "C" fn tool_trampoline(
@@ -1049,6 +1068,7 @@ pub(super) unsafe extern "C" fn tool_trampoline(
     let args = serde_json::from_str(&args).unwrap_or(Value::String(args));
     let (status, text) = match host.request_text(&name, &args) {
         Ok(text) => (0, text),
+        Err(text) if NEVER_STARTED.get() => (TOOL_NEVER_STARTED, failure_report(text)),
         Err(text) => (1, failure_report(text)),
     };
     let text = CString::new(text).unwrap_or_else(|_| CString::new("invalid result").unwrap());

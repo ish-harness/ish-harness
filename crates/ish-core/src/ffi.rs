@@ -1880,7 +1880,8 @@ impl crate::engine::subagents::HostSubagentInvoker for CHostSubagentInvoker {
             ) {
                 ToolCallError::Fatal(error) => Err(format!("FATAL: {error}")),
                 ToolCallError::Recoverable(message)
-                | ToolCallError::RecoverableObservation(message) => Err(message),
+                | ToolCallError::RecoverableObservation(message)
+                | ToolCallError::NotStarted(message) => Err(message),
             };
         }
         let arguments = serde_json::to_string(&invocation).map_err(|error| error.to_string())?;
@@ -1901,7 +1902,8 @@ impl crate::engine::subagents::HostSubagentInvoker for CHostSubagentInvoker {
             match classify_host_tool_failure(HOST_SUBAGENT_CALLBACK_NAME, &output, failure, false) {
                 ToolCallError::Fatal(error) => Err(format!("FATAL: {error}")),
                 ToolCallError::Recoverable(message)
-                | ToolCallError::RecoverableObservation(message) => Err(message),
+                | ToolCallError::RecoverableObservation(message)
+                | ToolCallError::NotStarted(message) => Err(message),
             }
         }
     }
@@ -2419,6 +2421,7 @@ impl ToolBackend for HostCallbackTool {
             .map_err(|error| match error {
                 ToolCallError::Recoverable(m)
                 | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::NotStarted(m)
                 | ToolCallError::Fatal(m) => m,
             })?;
         }
@@ -2444,6 +2447,7 @@ impl ToolBackend for HostCallbackTool {
             return run.await.map_err(|error| match error {
                 ToolCallError::Recoverable(m)
                 | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::NotStarted(m)
                 | ToolCallError::Fatal(m) => m,
             });
         }
@@ -2452,6 +2456,7 @@ impl ToolBackend for HostCallbackTool {
             .map_err(|error| match error {
                 ToolCallError::Recoverable(m)
                 | ToolCallError::RecoverableObservation(m)
+                | ToolCallError::NotStarted(m)
                 | ToolCallError::Fatal(m) => m,
             })
     }
@@ -2497,6 +2502,12 @@ impl HostCallbackTool {
             Err(ToolCallError::Recoverable(missing_tool_callback_error(
                 &self.name,
             )))
+        } else if status == completion::TOOL_NEVER_STARTED
+            && self.callback as usize == completion::tool_trampoline as *const () as usize
+        {
+            Err(ToolCallError::NotStarted(
+                crate::engine::batch::CANCELLED_BEFORE_START.into(),
+            ))
         } else {
             Err(self.host_failure(&output, failure))
         }

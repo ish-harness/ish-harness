@@ -298,6 +298,7 @@ pub(crate) fn message(error: &ToolCallError) -> String {
     match error {
         ToolCallError::RecoverableObservation(text)
         | ToolCallError::Recoverable(text)
+        | ToolCallError::NotStarted(text)
         | ToolCallError::Fatal(text) => text.clone(),
     }
 }

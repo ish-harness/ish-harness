@@ -4318,7 +4318,9 @@ unsafe fn serving(
         let mut served = super::handles::handles_named(&answer);
         served.retain(|id| !named.contains(id));
         super::uses::record(&named, &CStr::from_ptr(out).to_string_lossy());
-        if !served.is_empty() {
+        // Every open that kept the host is counted, also one that answers no new handle: its closed notice gives the
+        // count back.
+        if answer["ok"] == true {
             super::uses::serves((notify as usize, user_data as usize), served);
         }
     }
@@ -4551,12 +4553,16 @@ pub(super) unsafe fn spawn_completion(
                 ish_ffi_free(response);
                 super::host_threads::leave();
             });
+        if spawned.is_ok() {
+            return 0;
+        }
+        // No thread gives the count of the call back.
+        super::uses::served(host);
         // A call the quiesce already ended answers 0: its host heard `__ish_done`.
-        if spawned.is_ok() || !super::completion::drop_call(number) {
-            0
-        } else {
-            super::uses::served(host);
+        if super::completion::drop_call(number) {
             4
+        } else {
+            0
         }
     }))
     .unwrap_or(super::completion::COMPLETION_INVALID_ARGUMENT)
