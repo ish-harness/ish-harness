@@ -295,10 +295,12 @@ def test_a_moved_line_is_no_difference_and_a_changed_declaration_is_named():
     row = next(r for r in surface["items"] if r["kind"] == "struct" and r["crate"] == "ish_caps")
     row["name"] = "RenamedForTheTest"
     old_name = next(r["name"] for r in files[0]["items"] if f"moved-{r['id']}" == row["id"])
-    assert inventory.differences(files, (surface, mapping, capabilities)) == [
-        f"{said}: struct ish_caps::{name} ({row['source']})"
-        for said, name in sorted((("in the crates, but not committed", "RenamedForTheTest"), ("committed, but not in the crates", old_name)),
-                                 key=lambda pair: pair[1])]
+    # The struct under both names, and each trait it implements with it.
+    assert row["trait_impls"]
+    assert sorted(inventory.differences(files, (surface, mapping, capabilities))) == sorted(
+        f"{said}: {what}ish_caps::{name} ({row['source']})"
+        for said, name in (("in the crates, but not committed", "RenamedForTheTest"), ("committed, but not in the crates", old_name))
+        for what in ("struct ", *(f"impl {trait} for " for trait in row["trait_impls"])))
 
     surface, mapping, capabilities = moved(files)
     mapping["items"][surface["items"][0]["id"]] = {"classification": "other"}
