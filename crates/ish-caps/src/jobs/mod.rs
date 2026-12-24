@@ -1330,6 +1330,11 @@ impl JobController {
     /// as a `cleanup_incomplete` warning).
     async fn stop_calls(&self, pick: impl Fn(&CallRec) -> bool, how: Stop) -> Vec<u32> {
         self.wait_launched().await;
+        self.stop_running(pick, how).await
+    }
+
+    /// [`Self::stop_calls`] for the calls that are recorded now.
+    async fn stop_running(&self, pick: impl Fn(&CallRec) -> bool, how: Stop) -> Vec<u32> {
         let (keys, servers, bound) = {
             let mut calls = self.inner.calls.lock();
             let mut keys = Vec::new();
@@ -2039,8 +2044,26 @@ impl JobController {
     /// each also reported as a `cleanup_incomplete` warning.
     pub async fn end_owned(&self, owner: &str) -> Vec<u32> {
         let mine = |c: &CallRec| c.owner.as_deref() == Some(owner);
-        let mut left = self.stop_calls(mine, Stop::EndAll).await;
-        left.extend(self.end_where(mine).await);
+        // Those there are now, returned or not, at the same time: a job does not run on because a call is slow
+        // to return. Then what the first look could not end: a call that was still launching, and what a call
+        // left that returned meanwhile.
+        let (running, returned): (Vec<_>, Vec<_>) = {
+            let calls = self.inner.calls.lock();
+            let mine = calls.values().filter(|c| mine(c));
+            mine.map(|c| (c.key.clone(), c.pending))
+                .partition(|(_, pending)| *pending)
+        };
+        let among =
+            |keys: &[(String, bool)], c: &CallRec| keys.iter().any(|(key, _)| *key == c.key);
+        let (mut left, ended) = tokio::join!(
+            self.stop_running(|c| among(&running, c), Stop::EndAll),
+            self.end_where(|c| among(&returned, c)),
+        );
+        left.extend(ended);
+        let later = |c: &CallRec| mine(c) && !among(&running, c) && !among(&returned, c);
+        left.extend(self.stop_calls(later, Stop::EndAll).await);
+        let rest = |c: &CallRec| mine(c) && !among(&returned, c);
+        left.extend(self.end_where(rest).await);
         left
     }
 
@@ -3132,6 +3155,33 @@ mod controller_tests {
             masker: None,
             #[cfg(windows)]
             job: None,
+        }
+    }
+
+    /// The jobs of a session are told to end also while one of its calls does not return.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_job_ends_while_a_call_of_its_session_does_not_return() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = JobController::new(JobsConfig::new(dir.path().join("jobs"), false));
+        let mut child = std::process::Command::new("sleep")
+            .arg("600")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let procs = vec![(pid, procid::start_time(pid).unwrap())];
+        let mut stuck = call("stuck", job("stuck", 1, Vec::new()));
+        stuck.pending = true;
+        stuck.stop_bound = Duration::from_secs(3600);
+        c.inner.calls.lock().insert("stuck".into(), stuck);
+        let runs = call("runs", job("runs", 2, procs));
+        c.inner.calls.lock().insert("runs".into(), runs);
+        let exit = tokio::task::spawn_blocking(move || child.wait().unwrap());
+        tokio::select! {
+            _ = c.end_owned("session-1") => panic!("the call has returned"),
+            exit = tokio::time::timeout(Duration::from_secs(60), exit) => {
+                assert!(!exit.expect("the job still runs").unwrap().success());
+            }
         }
     }
 

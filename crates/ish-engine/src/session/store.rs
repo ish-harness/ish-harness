@@ -696,19 +696,57 @@ const BUSY_CLOSING: Duration = Duration::from_secs(2);
 /// Its last writes together: its state, its `session_closed` and the release of its row.
 const BUSY_LAST: Duration = BUSY_WAIT;
 
-/// How long the writes of a session wait for a store that is locked, or used by its other sessions, once the
-/// session closes: one limit for all of them, so that a close ends in time for a server, however many writes
-/// it has and however many sessions close with it. A write that finds nothing left of it is tried once.
+/// By when each part of a close has ended, counted from its begin. A part that ends early leaves its
+/// time to the next ones; one that is late takes none of theirs.
+#[derive(Clone, Copy)]
+pub(crate) struct CloseLimits {
+    /// The cancelled turn.
+    pub(crate) turn: Duration,
+    /// The jobs and the MCP servers, side by side.
+    pub(crate) stop: Duration,
+    /// The record of the changed files.
+    pub(crate) record: Duration,
+    /// The last writes: the state, `session_closed` and the release of the row.
+    pub(crate) all: Duration,
+    /// What the caller waits, whatever happens ([`super::CLOSE_LIMIT`]).
+    pub(crate) answer: Duration,
+    /// Of this, all writes before the last ones may wait for a locked store together, and the last ones.
+    pub(crate) busy: [Duration; 2],
+}
+
+impl CloseLimits {
+    pub(crate) const STANDARD: Self = Self {
+        turn: super::CLOSE_TURN_WAIT,
+        stop: Duration::from_millis(14_500),
+        record: Duration::from_secs(15),
+        all: Duration::from_millis(17_500),
+        answer: super::CLOSE_LIMIT,
+        busy: [BUSY_CLOSING, BUSY_LAST],
+    };
+}
+
+/// The time a close has, and how long the writes of a closing session wait for a store that is locked, or
+/// used by its other sessions: one limit for all, so that a close ends in time for a server, however many
+/// writes it has and however many sessions close with it. A write that finds nothing left of it is tried once.
 pub(crate) struct CloseWaits {
     closing: CancellationToken,
     /// The close has come to its last writes.
     last: AtomicBool,
     /// When the close began: what a write that runs then has waited before does not count.
-    since: OnceLock<Instant>,
+    since: Mutex<Option<Began>>,
     /// What the writes before the last ones have waited, and the last ones.
     spent: Mutex<[Duration; 2]>,
-    /// [`BUSY_CLOSING`] and [`BUSY_LAST`].
-    limits: Mutex<[Duration; 2]>,
+    limits: Mutex<CloseLimits>,
+}
+
+/// On the clock of the writes, and on that of the async waits.
+#[derive(Clone, Copy)]
+struct Began(Instant, tokio::time::Instant);
+
+impl Began {
+    fn now() -> Self {
+        Self(Instant::now(), tokio::time::Instant::now())
+    }
 }
 
 impl CloseWaits {
@@ -716,19 +754,51 @@ impl CloseWaits {
         Self {
             closing,
             last: AtomicBool::new(false),
-            since: OnceLock::new(),
+            since: Mutex::new(None),
             spent: Mutex::default(),
-            limits: Mutex::new([BUSY_CLOSING, BUSY_LAST]),
+            limits: Mutex::new(CloseLimits::STANDARD),
         }
     }
 
     #[cfg(test)]
-    pub(crate) fn set_limits(&self, limits: [Duration; 2]) {
+    pub(crate) fn at_last_writes(&self) -> bool {
+        self.last.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_limits(&self, limits: CloseLimits) {
         *self.limits.lock() = limits;
     }
 
+    fn began(&self) -> Began {
+        *self.since.lock().get_or_insert_with(Began::now)
+    }
+
     pub(crate) fn close_begins(&self) {
-        self.since.get_or_init(Instant::now);
+        self.began();
+    }
+
+    pub(crate) fn limits(&self) -> CloseLimits {
+        *self.limits.lock()
+    }
+
+    /// The close waited for something it may not cut short, past the time of the turn: what is left
+    /// to do gets its time all the same.
+    pub(crate) fn held_up(&self) {
+        let turn = self.limits().turn;
+        if self.began().1.elapsed() < turn {
+            return;
+        }
+        let ago = turn / 2;
+        let Began(now, tokio_now) = Began::now();
+        if let (Some(at), Some(tokio_at)) = (now.checked_sub(ago), tokio_now.checked_sub(ago)) {
+            *self.since.lock() = Some(Began(at, tokio_at));
+        }
+    }
+
+    /// What is left of the time until `end`, counted from the begin of the close.
+    pub(crate) fn left(&self, end: Duration) -> Duration {
+        end.saturating_sub(self.began().1.elapsed())
     }
 
     pub(crate) fn last_writes(&self) {
@@ -739,16 +809,21 @@ impl CloseWaits {
     pub(crate) fn limited<T>(&self, write: impl FnOnce(&dyn Fn() -> Option<Duration>) -> T) -> T {
         let begun = Instant::now();
         let last = self.last.load(Ordering::SeqCst);
-        let limit = self.limits.lock()[usize::from(last)];
+        let limits = self.limits();
+        let limit = limits.busy[usize::from(last)];
+        let end = if last { limits.all } else { limits.record };
         let written = write(&|| {
             self.closing.is_cancelled().then(|| {
-                let since = *self.since.get_or_init(Instant::now);
+                let since = self.began().0;
                 let spent = self.spent.lock()[usize::from(last)];
-                limit.saturating_sub(spent + begun.max(since).elapsed())
+                limit
+                    .saturating_sub(spent + begun.max(since).elapsed())
+                    .min(end.saturating_sub(since.elapsed()))
             })
         });
-        if let Some(since) = self.since.get() {
-            self.spent.lock()[usize::from(last)] += begun.max(*since).elapsed();
+        let since = *self.since.lock();
+        if let Some(Began(since, _)) = since {
+            self.spent.lock()[usize::from(last)] += begun.max(since).elapsed();
         }
         written
     }

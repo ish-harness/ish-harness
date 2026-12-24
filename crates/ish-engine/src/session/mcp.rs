@@ -849,20 +849,31 @@ pub(crate) fn session_tools(
 /// How long a session waits for all its MCP servers to stop.
 pub const STOP_DEADLINE: Duration = Duration::from_secs(5);
 
-/// Stop the servers of a session, all at once, and wait for them at most [`STOP_DEADLINE`] in
-/// all: a server that does not answer costs the session that long once, however many there are.
-/// The stops run on a task of their own, so one that is not done by then still runs to its end
-/// (a process is still ended, each stop within the client's own time limits).
+/// [`stop_within`] the [`STOP_DEADLINE`].
 pub async fn stop_all(connections: Vec<McpConnection>) {
-    if connections.is_empty() {
-        return;
+    stop_within(connections, STOP_DEADLINE).await;
+}
+
+/// Stop the servers of a session, all at once, and wait for them at most `within` in all: a server that does not answer costs the session that long once, however many there are.
+/// The stops run on a task of their own, so one that is not done by then still runs to its end
+/// (a process is still ended, each stop within the client's own time limits). Returns the names of
+/// those that had not stopped.
+pub async fn stop_within(connections: Vec<McpConnection>, within: Duration) -> Vec<String> {
+    let until = tokio::time::Instant::now() + within;
+    let stops: Vec<_> = (connections.into_iter())
+        .map(|connection| {
+            let name = connection.spec.name.clone();
+            let stop = tokio::spawn(async move { connection.client.close().await });
+            (name, stop)
+        })
+        .collect();
+    let mut late = Vec::new();
+    for (name, stop) in stops {
+        if tokio::time::timeout_at(until, stop).await.is_err() {
+            late.push(name);
+        }
     }
-    let stops = tokio::spawn(futures::future::join_all(
-        connections
-            .into_iter()
-            .map(|connection| async move { connection.client.close().await }),
-    ));
-    let _ = tokio::time::timeout(STOP_DEADLINE, stops).await;
+    late
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ use ish_data_plane::events::{JobInfo, UiError, UiErrorCode};
 use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 /// The job host of sessions whose `bash` calls run under the job supervisor.
@@ -346,35 +347,45 @@ impl JobHost for SupervisedJobs {
         })
     }
 
-    fn end_all(&self, session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str, _within: Duration) -> JobsEnded {
         let mut done = JobsEnded::default();
-        let listed = self.list(session_id);
+        let running = |job: &CapsJob| {
+            job.owner.as_deref() == Some(session_id) && job.state != JobState::Exited
+        };
+        let ended_before: HashSet<String> = (self.controllers().iter())
+            .flat_map(|c| c.jobs_now())
+            .filter(|job| !running(job))
+            .map(|job| job.id)
+            .collect();
+        // Each is told at once, also while a cancelled call still returns: the supervisor that was told ends and
+        // kills the processes by itself, whether ish still waits for it, or runs, or not.
         // Every process of every call of the session ends through its supervisor's end-all, a call that has not
         // returned (its turn was just cancelled, or it still runs) and a process not listed as a job included. The
         // jobs of an isolated sandbox outlive the session: only its calls that have not returned are ended.
-        for controller in self.controllers() {
-            if controller.isolated() {
-                block(async { controller.cancel_calls(Some(session_id)).await });
-            } else {
-                done.left
-                    .extend(block(async { controller.end_owned(session_id).await }));
-            }
-        }
-        let now: HashMap<String, CapsJob> = self
-            .controllers()
-            .iter()
+        let controllers = self.controllers();
+        let left = block(futures::future::join_all(controllers.iter().map(
+            |controller| async move {
+                if controller.isolated() {
+                    controller.cancel_calls(Some(session_id)).await;
+                    return Vec::new();
+                }
+                controller.end_owned(session_id).await
+            },
+        )));
+        done.left.extend(left.into_iter().flatten());
+        let mut ended: Vec<CapsJob> = (controllers.iter())
             .flat_map(|c| c.jobs_now())
-            .map(|j| (j.id.clone(), j))
+            .filter(|job| job.owner.as_deref() == Some(session_id) && !running(job))
+            .filter(|job| !ended_before.contains(&job.id))
             .collect();
-        for job in listed {
-            if let Some(j) = now.get(&job.job_id).filter(|j| j.state == JobState::Exited) {
-                self.shared.adopted.lock().remove(&j.id);
-                done.ended.push(JobEnd {
-                    job_id: j.id.clone(),
-                    exit_code: j.exit_code.map(i64::from),
-                    signal: signal_name(j.signal),
-                });
-            }
+        ended.sort_by(|a, b| (a.started_at, &a.id).cmp(&(b.started_at, &b.id)));
+        for job in ended {
+            self.shared.adopted.lock().remove(&job.id);
+            done.ended.push(JobEnd {
+                exit_code: job.exit_code.map(i64::from),
+                signal: signal_name(job.signal),
+                job_id: job.id,
+            });
         }
         done.left.sort_unstable();
         done.left.dedup();
