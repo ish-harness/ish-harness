@@ -258,8 +258,6 @@ pub struct NativeDataPlanePolicy {
     pub custom_patterns: Vec<(String, String)>,
 }
 
-pub type DataPlanePolicy = NativeDataPlanePolicy;
-
 /// Action being performed by a host-provided data-plane policy callback.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyCallbackAction {

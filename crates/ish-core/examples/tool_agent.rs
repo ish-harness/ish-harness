@@ -1,7 +1,8 @@
 use std::{env, io, sync::Arc};
 
 use async_trait::async_trait;
-use ish_core::{data_plane::tool_backend::ToolBackend, Agent, OpenAIModel};
+use ish_core::{Agent, OpenAIModel};
+use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
 
 struct LookupOrder;

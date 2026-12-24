@@ -7268,7 +7268,7 @@ func ops.HandleClose(request any) (types.HandleCloseResponse, error)
 func ops.HandleRelease(request any) (types.HandleReleaseResponse, error)
 func ops.HostHandlersAdd(request any) (types.HostHandlersAddResponse, error)
 func ops.HostOptionsValidate(request any) (types.HostOptionsValidateResponse, error)
-func ops.HostStateRequire(request any) (types.HostStateRequireResponse, error)
+func ops.HostStateRequire(request any) (any, error)
 func ops.HostValueRequire(request any) (types.HostValueRequireResponse, error)
 func ops.HttpServerAddress(request any) (types.HttpServerAddressResponse, error)
 func ops.HttpServerStart(request any) (types.HttpServerStartResponse, error)
@@ -9333,7 +9333,6 @@ type types.HostPrimitiveChoice struct
 type types.HostPrimitiveKind string
 type types.HostState string
 type types.HostStateRequireRequest struct
-type types.HostStateRequireResponse struct
 type types.HostSubagentRequest struct
 type types.HostSubject string
 type types.HostValueRequireRequest struct

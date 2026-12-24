@@ -300,12 +300,15 @@ fn answer_text(answer: Value) -> *mut c_char {
 /// `raw` must be null or a valid NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn ish_ffi_envelope_normalize(raw: *const c_char) -> *mut c_char {
-    let answer = if raw.is_null() {
-        super::envelope::normalize("")
-    } else {
-        super::envelope::normalize(&CStr::from_ptr(raw).to_string_lossy())
-    };
-    answer_text(answer)
+    if raw.is_null() {
+        return answer_text(super::envelope::normalize(""));
+    }
+    let raw = CStr::from_ptr(raw);
+    let text = raw.to_string_lossy();
+    if matches!(text, std::borrow::Cow::Borrowed(_)) && super::envelope::is_success(&text) {
+        return raw.to_owned().into_raw();
+    }
+    answer_text(super::envelope::normalize(&text))
 }
 
 /// The typed details of error `code` with `details_json` per `schemas/error-codes.json`. Answers
@@ -4396,7 +4399,10 @@ pub(super) unsafe fn spawn_completion(
         let payload = CStr::from_ptr(payload_json).to_owned();
         // Pinned before this call returns, so the handles stay open for the whole spawned call even when
         // the SDK objects that own them are collected while it runs (see `handles::Pins`).
-        let pins = super::handles::Pins::of_call(entry, &payload.to_string_lossy());
+        // One read of the request serves its pins and the handles it names.
+        let request: serde_json::Value =
+            serde_json::from_str(&payload.to_string_lossy()).unwrap_or_default();
+        let pins = super::handles::Pins::of_call(entry, &request);
         // A blocking call (the caller waits on its own thread) has Rust serve its handlers one at a time.
         let blocking = handlers & super::completion::SPAWN_BLOCKING_CALL != 0;
         let call = SpawnedCall {
@@ -4408,10 +4414,8 @@ pub(super) unsafe fn spawn_completion(
             handlers: handlers & !super::completion::SPAWN_BLOCKING_CALL,
         };
         // A blocking pull of the run's stream waits on this call's handlers (`uses`).
-        let named = serde_json::from_str(&payload.to_string_lossy()).map_or_else(
-            |_| Vec::new(),
-            |value| super::handles::handles_named(&value),
-        );
+        let named = super::handles::handles_named(&request);
+        drop(request);
         let host = (notify as usize, user_data as usize);
         super::uses::spawned(host, named);
         // Last before the thread: from here on `quiesce_hosts` ends the call.

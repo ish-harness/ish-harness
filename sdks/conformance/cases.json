@@ -26543,6 +26543,67 @@
       }
     },
     {
+      "id": "rust_internal_operations_answer",
+      "kind": "rust_tests",
+      "level": "rust",
+      "sdks": [
+        "rust"
+      ],
+      "description": "Operations that only Rust calls: statistics.percentiles summarises a list of values as count, p50, p95 and p99, and approval.snapshot.prepare builds the pending snapshot of a paused run (its history, pending actions and status). Both answer successfully, so their responses are checked against their closed schemas. host.state.require, which always fails, fails with each of the codes it declares.",
+      "suites": [
+        {
+          "package": "ish-core",
+          "tests": [
+            "ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
+            "ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot",
+            "ffi::host_argument_checks::tests::host_states_are_worded_and_coded_by_rust"
+          ]
+        }
+      ],
+      "expected": {
+        "passed": [
+          "ish-core/lib::ffi::conformance_moved_tests::statistics_percentiles_summarise_values",
+          "ish-core/lib::ffi::conformance_moved_tests::approval_snapshot_prepare_builds_the_pending_snapshot",
+          "ish-core/lib::ffi::host_argument_checks::tests::host_states_are_worded_and_coded_by_rust"
+        ]
+      }
+    },
+    {
+      "id": "rust_operations_answer_successfully",
+      "kind": "rust_tests",
+      "level": "rust",
+      "sdks": [
+        "rust"
+      ],
+      "description": "Operations whose successful answer no SDK case passes through ish_invoke_json: the checks of host options and model arguments, the MCP catalog cursor, host context entries, a data policy without a host engine, the cancel of a fleet job, a run and the current event of its stream, and the ACP server on an empty input. Their answers are checked against their closed schemas.",
+      "suites": [
+        {
+          "package": "ish-core",
+          "target": "operation_answers",
+          "tests": [
+            "the_checks_of_host_values_answer_what_they_checked",
+            "a_new_catalog_cursor_goes_on_and_none_ends_it",
+            "host_context_entries_are_added_to_the_prompt",
+            "a_data_policy_without_a_host_engine_answers_by_its_own_rules",
+            "a_running_fleet_job_is_cancelled",
+            "a_run_answers_and_its_stream_gives_the_event_it_is_at",
+            "the_acp_server_ends_with_its_input"
+          ]
+        }
+      ],
+      "expected": {
+        "passed": [
+          "ish-core/operation_answers::the_checks_of_host_values_answer_what_they_checked",
+          "ish-core/operation_answers::a_new_catalog_cursor_goes_on_and_none_ends_it",
+          "ish-core/operation_answers::host_context_entries_are_added_to_the_prompt",
+          "ish-core/operation_answers::a_data_policy_without_a_host_engine_answers_by_its_own_rules",
+          "ish-core/operation_answers::a_running_fleet_job_is_cancelled",
+          "ish-core/operation_answers::a_run_answers_and_its_stream_gives_the_event_it_is_at",
+          "ish-core/operation_answers::the_acp_server_ends_with_its_input"
+        ]
+      }
+    },
+    {
       "id": "session_events_and_their_acp_mapping",
       "kind": "rust_tests",
       "level": "rust",

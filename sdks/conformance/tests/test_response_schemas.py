@@ -162,3 +162,51 @@ def test_a_line_that_is_not_a_row_fails_the_check(tmp_path, monkeypatch):
     assert audit.main() == 1
     trace.write_text(f'{op}\t{{"ok": false, "error": {{}}}}\n')
     assert audit.main() == 0
+
+
+CODES = ["runner_closed", "stream_closed"]
+
+
+def always_failing(tmp_path, monkeypatch, capsys, rows, marker=CODES, schema=None, require_all=True):
+    """(exit code, what was said) of the check on a catalog of one operation that always fails."""
+    catalog = {"x.fail": {"request_schema": {}, "response_schema": {"not": {}} if schema is None else schema}}
+    if marker is not None:
+        catalog["x.fail"]["always_fails"] = marker
+    trace = tmp_path / "trace"
+    trace.write_text("".join(f"x.fail\t{json.dumps(row)}\n" for row in rows))
+    monkeypatch.setattr(audit, "load_catalog", lambda: catalog)
+    monkeypatch.setattr(sys, "argv", ["check_response_schemas", str(trace), *(["--require-all"] if require_all else [])])
+    return audit.main(), capsys.readouterr().err
+
+
+def failed(*codes):
+    return [{"ok": False, "error": "e", "code": code, "details": {}} for code in codes]
+
+
+def test_an_operation_that_always_fails_passes_on_exactly_its_declared_codes(tmp_path, monkeypatch, capsys):
+    run = lambda *args, **options: always_failing(tmp_path, monkeypatch, capsys, *args, **options)  # noqa: E731
+    assert run(failed(*CODES)) == (0, "")
+    for require_all in (True, False):
+        code, said = run(failed(*CODES) + [{"ok": True, "data": {}}], require_all=require_all)
+        assert code == 1 and "DRIFT x.fail" in said
+    code, said = run(failed("runner_closed"))
+    assert code == 1 and "never failed with its declared code 'stream_closed'" in said
+    assert run(failed("runner_closed"), require_all=False) == (0, "")
+    code, said = run(failed(*CODES, "handle_closed"))
+    assert code == 1 and "failed with 'handle_closed', which always_fails does not declare" in said
+
+
+def test_a_marker_names_known_codes_and_goes_with_the_unsatisfiable_schema(tmp_path, monkeypatch, capsys):
+    run = lambda *args, **options: always_failing(tmp_path, monkeypatch, capsys, *args, **options)  # noqa: E731
+    code, said = run(failed(*CODES, "no_such_code"), marker=[*CODES, "no_such_code"])
+    assert code == 1 and "'no_such_code', which is not in error-codes.json" in said
+    code, said = run(failed(*CODES), schema={"type": "object"})
+    assert code == 1 and "belong together" in said
+    code, said = run(failed(*CODES), marker=None)
+    assert code == 1 and "belong together" in said
+    code, said = run(failed(*CODES), marker=[])
+    assert code == 1 and "must list its codes" in said
+
+
+def test_only_the_state_report_always_fails():
+    assert [op for op, entry in CATALOG.items() if "always_fails" in entry] == ["host.state.require"]

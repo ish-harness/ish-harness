@@ -908,14 +908,11 @@ impl Pins {
         Self::of(request)
     }
 
-    /// The pins of a spawned call of entry point `entry` while it runs, from its request text: a
+    /// The pins of a spawned call of entry point `entry` while it runs, from its request: a
     /// catalog operation call (`ish_ffi_call` and `ish_ffi_call_with_completion_handlers`, whose request
     /// is `{"operation", "payload"}`) follows [`Self::of_operation`]; any other entry point's request
-    /// pins every handle it names. Nothing when the text is not JSON.
-    pub(crate) fn of_call(entry: &str, request: &str) -> Self {
-        let Ok(request) = serde_json::from_str::<serde_json::Value>(request) else {
-            return Self::default();
-        };
+    /// pins every handle it names. Nothing for a null request (its text was not JSON).
+    pub(crate) fn of_call(entry: &str, request: &serde_json::Value) -> Self {
         let operation = request.get("operation").and_then(serde_json::Value::as_str);
         match operation {
             Some(operation)
@@ -929,7 +926,7 @@ impl Pins {
                     request.get("payload").unwrap_or(&serde_json::Value::Null),
                 )
             }
-            _ => Self::of(&request),
+            _ => Self::of(request),
         }
     }
 

@@ -366,6 +366,15 @@ jobs:
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
       - run: cargo test --workspace --locked --no-fail-fast
+      - name: Store, list and remove a key in the system's own credential store
+        # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.
+        if: matrix.platform == 'windows-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key 2>&1 | tee "$RUNNER_TEMP/system-store-test.log"
+          # A filter that matches no test must not pass.
+          grep -Eq 'test result: ok\. 1 passed' "$RUNNER_TEMP/system-store-test.log"
       # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
       # `cargo test` skips them. The count makes sure that they ran.
       - name: Test restores in folders of a group the user is not in
@@ -671,7 +680,6 @@ jobs:
         run: |
           python3 sdks/conformance/check_source_ownership.py
           python3 sdks/conformance/check_wrapper_only.py
-          python3 sdks/conformance/check_no_deprecated.py
           python3 sdks/conformance/check_one_name.py
           python3 sdks/conformance/check_portable_abi_parity.py
           python3 sdks/conformance/check_operation_coverage.py
@@ -685,7 +693,11 @@ jobs:
           python3 sdks/generator/api_lock.py
           python3 sdks/conformance/check_sdk_feature_parity.py
           python3 sdks/conformance/ui_contract.py --check
+          python3 sdks/conformance/check_sdk_signature_parity.py
+          python3 sdks/conformance/public_api_inventory.py --check
+          python3 sdks/conformance/rust_public_api_inventory.py --check
           python3 sdks/conformance/generated_sdks.py
+          python3 sdks/conformance/check_no_deprecated_names.py
       - name: Test cross-SDK API inventory and mapping gates
         if: matrix.platform == 'linux-x86_64'
         run: uv run --no-sync --python 3.12 pytest ../../sdks/conformance/tests -q

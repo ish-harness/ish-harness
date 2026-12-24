@@ -11287,13 +11287,22 @@
               "description": "The message's parts; empty for an assistant message that only calls tools."
             },
             "name": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "tool_call_id": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "tool_calls": {
-              "type": "array",
+              "type": [
+                "array",
+                "null"
+              ],
               "items": {
                 "type": "object",
                 "properties": {
@@ -11303,14 +11312,18 @@
                   "name": {
                     "type": "string"
                   },
-                  "arguments": {}
+                  "arguments": {
+                    "type": "object",
+                    "x-ish-type": "json_object"
+                  }
                 },
                 "required": [
                   "id",
                   "name",
                   "arguments"
                 ],
-                "additionalProperties": true
+                "additionalProperties": false,
+                "title": "ToolCall"
               }
             }
           },
@@ -11318,7 +11331,8 @@
             "role",
             "content"
           ],
-          "additionalProperties": true
+          "additionalProperties": false,
+          "title": "ChatMessage"
         },
         "$defs": {
           "ContentPart": {
@@ -41324,7 +41338,7 @@
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH host.state.require request payload",
-        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. stopped: event_loop (host_callback_failed 'the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is invalid_argument.",
+        "description": "The host reports a state it found and cannot proceed from; Rust raises the error with its code (one of the operation's always_fails) and text, the same in every SDK, and the operation always fails. closed: runner ('the runner is closed'), stream ('the stream is closed'), http_stream ('the HTTP stream is closed'), handle ('<name> is closed'). missing: http_stream ('no open stream for request <name>'), host_persistence ('no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'). not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'). unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'). stopped: event_loop ('the event loop stopped before the async handler it ran had ended'). Any other subject/state pair, or a missing name where the text names one, is refused.",
         "type": "object",
         "required": [
           "subject",
@@ -41372,15 +41386,20 @@
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH host.state.require response data",
-        "description": "Never returned: the operation always fails with the coded error of the reported state.",
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
+        "not": {}
       },
       "required_order": [
         "subject",
         "state"
+      ],
+      "always_fails": [
+        "runner_closed",
+        "stream_closed",
+        "handle_closed",
+        "stream_not_open",
+        "host_callback_not_registered",
+        "invalid_argument",
+        "host_callback_failed"
       ],
       "internal": true
     },
@@ -43491,7 +43510,7 @@
           "after_sequence": {
             "type": "integer",
             "minimum": 0,
-            "description": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events first."
+            "description": "Replay the stored events after this sequence, then follow live ones; omitted: all stored events, then live ones."
           }
         },
         "required": [
@@ -43623,7 +43642,7 @@
               "payload": {
                 "type": "object",
                 "x-ish-type": "json_object",
-                "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, from?, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, from?, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, from?, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
               },
               "time_ms": {
                 "type": "integer",
@@ -48972,7 +48991,7 @@
                 "payload": {
                   "type": "object",
                   "x-ish-type": "json_object",
-                  "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
+                  "description": "The payload is a JSON object whose members depend on `kind`; `events` of the schema catalog has the schema of each. turn_start {turn_id, prompt, source: prompt|queue|command, message_id?, command?}; token {text, attempt}; thought {text, attempt}; tool_start {id, name, kind, title, arguments, locations, allowed_by?, confinement?: {files, network}}; tool_update {id, status?, locations?, terminal_id?, output?: {offset, text, truncated}}; tool_end {id, name, status, kind, locations, result, raw_output_path?, terminal_id?, signal?, refused?: user|rule|hook|policy|mode|excluded|not_interactive|unknown_tool|invalid_arguments, diff?: {path, old_text, new_text}}; plan {entries: [{content, priority, status}]}; usage {prompt_tokens, completion_tokens, cached_tokens, cost_usd, context_used, context_estimated, context_window, session_cost_usd} (null when not known); permission_requested {request_id, from?, tool_call_id?, tool, kind, title, arguments, locations, options: [{option_id, name, kind, rules?}], diff?: {path, old_text?, new_text}, diff_omitted?, masked?, unconfined?: {reason}, expires_at?}; permission_resolved {request_id, tool_call_id?, outcome}, where outcome is the option_id that was chosen, cancelled, interrupted or timed_out, or when a call was refused without a request {tool_call_id, outcome: rule|hook|policy|mode|excluded|not_interactive, rule_id?, hook_id?}; mode_changed {mode, reason: set|plan_approved}; config_changed {key, value, options}; available_commands {commands: [{name, description, input_hint?, kind}]}; background_job_started {job_id, pid, command, started_at}; background_job_ended {job_id, exit_code, signal}; compaction {compaction_id, status: completed|failed|cancelled, context_used_before?, context_used?, error?} and, when it completed, {kind, messages_before, messages_after, removed_messages, kept_messages, summary_calls, archive, summary}; stream_retry {attempt, reason, status, delay_ms}; warning {code, message, path?}, where a code of the session itself is checkpoint_files_large, checkpoint_files_partial, change_recording_stopped, programs_not_started or restore_cut_short; error {code, message, details?, server?, tool?}; turn_end {turn_id, stop_reason, result?, message?, error?: {code, message, details?}}; session_closed {reason}; queue_changed {change: added|updated|removed|delivered|held|released, message?, message_id?, delivered_as?: prompt|steer, turn_id?, held, reason?: cancelled|turn_failed|reloaded|restored|blocked}; question_requested {request_id, from?, tool_call_id?, question, options: [{id, label, description?}], multiple, allow_text, expires_at?}; question_resolved {request_id, outcome: answered|declined|timed_out|cancelled|interrupted, selected?, text?}; plan_presented {request_id, from?, tool_call_id?, revision, text, options: [{option_id: approve_ask|approve_auto|reject, name}], expires_at?}; plan_resolved {request_id, outcome: approved|rejected|changes_requested|timed_out|cancelled|interrupted, mode?, text?}; rules_changed {change: added|removed, rule}; trust_changed {path, settings_path, state: none|untrusted|trusted|declined, content_hash?, asks, error?}; folders_changed {cwd, folders: [{path, state}], excluded}; hook_run {run_id, hook_id, source: user|project, event, tool_call_id?, state: started|finished, outcome?: ok|blocked|failed|timed_out|cancelled, exit_code?, duration_ms?, message?}; sandbox_state {mode, files, network, backend, write_roots, limits, reason?}, the `sandbox` value of info: the first event of a session, and again on a change (the log of a session made before 0.2.1 has its first where the session was next loaded); compaction_started {compaction_id, trigger: automatic|requested}; checkpoint_created {checkpoint_id, number, source: turn|restore, turn_id?, files, reason?, not_recorded: [{path, reason}]}; checkpoint_restored {checkpoint_id, restore, undo_checkpoint_id, files?, conversation?, head_moved, notes}, the answer of restore_checkpoint; checkpoints_changed {cleared_through, freed_bytes}; files_changed {turn_id, files: [{path, status, attribution}], truncated}; session_info_changed {title, title_source: auto|user}; session_forked {from_session_id, checkpoint_id?}."
                 },
                 "time_ms": {
                   "type": "integer",

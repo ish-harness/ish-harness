@@ -173,6 +173,7 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "$ref",
     "oneOf",
     "anyOf",
+    "not",
     "minItems",
     "contentEncoding",
     "x-ish-string-shorthand",
@@ -278,6 +279,9 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
             }
             None => errors.push(format!("{path}: '$defs' must be an object")),
         }
+    }
+    if let Some(excluded) = object.get("not") {
+        validate_schema_at(excluded, ctx, &format!("{path}.not"), errors);
     }
     for keyword in ["oneOf", "anyOf"] {
         if let Some(branches) = object.get(keyword) {
@@ -501,6 +505,13 @@ fn validate_at(instance: &Value, schema: &Value, ctx: &Ctx, path: &str, errors: 
         match ctx.resolve(reference) {
             Some(target) => validate_at(instance, target, ctx, path, errors),
             None => errors.push(format!("{path}: unresolved reference '{reference}'")),
+        }
+    }
+    if let Some(excluded) = schema.get("not") {
+        let mut excluded_errors = Vec::new();
+        validate_at(instance, excluded, ctx, path, &mut excluded_errors);
+        if excluded_errors.is_empty() {
+            errors.push(format!("{path}: value matches the schema of 'not'"));
         }
     }
     for (keyword, exactly_one) in [("oneOf", true), ("anyOf", false)] {
@@ -947,5 +958,28 @@ mod catalog_tests {
         assert!(cache
             .get(&format!("cache-pattern-{}", super::REGEX_CACHE_MAX_ENTRIES))
             .is_some());
+    }
+
+    #[test]
+    fn not_refuses_what_its_schema_accepts() {
+        let never = serde_json::json!({"not": {}});
+        assert!(validate_catalog_schema(&never).is_empty());
+        for value in [
+            serde_json::json!(null),
+            serde_json::json!({}),
+            serde_json::json!({"a": 1}),
+        ] {
+            assert_eq!(validate_catalog_json(&value, &never).len(), 1, "{value}");
+        }
+        let no_text = serde_json::json!({"not": {"type": "string"}});
+        assert!(validate_catalog_json(&serde_json::json!(1), &no_text).is_empty());
+        assert_eq!(
+            validate_catalog_json(&serde_json::json!("a"), &no_text).len(),
+            1
+        );
+        assert_eq!(
+            validate_catalog_schema(&serde_json::json!({"not": 3})).len(),
+            1
+        );
     }
 }

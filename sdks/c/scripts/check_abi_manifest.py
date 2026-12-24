@@ -168,6 +168,11 @@ def check_documented_numbers(version: dict, count: int, catalog: dict) -> None:
                 )
 
 
+def never_succeeds_schema(dialect: str) -> dict:
+    """The response schema of an operation marked `always_fails`: nothing satisfies it. No other schema may use `not`."""
+    return {"$schema": dialect, "not": {}}
+
+
 def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
     try:
         catalog = json.loads(SCHEMAS.read_text(encoding="utf-8"))
@@ -230,6 +235,11 @@ def check_payload_schemas(source: str, manifest: dict[str, object]) -> None:
             schema = entry.get(direction)
             if not isinstance(schema, dict) or schema.get("$schema") != catalog["schema_dialect"]:
                 raise ValueError(f"{operation}.{direction} must be a JSON Schema object")
+            if direction == "response_schema" and "always_fails" in entry:
+                if schema != never_succeeds_schema(catalog["schema_dialect"]):
+                    raise ValueError(f"{operation} is marked always_fails, so its response_schema must accept nothing: "
+                                     f"{json.dumps(never_succeeds_schema(catalog['schema_dialect']))}")
+                continue
             root_type = schema.get("type")
             root_types = [root_type] if isinstance(root_type, str) else root_type
             if direction == "request_schema":

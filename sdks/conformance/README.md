@@ -74,14 +74,18 @@ member, error class or runtime primitive of `sdks/generator/describe/api.json`),
 which the conformance run must have reached in all six SDKs; or rust-specific,
 with an approved reason id from [`rust-public-api-rules.json`](rust-public-api-rules.json)
 that is tied to crates, item kinds and modules. `rust_public_api_inventory.py --check`
-verifies the committed files without rustdoc. The
+verifies the committed files without rustdoc: it compares them with each other, so it does not see a declaration
+added to or removed from the crates since. `parity.yml` (Linux x86-64) does: its run regenerates them, and
+`--compare-committed` fails on any declaration, trait impl of a type, count or classification that differs from the committed files (not on a moved
+line) and hands out the regenerated files as the artifact `ish-rust-public-api-inventory`. The output depends on the system (`cfg` items) and on the toolchain, so regenerate them on
+Linux x86-64 with the version of `RUST_TOOLCHAIN` in `parity.yml`. The
 conformance tests also check that every top-level `agent.run` request field in
 the Rust schema has a typed entry point in each SDK, under the same name in the
 language's spelling (`max_total_tokens`, `MaxTotalTokens`, `withMaxTotalTokens`). This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The SDK inventory (`public-api-surface.json`) is read from the API locks of all six
-SDKs: 72,624 declarations (python 9,551, typescript 7,881, go 10,207, csharp 9,133, java 20,096, rust 15,756). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 400 cases (372 at level `sdk`, 28
-`rust_tests` cases at level `rust`) and 2,260 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
+SDKs: 72,624 declarations (python 9,551, typescript 7,881, go 10,207, csharp 9,133, java 20,096, rust 15,756). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 475 cases (445 at level `sdk`, 30
+`rust_tests` cases at level `rust`) and 2,670 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
 `typescript`, `csharp`, `java` and `go`, each `rust` case in Rust alone); the Rust inventory
 (`rust-public-api-surface.json`) holds 21,005 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
 that raises the SDK's ApprovalRequired error ends the run with `approval_required` and Rust's text; one Rust pull stream
@@ -114,7 +118,7 @@ mapped and verified. The suite defines 65 portable contracts. The strict
 matrix, completed ABI validation sweep, `portable_contract_inventory_complete`,
 `host_adapter_contracts_complete`, zero host-specific declarations without a
 linked behavioral contract, and zero unknown host contracts. A passing full
-strict run must complete all 1,922 case-and-SDK pairs with zero execution errors
+strict run must complete all 1,924 case-and-SDK pairs with zero execution errors
 and `sdk_behavioral_identity_complete: true`; both SDK and Rust declaration
 inventories must have zero unmapped items.
 
@@ -301,7 +305,7 @@ release is published. It is a local release step, not a CI job:
 
 ```bash
 python3 sdks/conformance/verify_siblings.py \
-  --examples ../ish-examples --site ../ish-harness.github.io
+  --examples ../ish-examples --site ../ish-harness.github.io --code ../ish-code
 ```
 
 The checkouts are only read. The script copies this tree to a scratch directory, runs the generator and builds `libish_core`,
@@ -321,6 +325,9 @@ Then, with the sibling copies pointed at those packages:
   the same static checks and runs against a scripted OpenAI-compatible endpoint. A line `{/* ish:no-run: reason */}` directly
   before a fence compiles the block without running it; `{/* ish:no-check: reason */}` skips it. Then `npm ci`,
   `npm run typecheck` and `npm run build` (broken links fail the build).
+- `ish-code`: the links of its Markdown files (files and headings of the checkout, of this tree and of the docs site) and its
+  install text (crates, scripts, `ISH_*` variables, release version and Rust version must be this tree's; the README must say how
+  to install `ish`). This part reads files only; with `--code` alone nothing is built, and a docs site link needs `--site`.
 
 A per-repository, per-language PASS/FAIL table is printed and the exit status is non-zero on any failure; every command's output
 is kept under `<work>/logs`. Needs `uv`, `npm`, `go`, `dotnet`, `mvn`, JDK 25 (`JAVA_HOME`) and `cargo`; pyright and tsc are
@@ -496,10 +503,12 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 | One feature set | `check_sdk_feature_parity.py`, `sdks/generator/surface/surface.json` | Every public declaration maps to one feature of the canonical surface and every feature exists in all six SDKs with its call forms and option names (no option is exempt as "SDK-filled"; iteration and enum protocol are compared). Types, optionality and arity are `check_sdk_signature_parity.py`'s. |
 | Whole surface inventoried | `public_api_inventory.py`, `check_conformance_coverage.py` | `public-api-surface.json` inventories all six SDKs (Go, C#, Java and Rust from the API locks, Python and TypeScript also in detail), and the inventory must match the locks. |
 | Reachability | `check_operation_coverage.py` | Every ABI operation is named by every SDK (by a generated typed method in Go, C# and Java), or is `rust_internal` with a written reason. |
+| One name per thing | `check_no_deprecated_names.py` | No public name of the Rust crates, the C header or an SDK is marked deprecated or exported under a second name, and no source, schema or manifest under `crates/` or `sdks/`, tests included, holds a deprecation marker. It has no allowlist and leaves out no file. |
 | Operations not built yet | `check_pending_items.py` | `pending_items.json` lists the operations that answer `unavailable` with `details.reason` `not_built`. Each one must exist in `operations.json`; the list exempts nothing from any other gate. |
 | Call paths | `check_source_ownership.py` | Each public Python/TypeScript callable traces to a Rust path. |
 | Conformance suite | `check_conformance_coverage.py` | Every `sdk` case runs in all six SDKs and only a `rust_tests` case runs in Rust alone, every error code of `error-codes.json` is asserted by an `sdk` level case (the `codes` of a `rust_tests` case do not count), every capability family declares its `scope` and `differential_status` and a `covered` one names existing cases, `operation_exposure.json` has no `untested`/exception entries and its `rust_internal` reasons name functions, not line numbers, the committed matrix shows all six SDKs reaching every non-internal operation, and `operation-differential.json` is empty. The suite itself (`run.py --sdk all --require-surface-complete`) runs in `parity.yml` only, not in `ci.yml` or `release-all.yml`. |
 | Dynamic reach | `run.py` + `operation_exercise.py` | The Rust dispatcher's own trace (`ISH_ABI_TRACE_FILE`) shows each SDK reached each operation in a conformance case. An SDK's own unit-test traces do not count. Every SDK must send Rust the same requests for a case (same keys, same masked values, same number of calls), and the cross-SDK comparison of a case includes `error_message`. |
+| Closed responses | `check_response_schemas.py` | Every successful response Rust returned validates against its closed response schema. `ci.yml` checks the responses of the Python unit tests; `parity.yml` checks those of the full suite with `--require-all` (Linux x86-64), which also fails when an operation has no successful response. |
 | Fault injection | `check_wrapper_fault_injection.py` | With `ISH_ABI_FAULT_INJECT=<op>` Rust fails that operation; the case must then fail. A survivor means the SDK computed the result itself. `fault_injection_survivors.json` may only shrink. |
 
 `operation-differential.json` (written by `run.py`) lists operations whose requests differ between SDKs for the same case. It must be empty: `run.py` fails on any difference and `check_conformance_coverage.py` fails on a non-empty file. A difference means a runner or a wrapper adds, drops, rewrites, retries or batches input.
@@ -531,6 +540,7 @@ released library: the scripts build that library themselves, into `target/abi-ho
 `check_wrapper_fault_injection.py TRACE.json --mutate` sets `ISH_ABI_MUTATE=<op>`, which makes the Rust
 dispatcher return a poisoned success (strings replaced, numbers shifted, booleans flipped). A conformance
 case that still passes means the SDK did not use Rust's data for that operation. Responses with nothing to
-poison (acknowledgements) are reported as vacuous. `mutation_survivors.json` is a ratchet: new survivors
+poison (acknowledgements) are reported as vacuous; `parity.yml` keeps the pairs no case or unit test poisons as the artifact
+`ish-mutation-vacuous-<platform>`, on every platform. `mutation_survivors.json` is a ratchet: new survivors
 fail, fixed ones must be removed, and each carries a reviewed reason.
 Closing the list means tightening the cases that do not observe a response.

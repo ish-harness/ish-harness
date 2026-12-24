@@ -421,6 +421,7 @@ function decodeMap(value: unknown, of: Ref): JsonObject {
 }
 
 const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };
+
 function typesOf(operation: string): [Ref, Ref] {
   return OPERATIONS[operation] ?? [0, 0];
 }

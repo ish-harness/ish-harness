@@ -5757,16 +5757,22 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
 /// closed response schemas.
 #[doc(hidden)]
 pub fn trace_abi_response(op: &str, response_json: &str) {
+    if let Some(path) = response_trace_file() {
+        append_trace_line(path, op, response_json);
+    }
+}
+
+fn response_trace_file() -> Option<&'static std::path::PathBuf> {
     static TRACE_FILE: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let Some(path) = TRACE_FILE.get_or_init(|| {
-        std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
-    }) else {
-        return;
-    };
-    append_trace_line(path, op, response_json);
+    TRACE_FILE
+        .get_or_init(|| {
+            std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").map(std::path::PathBuf::from)
+        })
+        .as_ref()
 }
 
 /// [`trace_abi_response`] for the data of a call that answers outside `ish_invoke_json` (one with host handlers, a run).
+/// Only success data is traced here: the failure answers of those calls are not, so the response audit does not see them.
 fn trace_abi_data(op: &str, data: &Value) {
     if std::env::var_os("ISH_ABI_RESPONSE_TRACE_FILE").is_some() {
         trace_abi_response(op, &success_envelope(data.clone()).to_string());

@@ -148,7 +148,7 @@ LOADER_CAPABILITIES = native_library.LOADER_CAPABILITIES
 LOADER_LOOKUP_FUNCTIONS = {
     "python": frozenset({"_must_be_file", "_bundled", "_same", "load_native"}),
     "typescript": frozenset({"isFile", "bundledLibrary", "sameFile", "loadNative"}),
-    "go": frozenset({"mustBeFile", "CacheBase", "ExtractBytes", "ExtractBytesIn", "absolute", "under", "TemporaryBase", "privateFolder", "enclosingFolder", "ownFolder",
+    "go": frozenset({"mustBeFile", "CacheBase", "ExtractBytes", "ExtractBytesIn", "absolute", "under", "TemporaryBase", "privateFolder", "ownFolder",
                      "verified", "contentSum", "Private", "publish", "place", "bundled", "sameFile", "Load"}),
     "csharp": frozenset({"MustBeFile", "BundledCopy", "Load"}),
     "java": frozenset({"mustBeFile", "extract", "extractBytes", "extractBytesIn", "privateFolder", "uid", "owner", "probe", "ownedAndClosed",

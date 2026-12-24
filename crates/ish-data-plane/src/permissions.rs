@@ -516,7 +516,6 @@ fn normalize_permission_path(path: &str) -> String {
 
 pub use crate::data_plane::guardrails;
 pub use crate::data_plane::guardrails::*;
-pub use crate::data_plane::masking as secret_masker;
 pub use crate::data_plane::masking::*;
 
 #[cfg(test)]

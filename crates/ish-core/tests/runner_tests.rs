@@ -8,16 +8,16 @@ use std::time::Duration;
 
 use ish_core::{
     barrier::ArtifactBarrierConfig,
-    data_plane::BlobTable,
     interceptors::TraceContext,
-    models::MockModel,
     permissions::{NativeDataPlanePolicy, RegisterAccessRule},
-    persistence::SqliteWalLogger,
-    runner::{
-        dereference_json_value_with_policy, CoreRunner, GuardrailStages, RunnerConfig, ToolBackend,
-    },
     types::{ChatMessage, ModelResponse, ToolCall},
 };
+use ish_data_plane::BlobTable;
+use ish_engine::{
+    dereference_json_value_with_policy, CoreRunner, GuardrailStages, RunnerConfig, ToolBackend,
+};
+use ish_models::MockModel;
+use ish_storage::wal::SqliteWalLogger;
 
 struct ParallelReadOnlyTool {
     name: &'static str,
@@ -1094,7 +1094,7 @@ fn test_cycle_detector_and_guardrail_checker() {
 
 #[tokio::test]
 async fn test_runner_circuit_breaker_and_budget_enforcement() {
-    use ish_core::runner::{CoreRunner, RunnerConfig};
+    use ish_engine::{CoreRunner, RunnerConfig};
 
     let tc = ToolCall {
         id: "c_rep".into(),
@@ -1158,7 +1158,7 @@ async fn test_runner_circuit_breaker_and_budget_enforcement() {
 
 #[test]
 fn test_plan_state_and_prompt_assembly() {
-    use ish_core::runner::{assemble_system_prompt, PlanState};
+    use ish_engine::{assemble_system_prompt, PlanState};
 
     let plan = PlanState::new();
     plan.update_steps(vec![
@@ -1852,7 +1852,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
     );
 
     // 5. Fan-Out Limit Boundary: max_unfolded_calls = 2
-    let fan_out_cfg = ish_core::runner::RunnerConfig {
+    let fan_out_cfg = ish_engine::RunnerConfig {
         max_unfolded_calls: 2,
         ..Default::default()
     };
@@ -1929,7 +1929,7 @@ async fn test_phase4_tool_normalization_and_parallel_unfolding() {
 
 #[tokio::test]
 async fn test_phase5_bounded_backpressure_and_safe_cancellation() {
-    use ish_core::events::{
+    use ish_storage::mailbox::{
         BackpressureError, BoundedMailbox, EventOverflowPolicy, FlowControlQuota, MessageClass,
     };
 

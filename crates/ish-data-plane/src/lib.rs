@@ -30,9 +30,6 @@ pub mod tool_backend;
 pub mod types;
 
 pub(crate) use crate as data_plane;
-pub mod runner {
-    pub use crate::tool_backend::*;
-}
 
 pub use blob_table::{
     normalize_blob_cache_capacity_bytes, BlobMetadata, BlobTable,
@@ -40,8 +37,8 @@ pub use blob_table::{
 };
 pub use guardrails::{
     normalize_policy_callback_result, sanitize_data_plane, AsyncDataPlaneAccessControl,
-    DataPlaneAccessControl, DataPlanePolicy, NativeDataPlanePolicy, PolicyCallbackAction,
-    PolicyCallbackDecision, RegisterAccessRule,
+    DataPlaneAccessControl, NativeDataPlanePolicy, PolicyCallbackAction, PolicyCallbackDecision,
+    RegisterAccessRule,
 };
 pub use masking::{
     ArgumentPath, CanonicalToolId, Principal, SecretMasker, SecretMetadata, SecretRef, SecretValue,

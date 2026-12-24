@@ -9228,7 +9228,6 @@ fn ish.types.HostStateRequireRequest::name(mut self, value: impl Into<String>) -
 fn ish.types.HostStateRequireRequest::new() -> types.HostStateRequireRequest
 fn ish.types.HostStateRequireRequest::state(mut self, value: impl Into<HostState>) -> types.HostStateRequireRequest
 fn ish.types.HostStateRequireRequest::subject(mut self, value: impl Into<HostSubject>) -> types.HostStateRequireRequest
-fn ish.types.HostStateRequireResponse::new() -> types.HostStateRequireResponse
 fn ish.types.HostSubagentRequest::context(mut self, value: impl Into<String>) -> types.HostSubagentRequest
 fn ish.types.HostSubagentRequest::delegation(mut self, value: impl Into<DelegationState>) -> types.HostSubagentRequest
 fn ish.types.HostSubagentRequest::new() -> types.HostSubagentRequest
@@ -13156,7 +13155,6 @@ impl ish.types.HostPrimitiveChoice: Default
 impl ish.types.HostPrimitiveKind: Default
 impl ish.types.HostState: Default
 impl ish.types.HostStateRequireRequest: Default
-impl ish.types.HostStateRequireResponse: Default
 impl ish.types.HostSubagentRequest: Default
 impl ish.types.HostSubject: Default
 impl ish.types.HostValueRequireRequest: Default
@@ -14810,7 +14808,6 @@ struct ish.types.HostPrimitiveChoice
 struct ish.types.HostPrimitiveKind(Cow<'static, str>)
 struct ish.types.HostState(Cow<'static, str>)
 struct ish.types.HostStateRequireRequest
-struct ish.types.HostStateRequireResponse
 struct ish.types.HostSubagentRequest
 struct ish.types.HostSubject(Cow<'static, str>)
 struct ish.types.HostValueRequireRequest

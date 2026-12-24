@@ -68,13 +68,12 @@ pub mod model_adapter;
 pub mod native_agent_tools;
 pub mod presets;
 pub mod replies;
+pub mod resumable;
 pub mod schedule;
 pub mod stuck;
 pub mod tool_args;
 pub mod window;
 pub mod window_runtime;
-pub use native_agent_tools as agent_tools;
-pub mod resumable;
 use context_archive::{
     context_archive_tool_schema, is_context_archive_key, read_context_archive, ContextArchiveTool,
     CONTEXT_ARCHIVE_TOOL_NAME,

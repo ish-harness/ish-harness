@@ -535,6 +535,10 @@ pub(crate) fn refuse_run_in(payload: &str, error: &str) {
 /// records the outcome on it ([`NamedStreams::record_outcome`]), so a handle released meanwhile does
 /// not lose it.
 pub(crate) fn streams_in(payload: &str) -> Vec<Arc<AgentStream>> {
+    // Most requests name no stream: without the member's name in the text, plain or with an escaped ASCII letter, none is read.
+    if !payload.contains("stream_handle") && !payload.contains("\\u00") {
+        return Vec::new();
+    }
     let named = match serde_json::from_str::<Value>(payload) {
         Ok(request) => request
             .get("stream_handle")
@@ -1232,6 +1236,12 @@ mod tests {
             r#"{{"user_prompt": "see \"stream_handle\": \"{other}\"", "stream_handle": "{mine}", "x": NaN}}"#
         );
         let named = streams_in(&broken);
+        assert_eq!(named.len(), 1);
+        assert!(Arc::ptr_eq(&named[0], &lookup(&mine).unwrap()));
+        // The member's name may be written with an escaped letter: the text does not hold "stream_handle".
+        let escaped = format!(r#"{{"\u0073tream_handle": "{mine}"}}"#);
+        assert!(!escaped.contains("stream_handle"));
+        let named = streams_in(&escaped);
         assert_eq!(named.len(), 1);
         assert!(Arc::ptr_eq(&named[0], &lookup(&mine).unwrap()));
         // Recording a run's outcome reaches its own stream only.

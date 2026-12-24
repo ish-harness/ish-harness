@@ -765,7 +765,7 @@ impl SecretMasker {
         path: &str,
         principal: &Principal,
         target_tool: &CanonicalToolId,
-        tool_backend: Option<&dyn crate::runner::ToolBackend>,
+        tool_backend: Option<&dyn crate::tool_backend::ToolBackend>,
         policy: Option<&NativeDataPlanePolicy>,
     ) -> Result<serde_json::Value, SecurityPolicyError> {
         self.resolve_json_capabilities_with_context(
@@ -785,7 +785,7 @@ impl SecretMasker {
         path: &str,
         principal: &Principal,
         target_tool: &CanonicalToolId,
-        tool_backend: Option<&dyn crate::runner::ToolBackend>,
+        tool_backend: Option<&dyn crate::tool_backend::ToolBackend>,
         policy: Option<&NativeDataPlanePolicy>,
     ) -> Result<serde_json::Value, SecurityPolicyFailure> {
         static SECRET_TOKEN_RE: OnceLock<Regex> = OnceLock::new();
