@@ -65,7 +65,9 @@ download once. An image that already has your project's tools saves installing t
 - With `--mode ask` you are asked as always. For a file outside the workspace the question does not show what it holds.
 - Put no secret into a container: a command in it can read it and, with `container_network`, send it.
 
-The boundary is the container engine's; `ish` does not test attempts to break out of it.
+The boundary is the container engine's; `ish` does not test attempts to break out of it. Containers are tested with real
+engines on Linux only: Docker, and Podman without root. Not covered are Docker without root, hosts with SELinux, and
+Windows and macOS hosts.
 
 In your own settings file, `"sandbox": "container"` and `"sandbox_image"` do the same for `ish code` and `serve-acp`, read
 when they start. A project's file cannot ask for a container. While one of an agent that works on this machine is asked for

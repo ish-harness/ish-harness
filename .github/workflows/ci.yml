@@ -1281,6 +1281,71 @@ jobs:
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/cgroup-tests.log"
 
+  container-sandboxes:
+    name: Container sandboxes with real engines (Docker, rootless Podman)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: "0"
+      # The tests fail instead of reporting that they did not run when one of these engines is missing, or when this
+      # Podman runs as root.
+      ISH_TEST_ENGINES: docker,podman-rootless
+      # debian:bookworm-slim (dash), busybox:stable and curl:8.10.1 (a user of its own, no bash).
+      ISH_TEST_IMAGES: "\
+        docker.io/library/debian@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c,\
+        docker.io/library/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662,\
+        docker.io/curlimages/curl@sha256:d9b4541e214bcd85196d6e92e2753ac6d0ea699f0af5741f8c6cccbfcf00ef4b"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.26"
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Generate the SDK sources (not committed)
+        run: python sdks/generator/generate.py
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Start the user manager (rootless Podman sets its limits through it)
+        run: |
+          set -euo pipefail
+          sudo loginctl enable-linger "$USER"
+          uid="$(id -u)"
+          sudo systemctl start "user@${uid}.service"
+          runtime="/run/user/${uid}"
+          for _ in $(seq 1 30); do
+            if [[ -S "$runtime/bus" ]]; then break; fi
+            sleep 1
+          done
+          if [[ ! -S "$runtime/bus" ]]; then
+            echo "The user manager did not start: $runtime/bus is missing." >&2
+            exit 1
+          fi
+          echo "XDG_RUNTIME_DIR=$runtime" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus" >> "$GITHUB_ENV"
+      - name: Pull the images
+        run: |
+          set -euo pipefail
+          docker version
+          podman version
+          for image in ${ISH_TEST_IMAGES//,/ }; do
+            docker pull "$image"
+            podman pull "$image"
+          done
+      - name: Run tools, limits, mounts and sessions in real containers
+        run: |
+          set -euo pipefail
+          cargo test -p ish-caps --locked --test container_engine -- --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/container-tests.log"
+          # Each engine must have said that it ran with the last image.
+          for engine in docker podman; do
+            grep -Eq "^$engine ${ISH_TEST_IMAGES##*,}: sessions apart" "$RUNNER_TEMP/container-tests.log"
+          done
+
   ish-release-tarball:
     name: Static ish tarball and clean-container smoke (${{ matrix.platform }})
     strategy:
