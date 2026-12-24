@@ -775,8 +775,7 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
             app.tool_result(1)
         );
         close(&session["handle"]);
-        app.gone();
-        // A handle is for one call: loading the session opens the functions again.
+        // The functions served the open session and are released with it: a load names its own.
         let again = App::new(
             0,
             vec![uses(blocked, json!({})), json!({"content": "end"})],
@@ -790,7 +789,10 @@ fn a_session_that_is_not_interactive_refuses_what_it_would_ask_for() {
         assert_eq!(count(&events, "permission_requested"), 0, "{events:?}");
         assert!(again.asked().is_empty(), "{:?}", again.asked());
         close(&loaded["handle"]);
-        again.gone();
+        for app in [app, again] {
+            app.release();
+            app.gone();
+        }
     }
 }
 
@@ -1476,7 +1478,7 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
             "session.serve_acp",
             "session.serve_http",
         ] {
-            // A handle is for one call, and a refused one releases it.
+            // Each open names functions of its own: a refused one releases them.
             let app = functions.then(|| App::new(0, Vec::new(), |_, _| text("")));
             let mut request = json!({"agent": agent.definition, "agent_host": app.as_ref().map(|app| app.handle())});
             if op == "session.load" {
@@ -1522,12 +1524,13 @@ fn what_a_session_cannot_serve_is_refused_by_name() {
             assert!(!out.to_string().contains(member), "{member}: {out}");
         }
     }
+    app.release();
+    app.gone();
     let unknown = call(
         "session.start",
         json!({"agent": {"name": "x"}, "agent_host": app.handle()}),
     );
     assert_eq!(unknown["code"], "invalid_argument", "{unknown}");
-    app.gone();
 
     // An open that is refused keeps nothing and says nothing to the host.
     let app = Arc::new(App {

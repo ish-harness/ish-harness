@@ -2,15 +2,16 @@
 //! (`Agent::start_session`, `load_session`; `serve_http` and `serve_acp` with them are the case kind `session_entries`). The member `session` of a case says what the agent has, what its
 //! model answers and how the session is driven; every runner reports the same observation.
 
-use crate::host::{to_json, InvokeError};
+use crate::host::{self, to_json, InvokeError};
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentSessionOptions, ChatMessage, HostModelRequest, ModelResponse, SessionLoadRequest,
-    SessionStartRequest, ToolCall,
+    AgentSessionOptions, AsyncFleetDrainRequest, ChatMessage, HostModelRequest, ModelResponse,
+    SessionLoadRequest, SessionStartRequest, ToolCall,
 };
 use ish_harness::{
-    Agent, AgentRunResponse, AgentSession, Cancellation, Persistence, PersistenceOptions, Sandbox,
-    SandboxOptions, SecretMasker, SecretMaskerOptions, StreamEvent, Subagent, Tool,
+    Agent, AgentRunResponse, AgentSession, Cancellation, Fleet, FleetOptions, Persistence,
+    PersistenceOptions, Sandbox, SandboxOptions, SecretMasker, SecretMaskerOptions, StreamEvent,
+    Subagent, Tool,
 };
 use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
@@ -210,7 +211,10 @@ impl Observed {
                 .name(text(&call["name"]))
                 .arguments(self.given(&call["arguments"]))
         });
-        let answer = ModelResponse::new().tool_calls(calls);
+        let mut answer = ModelResponse::new().tool_calls(calls);
+        if let Some(tokens) = entry["prompt_tokens"].as_i64() {
+            answer = answer.prompt_tokens(tokens);
+        }
         Ok(match entry["content"].as_str() {
             Some(content) => answer.content(content),
             None => answer,
@@ -791,6 +795,60 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
 }
 
 /// The case, driven as its `drive` says.
+/// A turn launches a job of a fleet (the launch tool of `async_fleet.tool_definitions`), the session is closed, and only
+/// then the job's function runs the same agent with the job's `delegation`: that run's call is the job's, and `job` is what
+/// the fleet says of it.
+fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
+    let observed = Observed::new(spec);
+    let closed = Arc::new(Latch::default());
+    let worker = {
+        let (observed, closed, tools) = (observed.clone(), closed.clone(), spec["tools"].clone());
+        move |args: Map<String, Value>, _cancel: Cancellation| -> Result<String, Error> {
+            if !closed.reached(1) {
+                return Err(host_failure("the session was never closed"));
+            }
+            let delegation = args.get("delegation").cloned().unwrap_or(Value::Null);
+            let agent = observed
+                .agent(None, &tools)
+                .name("worker")
+                .delegation(delegation);
+            Ok(agent.run(args.get("prompt").map_or("", text))?.content)
+        }
+    };
+    let fleet = Fleet::new(
+        [Subagent::new("worker", "Works", worker)],
+        FleetOptions::new(),
+    )?;
+    let driven = (|| -> Case<Value> {
+        let handle = ish_harness::conformance::handle_of_fleet(&fleet)?;
+        let definitions = host::invoke("async_fleet.tool_definitions", json!({"handle": handle}))?;
+        let launch = items(&definitions["tools"])
+            .iter()
+            .filter(|tool| tool["name"] == "launch_subagent");
+        let agent = observed
+            .agent(Some(store), &spec["tools"])
+            .context_tools(launch.cloned());
+        let session = agent.start_session_with(session_options(spec))?;
+        let mut turns = Turns::new(&observed, &session);
+        let answered = turns.all(&spec["prompts"]);
+        let permissions = std::mem::take(&mut turns.permissions);
+        session.close()?;
+        closed.arrive();
+        fleet.drain_with(AsyncFleetDrainRequest::new().timeout_seconds(30.0))?;
+        let listed = fleet.list()?;
+        let job = listed.first().ok_or_else(|| InvokeError::new("no job"))?;
+        let job = host::to_json(job)?;
+        Ok(with(
+            observed.report()?,
+            json!({"turns": answered?, "permissions": permissions, "function_cancelled": false,
+                "job": {"status": job["status"], "result": job["result"], "prompt_tokens": job["usage"]["total"]["prompt_tokens"]}}),
+        ))
+    })();
+    closed.arrive();
+    fleet.close()?;
+    driven
+}
+
 fn drive(spec: &Value, folder: &str) -> Case<Value> {
     let path = Path::new(folder).join("sessions.db").display().to_string();
     let drive = match text(&spec["drive"]) {
@@ -798,6 +856,7 @@ fn drive(spec: &Value, folder: &str) -> Case<Value> {
         "folders" => return drive_folders(spec, folder),
         "secret" => return drive_secret(spec, folder),
         "moved_folder" => return drive_moved_folder(spec, folder),
+        "fleet_job" => drive_fleet_job,
         "session" => drive_session,
         "cancel" | "close" => drive_stopped,
         "two_sessions" => drive_two_sessions,
