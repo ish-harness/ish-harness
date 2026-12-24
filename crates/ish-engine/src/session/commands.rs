@@ -11,11 +11,11 @@
 use super::checkpoints::Undone;
 use super::compact::{Compaction, NOTHING_TO_COMPACT};
 use super::title::{one_line, shortened};
-use super::{features, Session};
+use super::{features, Session, SessionContext, SessionFactory};
 use crate::CompactReport;
 use ish_data_plane::events::{
-    kind, CheckpointRestored, ContentPart, FilesConfinement, Mode, NetworkConfinement,
-    SandboxLimit, SandboxMode, SandboxState, TrustState, UiError,
+    kind, CheckpointRestored, ConfigOption, ContentPart, FilesConfinement, Mode,
+    NetworkConfinement, SandboxLimit, SandboxMode, SandboxState, TrustState, UiError,
 };
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -424,6 +424,20 @@ fn skills_text(skills: &[SkillInfo]) -> String {
     lines.join("\n")
 }
 
+/// The factory's, without the skills where `config` has them switched off.
+pub(super) fn workspace_of(
+    factory: &dyn SessionFactory,
+    context: &SessionContext,
+    config: &[ConfigOption],
+) -> Arc<dyn WorkspaceCommands> {
+    let workspace = factory.workspace(context);
+    let skills = config.iter().find(|option| option.key == features::SKILLS);
+    if skills.is_some_and(|option| option.value == json!(false)) {
+        return Arc::new(features::WithoutSkills(workspace));
+    }
+    workspace
+}
+
 impl Session {
     /// What the commands of this session work with; `None`: its messages are text only.
     pub fn workspace_commands(&self) -> Option<Arc<dyn WorkspaceCommands>> {
@@ -431,16 +445,9 @@ impl Session {
         on.then(|| self.workspace())
     }
 
-    /// The factory's, without the skills where the session has them switched off.
     fn workspace(&self) -> Arc<dyn WorkspaceCommands> {
         let context = self.context_of(&self.state.lock());
-        let workspace = self.factory().workspace(&context);
-        let config = self.config();
-        let skills = config.iter().find(|option| option.key == features::SKILLS);
-        if skills.is_some_and(|option| option.value == json!(false)) {
-            return Arc::new(features::WithoutSkills(workspace));
-        }
-        workspace
+        workspace_of(&*self.factory(), &context, &self.config())
     }
 
     pub(super) fn asked(&self, parts: &[ContentPart]) -> Asked {

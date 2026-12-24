@@ -36,6 +36,7 @@ pub(crate) use operations::built;
 mod pause;
 mod permissions;
 mod plan;
+mod preview;
 #[cfg(test)]
 pub(crate) mod process_jobs;
 mod questions;
@@ -58,6 +59,7 @@ pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
+pub use preview::SessionPreview;
 #[cfg(test)]
 pub(crate) use process_jobs::ProcessJobs;
 pub(crate) use queue_ops::with_origin;
@@ -1007,68 +1009,9 @@ impl SessionHost {
         options: SessionOptions,
         origin: Option<ClientOrigin>,
     ) -> Result<Arc<Session>, UiError> {
-        let mode = match options.mode.as_deref() {
-            None => self.factory.default_mode(),
-            Some(text) => Mode::parse(text).ok_or_else(|| {
-                UiError::new(
-                    UiErrorCode::InvalidOptionValue,
-                    format!("unknown mode '{text}'"),
-                )
-            })?,
-        };
-        for server in &options.mcp_servers {
-            server.validate()?;
-        }
-        let cwd = self.factory.admit(
-            options.agent.as_ref(),
-            options.cwd.as_deref(),
-            &options.mcp_servers,
-        )?;
-        let mut settings = self.factory.default_settings();
-        self.apply_settings(&options.settings, &mut settings)?;
-        let files = self.factory.files();
-        files.check_mode(options.settings.sandbox)?;
-        let unconfined_allowed = files.fixed_mode().is_none()
-            && may_run_unconfined(origin.as_ref(), options.settings.sandbox)?;
-        let mut state = SessionState {
-            unconfined_allowed,
-            trust_allowed: origin.as_ref().is_none_or(|origin| origin.allow_trust),
-            mode: mode.as_str().into(),
-            cwd,
-            options: settings,
-            sandbox: options.settings.sandbox,
-            folders: files.added(
-                options.cwd.as_deref(),
-                options.settings.additional_folders.as_deref(),
-            )?,
-            agent: options.agent.clone(),
-            mcp_servers: options.mcp_servers.clone(),
-            agent_name: Some(self.factory.agent_info().0),
-            client_set: ClientSet {
-                mcp_servers: origin.is_some() && !options.mcp_servers.is_empty(),
-                cwd: origin.is_some() && options.cwd.is_some(),
-                folders: origin.is_some() && options.settings.additional_folders.is_some(),
-                sandbox: origin.is_some() && options.settings.sandbox.is_some(),
-            },
-            ..SessionState::default()
-        };
-        for option in self
-            .factory
-            .config_options(&info::context(None, &state, None))
-        {
-            state
-                .config
-                .insert(option.key.clone(), option.value.clone());
-        }
         let id = uuid::Uuid::new_v4().to_string();
         let (inner, factory) = (self.inner.clone(), self.factory.clone());
-        let chosen = (options.mode.is_some() || factory.given("mode")).then_some(mode);
-        let read = in_force::InForce::read(&id, &*factory, &inner.store, &state, chosen, None)?;
-        if let Some(effective) = &read.effective {
-            state.mode = effective.mode.as_str().into();
-        }
-        let options = factory.config_options(&info::context(None, &state, None));
-        read.configure(&mut state, &options, &*factory);
+        let (state, read) = self.prepared(&id, &options, origin.as_ref())?;
         let (answer, answered) = oneshot::channel();
         let life = self._life.clone();
         let keep = origin.as_ref().and_then(|origin| origin.keep.clone());
@@ -1113,6 +1056,77 @@ impl SessionHost {
             }
         });
         receive(answered).await
+    }
+
+    /// What session `id` starts with, and the settings files as they are read for it. Nothing is stored and nothing runs.
+    fn prepared(
+        &self,
+        id: &str,
+        options: &SessionOptions,
+        origin: Option<&ClientOrigin>,
+    ) -> Result<(SessionState, in_force::InForce), UiError> {
+        let mode = match options.mode.as_deref() {
+            None => self.factory.default_mode(),
+            Some(text) => Mode::parse(text).ok_or_else(|| {
+                UiError::new(
+                    UiErrorCode::InvalidOptionValue,
+                    format!("unknown mode '{text}'"),
+                )
+            })?,
+        };
+        for server in &options.mcp_servers {
+            server.validate()?;
+        }
+        let cwd = self.factory.admit(
+            options.agent.as_ref(),
+            options.cwd.as_deref(),
+            &options.mcp_servers,
+        )?;
+        let mut settings = self.factory.default_settings();
+        self.apply_settings(&options.settings, &mut settings)?;
+        let files = self.factory.files();
+        files.check_mode(options.settings.sandbox)?;
+        let unconfined_allowed =
+            files.fixed_mode().is_none() && may_run_unconfined(origin, options.settings.sandbox)?;
+        let mut state = SessionState {
+            unconfined_allowed,
+            trust_allowed: origin.is_none_or(|origin| origin.allow_trust),
+            mode: mode.as_str().into(),
+            cwd,
+            options: settings,
+            sandbox: options.settings.sandbox,
+            folders: files.added(
+                options.cwd.as_deref(),
+                options.settings.additional_folders.as_deref(),
+            )?,
+            agent: options.agent.clone(),
+            mcp_servers: options.mcp_servers.clone(),
+            agent_name: Some(self.factory.agent_info().0),
+            client_set: ClientSet {
+                mcp_servers: origin.is_some() && !options.mcp_servers.is_empty(),
+                cwd: origin.is_some() && options.cwd.is_some(),
+                folders: origin.is_some() && options.settings.additional_folders.is_some(),
+                sandbox: origin.is_some() && options.settings.sandbox.is_some(),
+            },
+            ..SessionState::default()
+        };
+        for option in self
+            .factory
+            .config_options(&info::context(None, &state, None))
+        {
+            state
+                .config
+                .insert(option.key.clone(), option.value.clone());
+        }
+        let factory = &self.factory;
+        let chosen = (options.mode.is_some() || factory.given("mode")).then_some(mode);
+        let read = in_force::InForce::read(id, &**factory, self.store(), &state, chosen, None)?;
+        if let Some(effective) = &read.effective {
+            state.mode = effective.mode.as_str().into();
+        }
+        let options = factory.config_options(&info::context(None, &state, None));
+        read.configure(&mut state, &options, &**factory);
+        Ok((state, read))
     }
 
     /// The live session `id` in this process.

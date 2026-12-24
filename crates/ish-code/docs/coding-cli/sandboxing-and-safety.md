@@ -66,7 +66,8 @@ the image; without it `buildpack-deps:bookworm` is used, which has git, compiler
 download once. An image that already has your project's tools saves installing them in every session.
 
 - **Without a container nothing runs.** When there is no engine, it does not answer or the image does not start, `ish
-  code` ends with `sandbox_unavailable`. It never goes on without the container.
+  code` ends with `sandbox_unavailable`, in the terminal at the first prompt, which starts the container. It never goes
+  on without the container.
 - The container goes when the run or the session is over, with what was installed or written outside the workspace and
   with its background jobs, also with `--isolated`. Every session has a container of its own.
 - `--config-dir`, `--log-dir` and `--db` must lie outside the workspace; a start that would put them into the container is

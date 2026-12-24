@@ -371,15 +371,54 @@ async fn a_wait_before_a_retry_is_told() {
     assert!(seen.notes.contains(told), "{}", seen.notes);
 }
 
+impl Folder {
+    /// A hook that writes down each start of a session.
+    fn hook_starts(&self) {
+        let starts = format!("echo start >> '{}'", self.0.join("starts").display());
+        self.settings(json!({"sandbox": "off", "hooks": [
+            {"id": "starts", "event": "session_start", "command": ["sh", "-c", starts]},
+        ]}));
+    }
+
+    fn starts(&self) -> usize {
+        let starts = std::fs::read_to_string(self.0.join("starts"));
+        starts.map_or(0, |text| text.lines().count())
+    }
+}
+
+/// What the terminal answers itself needs no session: none is stored, so none has to be deleted, and no hook runs.
+#[cfg(unix)]
 #[tokio::test]
-async fn a_session_in_which_no_turn_was_started_is_not_kept() {
-    let folder = Folder::new("empty");
-    let seen = folder
-        .typed(&[], Model::new(vec![]), "/history\n/clear\n")
-        .await;
-    assert_eq!(seen.left, Ok(false));
-    assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
-    assert!(folder.stored().await.is_empty());
+async fn a_terminal_left_without_a_prompt_has_started_no_session() {
+    for lines in ["", "/help\n/model\n/history\n/clear\n/history\n"] {
+        let folder = Folder::new("empty");
+        folder.hook_starts();
+        let seen = folder.typed(&[], Model::new(vec![]), lines).await;
+        assert_eq!(seen.left, Ok(false));
+        assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
+        // (what the settings say is told before there is a session)
+        assert_eq!(seen.notes.matches("sandbox: off: ").count(), 1);
+        assert_eq!(seen.answers.contains("/undo"), !lines.is_empty());
+        assert_eq!(seen.answers.contains("Current model: "), !lines.is_empty());
+        assert!(folder.stored().await.is_empty());
+        assert_eq!(folder.starts(), 0);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_first_prompt_or_command_that_needs_one_starts_the_session_which_is_kept() {
+    for lines in ["/status\n", "hello\n", "/status\nhello\n/status\n"] {
+        let folder = Folder::new("first");
+        folder.hook_starts();
+        let seen = folder.typed(&[], Model::new(vec![]), lines).await;
+        let [id] = &folder.stored().await[..] else {
+            panic!("{lines:?}: one session is kept")
+        };
+        let how = format!("ish code --resume {id}");
+        assert!(seen.notes.contains(&how), "{}", seen.notes);
+        assert_eq!(folder.starts(), 1, "{lines:?}");
+    }
 }
 
 /// ish deletes no session in which a turn ran, whatever is left of its conversation.

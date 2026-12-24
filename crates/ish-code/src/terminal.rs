@@ -9,15 +9,17 @@ use crate::config::RunSettings;
 use crate::trust;
 use ish_data_plane::events::{
     kind, ContentPart, CoreEvent, Mode, PermissionAsk, PermissionOption, PlanAnswer, PlanDecision,
-    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SandboxMode, SandboxState,
-    SessionOptions, SettingsChange, TrustDecision, TrustState, UiError,
+    PlanOptionId, PlanPresented, QuestionAnswer, QuestionRequested, SandboxLimit, SandboxMode,
+    SandboxState, SessionOptions, SettingsChange, TrustDecision, TrustState, UiError,
 };
 use ish_data_plane::types::ChatMessage;
 use ish_engine::session::commands::{
     help_text, parse_terminal, terminal_commands, BuiltIn, Command, Terminal, TerminalCall,
     WorkspaceCommands,
 };
-use ish_engine::session::{LoadOptions, Session, SessionFiles, SessionHost, TurnHandle};
+use ish_engine::session::{
+    LoadOptions, Session, SessionFiles, SessionHost, SessionPreview, TurnHandle,
+};
 use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
@@ -110,7 +112,7 @@ pub(crate) async fn run(
     screen: Screen,
 ) -> Result<bool, String> {
     let session = match &options.resume {
-        Some(id) => resumed(host, id).await,
+        Some(id) => Current::Open(resumed(host, id).await.map_err(|error| error.message)?),
         None => {
             let folder = &options.workspace;
             let folder = std::fs::create_dir_all(folder).and_then(|()| folder.canonicalize());
@@ -120,35 +122,24 @@ pub(crate) async fn run(
             })?;
             // (a mode that was not given leaves the choice to the settings files)
             let mode = options.mode_given.then_some(&*options.mode);
-            started(host, &folder, mode).await
+            Current::to_start(host, &folder, mode).await?
         }
+    };
+    if let Current::Open(session) = &session {
+        container_ready(host, session).await?;
     }
-    .map_err(|error| error.message)?;
-    // Without its container nothing is asked of the model.
-    if let SessionFiles::Sandbox(sandbox) = host.factory().files() {
-        let owner = ish_caps::jobs::JobOwner {
-            id: session.id().to_string(),
-            sandbox: None,
-            call: Vec::new(),
-        };
-        let started =
-            ish_caps::jobs::with_job_owner(Some(owner), sandbox.tool_bash(":", None, None));
-        started
-            .await
-            .map_err(|error| format!("{}: {error}", ish_caps::backend::SANDBOX_UNAVAILABLE))?;
-    }
+    let container_ready = matches!(session, Current::Open(_));
     let mut terminal = TerminalSession {
-        options,
         model,
         host,
         shared,
         session,
-        prompted: false,
+        container_ready,
+        told_sandbox: None,
         lines: Lines::of(input),
         screen,
         asked_trust: HashSet::new(),
     };
-    terminal.say_sandbox();
     let left = terminal.run().await;
     terminal.leave().await;
     left
@@ -162,19 +153,46 @@ fn settings_of_a_person() -> SettingsChange {
     }
 }
 
-/// `mode`: `None` starts it in the mode of the settings files, else in the default one.
-async fn started(
-    host: &SessionHost,
-    folder: &Path,
-    mode: Option<&str>,
-) -> Result<Arc<Session>, UiError> {
-    host.start_session(SessionOptions {
-        mode: mode.map(str::to_string),
-        cwd: Some(folder.to_string_lossy().into_owned()),
-        settings: settings_of_a_person(),
-        ..SessionOptions::default()
-    })
-    .await
+/// The conversation of the terminal. Its session is started when something first needs one, so that a terminal that is
+/// opened and left stores nothing; ish deletes no session on its own.
+enum Current {
+    /// What the session will be, as it was looked up last.
+    ToStart(Box<SessionOptions>, SessionPreview),
+    Open(Arc<Session>),
+}
+
+impl Current {
+    /// `mode`: `None` starts it in the mode of the settings files, else in the default one.
+    async fn to_start(
+        host: &SessionHost,
+        folder: &Path,
+        mode: Option<&str>,
+    ) -> Result<Self, String> {
+        let options = SessionOptions {
+            mode: mode.map(str::to_string),
+            cwd: Some(folder.to_string_lossy().into_owned()),
+            settings: settings_of_a_person(),
+            ..SessionOptions::default()
+        };
+        let preview = host.preview_session(&options).await;
+        let preview = preview.map_err(|error| error.message)?;
+        Ok(Self::ToStart(Box::new(options), preview))
+    }
+}
+
+/// Without its container nothing is asked of the model.
+async fn container_ready(host: &SessionHost, session: &Session) -> Result<(), String> {
+    let SessionFiles::Sandbox(sandbox) = host.factory().files() else {
+        return Ok(());
+    };
+    let owner = ish_caps::jobs::JobOwner {
+        id: session.id().to_string(),
+        sandbox: None,
+        call: Vec::new(),
+    };
+    let started = ish_caps::jobs::with_job_owner(Some(owner), sandbox.tool_bash(":", None, None));
+    let started = started.await.map(drop);
+    started.map_err(|error| format!("{}: {error}", ish_caps::backend::SANDBOX_UNAVAILABLE))
 }
 
 /// The session goes on in the folder and mode it was in.
@@ -187,14 +205,15 @@ async fn resumed(host: &SessionHost, id: &str) -> Result<Arc<Session>, UiError> 
 }
 
 struct TerminalSession<'a> {
-    options: &'a Options,
     /// The model the terminal was started with.
     model: &'a str,
     host: &'a SessionHost,
     shared: &'a Shared,
-    session: Arc<Session>,
-    /// A turn was started in the session here, also one of a command.
-    prompted: bool,
+    session: Current,
+    /// The session's container was started, or it has none.
+    container_ready: bool,
+    /// The sandbox the person was told of last.
+    told_sandbox: Option<(SandboxMode, Vec<SandboxLimit>)>,
     lines: Lines,
     screen: Screen,
     /// The folders whose trust was asked about here, with their settings of then.
@@ -203,18 +222,85 @@ struct TerminalSession<'a> {
 
 impl TerminalSession<'_> {
     fn folder(&self) -> PathBuf {
-        let folder = self.session.cwd().map(PathBuf::from);
-        folder.unwrap_or_else(|| self.options.workspace.clone())
+        let folder = match &self.session {
+            Current::ToStart(options, _) => options.cwd.clone(),
+            Current::Open(session) => session.cwd(),
+        };
+        folder.map(PathBuf::from).unwrap_or_default()
+    }
+
+    fn open(&self) -> Option<&Arc<Session>> {
+        match &self.session {
+            Current::ToStart(..) => None,
+            Current::Open(session) => Some(session),
+        }
+    }
+
+    fn cancel_turn(&self) {
+        if let Some(session) = self.open() {
+            session.cancel();
+        }
+    }
+
+    /// The session, started if there is none yet. `None`: cancelled meanwhile.
+    async fn started(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Result<Option<Arc<Session>>, String> {
+        if let Current::ToStart(options, _) = &self.session {
+            let started = tokio::select! {
+                biased;
+                started = self.host.start_session((**options).clone()) => started,
+                // (One that nobody waits for is closed by the host.)
+                () = cancel.cancelled() => return Ok(None),
+            };
+            self.session = Current::Open(started.map_err(|error| error.message)?);
+            self.container_ready = false;
+            self.say_sandbox();
+        }
+        let Some(session) = self.open().cloned() else {
+            return Ok(None);
+        };
+        if !self.container_ready {
+            // (It may have an image to download first.)
+            tokio::select! {
+                biased;
+                ready = container_ready(self.host, &session) => ready?,
+                () = cancel.cancelled() => return Ok(None),
+            }
+            self.container_ready = true;
+        }
+        Ok(Some(session))
+    }
+
+    /// Before the session is started: what it will be may have changed since the last look, by an answer about trust or
+    /// in another program.
+    async fn look_again(&mut self) {
+        if let Current::ToStart(options, preview) = &mut self.session {
+            // (What cannot be read now is the error of the start.)
+            if let Ok(now) = self.host.preview_session(options).await {
+                *preview = now;
+                self.say_sandbox();
+            }
+        }
     }
 
     /// What confines the session's commands: what holds for the session, whatever chose it.
     fn sandbox(&self) -> Option<SandboxState> {
-        let info = self.host.info(self.session.id()).ok()?;
-        Some(info.sandbox)
+        match &self.session {
+            Current::ToStart(_, preview) => Some(preview.sandbox.clone()),
+            Current::Open(session) => Some(self.host.info(session.id()).ok()?.sandbox),
+        }
     }
 
+    /// Unless the person was told the same before.
     fn say_sandbox(&mut self) {
         let Some(state) = self.sandbox() else { return };
+        let now = Some((state.mode, state.limits.clone()));
+        if now == self.told_sandbox {
+            return;
+        }
+        self.told_sandbox = now;
         let line = self.shared.container.get().cloned();
         let line = line.or_else(|| acp::sandbox_line(state.mode, SANDBOX_SETTINGS, &state.limits));
         let line = match line {
@@ -228,11 +314,13 @@ impl TerminalSession<'_> {
     }
 
     async fn run(&mut self) -> Result<bool, String> {
+        self.say_sandbox();
         let folder = self.folder().display().to_string();
         self.screen
             .say(&format!("ish code · {folder} · /help for commands"));
         loop {
             self.ask_trust().await;
+            self.look_again().await;
             // Waiting for a line ends on Ctrl-C too, so that the session closes as `/exit` closes it.
             let line = tokio::select! {
                 biased;
@@ -246,8 +334,14 @@ impl TerminalSession<'_> {
             if line.is_empty() {
                 continue;
             }
-            let Some(workspace) = self.session.workspace_commands() else {
-                self.prompt(line).await;
+            // (The line may have been long in coming.)
+            self.look_again().await;
+            let workspace = match &self.session {
+                Current::ToStart(_, preview) => preview.commands.clone(),
+                Current::Open(session) => session.workspace_commands(),
+            };
+            let Some(workspace) = workspace else {
+                self.prompt(line).await?;
                 continue;
             };
             match parse_terminal(line, &*workspace) {
@@ -262,10 +356,11 @@ impl TerminalSession<'_> {
                     if matches!(call.command, Command::BuiltIn(command) if command != BuiltIn::Plan) =>
                 {
                     let cancel = self.shared.interrupts.begin_turn();
-                    self.turn(line.to_string(), &cancel).await;
+                    let done = self.turn(line.to_string(), &cancel).await;
                     self.shared.interrupts.end_turn();
+                    done?;
                 }
-                _ => self.prompt(line).await,
+                _ => self.prompt(line).await?,
             }
         }
     }
@@ -274,7 +369,11 @@ impl TerminalSession<'_> {
     /// once; nothing but a typed yes trusts it, and without a person it is only said.
     async fn ask_trust(&mut self) {
         // (Settings that cannot be read are the next turn's error.)
-        for folder in self.session.trust().await.unwrap_or_default() {
+        let folders = match &self.session {
+            Current::ToStart(_, preview) => preview.trust.clone(),
+            Current::Open(session) => session.trust().await.unwrap_or_default(),
+        };
+        for folder in folders {
             let about = (folder.path.clone(), folder.content_hash.clone());
             if folder.state != TrustState::Untrusted || !self.asked_trust.insert(about) {
                 continue;
@@ -307,10 +406,11 @@ impl TerminalSession<'_> {
             } else {
                 TrustDecision::Declined
             };
-            let answered = self
-                .session
-                .set_trust(trust::answer(&folder, decision))
-                .await;
+            let answer = trust::answer(&folder, decision);
+            let answered = match &self.session {
+                Current::ToStart(..) => self.host.set_folder_trust(&answer),
+                Current::Open(session) => session.set_trust(answer).await,
+            };
             if let Err(error) = answered {
                 self.screen.note(&format!("ish code: {}", error.message));
             }
@@ -327,21 +427,20 @@ impl TerminalSession<'_> {
             Terminal::Exit => {}
             Terminal::Help => self.screen.say(&help_text(&terminal_commands(workspace))),
             Terminal::Clear => {
-                let mode = self.session.mode();
-                let next = started(self.host, &self.folder(), Some(mode.as_str())).await;
-                let next = next.map_err(|error| error.message)?;
-                let holds = |state: SandboxState| (state.mode, state.limits);
-                let before = self.sandbox().map(holds);
-                self.leave().await;
-                self.session = next;
-                self.prompted = false;
-                if self.sandbox().map(holds) != before {
+                if let Some(mode) = self.open().map(|session| session.mode()) {
+                    let next =
+                        Current::to_start(self.host, &self.folder(), Some(mode.as_str())).await?;
+                    self.leave().await;
+                    self.session = next;
                     self.say_sandbox();
                 }
                 self.screen.say("Conversation history cleared.");
             }
             Terminal::Model if arguments.is_empty() => {
-                let config = self.session.config();
+                let config = match &self.session {
+                    Current::ToStart(_, preview) => preview.config.clone(),
+                    Current::Open(session) => session.config(),
+                };
                 let model = config.iter().find(|option| option.key == "model");
                 let model = model.and_then(|option| option.value.as_str());
                 let model = model.filter(|model| !model.is_empty());
@@ -352,7 +451,8 @@ impl TerminalSession<'_> {
                 "Model changes apply on restart; use --model {arguments}."
             )),
             Terminal::History => {
-                let messages = self.session.history();
+                let messages = self.open().map(|session| session.history());
+                let messages = messages.unwrap_or_default();
                 let messages = messages
                     .into_iter()
                     .filter_map(|message| serde_json::from_value::<ChatMessage>(message).ok());
@@ -370,34 +470,39 @@ impl TerminalSession<'_> {
     }
 
     /// A turn that asks the model.
-    async fn prompt(&mut self, line: &str) {
+    async fn prompt(&mut self, line: &str) -> Result<(), String> {
         // From here a Ctrl-C cancels this turn.
         let cancel = self.shared.interrupts.begin_turn();
         let text = expand_mentions(&self.folder(), line);
-        self.turn(text, &cancel).await;
+        let done = self.turn(text, &cancel).await;
         self.shared.interrupts.end_turn();
+        done
     }
 
-    /// One turn, from its prompt to its end.
-    async fn turn(&mut self, text: String, cancel: &CancellationToken) {
-        let session = self.session.clone();
+    /// One turn, from its prompt to its end. `Err`: there is no session for it.
+    async fn turn(&mut self, text: String, cancel: &CancellationToken) -> Result<(), String> {
+        let Some(session) = self.started(cancel).await? else {
+            return Ok(());
+        };
         let started = session.prompt(vec![ContentPart::Text { text }]);
         tokio::pin!(started);
         let started = tokio::select! {
             biased;
             started = &mut started => started,
             () = cancel.cancelled() => {
-                self.session.cancel();
+                session.cancel();
                 started.await
             }
         };
         let mut turn = match started {
             Ok(turn) => turn,
             // (Cancelled before it began: nothing of it is there.)
-            Err(_) if cancel.is_cancelled() => return,
-            Err(error) => return self.failed(&error.message),
+            Err(_) if cancel.is_cancelled() => return Ok(()),
+            Err(error) => {
+                self.failed(&error.message);
+                return Ok(());
+            }
         };
-        self.prompted = true;
         let mut line_open = false;
         while let Some(event) = self.next_event(&mut turn, cancel).await {
             let data = &event.payload;
@@ -434,6 +539,7 @@ impl TerminalSession<'_> {
                 _ => {}
             }
         }
+        Ok(())
     }
 
     /// The turn's next event; a Ctrl-C meanwhile cancels the turn, which then ends as any does.
@@ -444,7 +550,7 @@ impl TerminalSession<'_> {
     ) -> Option<CoreEvent> {
         tokio::select! {
             biased;
-            () = cancel.cancelled() => self.session.cancel(),
+            () = cancel.cancelled() => self.cancel_turn(),
             event = turn.next() => return event,
         }
         turn.next().await
@@ -459,7 +565,7 @@ impl TerminalSession<'_> {
         tokio::select! {
             biased;
             () = cancel.cancelled() => {
-                self.session.cancel();
+                self.cancel_turn();
                 None
             }
             line = self.lines.next() => Some(line.ok()??.trim().to_string()),
@@ -470,7 +576,9 @@ impl TerminalSession<'_> {
     async fn request(&mut self, event: &CoreEvent, cancel: &CancellationToken) {
         let id = event.payload["request_id"].as_str().unwrap_or_default();
         let data = event.payload.clone();
-        let session = self.session.clone();
+        let Some(session) = self.open().cloned() else {
+            return;
+        };
         // An answer the session does not take refuses the request, which would wait on otherwise.
         let refused = match event.kind.as_str() {
             kind::PERMISSION_REQUESTED => {
@@ -630,18 +738,16 @@ impl TerminalSession<'_> {
         }
     }
 
-    /// Close the session. One that began here and in which no turn was ever started is not kept; any other stays, also
-    /// where its conversation is empty.
+    /// Close the session, if there is one. It stays stored.
     async fn leave(&mut self) {
-        let id = self.session.id().to_string();
-        if self.options.resume.as_ref() != Some(&id) && !self.prompted {
-            let _ = self.host.delete_session(&id).await;
+        let Some(session) = self.open().cloned() else {
             return;
-        }
+        };
         self.screen.note(&format!(
-            "To go on with this conversation: ish code --resume {id}"
+            "To go on with this conversation: ish code --resume {}",
+            session.id()
         ));
-        self.session.close().await;
+        session.close().await;
     }
 }
 
