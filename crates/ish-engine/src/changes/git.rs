@@ -534,17 +534,24 @@ pub(crate) fn unconverted<'a>(
 pub(crate) fn each_blob(
     top: &Path,
     ids: &[String],
+    take: impl FnMut(usize, Option<Vec<u8>>),
+) -> Result<(), Why> {
+    each_blob_within(OBJECTS_LIMIT, top, ids, take)
+}
+
+pub(super) fn each_blob_within(
+    limit: Duration,
+    top: &Path,
+    ids: &[String],
     mut take: impl FnMut(usize, Option<Vec<u8>>),
 ) -> Result<(), Why> {
-    let failed =
-        |error: std::io::Error| Why::io("could not read from git", &error, RecordReason::GitFailed);
     let began = Instant::now();
     let mut child = Running(
         command(top, &["cat-file", "--batch"])
             .stdin(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(failed)?,
+            .map_err(unread)?,
     );
     let mut stdin = child.0.stdin.take().ok_or(NO_PIPE)?;
     let mut stdout = std::io::BufReader::new(child.0.stdout.take().ok_or(NO_PIPE)?);
@@ -552,36 +559,53 @@ pub(crate) fn each_blob(
     std::thread::spawn(move || {
         let _ = stdin.write_all(input.as_bytes());
     });
-    for position in 0..ids.len() {
-        // `<id> <type> <size>\n<bytes>\n`, or `<id> missing\n`
-        let mut header = String::new();
-        if stdout.read_line(&mut header).map_err(failed)? == 0 {
-            return Err(Why::known(
-                RecordReason::GitFailed,
-                "git cat-file ended early",
-            ));
+    // git may stop answering in the middle of an object: a thread of its own waits for it
+    let (found, blobs) = std::sync::mpsc::sync_channel(1);
+    let count = ids.len();
+    std::thread::spawn(move || {
+        for _ in 0..count {
+            let blob = next_blob(&mut stdout);
+            let last = blob.is_err();
+            if found.send(blob).is_err() || last {
+                return;
+            }
         }
-        let size = header
-            .trim_end()
-            .rsplit(' ')
-            .next()
-            .and_then(|size| size.parse::<usize>().ok());
-        let Some(size) = size else {
-            take(position, None);
-            continue;
-        };
-        let mut bytes = vec![0; size];
-        stdout.read_exact(&mut bytes).map_err(failed)?;
-        stdout.read_exact(&mut [0]).map_err(failed)?;
-        take(position, header.contains(" blob ").then_some(bytes));
-        if began.elapsed() > OBJECTS_LIMIT {
-            return Err(Why::known(
+    });
+    for position in 0..count {
+        let left = limit.saturating_sub(began.elapsed());
+        let blob = blobs.recv_timeout(left).map_err(|_| {
+            Why::known(
                 RecordReason::TooSlow,
                 "reading the changed files from git took too long",
-            ));
-        }
+            )
+        })?;
+        take(position, blob?);
     }
     Ok(())
+}
+
+fn unread(error: std::io::Error) -> Why {
+    Why::io("could not read from git", &error, RecordReason::GitFailed)
+}
+
+/// The next answer of `git cat-file --batch`: `<id> <type> <size>\n<bytes>\n`, or
+/// `<id> missing\n`.
+fn next_blob(stdout: &mut impl BufRead) -> Result<Option<Vec<u8>>, Why> {
+    let mut header = String::new();
+    if stdout.read_line(&mut header).map_err(unread)? == 0 {
+        return Err(Why::known(
+            RecordReason::GitFailed,
+            "git cat-file ended early",
+        ));
+    }
+    let size = header.trim_end().rsplit(' ').next();
+    let Some(size) = size.and_then(|size| size.parse::<usize>().ok()) else {
+        return Ok(None);
+    };
+    let mut bytes = vec![0; size];
+    stdout.read_exact(&mut bytes).map_err(unread)?;
+    stdout.read_exact(&mut [0]).map_err(unread)?;
+    Ok(header.contains(" blob ").then_some(bytes))
 }
 
 /// What `HEAD` names, in words: the branch (none when detached) and the commit (none before

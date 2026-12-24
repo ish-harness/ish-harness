@@ -1092,6 +1092,33 @@ fn a_repository_git_does_not_list_in_time_is_said() {
     assert_eq!(space.read("a.txt").unwrap(), "command\n");
 }
 
+/// Nor is git waited for without end when it stands still inside an object.
+#[cfg(unix)]
+#[test]
+fn an_object_git_does_not_read_in_time_is_not_waited_for() {
+    use std::os::unix::ffi::OsStrExt;
+    let space = repo();
+    let id = |name: &str| {
+        let id = run(&space.root, &["rev-parse", &format!("HEAD:{name}")]);
+        id.trim().to_string()
+    };
+    let ids = [id("a.txt"), id("sub/b.txt")];
+    // git waits for someone to write into it
+    let pipe = (space.root.join(".git/objects"))
+        .join(&ids[1][..2])
+        .join(&ids[1][2..]);
+    std::fs::remove_file(&pipe).unwrap();
+    let name = std::ffi::CString::new(pipe.as_os_str().as_bytes()).unwrap();
+    // SAFETY: a NUL-terminated name that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let mut read = Vec::new();
+    let done = git::each_blob_within(Duration::from_secs(2), &space.root, &ids, |at, bytes| {
+        read.push((at, bytes));
+    });
+    assert_eq!(done.unwrap_err().word, RecordReason::TooSlow);
+    assert_eq!(read, [(0, Some(b"a\n".to_vec()))]);
+}
+
 /// Every file was back when the process ended, and only that was not written down: the next turn
 /// closes that restore.
 #[test]
