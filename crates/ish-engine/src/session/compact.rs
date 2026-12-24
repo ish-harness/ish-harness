@@ -135,15 +135,20 @@ impl Session {
         instructions: Option<String>,
         cancel: &CancellationToken,
     ) -> Result<Compaction, UiError> {
-        let agent = self.agent_now(cancel)?;
         let (history, archives) = {
             let state = self.state.lock();
             (state.history.clone(), state.context_archives.clone())
         };
-        let history: Vec<ChatMessage> = history
-            .into_iter()
-            .filter_map(|value| serde_json::from_value(value).ok())
-            .collect();
+        // the summary replaces the conversation: nothing of it is left out in silence
+        let history: Vec<ChatMessage> = (history.into_iter())
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|error| {
+                UiError::invalid_request(format!(
+                    "a message of the conversation cannot be read: {error}"
+                ))
+            })?;
+        let agent = self.agent_now(cancel)?;
         let archives = Arc::new(Mutex::new(archives));
         let tools = self.run_tools(agent.tools, self.cwd()).await;
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();

@@ -646,6 +646,26 @@ async fn a_skill_command_is_a_prompt_that_names_the_skill_and_the_arguments() {
     assert_eq!(told, [[&ALL[..], &["review"]].concat()]);
 }
 
+/// A message that cannot be read is not left out of the summary in silence.
+#[tokio::test]
+async fn a_conversation_that_cannot_be_read_is_not_compacted() {
+    let long = "a long answer ".repeat(4_000);
+    let script = vec![
+        response(Some(&long), vec![]),
+        response(Some("second"), vec![]),
+        response(Some("the summary"), vec![]),
+    ];
+    let (host, _) = bench_host(script, Bench::default());
+    let session = host.start_session(commands_are(true)).await.unwrap();
+    turn(&session, text("one")).await;
+    turn(&session, text("two")).await;
+    session.state.lock().history.insert(1, json!({"role": 7}));
+    let before = session.history();
+    let said = say(&session, "/compact").await;
+    assert!(said.starts_with("Not compacted"), "{said}");
+    assert_eq!(session.history(), before);
+}
+
 #[tokio::test]
 async fn compact_runs_the_sessions_compaction_with_the_arguments_as_instructions() {
     let long = "a long answer ".repeat(4_000);
