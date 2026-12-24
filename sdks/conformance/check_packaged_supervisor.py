@@ -672,7 +672,8 @@ def parse_report(lines: list[str]) -> tuple[str, list[tuple[int, str, str]]]:
 def consumer_env(ctx, cache: Path, broken: str | None) -> dict[str, str]:
     """The environment of a consumer: no ISH_ variable but the cache folder (Ctx.env drops them)."""
     env = {key: value for key, value in ctx.env().items() if not key.startswith("ISH_")}
-    env.update(ISH_CACHE_DIR=str(cache), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+    # with a user's folder of its own, where the sessions it starts go
+    env.update(HOME=f"{cache}-home", XDG_DATA_HOME=f"{cache}-home", ISH_CACHE_DIR=str(cache), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
     if broken == "supervisor":
         env["ISH_JOB_SUPERVISOR"] = shutil.which("true") or "/bin/true"
     return env

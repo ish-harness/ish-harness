@@ -123,7 +123,7 @@ def run_a_bash_call(ish: Path, folder: Path) -> None:
         "STUB_KEY": "stub-key",
     }
     if os.name == "nt":
-        environment = {**user_environment(), **environment, "USERPROFILE": str(home)}
+        environment = {**user_environment(), **environment, "USERPROFILE": str(home), "APPDATA": str(home)}
     task = [str(ish), "code", "run", "Do the task.", "--workspace", str(work), "--model", "stub-model"]
     task += ["--base-url", f"http://127.0.0.1:{server.server_address[1]}/v1", "--api-key-env", "STUB_KEY"]
     task += ["--output-format", "json", "--trajectory", str(folder / "trajectory.json")]

@@ -39057,7 +39057,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         },
@@ -39086,7 +39086,7 @@
           },
           "payload_on": {
             "windows": {
-              "command": "del held 2>nul & if exist held (echo running) else (echo ended)"
+              "command": "del held >nul 2>&1 & if exist held (echo running) else (echo ended)"
             }
           }
         }
@@ -62609,11 +62609,6 @@
       "id": "an_application_supplies_the_sandbox",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "environment": {
-        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
-      },
       "kind": "sandbox_backend",
       "level": "sdk",
       "description": "SandboxBackend: the application's functions run the commands and carry the files of a Sandbox. A second command arrives while the first still runs; files go up and down as bytes, each with its own error; a function that fails fails the call and nothing runs on this machine; an agent's bash runs in the application's sandbox; the functions outlive the backend object until the sandbox is closed, which is told once.",
@@ -62686,11 +62681,6 @@
       "id": "an_application_supplies_the_sandbox_of_sessions",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "environment": {
-        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
-      },
       "kind": "sandbox_backend_sessions",
       "level": "sdk",
       "description": "SandboxBackend in sessions: every call of a session's tools reaches the application's functions with the id of that session, two sessions have two ids, and a loaded session has its own again; with scope shared no session is named. The close of a session tells the application once that its sandbox is over, and not before; the close of the Sandbox tells it with no id. The model is told what a function failed with, also that a sandbox is gone; one that is unavailable ends the turn, and the session goes on. No command runs on this machine.",
@@ -62793,11 +62783,6 @@
       "id": "a_container_refuses_options_of_a_folder",
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "environment": {
-        "HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "XDG_DATA_HOME": "$ISH_CONFORMANCE_STORAGE_DIR",
-        "APPDATA": "$ISH_CONFORMANCE_STORAGE_DIR"
-      },
       "kind": "sandbox_container_options",
       "level": "sdk",
       "description": "Sandbox(container=...): what is refused before any engine is asked: options of a folder of this machine beside it, a provider key in its environment, a missing image (never a folder of this machine instead), a relative working_dir, and mount_workspace with one container for all sessions. A session of an agent with a container gets its folder mounted, and its sandbox option has the one value of that: 'off' is refused.",

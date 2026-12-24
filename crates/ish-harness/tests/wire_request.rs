@@ -1,5 +1,8 @@
 //! What Rust receives: the request of a call, read from the core's ABI trace (`ISH_ABI_TRACE_FILE`, one `operation<TAB>json` line per call).
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::types::{
     AgentRunRequest, RemoteAgentRunRequest, ScratchpadSetRequest, SubagentDefinition,
 };

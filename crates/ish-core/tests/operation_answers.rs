@@ -2,6 +2,9 @@
 //! `rust_operations_answer_successfully` runs these tests, and `sdks/conformance/check_response_schemas.py` holds the answers to
 //! their closed schemas.
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_core::ffi::{
     ish_ffi_async_jobs_open_fleet_completion, ish_ffi_callback_fail, ish_ffi_free, ish_invoke_json,
 };

@@ -269,8 +269,9 @@ pub struct CallRequest {
     pub output_path: PathBuf,
     /// The file stderr goes to instead, when it is kept apart.
     pub error_path: Option<PathBuf>,
-    /// Kept until the call has returned, which one whose caller went away does later: files that are removed then.
-    pub(crate) keep: Option<Arc<crate::os_sandbox::CallOutput>>,
+    /// Let go when the command has ended, before the call counts as returned: files that are removed when nobody holds
+    /// them. Whoever waits for a call whose caller went away then finds them gone.
+    pub(crate) keep: Option<Arc<dyn std::fmt::Debug + Send + Sync>>,
     /// SIGTERM-to-SIGKILL delay on timeout (5 s).
     pub term_grace: Duration,
     /// Resource limits applied to the shell and everything it starts (Unix `setrlimit`).
@@ -928,7 +929,6 @@ impl JobController {
         key: &str,
         log_path: PathBuf,
     ) -> Result<CallOutcome, JobError> {
-        let _kept = req.keep.clone();
         if let Some(d) = log_path.parent() {
             // A folder in ish's per-user temp folder is used only when that folder is this user's.
             crate::os_sandbox::ensure_user_temp_root(d).map_err(|e| {
@@ -1006,13 +1006,14 @@ impl JobController {
         key: &str,
         server: &client::Server,
         shell: Option<lost::Shell>,
-        req: &CallRequest,
+        req: &mut CallRequest,
         error: std::io::Error,
     ) -> JobError {
         lost::stop_supervisor(server.pid, server.start);
         let left = shell
             .as_ref()
             .map(|s| lost::end(s, &req.shell, req.term_grace));
+        req.keep = None;
         self.inner.calls.lock().remove(key);
         let what = match left {
             None => "the command's processes could not be found and may still run".to_string(),
@@ -1059,7 +1060,7 @@ impl JobController {
 
     fn run_supervised(
         &self,
-        req: CallRequest,
+        mut req: CallRequest,
         key: &str,
         log_path: PathBuf,
         l: launch::Launched,
@@ -1121,7 +1122,7 @@ impl JobController {
                     // every process of the call, one that left the group included; then the call is lost.
                     if error.kind() == std::io::ErrorKind::InvalidData {
                         let _ = client::request(&server, "ENDALL", Some(Duration::from_secs(15)));
-                        return Err(self.lost_supervisor(&key, &server, shell, &req, error));
+                        return Err(self.lost_supervisor(&key, &server, shell, &mut req, error));
                     }
                     let past = match deadline {
                         Some(d) => std::time::Instant::now() >= d,
@@ -1131,10 +1132,11 @@ impl JobController {
                         std::thread::sleep(Duration::from_millis(20));
                         continue;
                     }
-                    return Err(self.lost_supervisor(&key, &server, shell, &req, error));
+                    return Err(self.lost_supervisor(&key, &server, shell, &mut req, error));
                 }
             }
         };
+        req.keep = None;
         let parsed = self.parse_reply(&key, &reply);
         let head = reply.first().cloned().unwrap_or_default();
         let kv = client::kv(&head);
@@ -1198,7 +1200,7 @@ impl JobController {
     #[cfg(unix)]
     fn run_group_only(
         &self,
-        req: CallRequest,
+        mut req: CallRequest,
         key: &str,
         log_path: PathBuf,
         why: String,
@@ -1228,7 +1230,9 @@ impl JobController {
         if abandoned {
             cancel.store(1, Ordering::SeqCst);
         }
-        let done = match fallback::run(&req, &log_path, self.inner.cfg.rotate_bytes, cancel) {
+        let done = fallback::run(&req, &log_path, self.inner.cfg.rotate_bytes, cancel);
+        req.keep = None;
+        let done = match done {
             Ok(d) => d,
             Err(e) => {
                 self.inner.calls.lock().remove(&key);
@@ -3150,6 +3154,50 @@ mod controller_tests {
                 () = std::future::ready(()) => false,
             };
             assert_eq!(settled, !waits, "{owner:?}");
+        }
+    }
+
+    /// The files of a call whose caller went away are removed while the call still counts as running, so whoever waits
+    /// for it finds them gone. The removal is held still here to look.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_call_nobody_waits_for_returns_after_its_files_are_gone() {
+        use std::sync::mpsc::{channel, Receiver, Sender};
+        #[derive(Debug)]
+        struct Held(Sender<()>, parking_lot::Mutex<Receiver<()>>);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                let _ = self.0.send(());
+                let _ = self.1.lock().recv_timeout(Duration::from_secs(60));
+            }
+        }
+        for without_supervisor in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut cfg = JobsConfig::new(dir.path().join("jobs"), false);
+            cfg.cache_dir = Some(dir.path().join("cache"));
+            cfg.test_hooks.supervisor_unavailable = without_supervisor;
+            let c = JobController::new(cfg);
+            let (removing, removal) = channel();
+            let (go_on, told) = channel();
+            let output = dir.path().join("out");
+            let mut req = CallRequest::bash("held", "sleep 60", "/bin/sh", dir.path(), output);
+            req.keep = Some(Arc::new(Held(removing, parking_lot::Mutex::new(told))));
+            tokio::select! {
+                ended = c.run_call(req) => panic!("the command ended: {ended:?}"),
+                () = async {
+                    while c.recorded_calls() == 0 {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                } => {}
+            }
+            let removal = tokio::task::spawn_blocking(move || {
+                removal.recv_timeout(Duration::from_secs(60)).unwrap();
+            });
+            removal.await.unwrap();
+            assert!(c.has_abandoned_calls(None), "{without_supervisor}");
+            go_on.send(()).unwrap();
+            c.settle_abandoned(None).await;
+            assert!(!c.has_abandoned_calls(None), "{without_supervisor}");
         }
     }
 

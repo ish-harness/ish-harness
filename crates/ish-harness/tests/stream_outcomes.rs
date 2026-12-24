@@ -3,6 +3,9 @@
 //! stop reason `cancelled`). A session turn that fails ends its prompt stream and the session's event stream with
 //! `turn_end` (stop reason `error`, the failure's message).
 
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
+
 use ish_harness::errors::Error;
 use ish_harness::types::{AgentRunRequest, ModelResponse};
 use ish_harness::*;

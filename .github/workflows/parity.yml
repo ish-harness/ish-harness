@@ -134,6 +134,8 @@ jobs:
         run: python sdks/conformance/run.py --sdk all --require-surface-complete
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Stop recording responses (the sweeps' failed and poisoned answers are none of Rust's)
         if: matrix.platform == 'linux-x86_64'
         run: echo "ISH_ABI_RESPONSE_TRACE_FILE=/dev/null" >> "$GITHUB_ENV"

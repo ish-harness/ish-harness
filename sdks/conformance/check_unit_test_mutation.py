@@ -67,7 +67,7 @@ def units(sdk: str) -> list[tuple[str, list[str], Path]]:
                 for f in files]
     if sdk == "typescript":
         files = sorted((ROOT / "sdks/typescript/test").glob("*.test.mjs"))
-        return [(f.name, ["node", "--test", "--test-concurrency=1", f"test/{f.name}"], ROOT / "sdks/typescript")
+        return [(f.name, ["node", "--import", "./test/home.mjs", "--test", "--test-concurrency=1", f"test/{f.name}"], ROOT / "sdks/typescript")
                 for f in files]
     if sdk == "go":
         listing = subprocess.run(["go", "test", "-list", ".", "./tests/"], cwd=ROOT / "sdks/go",
