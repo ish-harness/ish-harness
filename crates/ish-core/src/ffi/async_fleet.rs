@@ -42,7 +42,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
-use std::thread::{JoinHandle, ThreadId};
+use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -56,7 +56,7 @@ const CANCEL_RETRY_START: Duration = Duration::from_micros(100);
 const CANCEL_RETRY_MAX: Duration = Duration::from_millis(5);
 
 /// The job threads of a fleet, with their ids (a close never joins its own thread).
-type JobThreads = Vec<(ThreadId, JoinHandle<()>)>;
+type JobThreads = Vec<(ThreadId, super::host_threads::HostThread<()>)>;
 
 /// One job between `start` and the end of its thread.
 struct RunningJob {
@@ -287,9 +287,10 @@ impl FleetInner {
         );
         let inner = self.clone();
         let thread_job = job_id.clone();
-        let spawned = std::thread::Builder::new()
-            .name("ish-async-subagent".into())
-            .spawn(move || inner.run_job(thread_job, name, prompt, delegation, flag));
+        let spawned = super::host_threads::spawn(
+            std::thread::Builder::new().name("ish-async-subagent".into()),
+            move || inner.run_job(thread_job, name, prompt, delegation, flag),
+        );
         match spawned {
             Ok(thread) => {
                 state.threads.push((thread.thread().id(), thread));
@@ -417,6 +418,7 @@ impl FleetInner {
                 if let Some((running, threads)) = handed.lock().take() {
                     inner.finish_close(running, threads);
                 }
+                super::host_threads::leave();
             });
         if spawned.is_err() {
             // No thread to hand the wait to: finish the close here, as `shutdown` does.

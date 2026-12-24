@@ -138,6 +138,7 @@ impl Callbacks {
                 thread.spawn(move || {
                     let result = callbacks.host.call(&owned_name, &owned_args);
                     let _ = sender.send(result);
+                    super::host_threads::leave();
                 })
             })
             .map_err(|error| no_thread("handler", error))?;
@@ -206,7 +207,9 @@ impl Callbacks {
             } else {
                 state.delivered = true;
                 let _ = sender.send(result);
+                drop(state);
             }
+            super::host_threads::leave();
         };
         self.thread("handler")
             .and_then(|thread| thread.spawn(open))
@@ -347,9 +350,9 @@ struct State {
     started: bool,
     address: Option<SocketAddr>,
     accept: Option<JoinHandle<()>>,
-    connections: Vec<JoinHandle<()>>,
+    connections: Vec<super::host_threads::HostThread<()>>,
     /// The threads answering 503 over the cap, joined by `http_server.stop`.
-    refusals: Vec<JoinHandle<()>>,
+    refusals: Vec<super::host_threads::HostThread<()>>,
     /// The open sockets, shut down by `http_server.stop` so that no read waits any longer.
     sockets: Vec<(u64, TcpStream)>,
 }
@@ -681,14 +684,14 @@ fn spawn_connection_thread(
     purpose: &'static str,
     socket: TcpStream,
     body: impl FnOnce(TcpStream) + Send + 'static,
-) -> Result<JoinHandle<()>, TcpStream> {
+) -> Result<super::host_threads::HostThread<()>, TcpStream> {
     let handed = Arc::new(Mutex::new(Some(socket)));
     let taken = Arc::clone(&handed);
     server
         .callbacks
         .thread(purpose)
         .and_then(|thread| {
-            thread.spawn(move || {
+            super::host_threads::spawn(thread, move || {
                 if let Some(socket) = taken.lock().take() {
                     body(socket);
                 }

@@ -495,7 +495,10 @@ pub(super) fn notify_host<R>(call: impl FnOnce() -> R) -> Option<R> {
     // Recursive: a host may issue another request from inside `notify` while `quiesce_hosts` waits.
     let _notifying = NOTIFYING.read_recursive();
     // Read under the lock: `quiesce_hosts` sets it first and then waits for the lock.
-    (!hosts_quiesced()).then(call)
+    (!hosts_quiesced()).then(|| {
+        super::host_threads::called();
+        call()
+    })
 }
 
 /// Whether [`quiesce_hosts`] was called: nothing that would call a host is started any more.
@@ -591,6 +594,7 @@ pub(crate) fn quiesce_hosts() {
     for (notify, user_data) in open.into_values() {
         notify_done(notify, user_data, &refused);
     }
+    super::host_threads::wait_for_ending();
 }
 
 impl CompletionHost {

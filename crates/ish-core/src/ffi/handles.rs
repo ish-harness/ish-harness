@@ -747,7 +747,10 @@ pub(super) fn try_off_thread(work: impl FnOnce() + Send + 'static) -> bool {
     !refuse_threads_for_test()
         && std::thread::Builder::new()
             .name("ish-handle-release".into())
-            .spawn(work)
+            .spawn(move || {
+                work();
+                super::host_threads::leave();
+            })
             .is_ok()
 }
 
@@ -764,6 +767,7 @@ pub(super) fn close_off_thread(close: impl FnOnce() + Send + 'static) {
                 if let Some(close) = taken.lock().take() {
                     close();
                 }
+                super::host_threads::leave();
             })
             .is_ok();
     if !spawned {

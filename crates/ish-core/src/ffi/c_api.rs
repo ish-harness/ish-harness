@@ -1170,9 +1170,9 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
         // persistence transition and its host callback off Tokio entirely:
         // Go's Windows callback runtime can disturb Tokio's thread-local
         // EnterGuard when entered from a Tokio blocking worker.
-        let output = std::thread::Builder::new()
-            .name("ish-side-effect-run".into())
-            .spawn(move || {
+        let output = super::host_threads::spawn(
+            std::thread::Builder::new().name("ish-side-effect-run".into()),
+            move || {
                 // The failed side-effect callback, if it failed: the persisted intent keeps the
                 // untagged text, and only the call's error names the callback.
                 let failed_callback = std::cell::Cell::new(None);
@@ -1275,10 +1275,11 @@ pub unsafe extern "C" fn ish_ffi_transactional_side_effect_run(
                         }
                         other => other.to_string(),
                     })
-            })
-            .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
-            .join()
-            .map_err(|_| "side-effect runner thread panicked".to_string())??;
+            },
+        )
+        .map_err(|error| format!("failed to start side-effect runner thread: {error}"))?
+        .join()
+        .map_err(|_| "side-effect runner thread panicked".to_string())??;
         serde_json::from_str(&output)
             .map_err(|error| format!("Invalid side-effect result: {error}"))
     }));
@@ -1300,10 +1301,10 @@ impl Drop for CStorageConnector {
         // The wait for the host is made off the worker (when this is one): the worker's queued
         // tasks move to another thread first, so none of them waits behind the host.
         super::off_the_worker(|| {
-            match std::thread::Builder::new()
-                .name("ish-storage-close-callback".into())
-                .spawn(move || unsafe { callback(user_data as *mut c_void) })
-            {
+            match super::host_threads::spawn(
+                std::thread::Builder::new().name("ish-storage-close-callback".into()),
+                move || unsafe { callback(user_data as *mut c_void) },
+            ) {
                 Ok(thread) => {
                     let _ = thread.join();
                 }
@@ -1320,9 +1321,9 @@ impl CStorageConnector {
         let user_data = self.user_data;
         // As in `drop`: a store written from a runtime worker waits for the host off the worker.
         super::off_the_worker(move || {
-            std::thread::Builder::new()
-                .name("ish-storage-callback".into())
-                .spawn(move || {
+            super::host_threads::spawn(
+                std::thread::Builder::new().name("ish-storage-callback".into()),
+                move || {
                     let request =
                         CString::new(request.to_string()).map_err(|error| error.to_string())?;
                     let mut response: *const c_char = std::ptr::null();
@@ -1374,10 +1375,11 @@ impl CStorageConnector {
                         return Err(super::host_failure::record("storage", None, message));
                     }
                     parsed
-                })
-                .map_err(|error| format!("failed to start storage callback thread: {error}"))?
-                .join()
-                .map_err(|_| "storage callback thread panicked".to_string())?
+                },
+            )
+            .map_err(|error| format!("failed to start storage callback thread: {error}"))?
+            .join()
+            .map_err(|_| "storage callback thread panicked".to_string())?
         })
     }
 }
@@ -1916,9 +1918,9 @@ unsafe fn agent_run_response(
         // Keep Tokio's synchronous runtime entry off cgo/Go-managed threads.
         // Go callbacks on Windows can disturb Tokio's thread-local EnterGuard
         // when the shared runtime is entered directly on the foreign caller.
-        let outcome = std::thread::Builder::new()
-            .name("ish-agent-run".into())
-            .spawn(move || {
+        let outcome = super::host_threads::spawn(
+            std::thread::Builder::new().name("ish-agent-run".into()),
+            move || {
                 let stream_sink = stream;
                 let streaming = stream_sink.is_some() || on_event.is_some();
                 let mut emit = move |event: crate::types::StreamEvent| {
@@ -1972,10 +1974,11 @@ unsafe fn agent_run_response(
                     model_callbacks.map(|(callback, release)| (callback, release, context)),
                     extras,
                 )
-            })
-            .map_err(|error| format!("failed to start agent run thread: {error}"))?
-            .join()
-            .map_err(|_| "agent run thread panicked".to_string())?;
+            },
+        )
+        .map_err(|error| format!("failed to start agent run thread: {error}"))?
+        .join()
+        .map_err(|_| "agent run thread panicked".to_string())?;
         if let Some(stream) = &_finish.0 {
             stream.finish_and_wait_drained();
         }
@@ -4440,6 +4443,7 @@ pub(super) unsafe fn spawn_completion(
                 super::uses::served((call.notify as usize, call.user_data));
                 super::completion::end_call(number, CStr::from_ptr(response));
                 ish_ffi_free(response);
+                super::host_threads::leave();
             });
         // A call the quiesce already ended answers 0: its host heard `__ish_done`.
         if spawned.is_ok() || !super::completion::drop_call(number) {

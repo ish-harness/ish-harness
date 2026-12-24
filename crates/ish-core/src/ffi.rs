@@ -37,6 +37,8 @@ fn shared_ffi_runtime() -> &'static tokio::runtime::Runtime {
         pin::pin_library();
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(shared_runtime_workers())
+            // A worker that waited for a host goes on as a blocking thread, which ends when idle.
+            .on_thread_stop(host_threads::leave)
             .enable_all()
             .build()
             .expect("failed to build shared Tokio runtime for the C ABI")
@@ -250,6 +252,8 @@ where
         .spawn(move || {
             let _at_work = at_work;
             let _ = result_tx.send(callback());
+            drop(_at_work);
+            host_threads::leave();
         })
         .map_err(|error| format!("failed to start {name} thread: {error}"))?;
     result_rx
@@ -361,14 +365,12 @@ mod host_callback_threads {
 pub(crate) fn spawn_thread<T: Send + 'static>(
     name: &'static str,
     body: impl FnOnce() -> T + Send + 'static,
-) -> Result<std::thread::JoinHandle<T>, String> {
+) -> Result<host_threads::HostThread<T>, String> {
     #[cfg(test)]
     if test_pause::thread_refused(name) {
         return Err(format!("failed to start {name} thread: refused"));
     }
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(body)
+    host_threads::spawn(std::thread::Builder::new().name(name.into()), body)
         .map_err(|error| format!("failed to start {name} thread: {error}"))
 }
 
@@ -378,15 +380,14 @@ where
     F: FnOnce() -> T + Send + 'static,
 {
     let at_work = crate::caps::jobs::HostCallbackAtWork::begin();
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let _at_work = at_work;
-            callback()
-        })
-        .map_err(|error| format!("failed to start {name} thread: {error}"))?
-        .join()
-        .map_err(|_| format!("{name} thread panicked"))
+    let thread = std::thread::Builder::new().name(name.into());
+    host_threads::spawn(thread, move || {
+        let _at_work = at_work;
+        callback()
+    })
+    .map_err(|error| format!("failed to start {name} thread: {error}"))?
+    .join()
+    .map_err(|_| format!("{name} thread panicked"))
 }
 
 fn ensure_outside_tokio_runtime() -> Result<(), String> {
@@ -567,6 +568,7 @@ mod host_failure;
 mod host_ops;
 mod host_persistence;
 mod host_runner;
+mod host_threads;
 mod http_listener;
 mod lifecycle;
 mod loops;
