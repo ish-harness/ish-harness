@@ -7,16 +7,15 @@ use crate::host::{self, InvokeError};
 use crate::uerrors::error_type;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentRunRequest, AsyncFleetDrainResponse, AsyncJob, ChatMessage, DataPolicyEngineCheckRequest,
-    HostModelRequest, ModelResponse, SandboxWasmExecuteRequest, SecuritySanitizeRequest,
-    SideEffectCapabilityTier, ToolCall, ToolInvocation, TraceContext, TraceParentFields, WalMode,
+    AgentRunRequest, DataPolicyEngineCheckRequest, HostModelRequest, ModelResponse,
+    SecuritySanitizeRequest, SideEffectCapabilityTier, TraceParentFields, WalMode,
 };
 use ish_harness::{
     Agent, AgentStream, AsyncTool, BlobTable, BlobTableOptions, Cancellation, Context,
-    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Fleet,
-    Graph, GraphOptions, Mailbox, MailboxOptions, ModelChunks, ObjectTable, ObjectTableOptions,
+    ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Graph,
+    GraphOptions, Mailbox, MailboxOptions, ModelChunks, ObjectTable, ObjectTableOptions,
     Persistence, PersistenceOptions, Sandbox, SandboxOptions, SecretMasker, SecretMaskerOptions,
-    Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow, WorkflowOptions,
+    Security, SideEffect, Skills, Tool, Trace, Workflow, WorkflowOptions,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -231,9 +230,11 @@ fn agent_of(
             }
             "known_secrets" => agent.known_secrets(host::typed::<Vec<String>>(value)?),
             "initial_source_data" => agent.initial_source_data(host::typed::<
-                std::collections::BTreeMap<String, Value>,
+                std::collections::BTreeMap<String, String>,
             >(value)?),
-            "tool_toggles" => agent.tool_toggles(host::typed(value)?),
+            "tool_toggles" => {
+                agent.tool_toggles(host::typed::<ish_harness::types::ToolToggles>(value)?)
+            }
             "skill_paths" => agent.skill_paths(
                 value
                     .as_array()
