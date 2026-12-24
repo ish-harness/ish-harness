@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +26,27 @@ type appSandbox struct {
 	asked  []types.SandboxCommand
 	closed []any
 	second chan struct{}
+	// whose sandbox each upload and each download meant
+	uploadedFor, downloadedFor []any
+}
+
+func newAppSandbox() *appSandbox {
+	return &appSandbox{files: map[string][]byte{}, closed: []any{}, second: make(chan struct{})}
+}
+
+// idOf is the session id a function was given, nil for none.
+func idOf(id *string) any {
+	if id == nil {
+		return nil
+	}
+	return *id
+}
+
+func (a *appSandbox) close(session types.SandboxSession) error {
+	a.lock.Lock()
+	defer a.lock.Unlock()
+	a.closed = append(a.closed, idOf(session.SessionID))
+	return nil
 }
 
 func (a *appSandbox) execute(request types.SandboxCommand) (types.SandboxCommandResult, error) {
@@ -49,12 +72,33 @@ func (a *appSandbox) execute(request types.SandboxCommand) (types.SandboxCommand
 		close(a.second)
 	}
 	mark := sandboxMark.FindString(command)
+	if word := a.written(command); word != "" {
+		return types.SandboxCommandResult{Output: fmt.Sprintf("\n%s %s\n%s end\n", mark, word, mark)}, nil
+	}
 	return types.SandboxCommandResult{Output: fmt.Sprintf("\n%s done 0 %d\n%s end\n%s", mark, len(said), mark, said)}, nil
+}
+
+var sandboxMove = regexp.MustCompile(`p='([^']*)'; t='([^']*)'`)
+
+// written is the answer to the two scripts around the upload of a file that is written: nothing is at its path yet, and it is put there under its name.
+func (a *appSandbox) written(command string) string {
+	if moved := sandboxMove.FindStringSubmatch(command); moved != nil && strings.Contains(command, "say ok") {
+		a.lock.Lock()
+		defer a.lock.Unlock()
+		a.files[moved[1]] = a.files[moved[2]]
+		delete(a.files, moved[2])
+		return "ok"
+	}
+	if strings.Contains(command, "say missing") {
+		return "missing"
+	}
+	return ""
 }
 
 func (a *appSandbox) upload(request types.SandboxUpload) ([]types.SandboxFile, error) {
 	a.lock.Lock()
 	defer a.lock.Unlock()
+	a.uploadedFor = append(a.uploadedFor, idOf(request.SessionID))
 	failed := []types.SandboxFile{}
 	for _, file := range request.Files {
 		if strings.HasPrefix(file.Path, "/locked/") {
@@ -69,6 +113,7 @@ func (a *appSandbox) upload(request types.SandboxUpload) ([]types.SandboxFile, e
 func (a *appSandbox) download(request types.SandboxDownload) ([]types.SandboxFile, error) {
 	a.lock.Lock()
 	defer a.lock.Unlock()
+	a.downloadedFor = append(a.downloadedFor, idOf(request.SessionID))
 	found := []types.SandboxFile{}
 	for _, path := range request.Paths {
 		if content, ok := a.files[path]; ok {
@@ -124,20 +169,10 @@ func sandboxFailure(err error) map[string]any {
 
 // simpleSandboxBackend: an application's functions as the sandbox of an agent's tools and of the application's own calls.
 func simpleSandboxBackend(_ *IshClient, _ map[string]any) (map[string]any, error) {
-	app := &appSandbox{files: map[string][]byte{}, closed: []any{}, second: make(chan struct{})}
+	app := newAppSandbox()
 	backend, err := ish.NewSandboxBackend(ish.SandboxBackendOptions{
 		Execute: app.execute, UploadFiles: app.upload, DownloadFiles: app.download,
-		WorkingDir: "/work",
-		Close: func(session types.SandboxSession) error {
-			app.lock.Lock()
-			defer app.lock.Unlock()
-			if session.SessionID == nil {
-				app.closed = append(app.closed, nil)
-			} else {
-				app.closed = append(app.closed, *session.SessionID)
-			}
-			return nil
-		},
+		WorkingDir: "/work", Close: app.close,
 	})
 	if err != nil {
 		return nil, err
@@ -247,6 +282,256 @@ func containerSession() (map[string]any, error) {
 		"refused": sandboxFailure(refused)["code"], "mode": state.Mode, "files": state.Files, "network": state.Network,
 		"backend": state.Backend, "write_roots": len(state.WriteRoots),
 	}, nil
+}
+
+// sandboxSessions is an agent whose sandbox is an application's functions, asked in sessions over one store. The text of a prompt is the command (`write`
+// and a path: the file) its model calls a tool with; the model then answers with what it was told of the call.
+type sandboxSessions struct {
+	app     *appSandbox
+	backend *ish.SandboxBackend
+	sandbox *ish.Sandbox
+	store   *ish.Persistence
+	agent   ish.Agent
+	mark    string // a command that ran on this machine would leave this file
+	names   map[any]any
+	failed  error // the first call that failed and should not have
+}
+
+func newSandboxSessions(folder string, options ish.SandboxBackendOptions) (here *sandboxSessions, err error) {
+	app := newAppSandbox()
+	here = &sandboxSessions{app: app, mark: filepath.Join(folder, "ran-here"), names: map[any]any{nil: nil}}
+	options.Execute, options.UploadFiles, options.DownloadFiles, options.Close, options.WorkingDir = app.execute, app.upload, app.download, app.close, "/work"
+	if here.backend, err = ish.NewSandboxBackend(options); err != nil {
+		return nil, err
+	}
+	if here.sandbox, err = ish.NewSandbox(ish.SandboxOptions{Backend: here.backend}); err != nil {
+		return nil, err
+	}
+	if here.store, err = ish.NewPersistence(ish.PersistenceOptions{Path: filepath.Join(folder, "sessions.db")}); err != nil {
+		return nil, err
+	}
+	here.agent = ish.Agent{Sandbox: here.sandbox, Persistence: here.store, ModelHandler: here.answer}
+	return here, nil
+}
+
+func (s *sandboxSessions) answer(request types.HostModelRequest, _ *types.ModelChunks) (types.ModelResponse, error) {
+	last := request.Messages[len(request.Messages)-1]
+	text := ""
+	if last.Content != nil {
+		for _, part := range *last.Content {
+			if said, ok := part.(types.TextPart); ok {
+				text += said.Text
+			}
+		}
+	}
+	if last.Role == "tool" {
+		return types.ModelResponse{Content: &text}, nil
+	}
+	name, arguments := "bash", map[string]any{"command": text + "; echo x > '" + filepath.ToSlash(s.mark) + "'"}
+	if path, writes := strings.CutPrefix(text, "write "); writes {
+		name, arguments = "write", map[string]any{"path": path, "content": "kept"}
+	}
+	return types.ModelResponse{ToolCalls: new([]types.ToolCall{{ID: "call-1", Name: name, Arguments: arguments}})}, nil
+}
+
+// must keeps the first error of a call that should not fail.
+func (s *sandboxSessions) must(err error) {
+	if s.failed == nil {
+		s.failed = err
+	}
+}
+
+func (s *sandboxSessions) start(name string) (*ish.AgentSession, string, error) {
+	session, err := s.agent.StartSessionWith(types.AgentSessionOptions{Mode: new(types.SessionModeAuto)})
+	if err != nil {
+		return nil, "", err
+	}
+	id, err := session.ID()
+	s.names[id] = name
+	return session, id, err
+}
+
+func (s *sandboxSessions) try(session *ish.AgentSession, text string) (any, error) {
+	stream, err := session.Prompt(text)
+	if err != nil {
+		return nil, err
+	}
+	for _, err := range stream.Events() {
+		if err != nil {
+			return nil, err
+		}
+	}
+	answer, err := stream.Result()
+	return answer.Content, err
+}
+
+// ask is what the model said of the call it made for this prompt.
+func (s *sandboxSessions) ask(session *ish.AgentSession, text string) any {
+	said, err := s.try(session, text)
+	s.must(err)
+	return said
+}
+
+// who gives the ids the functions were given, under the names of the sessions here.
+func (s *sandboxSessions) who(ids *[]any) []any {
+	s.app.lock.Lock()
+	defer s.app.lock.Unlock()
+	out := []any{}
+	for _, id := range *ids {
+		name, known := s.names[id]
+		if !known {
+			name = "unknown"
+		}
+		out = append(out, name)
+	}
+	return out
+}
+
+func eachOnce(items []any) []any {
+	out := []any{}
+	for _, item := range items {
+		if !slices.Contains(out, item) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// ranFor is for whom the commands with this text ran, each once.
+func (s *sandboxSessions) ranFor(text string) []any {
+	ids := []any{}
+	s.app.lock.Lock()
+	for _, command := range s.app.asked {
+		if strings.Contains(command.Command, text) {
+			ids = append(ids, idOf(command.SessionID))
+		}
+	}
+	s.app.lock.Unlock()
+	return eachOnce(s.who(&ids))
+}
+
+func (s *sandboxSessions) ranForEach(texts ...string) map[string]any {
+	out := map[string]any{}
+	for _, text := range texts {
+		out[text] = s.ranFor(text)
+	}
+	return out
+}
+
+func (s *sandboxSessions) ranHere() bool {
+	_, err := os.Stat(s.mark)
+	return err == nil
+}
+
+func (s *sandboxSessions) close() {
+	s.must(s.sandbox.Close())
+	s.must(s.backend.Close())
+	s.must(s.store.Close())
+}
+
+// sessionsOfTheirOwn is `scope: "session"`, the default: each session is told apart by its id, and is closed with it.
+func sessionsOfTheirOwn(folder string) (map[string]any, error) {
+	here, err := newSandboxSessions(folder, ish.SandboxBackendOptions{})
+	if err != nil {
+		return nil, err
+	}
+	app := here.app
+	one, oneID, err := here.start("one")
+	if err != nil {
+		return nil, err
+	}
+	two, twoID, err := here.start("two")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{"ids_differ": oneID != twoID}
+	info, err := one.Info()
+	here.must(err)
+	state := info.Sandbox
+	out["state"] = map[string]any{"mode": state.Mode, "backend": state.Backend, "files": state.Files, "network": state.Network}
+	out["told"] = []any{here.ask(one, "first step"), here.ask(one, "next step"), here.ask(two, "other step")}
+	out["ran_for"] = here.ranForEach("first step", "next step", "other step")
+	here.ask(two, "write /work/two.txt")
+	out["uploaded_for"] = eachOnce(here.who(&app.uploadedFor))
+	app.lock.Lock()
+	out["written"] = string(app.files["/work/two.txt"])
+	app.downloadedFor = nil
+	app.lock.Unlock()
+	_, err = here.sandbox.DownloadFilesWith([]string{"/work/two.txt"}, types.SandboxDownloadFilesRequest{SessionID: oneID})
+	here.must(err)
+	_, err = here.sandbox.ExecuteWith("asked directly", types.SandboxExecuteRequest{SessionID: twoID})
+	here.must(err)
+	_, err = here.sandbox.Execute("outside a session")
+	here.must(err)
+	out["direct"] = map[string]any{"download": here.who(&app.downloadedFor), "execute": here.ranFor("asked directly"), "outside": here.ranFor("outside a session")}
+	out["refused"] = here.ask(one, "refuse this")
+	out["gone"] = here.ask(one, "lost the box")
+	_, err = here.try(one, "no box today")
+	out["unavailable"] = sandboxFailure(err)
+	out["after_the_errors"] = here.ask(one, "step after")
+	out["closed_before"] = here.who(&app.closed)
+	here.must(one.Close())
+	out["closed_with_one"] = here.who(&app.closed)
+	_, err = here.sandbox.ExecuteWith("too late", types.SandboxExecuteRequest{SessionID: oneID})
+	out["closed_session"] = sandboxFailure(err)["code"]
+	again, err := here.agent.LoadSession(oneID)
+	if err != nil {
+		return nil, err
+	}
+	out["loaded"] = here.ask(again, "loaded step")
+	out["loaded_for"] = here.ranFor("loaded step")
+	here.must(again.Close())
+	here.must(two.Close())
+	out["closed_with_both"] = here.who(&app.closed)
+	here.close()
+	out["closed_at_the_end"] = here.who(&app.closed)
+	out["ran_on_this_machine"] = here.ranHere()
+	return out, here.failed
+}
+
+// sandboxSharedBySessions is `scope: "shared"`: no session is told of, and none closes it.
+func sandboxSharedBySessions(folder string) (map[string]any, error) {
+	here, err := newSandboxSessions(folder, ish.SandboxBackendOptions{Scope: new(types.SandboxScopeShared)})
+	if err != nil {
+		return nil, err
+	}
+	one, _, err := here.start("one")
+	if err != nil {
+		return nil, err
+	}
+	two, _, err := here.start("two")
+	if err != nil {
+		return nil, err
+	}
+	here.ask(one, "first step")
+	here.ask(two, "other step")
+	here.ask(two, "write /work/two.txt")
+	out := map[string]any{"ran_for": here.ranForEach("first step", "other step"), "uploaded_for": eachOnce(here.who(&here.app.uploadedFor))}
+	here.must(one.Close())
+	here.must(two.Close())
+	out["closed_with_the_sessions"] = here.who(&here.app.closed)
+	here.close()
+	out["closed_at_the_end"] = here.who(&here.app.closed)
+	out["ran_on_this_machine"] = here.ranHere()
+	return out, here.failed
+}
+
+// simpleSandboxBackendSessions: an application's functions as the sandbox of sessions: whose sandbox each call means, when it is told that one is over, and
+// what a failure becomes.
+func simpleSandboxBackendSessions(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	out := map[string]any{}
+	for scope, sessions := range map[string]func(string) (map[string]any, error){"session": sessionsOfTheirOwn, "shared": sandboxSharedBySessions} {
+		folder := filepath.Join(simpleStorage(testCase), scope)
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			return nil, err
+		}
+		result, err := sessions(folder)
+		if err != nil {
+			return nil, err
+		}
+		out[scope] = result
+	}
+	return out, nil
 }
 
 // simpleSandboxContainerOptions: what a container is refused for before any engine is asked.
