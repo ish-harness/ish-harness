@@ -615,6 +615,8 @@ type Session struct {
 	failures   map[uint64]error
 	onClosed   func()
 	callToken  uint64
+	// CallbackTimeoutMs is the deadline Rust gives each request of the call (0: none).
+	CallbackTimeoutMs uint32
 }
 
 func NewSession(cancellation *Cancellation, routes map[string]Route, fallback Route, allowAsync bool, closed []string) *Session {
@@ -771,19 +773,26 @@ func (s *Session) serve(id uint64, name, args string, reqCancel *Cancellation) {
 	}
 }
 
-// awaitable is what a blocking handler may not return: an unfinished Future.
-type Awaitable interface{ doneChan() <-chan struct{} }
+// Awaitable is asynchronous work a handler answers with: a Future. Its result is the handler's.
+type Awaitable interface {
+	doneChan() <-chan struct{}
+	settled() (any, error)
+}
 
 // finish answers a request. A blocking call (no async allowed) refuses a handler registered as asynchronous before it is invoked (its work is
-// only started by await) and a blocking handler's result that is an awaitable, both through ish_ffi_callback_reject_async.
+// only started by await) and a handler's result that is an awaitable, both through ish_ffi_callback_reject_async; an async call waits for it.
 func (s *Session) finish(id uint64, outcome Work) {
 	if s.refuseAsync(id, outcome.pending != nil) {
 		return
 	}
 	value, err := outcome.await()
-	if s.refuseAsync(id, IsAwaitable(value)) {
-		<-value.(Awaitable).doneChan() // its work runs already: it keeps its Cancellation, for the request's __ish_cancel notice
-		return
+	for err == nil && IsAwaitable(value) {
+		later := value.(Awaitable)
+		if s.refuseAsync(id, true) {
+			<-later.doneChan() // its work runs already: it keeps its Cancellation, for the request's __ish_cancel notice
+			return
+		}
+		value, err = later.settled()
 	}
 	s.answer(id, value, err)
 }
@@ -842,7 +851,7 @@ func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, m
 		s.release()
 		return err
 	}
-	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), 0, mask)
+	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), s.CallbackTimeoutMs, mask)
 	if status != 0 {
 		s.release()
 		return HostError("spawn_failed", map[string]any{"status": int64(status)}, nil)
@@ -1175,6 +1184,9 @@ func (f *Future[T]) Wait() (T, error) {
 	<-f.done
 	return f.value, f.err
 }
+
+// settled is Wait for a future whose type the caller does not know.
+func (f *Future[T]) settled() (any, error) { return f.Wait() }
 
 func (f *Future[T]) run(work func() (T, error)) { f.complete(work()) }
 

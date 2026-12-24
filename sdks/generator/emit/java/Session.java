@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
@@ -26,11 +27,19 @@ final class Session implements Native.Sink {
   }
 
   /** The future of an asynchronous handler, or of an answer a blocking call refuses: a blocking call refuses it, whether or not it is done. Futures made from it stay pending. */
-  static final class Pending<T> extends CompletableFuture<T> {
+  static class Pending<T> extends CompletableFuture<T> {
     @Override
     public <U> CompletableFuture<U> newIncompleteFuture() {
       return new Pending<>();
     }
+  }
+
+  /** The asynchronous work a function answered with: it runs already, so its request keeps its Cancellation until it ends. */
+  static final class Running extends Pending<JsonNode> {}
+
+  /** The answer of a function whose type allows any value: a stage (a future) is asynchronous work, never a value of its own. */
+  static CompletableFuture<JsonNode> plain(Object value) {
+    return value instanceof CompletionStage<?> later ? forward(later.toCompletableFuture().thenCompose(Session::plain), new Running()) : CompletableFuture.completedFuture(Wire.fromPlain(value));
   }
 
   /** The bit of the handlers argument that marks a blocking call: Rust then serves the call's handlers one at a time. */
@@ -166,8 +175,11 @@ final class Session implements Native.Sink {
 
   private void answer(long id, CompletableFuture<JsonNode> work, Cancellation cancel) throws Exception {
     if (Pending.class.isInstance(work) && !allowAsync) {
-      cancel.release();
       Ish.library().callbackRejectAsync(id);
+      if (work instanceof Running) {
+        work.handle((value, error) -> null).get(); // for the request's __ish_cancel notice
+      }
+      cancel.release();
       return;
     }
     JsonNode result = work.get();

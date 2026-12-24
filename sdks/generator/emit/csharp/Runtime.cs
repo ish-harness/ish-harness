@@ -185,6 +185,9 @@ public sealed class Cancellation
     private int _released;
     private List<Action> _callbacks = new();
 
+    /// <summary>Whether the function this Cancellation was given to answered with a task.</summary>
+    internal bool AnsweredLater { get; set; }
+
     /// <summary>A cancellation nobody has fired.</summary>
     public Cancellation()
     {
@@ -526,6 +529,33 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
+    /// <summary>The answer of a function whose type allows any value: a task is asynchronous work, never a value of its own. The request's
+    /// Cancellation is marked, so that a blocking call refuses it whether or not the task has ended.</summary>
+    internal static Task<JsonElement> Answer(object? value, Cancellation cancel)
+    {
+        if (TaskOf(value) is not { } later) return Task.FromResult(ToElement(value));
+        cancel.AnsweredLater = true;
+        return Awaited(later);
+    }
+
+    private static async Task<JsonElement> Awaited(Task later)
+    {
+        await later.ConfigureAwait(false);
+        var value = later.GetType().GetProperty("Result")?.GetValue(later);
+        // A task without a result has one of a type of the runtime's own.
+        if (value?.GetType().Name == "VoidTaskResult") value = null;
+        return TaskOf(value) is { } next ? await Awaited(next).ConfigureAwait(false) : ToElement(value);
+    }
+
+    private static Task? TaskOf(object? value) => value switch
+    {
+        Task task => task,
+        ValueTask task => task.AsTask(),
+        _ when value?.GetType() is { IsGenericType: true } type && type.GetGenericTypeDefinition() == typeof(ValueTask<>) =>
+            (Task)type.GetMethod("AsTask")!.Invoke(value, null)!,
+        _ => null,
+    };
+
     /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
         element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
@@ -814,6 +844,9 @@ internal sealed unsafe class Session
     /// <summary>The Rust token the call runs under (0: none); the handlers' Cancellations read it.</summary>
     internal ulong CallToken { get; set; }
 
+    /// <summary>The deadline Rust gives each request of the call, in milliseconds (0: none).</summary>
+    internal uint CallbackTimeoutMs { get; init; }
+
     internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, bool allowAsync, params string[] closedNotices)
     {
         _routes = routes ?? NoRoutes;
@@ -845,7 +878,7 @@ internal sealed unsafe class Session
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
     {
-        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, 0, mask);
+        var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, session.CallbackTimeoutMs, mask);
         if (status != 0) HostErrors.Fail("spawn_failed", null, ("status", status));
     }
 
@@ -921,7 +954,7 @@ internal sealed unsafe class Session
         try
         {
             // 2: Rust gave it up while this worker started, so its function is not started.
-            if (Library.CallbackOnLoop(id, 0) != 2) Answer(id, Begin(id, name, arguments, cancel));
+            if (Library.CallbackOnLoop(id, 0) != 2) Answer(id, Begin(id, name, arguments, cancel), cancel);
         }
         catch (Exception error)
         {
@@ -946,17 +979,17 @@ internal sealed unsafe class Session
     private Route RouteOf(string name) =>
         _routes.TryGetValue(name, out var found) ? found : _fallback ?? Runtime.Require<Route>("handler", "not_registered", name);
 
-    /// <summary>A blocking call refuses a handler registered as asynchronous before it is invoked, and one that answers with an unfinished task after;
+    /// <summary>A blocking call refuses a handler registered as asynchronous before it is invoked, and one that answers with a task after;
     /// both through ish_ffi_callback_reject_async (Rust words the error).</summary>
-    private void Answer(ulong id, Pending work)
+    private void Answer(ulong id, Pending work, Cancellation cancel)
     {
         if (Refuses(work.IsAsync)) Library.CallbackRejectAsync(id);
-        else Complete(id, work.Start());
+        else Complete(id, work.Start(), cancel);
     }
 
-    private void Complete(ulong id, Task<string> task)
+    private void Complete(ulong id, Task<string> task, Cancellation cancel)
     {
-        if (Refuses(!task.IsCompleted))
+        if (Refuses(cancel.AnsweredLater || !task.IsCompleted))
         {
             Library.CallbackRejectAsync(id);
             Task.WhenAny(task).Wait(); // it runs already: it keeps its Cancellation, for the request's __ish_cancel notice
