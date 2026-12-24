@@ -33,15 +33,6 @@ final class Calls {
     }
   }
 
-  /** Closes an object nobody gets, because the call that made it failed after all (null: it made none). The error of that call is the one raised. */
-  static void discard(AutoCloseable made) {
-    try (made) {
-      // closed on the way out
-    } catch (Exception ignored) {
-      // the caller raises its own error
-    }
-  }
-
   /** Opens a retained session: the entry point returns the opened object at once and the session lives until its closed notice. */
   static JsonNode open(String entry, JsonNode payload, Session session) {
     try {
