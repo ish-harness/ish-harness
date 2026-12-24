@@ -65,6 +65,7 @@ index.errors: CircularDelegationError.readonly details: CircularDelegationDetail
 index.errors: CodecError.constructor(message: string)
 index.errors: CodecError.get type(): string
 index.errors: ConflictDetails.owner_pid?: number | bigint
+index.errors: ConflictDetails.reason?: string
 index.errors: ConflictDetails.session_id?: string
 index.errors: ConflictError.constructor(message: string, details: ConflictDetails)
 index.errors: ConflictError.get type(): string
@@ -423,7 +424,7 @@ index.errors: export type CancelledDetails = { /** The `kind` details member. */
 index.errors: export type CheckpointDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `message` details member. */ message?: string; }
 index.errors: export type ChunkRefusedDetails = { /** The `status` details member. */ status?: number | bigint; /** The `reason` details member. */ reason?: string; }
 index.errors: export type CircularDelegationDetails = { /** The `depth` details member. */ depth?: number | bigint; /** The `max_depth` details member. */ max_depth?: number | bigint; /** The `chain` details member. */ chain?: unknown[]; /** The `target_agent` details member. */ target_agent?: string; }
-index.errors: export type ConflictDetails = { /** The `session_id` details member. */ session_id?: string; /** The `owner_pid` details member. */ owner_pid?: number | bigint; }
+index.errors: export type ConflictDetails = { /** The `reason` details member. */ reason?: string; /** The `session_id` details member. */ session_id?: string; /** The `owner_pid` details member. */ owner_pid?: number | bigint; }
 index.errors: export type ContextKeyNotFoundDetails = { /** The `message` details member. */ message?: string; }
 index.errors: export type ContextOverflowDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; }
 index.errors: export type CostConfigurationDetails = { /** The `kind` details member. */ kind?: string; /** The `message` details member. */ message?: string; }

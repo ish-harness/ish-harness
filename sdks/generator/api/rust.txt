@@ -1590,6 +1590,7 @@ field ish.errors.CircularDelegationDetails.target_agent: String
 field ish.errors.CircularDelegationError.details: CircularDelegationDetails
 field ish.errors.CodecError.details: serde_json::Map<String, Json>
 field ish.errors.ConflictDetails.owner_pid: i64
+field ish.errors.ConflictDetails.reason: String
 field ish.errors.ConflictDetails.session_id: String
 field ish.errors.ConflictError.details: ConflictDetails
 field ish.errors.ContextKeyNotFoundDetails.message: String

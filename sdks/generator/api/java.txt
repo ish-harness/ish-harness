@@ -3735,9 +3735,11 @@ ConfinementBackend: public static final ConfinementBackend SEATBELT
 ConfinementBackend: record-component ConfinementBackend: String value
 ConflictDetails: public ConflictDetails withOwnerPid(Long value)
 ConflictDetails: public ConflictDetails withOwnerPid(long value)
+ConflictDetails: public ConflictDetails withReason(String value)
 ConflictDetails: public ConflictDetails withSessionId(String value)
 ConflictDetails: public ConflictDetails()
 ConflictDetails: public Long getOwnerPid()
+ConflictDetails: public String getReason()
 ConflictDetails: public String getSessionId()
 ConflictDetails: public String toString()
 ConflictDetails: public boolean equals(Object other)

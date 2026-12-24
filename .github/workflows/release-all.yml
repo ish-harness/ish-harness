@@ -1,10 +1,10 @@
 name: Release all packages
 
-run-name: Prepare release from CI run ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
+run-name: Prepare release of ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
 on:
   workflow_run:
-    workflows: ["CI"]
+    workflows: ["CI", "Cross-SDK Behavioral Parity"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -36,23 +36,57 @@ concurrency:
 jobs:
   guard:
     name: Validate release request
-    # Manual dispatches must come from main. Successful main CI completions are
-    # branch-filtered by workflow_run and validated again below.
+    # Manual dispatches must come from main. Successful completions of CI and of conformance on main are branch-filtered by
+    # workflow_run and validated again below. The release goes on from whichever of the two finishes second.
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_sha == github.sha)
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     outputs:
+      ready: ${{ steps.runs.outputs.ready }}
       ci_run_id: ${{ steps.release.outputs.ci_run_id }}
+      conformance_run_id: ${{ steps.runs.outputs.conformance_run_id }}
       source_sha: ${{ steps.release.outputs.source_sha }}
       already_released: ${{ steps.released.outputs.already_released }}
     steps:
+      - name: Find the successful CI run and conformance run of the commit
+        id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          GIVEN_CI_RUN_ID: ${{ inputs.ci_run_id }}
+        run: |
+          set -euo pipefail
+          successful() {
+            gh api "repos/$REPOSITORY/actions/workflows/$1/runs?head_sha=$SOURCE_SHA&branch=main&event=push&per_page=1" \
+              --jq '.workflow_runs[0] | select(.conclusion == "success") | .id'
+          }
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then ci="$GIVEN_CI_RUN_ID"; else ci="$(successful ci.yml)"; fi
+          conformance="$(successful parity.yml)"
+          if [[ -z "$ci" || -z "$conformance" ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "$SOURCE_SHA has no successful conformance run of its push to main." >&2
+              exit 1
+            fi
+            echo "::notice::CI and conformance of $SOURCE_SHA have not both succeeded yet; the later of the two releases it."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "ready=true"
+            echo "ci_run_id=$ci"
+            echo "conformance_run_id=$conformance"
+          } >> "$GITHUB_OUTPUT"
       - name: Require successful main CI and explicit manual confirmation
         id: release
+        if: steps.runs.outputs.ready == 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          CI_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.ci_run_id }}
+          CI_RUN_ID: ${{ steps.runs.outputs.ci_run_id }}
           SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           SOURCE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || 'main' }}
           CI_CONCLUSION: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || 'success' }}
@@ -87,7 +121,7 @@ jobs:
         # Otherwise every green push to main would wait at release-approval and hold the release concurrency group. A manual
         # dispatch always goes on: it is how a release that failed part-way is finished.
         id: released
-        if: github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run' && steps.runs.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -113,7 +147,7 @@ jobs:
     name: Prepare packages from tested CI artifacts
     needs: guard
     # No status function: GitHub adds success(), so a failed or skipped guard skips everything after it.
-    if: needs.guard.outputs.already_released != 'true'
+    if: needs.guard.outputs.ready == 'true' && needs.guard.outputs.already_released != 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -151,6 +185,7 @@ jobs:
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
           CI_RUN_ID: ${{ needs.guard.outputs.ci_run_id }}
+          CONFORMANCE_RUN_ID: ${{ needs.guard.outputs.conformance_run_id }}
           SOURCE_SHA: ${{ needs.guard.outputs.source_sha }}
         with:
           script: |
@@ -208,29 +243,42 @@ jobs:
             if (missing.length) throw new Error(`CI run ${runId} is missing artifacts: ${missing.join(', ')}`);
             core.info(`Validated successful CI run ${runId} at ${run.head_sha} with all ${required.length} release inputs.`);
 
-            // Conformance (parity.yml, which CI's `conformance` job calls) must have run in this very CI run and succeeded: every case
-            // in all six SDKs on the four release platforms, the comparison of the four reports, fault injection and mutation. A
-            // skipped, cancelled, failed or missing job refuses the release. The names are those of ci.yml and parity.yml.
+            // Conformance (parity.yml) must have succeeded for this very commit: every case in all six SDKs on the four release
+            // platforms, the comparison of the four reports, fault injection and mutation. A skipped, cancelled, failed or
+            // missing job refuses the release. The names are those of parity.yml.
+            const conformanceId = Number(process.env.CONFORMANCE_RUN_ID);
+            const { data: parity } = await github.rest.actions.getWorkflowRun({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: conformanceId,
+            });
+            if (parity.path !== '.github/workflows/parity.yml' || parity.status !== 'completed' || parity.conclusion !== 'success') {
+              throw new Error(`Run ${conformanceId} is not a successful conformance run (${parity.path}: ${parity.status}/${parity.conclusion}).`);
+            }
+            if (parity.head_branch !== 'main' || parity.head_sha !== process.env.SOURCE_SHA || parity.event !== 'push'
+                || parity.head_repository?.full_name !== repository) {
+              throw new Error(`Conformance run ${conformanceId} is not the push of ${process.env.SOURCE_SHA} to ${repository} main.`);
+            }
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
               owner: context.repo.owner,
               repo: context.repo.repo,
-              run_id: runId,
+              run_id: conformanceId,
               filter: 'latest',
               per_page: 100,
             });
             const conclusions = new Map(jobs.map(job => [job.name, job.conclusion]));
             const conformance = [
-              'Conformance / Cross-SDK mock-LLM contracts (linux-x86_64)',
-              'Conformance / Cross-SDK mock-LLM contracts (linux-aarch64)',
-              'Conformance / Cross-SDK mock-LLM contracts (macos-arm64)',
-              'Conformance / Cross-SDK mock-LLM contracts (windows-x86_64)',
-              'Conformance / Compare conformance across supported platforms',
+              'Cross-SDK mock-LLM contracts (linux-x86_64)',
+              'Cross-SDK mock-LLM contracts (linux-aarch64)',
+              'Cross-SDK mock-LLM contracts (macos-arm64)',
+              'Cross-SDK mock-LLM contracts (windows-x86_64)',
+              'Compare conformance across supported platforms',
             ];
             const notPassed = conformance.filter(name => conclusions.get(name) !== 'success');
             if (notPassed.length) {
-              throw new Error(`CI run ${runId} has no successful conformance job for: ${notPassed.map(name => `${name} (${conclusions.get(name) ?? 'missing'})`).join(', ')}`);
+              throw new Error(`Conformance run ${conformanceId} has no successful job for: ${notPassed.map(name => `${name} (${conclusions.get(name) ?? 'missing'})`).join(', ')}`);
             }
-            core.info(`CI run ${runId} passed conformance: ${conformance.join('; ')}.`);
+            core.info(`Conformance run ${conformanceId} passed: ${conformance.join('; ')}.`);
 
 
       - name: Download tested Python wheels from CI

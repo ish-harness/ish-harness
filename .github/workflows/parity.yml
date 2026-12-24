@@ -1,16 +1,12 @@
 name: Cross-SDK Behavioral Parity
 
-# CI calls this workflow on every push to main and on every manual CI run (the `conformance` job of ci.yml), and the release
-# publishes only a CI run in which all of it succeeded (release-all.yml). Run it by hand on a release candidate branch with
-# full_sweep to prove every fault-injection and mutation pair before the candidate is merged.
+# Every conformance case in all six SDKs on the four release platforms, the comparison of the four reports, and fault injection
+# and mutation. It takes hours of runner time, so it is a workflow of its own beside CI: it runs on pushes to main, weekly, and
+# by hand (with full_sweep for every fault-injection and mutation pair). release-all.yml publishes only a commit for which a
+# run of CI and a run of this workflow, both of the push to main, succeeded.
 on:
-  workflow_call:
-    inputs:
-      full_sweep:
-        description: Fail and poison every Rust operation for every SDK (all pairs), not a sample of 40
-        required: false
-        type: boolean
-        default: false
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       full_sweep:
@@ -28,15 +24,14 @@ env:
   # The Rust toolchain of every job; ci.yml and release-all.yml set the same value (checked in ci.yml's python-source job).
   RUST_TOOLCHAIN: "1.100.1"
 
-# Called from CI, github.workflow and github.event_name are CI's, so a run called from CI and a run started here by hand
-# never share a group (and never cancel each other).
+# The event is part of the group: a run started by hand on main never cancels the push run that release-all.yml would release.
 concurrency:
   group: parity-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   sdk-conformance:
-    # release-all.yml looks this job up by name in the CI run it releases: keep the names in step.
+    # release-all.yml looks this job up by name in the run of the commit it releases: keep the names in step.
     name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
     permissions:
       contents: read

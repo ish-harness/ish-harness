@@ -1609,7 +1609,7 @@ mod tests {
             let pid = child.id() as i64;
             let token = process_start_token(pid);
             child.kill().unwrap();
-            let ended = terminate(pid, token.as_deref());
+            let ended = terminate(pid, token.as_deref(), KILL_WAIT);
             assert!(ended.is_ok(), "{ended:?}");
             child.wait().unwrap();
         }

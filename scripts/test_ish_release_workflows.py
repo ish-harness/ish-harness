@@ -90,6 +90,16 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
                 needs = re.search(r"(?m)^    needs: \[(.*)\]$", job(RELEASE, name)).group(1).split(", ")
                 self.assertIn("binaries", needs)
 
+    def test_conformance_is_a_workflow_of_its_own_that_the_release_requires(self):
+        self.assertNotIn("uses: ./.github/workflows/parity.yml", CI)
+        self.assertIn("  push:\n    branches: [main]\n", PARITY)
+        self.assertIn('workflows: ["CI", "Cross-SDK Behavioral Parity"]', RELEASE)
+        prepare = job(RELEASE, "prepare")
+        self.assertIn("parity.path !== '.github/workflows/parity.yml'", prepare)
+        for platform in re.findall(r"(?m)^          - platform: (\S+)$", PARITY):
+            self.assertIn(f"'Cross-SDK mock-LLM contracts ({platform})'", prepare)
+        self.assertIn("'Compare conformance across supported platforms'", prepare)
+
     def test_every_workflow_sets_the_same_toolchain_once(self):
         found = [re.findall(r'(?m)^  RUST_TOOLCHAIN: "([^"]+)"$', text) for text in (CI, PARITY, BUILD, RELEASE)]
         self.assertEqual(found, [found[0]] * 4)
