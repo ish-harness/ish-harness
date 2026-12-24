@@ -321,6 +321,9 @@ jobs:
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       # Linux and macOS runners confine commands: a test that finds one that does not fails instead of passing empty.
       ISH_REQUIRE_CONFINEMENT: ${{ contains(matrix.os, 'windows') && '0' || '1' }}
+      # Linux on x86_64 is given mount namespaces (a step below), and a test fails if there is none; on ARM the runner
+      # stays as it is, without them, so that both ways are tested.
+      ISH_REQUIRE_MOUNT_NAMESPACE: ${{ matrix.platform == 'linux-x86_64' && '1' || '0' }}
     strategy:
       fail-fast: false
       matrix:
@@ -365,6 +368,9 @@ jobs:
         run: |
           cargo fmt --all -- --check
           cargo fmt --manifest-path sdks/conformance/rust/Cargo.toml -- --check
+      - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
+        if: matrix.platform == 'linux-x86_64'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --workspace --locked --no-fail-fast
       - name: Store, list and remove a key in the system's own credential store
         # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.

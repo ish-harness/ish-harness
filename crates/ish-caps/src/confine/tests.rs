@@ -662,6 +662,17 @@ mod starting_programs {
     }
 }
 
+/// A CI job that allows user namespaces says so with `ISH_REQUIRE_MOUNT_NAMESPACE=1`: without one its tests would show
+/// the weaker protection only.
+#[test]
+fn a_machine_that_is_to_have_a_mount_namespace_keeps_files() {
+    if std::env::var_os("ISH_REQUIRE_MOUNT_NAMESPACE").is_some_and(|v| v == "1") {
+        assert!(keeps_files(), "{:?}", status());
+    }
+    let open = SandboxLimit::open_files(&limits_in(&[], &[]));
+    assert_eq!(open.is_some(), status().files && !keeps_files(), "{open:?}");
+}
+
 /// Where the machine allows no mount namespace a command has no pseudo-terminals, and all else works.
 #[cfg(all(target_os = "linux", feature = "test-hooks"))]
 #[test]
