@@ -21,6 +21,8 @@ const KEY: &str = "ISH_TEST_CONTAINER_OPTION_KEY";
 struct Place {
     root: PathBuf,
     engine: PathBuf,
+    /// The project folder.
+    work: PathBuf,
 }
 
 impl Place {
@@ -36,13 +38,14 @@ impl Place {
         let root = engine.parent().unwrap().join(name);
         std::fs::create_dir_all(root.join("work")).unwrap();
         Place {
+            work: root.join("work"),
             root,
             engine: engine.to_path_buf(),
         }
     }
 
     fn work(&self) -> PathBuf {
-        self.root.join("work")
+        self.work.clone()
     }
 
     fn at(&self, name: &str) -> String {
@@ -272,6 +275,32 @@ async fn the_private_folders_are_not_reachable(place: Place) {
     }
 }
 
+/// The keys and logins in the user's home folder are mounted neither by themselves nor with a folder that holds them.
+async fn the_users_keys_are_not_reachable(mut place: Place) {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    let command = json!({"command": "echo x > ran"});
+    for (folder, holds) in [
+        (".ssh", "your keys and logins"),
+        (".config", "your keys and logins"),
+        // It holds those and ish's own files: the first one found is named.
+        ("", "would give the sandbox"),
+    ] {
+        place.work = home.join(folder);
+        let (code, result) = place
+            .run(&["--sandbox", "container"], "bash", command.clone())
+            .await;
+        assert_eq!(code, ish_code::headless::EXIT_CONFIG, "{folder}: {result}");
+        assert!(result.to_string().contains(holds), "{folder}: {result}");
+        assert!(!place.work.join("ran").exists());
+    }
+    assert!(place.calls("run").is_empty());
+    place.work = home.join("project");
+    let (code, result) = place
+        .run(&["--sandbox", "container"], "bash", command)
+        .await;
+    assert_eq!(code, 0, "{result}");
+}
+
 /// No request: the user writes it into the settings file while the server runs.
 const ASK_FOR_A_CONTAINER: &str = "ask for a container";
 
@@ -404,6 +433,12 @@ fn main() {
     let path = std::iter::once(bin.clone()).chain(std::env::split_paths(&path));
     std::env::set_var("PATH", std::env::join_paths(path).unwrap());
     std::env::set_var("ISH_CONFIG_DIR", root.join("data"));
+    let user = root.join("home");
+    for folder in [".ssh", ".config/gh", "project"] {
+        std::fs::create_dir_all(user.join(folder)).unwrap();
+    }
+    std::env::set_var("HOME", &user);
+    std::env::set_var("USERPROFILE", &user);
 
     let wanted = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let mut failed = 0;
@@ -412,6 +447,7 @@ fn main() {
         a_run_works_in_one_container,
         without_an_engine_nothing_runs,
         the_private_folders_are_not_reachable,
+        the_users_keys_are_not_reachable,
         a_served_session_works_in_its_container,
         the_users_settings_file_asks_for_a_container,
         a_container_asked_for_later_ends_new_sessions
