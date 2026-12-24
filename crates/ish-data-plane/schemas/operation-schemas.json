@@ -558,7 +558,7 @@
                 },
                 "pass_by_reference": {
                   "type": "boolean",
-                  "default": false
+                  "description": "Omitted: as the agent that delegates has it."
                 },
                 "return_direct": {
                   "type": "boolean",
@@ -3412,7 +3412,7 @@
           },
           "blackboard_only": {
             "type": "boolean",
-            "default": false
+            "description": "Omitted: as the context was created (context.create)."
           },
           "storage_dir": {
             "type": "string",
