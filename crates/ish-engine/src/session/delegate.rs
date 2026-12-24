@@ -15,6 +15,7 @@
 //! start the command (`terminal/create` fails), the local tool runs it.
 
 use super::{ClientBackend, CommandError, Session};
+use ish_caps::hidden_text;
 use ish_data_plane::events::kind;
 use ish_data_plane::tool_backend::ToolBackend;
 use serde_json::{json, Value};
@@ -148,6 +149,16 @@ impl Delegation {
         let path = arg_str(arguments, &["path", "file_path"])?;
         let content = arg_str(arguments, &["content", "text"])?;
         let abs = delegable(tool, path)?;
+        if hidden_text::marks(content) > 0 {
+            // (A file that is not there cannot be read either.)
+            let held = self
+                .client
+                .read_text_file(&self.session_id, &abs, None, None);
+            let held = held.await.map_or(0, |text| hidden_text::marks(&text));
+            if let Err(refusal) = hidden_text::refuse_write(path, content, held) {
+                return Some(Err(refusal));
+            }
+        }
         Some(
             self.client
                 .write_text_file(&self.session_id, &abs, content)
@@ -196,8 +207,15 @@ impl Delegation {
                 failures.push(format!("{label}: old_string is empty."));
                 continue;
             }
+            if let Err(refusal) = hidden_text::refuse_edit(old, new) {
+                failures.push(format!("{label}: {refusal}"));
+                continue;
+            }
             match text.matches(old.as_str()).count() {
-                0 => failures.push(format!("{label}: old_string not found.")),
+                0 => failures.push(format!(
+                    "{label}: old_string not found.{}",
+                    hidden_text::why_not_found(old)
+                )),
                 1 => text = text.replacen(old.as_str(), new, 1),
                 n => failures.push(format!(
                     "{label}: old_string matches {n} places; add surrounding lines so it matches one."
