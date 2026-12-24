@@ -38324,6 +38324,220 @@
       }
     },
     {
+      "id": "a_command_switches_off_what_its_sandbox_has_on",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "description": "One command of sandbox.execute or sandbox.process.execute with network false has no network in a sandbox whose commands have it, and one with kernel_isolation false runs unconfined in a sandbox that confines its commands; a command that gives neither has what the sandbox has. The false is the zero value of its type, so what the command could do shows that it reached Rust. The command connects to the mock model server of the case. Windows has no kernel isolation: the calls are made there, and the command answers the same each time.",
+      "operation_sequence": [
+        {
+          "key": "open",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path",
+            "kernel_isolation": true,
+            "network": true
+          },
+          "payload_on": {
+            "windows": {
+              "kernel_isolation": false
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "closed",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path",
+            "kernel_isolation": true,
+            "network": false
+          },
+          "payload_on": {
+            "windows": {
+              "kernel_isolation": false
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "execute_as_the_open_sandbox",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:open.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "output"
+          ]
+        },
+        {
+          "key": "execute_with_network_off",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:open.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "network": false
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "output"
+          ]
+        },
+        {
+          "key": "execute_as_the_closed_sandbox",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:closed.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "output"
+          ]
+        },
+        {
+          "key": "execute_with_isolation_off",
+          "operation": "sandbox.execute",
+          "payload": {
+            "handle": "$ref:closed.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "kernel_isolation": false
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "output"
+          ]
+        },
+        {
+          "key": "process_as_the_open_sandbox",
+          "operation": "sandbox.process.execute",
+          "payload": {
+            "handle": "$ref:open.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "stdout"
+          ]
+        },
+        {
+          "key": "process_with_network_off",
+          "operation": "sandbox.process.execute",
+          "payload": {
+            "handle": "$ref:open.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "network": false
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "stdout"
+          ]
+        },
+        {
+          "key": "process_as_the_closed_sandbox",
+          "operation": "sandbox.process.execute",
+          "payload": {
+            "handle": "$ref:closed.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "stdout"
+          ]
+        },
+        {
+          "key": "process_with_isolation_off",
+          "operation": "sandbox.process.execute",
+          "payload": {
+            "handle": "$ref:closed.handle",
+            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "kernel_isolation": false
+          },
+          "payload_on": {
+            "windows": {
+              "command": "echo reached"
+            }
+          },
+          "fields": [
+            "stdout"
+          ]
+        }
+      ],
+      "expected_on": {
+        "windows": {
+          "operation_sequence_results/execute_with_network_off/output": "reached\n[exit_code: 0]",
+          "operation_sequence_results/execute_as_the_closed_sandbox/output": "reached\n[exit_code: 0]",
+          "operation_sequence_results/process_as_the_open_sandbox/stdout": "reached\r\n",
+          "operation_sequence_results/process_with_network_off/stdout": "reached\r\n",
+          "operation_sequence_results/process_as_the_closed_sandbox/stdout": "reached\r\n",
+          "operation_sequence_results/process_with_isolation_off/stdout": "reached\r\n"
+        }
+      },
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "execute_as_the_open_sandbox": {
+            "output": "reached\n[exit_code: 0]"
+          },
+          "execute_with_network_off": {
+            "output": "refused\n[exit_code: 0]"
+          },
+          "execute_as_the_closed_sandbox": {
+            "output": "refused\n[exit_code: 0]"
+          },
+          "execute_with_isolation_off": {
+            "output": "reached\n[exit_code: 0]"
+          },
+          "process_as_the_open_sandbox": {
+            "stdout": "reached\n"
+          },
+          "process_with_network_off": {
+            "stdout": "refused\n"
+          },
+          "process_as_the_closed_sandbox": {
+            "stdout": "refused\n"
+          },
+          "process_with_isolation_off": {
+            "stdout": "reached\n"
+          }
+        }
+      }
+    },
+    {
       "id": "a_sandbox_that_left_nothing_running_holds_no_close_warnings",
       "kind": "basic",
       "level": "sdk",
