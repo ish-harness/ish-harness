@@ -12,24 +12,24 @@
   "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them).",
   "hand_written": {
     "templates": {
-      "go": 2279,
-      "csharp": 1058,
-      "java": 1542,
-      "python": 1132,
-      "typescript": 1135,
-      "rust": 1002
+      "go": 2305,
+      "csharp": 1087,
+      "java": 1561,
+      "python": 1222,
+      "typescript": 1160,
+      "rust": 1013
     },
     "emitters": {
-      "go": 2817,
-      "csharp": 1680,
-      "java": 1665,
-      "python": 1071,
+      "go": 2872,
+      "csharp": 1694,
+      "java": 1705,
+      "python": 1072,
       "typescript": 1747,
-      "rust": 2222,
+      "rust": 2232,
       "shared": 9,
       "tests": 6249
     }
   },
   "hand_written_note": "The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs, `tests`: every *_tests.py). A ratchet: --update only lowers a number; a higher count needs the number raised here in a reviewed change.",
-  "hand_written_raised": "0.2.1: the templates keep the glue that Rust cannot hold. Go's encoder (encoding/json's own rules for a caller's types) and Java's (Jackson's), the writer that stops at the depth limit, the debug text that hides secret members, one number per stream and the order of pulls made at once, the cancellation of a pull and of a drain, the routing and unloading of host callbacks, and the loaders (`Kernel.java`, `go_native_loader.py`, `native.ts`: the path of the library on every platform and the system loader's own message). The core keeps the last event of a stream now; that took the kept events out of the SDKs, but the cancellation and the order of pulls need more lines than it saved. `tests` are the modules that write generated tests; they were counted under `shared` and the SDKs' emitters before. A `SandboxBackend` is an object of named functions with typed requests and answers: the emitters write its creator and the route of each function."
+  "hand_written_raised": "0.2.1: the templates keep the glue that Rust cannot hold. Go's encoder (encoding/json's own rules for a caller's types) and Java's (Jackson's), the writer that stops at the depth limit, the debug text that hides secret members, one number per stream and the order of pulls made at once, the cancellation of a pull and of a drain, the routing and unloading of host callbacks, and the loaders (`Kernel.java`, `go_native_loader.py`, `native.ts`: the path of the library on every platform and the system loader's own message). The core keeps the last event of a stream now; that took the kept events out of the SDKs, but the cancellation and the order of pulls need more lines than it saved. `tests` are the modules that write generated tests; they were counted under `shared` and the SDKs' emitters before. A `SandboxBackend` is an object of named functions with typed requests and answers: the emitters write its creator and the route of each function. Sessions of an agent: the composed agent and the handle of its functions are sent with each session call; an asynchronous function of the application is served on the caller's loop or task and Rust says whether its request still waits; the loaders place the library without a lock in a folder only its owner can change; a Java loop left early is released."
 }
