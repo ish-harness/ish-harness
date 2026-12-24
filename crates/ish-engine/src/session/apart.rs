@@ -471,10 +471,11 @@ mod tests {
     #[tokio::test]
     async fn a_copy_is_told_that_the_files_stayed_behind() {
         for (shared, left) in [(false, true), (true, false)] {
-            let answers = (0..3).map(|_| response(Some("ok"), Vec::new()));
+            let answers = (0..4).map(|_| response(Some("ok"), Vec::new()));
             let model = ScriptModel::new(answers.collect());
             let files = SessionFiles::Sandbox(sandbox(|options| options.per_session = !shared));
-            let host = host(&store(), files, &model);
+            let store = store();
+            let host = host(&store, files, &model);
             let first = host.start_session(SessionOptions::default()).await.unwrap();
             collect(first.prompt(text("one")).await.unwrap()).await;
             let forked = host.fork(first.id(), None).await.unwrap();
@@ -484,6 +485,28 @@ mod tests {
             for said in ["two", "three"] {
                 collect(copy.prompt(text(said)).await.unwrap()).await;
             }
+            let copied = |id: &str| {
+                let state = store.load_state(id).unwrap().unwrap();
+                state.forked_from.unwrap()
+            };
+            let from = copied(&forked.session_id);
+            assert_eq!(
+                (from.session_id.as_str(), from.checkpoint_id),
+                (first.id(), None)
+            );
+            // One made at the newest checkpoint names it, and is told again: the history it has holds the first note.
+            let list = copy.checkpoints().await.unwrap().checkpoints;
+            let at = list.first().unwrap().checkpoint_id.clone();
+            let later = host.fork(copy.id(), Some(&at)).await.unwrap();
+            assert_eq!(later.files == ForkedFiles::SandboxNotCopied, left);
+            let from = copied(&later.session_id);
+            assert_eq!(
+                (from.session_id.as_str(), from.checkpoint_id),
+                (copy.id(), Some(at))
+            );
+            let later = host.load_session(&later.session_id, None).await;
+            let later = later.unwrap().session;
+            collect(later.prompt(text("four")).await.unwrap()).await;
             let seen = model.seen.lock();
             let told = |at: usize| {
                 seen[at]
@@ -493,6 +516,7 @@ mod tests {
             };
             let expected = usize::from(left);
             assert_eq!([told(0), told(1), told(2)], [0, expected, expected]);
+            assert_eq!(told(3), 2 * expected);
         }
     }
 }
