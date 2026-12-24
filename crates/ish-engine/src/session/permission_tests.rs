@@ -2485,7 +2485,7 @@ async fn a_secret_the_agent_was_given_reaches_no_hook_and_no_rule() {
     );
     std::fs::write(work.root.join("main/late.txt"), LATE).unwrap();
     let session = work.start(Some("ask"), true).await;
-    let command = format!("echo {}; cat late.txt", masker.register(SHORT));
+    let command = format!("echo '{SHORT}'; cat late.txt");
     *work.factory.model.lock() = ScriptModel::new(vec![
         response(None, vec![call("c1", "bash", json!({"command": command}))]),
         response(Some("done"), vec![]),
