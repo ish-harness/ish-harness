@@ -26,6 +26,7 @@
 //! [`OVERLAP`] long.
 
 use ish_data_plane::redact::Redactor;
+use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
@@ -83,6 +84,39 @@ pub enum Masked {
     Written,
     /// Another masking, which may know fewer secrets, has had one of them for long: nothing was changed.
     Busy,
+}
+
+/// A digest of the values a masker knows. It is kept in memory only, never written: a mark on disk
+/// says how far a file was looked at, nothing of which secrets were known, so that no file holds
+/// anything a secret could be guessed from. A masker that knows values therefore trusts a mark only
+/// when this process masked the file with the same values; another process reads the file again.
+type Knowledge = [u8; 32];
+
+/// Of each file this process masked: its length then, and what was known each time.
+static MASKED: parking_lot::Mutex<BTreeMap<PathBuf, (u64, Vec<Knowledge>)>> =
+    parking_lot::const_mutex(BTreeMap::new());
+
+/// `None` for a masker that knows no values: the forms of secrets are what every mark stands for.
+fn knowledge(masker: &Redactor) -> Option<Knowledge> {
+    let known = masker.known();
+    let mut digest = Sha256::new();
+    for value in &known {
+        digest.update((value.len() as u64).to_le_bytes());
+        digest.update(value);
+    }
+    (!known.is_empty()).then(|| digest.finalize().into())
+}
+
+/// `marked` says that the file had its mark: what it was masked with before holds still.
+fn record_masked(path: &Path, length: u64, knows: Knowledge, marked: bool) {
+    let mut masked = MASKED.lock();
+    let entry = masked.entry(path.to_path_buf()).or_default();
+    if !marked || entry.0 != length {
+        *entry = (length, Vec::new());
+    }
+    if !entry.1.contains(&knows) {
+        entry.1.push(knows);
+    }
 }
 
 /// The files of one call, by what they are.
@@ -196,7 +230,10 @@ impl CallOutput {
         if !self.has_real_jobs() {
             return self.out_alone().mask_marked(masker, reach, marks, deadline);
         }
-        if !marks.read_again && self.is_marked(reach, marks)? {
+        // Looked at before the file is read: what is learnt meanwhile is not counted as applied.
+        let knows = knowledge(masker);
+        let marked = self.is_marked(reach, marks)?;
+        if marked && knows.is_none_or(|knows| self.was_masked(knows)) {
             return Ok(Masked::Done);
         }
         let mut parts = Vec::new();
@@ -241,6 +278,11 @@ impl CallOutput {
             overwrite(&mut parts, &places)?;
             fs::remove_file(self.note())?;
         }
+        if let Some(knows) = knows {
+            for part in &parts {
+                record_masked(&part.path, part.length, knows, marked);
+            }
+        }
         let mut lines = String::new();
         for part in &parts {
             owner_only(&part.file);
@@ -265,6 +307,20 @@ impl CallOutput {
             }
         }
         Ok(Masked::Done)
+    }
+
+    /// Whether this process masked every file there is, as long as it is now, with `knows`.
+    fn was_masked(&self, knows: Knowledge) -> bool {
+        let masked = MASKED.lock();
+        let mut paths = [OUT, OLD, LOG]
+            .into_iter()
+            .filter_map(|part| self.path(part));
+        paths.all(|path| match fs::symlink_metadata(&path) {
+            Ok(meta) => masked
+                .get(&path)
+                .is_some_and(|(length, all)| *length == meta.len() && all.contains(&knows)),
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        })
     }
 
     /// Whether every file there is was masked with at least `reach` and is as long as it was then.
@@ -471,8 +527,6 @@ impl Drop for MaskUnlessDone {
 struct Marks {
     files: HashMap<String, (Reach, u64)>,
     lines: usize,
-    /// No file is taken for masked: the marks only say which lines need not be written.
-    read_again: bool,
 }
 
 /// Leave one line for each file `keep` names in the marks of `folder`. A process that dies in it loses
@@ -524,7 +578,6 @@ impl Marks {
         Self {
             files: marks,
             lines,
-            read_again: false,
         }
     }
 
@@ -822,21 +875,7 @@ fn overwrite(parts: &mut [Part], places: &[Place]) -> io::Result<()> {
 
 /// Mask every output file in `folder`, which ish made for a session, that nobody writes.
 pub(crate) fn mask_folder(folder: &Path, masker: &Redactor, reach: Reach) {
-    mask_unmarked(folder, masker, reach, &Marks::read(folder));
-}
-
-/// [`mask_folder`], reading every file whatever its mark says: a mark does not tell which secrets
-/// were known, and `masker` may know more than whoever left it.
-pub(crate) fn mask_folder_anew(folder: &Path, masker: &Redactor, reach: Reach) {
-    let marks = Marks {
-        read_again: true,
-        ..Marks::read(folder)
-    };
-    mask_unmarked(folder, masker, reach, &marks);
-}
-
-/// Mask the files in `folder` as `marks` says.
-fn mask_unmarked(folder: &Path, masker: &Redactor, reach: Reach, marks: &Marks) {
+    let marks = Marks::read(folder);
     let mut calls = BTreeMap::new();
     for (dir, inside) in [(folder.to_path_buf(), false), (folder.join("jobs"), true)] {
         // A link in place of the folder is not followed.
@@ -862,7 +901,7 @@ fn mask_unmarked(folder: &Path, masker: &Redactor, reach: Reach, marks: &Marks) 
         }
     }
     for call in calls.into_values() {
-        mask_unwritten(&call, masker, reach, marks);
+        mask_unwritten(&call, masker, reach, &marks);
     }
 }
 

@@ -577,3 +577,43 @@ fn a_value_masked_in_part_is_masked_whole_by_the_next_pass() {
     let whole = format!("to {} now ******** more=yes", stars(known.len()));
     assert_eq!(call.text(OUT), whole);
 }
+
+/// A mark says nothing of the secrets that were known: a masker that knows other ones reads the file
+/// again, whether the mark is one of this process (a session that learnt more, another host's agent)
+/// or of another one.
+#[test]
+fn a_mark_left_by_one_that_knew_other_secrets_is_not_trusted() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("bash-1.out");
+    let [first, later] = ["the-first-secret", "the-later-secret"];
+    for reach in [Reach::Forms, Reach::Session] {
+        fs::write(&out, format!("{first} {later}")).unwrap();
+        let one = Redactor::new([first.to_string()]);
+        mask_folder(dir.path(), &one, reach);
+        assert_eq!(
+            fs::read_to_string(&out).unwrap(),
+            format!("{} {later}", stars(16))
+        );
+        // the same one has learnt more; another knows only its own
+        for more in [one, Redactor::new([later.to_string()])] {
+            more.learn([later.to_string()]);
+            mask_folder(dir.path(), &more, reach);
+            assert_eq!(
+                fs::read_to_string(&out).unwrap(),
+                format!("{} {}", stars(16), stars(16))
+            );
+        }
+        fs::remove_file(dir.path().join(MARKS)).unwrap();
+    }
+    // a mark this process did not make
+    let elsewhere = tempfile::tempdir().unwrap();
+    let out = elsewhere.path().join("bash-1.out");
+    fs::write(&out, later).unwrap();
+    fs::write(elsewhere.path().join(MARKS), "s 16 bash-1.out\n").unwrap();
+    mask_folder(
+        elsewhere.path(),
+        &Redactor::new([later.to_string()]),
+        Reach::Forms,
+    );
+    assert_eq!(fs::read_to_string(&out).unwrap(), stars(16));
+}
