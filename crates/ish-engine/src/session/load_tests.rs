@@ -51,7 +51,7 @@ impl JobHost for ToldJobs {
             signal: Some("SIGTERM".into()),
         })
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         JobsEnded::default()
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {

@@ -284,12 +284,22 @@ fn read(c: &mut Conn, chunk: &mut [u8], timeout: Option<Duration>) -> io::Result
         }
         // (A pipe on Windows has no limit of its own, and no signals.)
         #[cfg(unix)]
-        c.set_read_timeout(left)?;
+        limit_read(c, left)?;
         done = c.read(chunk);
         #[cfg(unix)]
         let _ = c.set_read_timeout(timeout);
     }
     done
+}
+
+/// Gives the next read `left` at most. macOS refuses (`EINVAL`) to set this once the peer has closed; such a read does
+/// not wait, so the refusal is nothing: the reply, or its end, is there to be read.
+#[cfg(unix)]
+fn limit_read(c: &Conn, left: Option<Duration>) -> io::Result<()> {
+    match c.set_read_timeout(left) {
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
+        set => set,
+    }
 }
 
 pub fn answers(server: &Server) -> bool {
@@ -424,6 +434,19 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(5));
         let _ = tx.send(());
         served.join().unwrap();
+    }
+
+    /// A signal after the supervisor has answered and closed: the reply is still read.
+    #[cfg(unix)]
+    #[test]
+    fn a_reply_is_read_after_its_sender_has_closed() {
+        let (mut ours, mut theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        theirs.write_all(b"OK\nEND\n").unwrap();
+        drop(theirs);
+        limit_read(&ours, Some(Duration::from_secs(1))).unwrap();
+        let mut reply = String::new();
+        std::io::Read::read_to_string(&mut ours, &mut reply).unwrap();
+        assert_eq!(reply, "OK\nEND\n");
     }
 
     /// No answer in time on an established connection is a timeout; a supervisor whose socket cannot be

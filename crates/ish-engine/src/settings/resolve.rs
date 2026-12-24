@@ -20,7 +20,9 @@ use crate::session::trust::project::{
 };
 use crate::session::trust::{FolderStore, TrustStatus, HOLDS_ISHS_DATA};
 use crate::session::user_hooks::{Hook, HookStart, ADDED, NEW_SESSION, UNPROTECTED, UNREADABLE};
-use crate::settings::file::{load_user, Loaded, Origin, Sandbox, ServerEntry, SettingsFile};
+use crate::settings::file::{
+    load_user, ByMode, Loaded, Origin, Sandbox, ServerEntry, SettingsFile,
+};
 use crate::settings::{ContentHash, PROJECT_FILE};
 use ish_caps::command_rule::shown;
 use ish_caps::hook_command::is_plain_name;
@@ -553,7 +555,11 @@ fn asks(file: &SettingsFile, programs: &[ProgramFile], first: bool) -> TrustAsks
         })
         .collect();
     files.dedup();
-    let sandbox = file.sandbox.filter(|_| first).map(sandbox_mode);
+    let named = |sandbox: Option<Sandbox>| sandbox.filter(|_| first).map(sandbox_mode);
+    let sandbox = AskedSandbox {
+        auto: named(file.sandbox.auto),
+        ask: named(file.sandbox.ask),
+    };
     TrustAsks {
         mcp_servers: servers.collect(),
         allow_rules: allowing.map(Rule::describe).collect(),
@@ -568,10 +574,7 @@ fn asks(file: &SettingsFile, programs: &[ProgramFile], first: bool) -> TrustAsks
             .collect(),
         files,
         default_mode: file.mode.filter(|_| first),
-        sandbox: sandbox.map(|mode| AskedSandbox {
-            auto: Some(mode),
-            ask: Some(mode),
-        }),
+        sandbox: (sandbox.auto.is_some() || sandbox.ask.is_some()).then_some(sandbox),
         model: file.model.as_deref().filter(|_| first).map(shown),
     }
 }
@@ -623,7 +626,7 @@ pub struct Effective {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Mode,
-    pub sandbox: Sandbox,
+    pub sandbox: ByMode<Sandbox>,
     pub planner: bool,
     pub subagents: bool,
     pub skills: bool,
@@ -677,7 +680,9 @@ pub fn resolve(
         user.subagents.unwrap_or(defaults.subagents),
         user.skills.unwrap_or(defaults.skills),
     ];
-    let mut sandbox = user.sandbox.unwrap_or(defaults.sandbox);
+    let or = |named: Option<Sandbox>, below: Sandbox| named.unwrap_or(below);
+    let below = ByMode::every(defaults.sandbox);
+    let mut sandbox = user.sandbox.with(below, or);
     let mut model = user.model.clone();
     let mut effort = user.effort.clone();
     let mut models = user.models.clone();
@@ -788,7 +793,7 @@ pub fn resolve(
         }
         if trusted {
             mode = file.mode.unwrap_or(mode);
-            sandbox = file.sandbox.unwrap_or(sandbox);
+            sandbox = file.sandbox.with(sandbox, or);
             model = file.model.clone().or(model);
             effort = file.effort.clone().or(effort);
             for (feature, wanted) in features.iter_mut().zip(switches) {
@@ -797,7 +802,9 @@ pub fn resolve(
             models = file.models.clone().or(models);
         } else {
             mode = file.mode.map_or(mode, |wanted| stricter(mode, wanted));
-            sandbox = file.sandbox.map_or(sandbox, |wanted| sandbox.max(wanted));
+            let stricter =
+                |named: Option<Sandbox>, below: Sandbox| named.map_or(below, |n| n.max(below));
+            sandbox = file.sandbox.with(sandbox, stricter);
             for (feature, wanted) in features.iter_mut().zip(switches) {
                 *feature &= wanted != Some(false);
             }
@@ -819,7 +826,7 @@ pub fn resolve(
         model: client.model.clone().or(model),
         effort: client.effort.clone().or(effort),
         mode: client_mode.unwrap_or(mode),
-        sandbox: client.sandbox.unwrap_or(sandbox),
+        sandbox: client.sandbox.map_or(sandbox, ByMode::every),
         planner: client.planner.unwrap_or(features[0]),
         subagents: client.subagents.unwrap_or(features[1]),
         skills: client.skills.unwrap_or(features[2]),
@@ -939,7 +946,7 @@ mod tests {
         assert!(!effective.planner && !effective.subagents && !effective.skills);
         assert_eq!(effective.models, None);
         assert_eq!((&effective.model, &effective.effort), (&None, &None));
-        assert_eq!(effective.sandbox, Sandbox::Workspace);
+        assert_eq!(effective.sandbox, ByMode::every(Sandbox::Workspace));
         assert_eq!(effective.mcp_servers, []);
         assert_eq!(effective.hooks, []);
         assert_eq!(effective.secret_env_names, Vec::<String>::new());
@@ -1004,12 +1011,12 @@ mod tests {
         setup.write("extra", &stricter);
         let effective = setup.effective(&ClientValues::default());
         assert_eq!((effective.mode, effective.planner), (Mode::Auto, true));
-        assert_eq!(effective.sandbox, Sandbox::Off);
+        assert_eq!(effective.sandbox, ByMode::every(Sandbox::Off));
         setup.write("main", &stricter);
         let effective = setup.effective(&ClientValues::default());
         assert_eq!(effective.mode, Mode::Readonly);
         assert!(!effective.planner && effective.skills);
-        assert_eq!(effective.sandbox, Sandbox::Workspace);
+        assert_eq!(effective.sandbox, ByMode::every(Sandbox::Workspace));
     }
 
     #[test]
@@ -1023,7 +1030,7 @@ mod tests {
         assert_eq!(effective.models, Some(vec!["model-p".to_string()]));
         assert_eq!(effective.model.as_deref(), Some("model-p"));
         assert_eq!(effective.effort.as_deref(), Some("max"));
-        assert_eq!(effective.sandbox, Sandbox::WorkspaceNetwork);
+        assert_eq!(effective.sandbox, ByMode::every(Sandbox::WorkspaceNetwork));
         assert_eq!(effective.mcp_servers[0].name(), "docs");
         assert_eq!(effective.hooks[0].command(), ["./check.sh"]);
         assert_eq!(effective.secret_env_names, ["DOCS_TOKEN"]);
@@ -1106,7 +1113,7 @@ mod tests {
         assert_eq!((effective.mode, effective.planner), (Mode::Ask, true));
         assert_eq!(effective.model.as_deref(), Some("model-c"));
         assert_eq!(effective.effort.as_deref(), Some("low"));
-        assert_eq!(effective.sandbox, Sandbox::Off);
+        assert_eq!(effective.sandbox, ByMode::every(Sandbox::Off));
         assert_eq!(effective.mcp_servers.len(), 2);
         assert_eq!(effective.mcp_servers[0].origin(), ServerOrigin::Client);
         assert_ne!(
@@ -1228,6 +1235,36 @@ mod tests {
         let effective = alone.effective(&ClientValues::default());
         assert_eq!(alone.states(), [TrustState::Trusted]);
         assert_eq!(effective.programs, Vec::<PathBuf>::new());
+    }
+
+    /// Each mode's value is resolved by itself: a mode a file leaves out has the value of the file below.
+    #[test]
+    fn a_file_sets_the_sandbox_of_each_mode_by_itself() {
+        let setup = setup();
+        setup.user(&json!({"sandbox": {"auto": "off", "ask": "workspace_network"}}));
+        let of = |client: &ClientValues| setup.effective(client).sandbox;
+        let is = |auto, ask| ByMode { auto, ask };
+        let (off, network, confined) =
+            (Sandbox::Off, Sandbox::WorkspaceNetwork, Sandbox::Workspace);
+        let nothing = ClientValues::default();
+        assert_eq!(of(&nothing), is(off, network));
+        // Before the user trusts it, a project only makes a mode stricter.
+        setup.write(
+            "main",
+            &json!({"sandbox": {"auto": "workspace", "ask": "workspace_network"}}),
+        );
+        assert_eq!(of(&nothing), is(confined, network));
+        setup.write("main", &json!({"sandbox": {"ask": "workspace"}}));
+        assert_eq!(of(&nothing), is(off, confined));
+        setup.write("main", &json!({"sandbox": {"auto": "workspace_network"}}));
+        setup.answer("main", true);
+        assert_eq!(of(&nothing), is(network, network));
+        // What the client chose, or the program was started with, holds in every mode.
+        let chosen = ClientValues {
+            sandbox: Some(confined),
+            ..ClientValues::default()
+        };
+        assert_eq!(of(&chosen), ByMode::every(confined));
     }
 
     /// A trusted hook's script lies in a folder the model writes to, and the sandbox cannot except one file.

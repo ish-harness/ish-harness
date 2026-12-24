@@ -616,9 +616,10 @@ pub(crate) fn open_store(options: &Options) -> Result<SessionStore, String> {
 }
 
 /// How long closing the sessions may take once the client has left. All sessions close at the same
-/// time; a close waits up to 12 seconds for its cancelled turn to end, then ends the session's
-/// background jobs and stops its MCP servers. Past this the server returns anyway.
-pub(crate) const CLOSE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+/// time, each within [`CLOSE_LIMIT`](ish_engine::session::CLOSE_LIMIT). Past this the server returns
+/// anyway.
+pub(crate) const CLOSE_DEADLINE: std::time::Duration =
+    std::time::Duration::from_secs(ish_engine::session::CLOSE_LIMIT.as_secs() + 2);
 
 /// Serves ACP until the client disconnects, then closes every session it opened: their background
 /// jobs end (unless the sandbox is isolated, where they outlive the session) and their MCP servers
@@ -894,7 +895,11 @@ mod tests {
         ) -> Result<ish_engine::session::JobEnd, UiError> {
             Err(invalid(format!("unknown job '{job_id}'")))
         }
-        fn end_all(&self, session_id: &str) -> ish_engine::session::JobsEnded {
+        fn end_all(
+            &self,
+            session_id: &str,
+            _within: std::time::Duration,
+        ) -> ish_engine::session::JobsEnded {
             if self.stuck.lock().unwrap().as_deref() == Some(session_id) {
                 let (released, changed) = &*self.release;
                 let mut done = released.lock().unwrap();

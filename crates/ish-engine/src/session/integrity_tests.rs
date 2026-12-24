@@ -542,7 +542,7 @@ impl JobHost for ThreadJobs {
             signal: None,
         })
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         JobsEnded::default()
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
@@ -1144,7 +1144,7 @@ impl JobHost for PanickingJobs {
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(jobs::job_not_found(job_id))
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         panic!("a bug in the job host");
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
@@ -1567,7 +1567,8 @@ async fn a_start_whose_claim_is_refused_leaves_nothing_stored() {
     assert!(host.start_session(SessionOptions::default()).await.is_err());
     assert_eq!(host.list_sessions().unwrap().len(), 0);
     let marks = std::fs::read_dir(dir.path().join("sessions.db.open")).unwrap();
-    assert_eq!(marks.count(), 0);
+    let marks = marks.map(|entry| entry.unwrap().file_name());
+    assert_eq!(marks.filter(|name| name != ".gate").count(), 0);
 }
 
 /// Another connection holds the write lock for longer than one wait: the event and the state are
@@ -1915,7 +1916,10 @@ async fn the_writes_of_sessions_that_close_together_share_one_wait() {
     }
     let last = Duration::from_millis(200);
     for session in &sessions {
-        session.close_waits.set_limits([last / 2, last]);
+        session.close_waits.set_limits(store::CloseLimits {
+            busy: [last / 2, last],
+            ..store::CloseLimits::STANDARD
+        });
     }
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let started = std::time::Instant::now();
@@ -1925,6 +1929,165 @@ async fn the_writes_of_sessions_that_close_together_share_one_wait() {
     eprintln!("64 sessions closed in {waited:?} with {last:?} each");
     // one after another they would take 64 times as long, and a release alone 10 s
     assert!(waited < last * 32, "{waited:?}");
+}
+
+/// Jobs whose end takes until the test lets it go; it says how long the close waits for it.
+struct EndlessJobs {
+    within: Mutex<Option<Duration>>,
+    go_on: Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl JobHost for EndlessJobs {
+    fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
+        NoJobs.subscribe()
+    }
+    fn list(&self, _session_id: &str) -> Vec<JobInfo> {
+        Vec::new()
+    }
+    fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
+        NoJobs.end(session_id, job_id)
+    }
+    fn end_all(&self, _session_id: &str, within: Duration) -> JobsEnded {
+        *self.within.lock() = Some(within);
+        let _ = self.go_on.lock().recv();
+        JobsEnded::default()
+    }
+    fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {
+        recorded.to_vec()
+    }
+}
+
+/// A turn, a job and an MCP server that do not end and a locked store hold up one close together no
+/// longer than its one limit, and what it did not wait for is said. A store that is free by the last
+/// writes has them all: nothing before uses up their share.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_close_that_everything_holds_up_ends_in_its_one_limit() {
+    let ms = Duration::from_millis;
+    for freed in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sessions.db");
+        let store = Arc::new(SessionStore::open(&path).unwrap());
+        store.set_busy_step(ms(20));
+        let (go_on, gate) = std::sync::mpsc::channel();
+        let jobs = Arc::new(EndlessJobs {
+            within: Mutex::default(),
+            go_on: Mutex::new(gate),
+        });
+        let host = SessionHost::new(SessionHostConfig {
+            store: store.clone(),
+            factory: quiet_factory(),
+            jobs: jobs.clone(),
+        });
+        let session = host.start_session(SessionOptions::default()).await.unwrap();
+        // the limit of the answer is far away: the parts keep to theirs
+        session.close_waits.set_limits(store::CloseLimits {
+            turn: ms(300),
+            stop: ms(700),
+            record: ms(900),
+            all: ms(1_900),
+            answer: Duration::from_secs(60),
+            busy: [ms(100), ms(1_000)],
+        });
+        let stub = McpStub::start(OnDelete::Never).await;
+        let start = mcp::ServerStart::new(stub.spec("deaf", "127.0.0.1"), None);
+        let connection = mcp::start_server(&start, true, None).await.unwrap();
+        session.mcp.lock().await.push(connection);
+        let (turn, _slot) = ActiveTurn::new(CancellationToken::new());
+        *session.active.lock() = Some(turn);
+
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let other = Arc::new(Mutex::new(other));
+        if freed {
+            let (other, waits) = (other.clone(), session.close_waits.clone());
+            *store.on_busy.lock() = Some(Box::new(move || {
+                if waits.at_last_writes() {
+                    let _ = other.lock().execute_batch("COMMIT");
+                }
+            }));
+        }
+        let started = std::time::Instant::now();
+        let said = host.close_session(session.id()).await.unwrap();
+        let took = started.elapsed();
+        // the wait for the turn alone would be 12 s, that for the server 5 s
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        for part in ["turn", "jobs", "deaf"] {
+            assert!(said.iter().any(|it| it.contains(part)), "{part}: {said:?}");
+        }
+        assert_eq!(stub.seen("DELETE"), 1, "the server was asked to stop");
+        let within = jobs.within.lock().take().expect("the jobs were ended");
+        assert!(within <= ms(400), "{within:?}");
+        *store.on_busy.lock() = None;
+        if freed {
+            let last = store.all_events(session.id()).unwrap().pop().unwrap();
+            assert_eq!(last.kind, kind::SESSION_CLOSED);
+            let owners = "SELECT COUNT(*) FROM ui_session_owners";
+            let owners = other
+                .lock()
+                .query_row(owners, [], |row| row.get::<_, i64>(0));
+            assert_eq!(owners.unwrap(), 0, "the session is released");
+        } else {
+            other.lock().execute_batch("COMMIT").unwrap();
+        }
+        go_on.send(()).unwrap();
+    }
+}
+
+/// The MCP servers are stopped while the jobs still end: here the jobs end only once a server was
+/// asked to stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_close_ends_jobs_and_stops_servers_at_the_same_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SessionStore::open(&dir.path().join("sessions.db")).unwrap());
+    let (go_on, gate) = std::sync::mpsc::channel();
+    let host = SessionHost::new(SessionHostConfig {
+        store,
+        factory: quiet_factory(),
+        jobs: Arc::new(EndlessJobs {
+            within: Mutex::default(),
+            go_on: Mutex::new(gate),
+        }),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let stub = Arc::new(McpStub::start(OnDelete::Answer).await);
+    let start = mcp::ServerStart::new(stub.spec("quick", "127.0.0.1"), None);
+    let connection = mcp::start_server(&start, true, None).await.unwrap();
+    session.mcp.lock().await.push(connection);
+    let asked = stub.clone();
+    let letting_go = tokio::spawn(async move {
+        while asked.seen("DELETE") == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        go_on.send(())
+    });
+    let said = host.close_session(session.id()).await.unwrap();
+    assert_eq!(said, Vec::<String>::new());
+    letting_go.await.unwrap().unwrap();
+}
+
+/// What a close may not cut short (here an open that has the lock) holds up its answer no longer
+/// than the limit; the answer says so, and the close goes on.
+#[tokio::test]
+async fn a_close_that_cannot_begin_answers_in_time_and_goes_on() {
+    let (_dir, host, session, _other) = lockable().await;
+    let answer = Duration::from_millis(50);
+    session.close_waits.set_limits(store::CloseLimits {
+        answer,
+        ..store::CloseLimits::STANDARD
+    });
+    let guard = host.inner.lock_session(session.id()).await;
+    let started = std::time::Instant::now();
+    let said = host.close_session(session.id()).await.unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(
+        said.iter().any(|it| it.contains("still closing")),
+        "{said:?}"
+    );
+    assert!(!session.close_finished());
+    drop(guard);
+    session.shutdown.cancelled().await;
+    let last = host.store().all_events(session.id()).unwrap().pop();
+    assert_eq!(last.unwrap().kind, kind::SESSION_CLOSED);
 }
 
 /// Poll `future` once, so that it starts its task, wait until that task has sent its answer,
@@ -2551,9 +2714,9 @@ impl JobHost for TakenJobs {
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         NoJobs.end(session_id, job_id)
     }
-    fn end_all(&self, session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str, within: Duration) -> JobsEnded {
         self.0.lock().push("end all".into());
-        NoJobs.end_all(session_id)
+        NoJobs.end_all(session_id, within)
     }
     fn cancel_calls(&self, session_id: &str) {
         NoJobs.cancel_calls(session_id)
@@ -2674,8 +2837,8 @@ impl JobHost for UntakenJobs {
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         NoJobs.end(session_id, job_id)
     }
-    fn end_all(&self, session_id: &str) -> JobsEnded {
-        NoJobs.end_all(session_id)
+    fn end_all(&self, session_id: &str, within: Duration) -> JobsEnded {
+        NoJobs.end_all(session_id, within)
     }
     fn cancel_calls(&self, session_id: &str) {
         NoJobs.cancel_calls(session_id)

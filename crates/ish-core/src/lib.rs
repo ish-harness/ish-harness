@@ -16,6 +16,9 @@ pub use ish_engine::subagents;
 pub mod ffi;
 mod http_head;
 pub mod http_server;
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 pub mod session_http;
 
 // Short paths inside this crate; a user of the crate names the crate that owns the item.

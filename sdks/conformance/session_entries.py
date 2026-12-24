@@ -45,6 +45,9 @@ from pathlib import Path
 
 import acp_messages
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import own_home  # noqa: E402
+
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
 ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
@@ -714,6 +717,7 @@ def run_entry(sdk, case, name, tools, settings_files=False):
     server, state, url = tools.start_mock(served)
     env = {**os.environ, "ISH_CONFORMANCE_MOCK_URL": url, "ISH_NATIVE_LIBRARY": str(tools.case_library(case)), "DOTNET_ROLL_FORWARD": "Major",
            "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}
+    env.update(own_home.variables(os.path.join(storage, "home")))
     tools.scrub_credentials(env)
     env.pop("ISH_CONFORMANCE_CASE_FILE", None)
     errors_path = Path(case["storage_path"]) / f"{place}.stderr"

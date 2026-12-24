@@ -15,6 +15,9 @@ pub mod approval_resume;
 pub mod blocking;
 pub(crate) mod changes;
 pub mod http_api;
+#[cfg(test)]
+#[path = "../../ish-testkit/own_home.rs"]
+mod own_home;
 pub mod session;
 pub mod settings;
 pub mod speculative;

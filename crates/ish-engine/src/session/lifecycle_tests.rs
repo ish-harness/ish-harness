@@ -51,7 +51,7 @@ impl JobHost for GateJobs {
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(jobs::job_not_found(job_id))
     }
-    fn end_all(&self, session_id: &str) -> JobsEnded {
+    fn end_all(&self, session_id: &str, _within: Duration) -> JobsEnded {
         let entered = self.entered.lock().take();
         let release = self.release.lock().take();
         let (Some(entered), Some(release)) = (entered, release) else {
@@ -805,7 +805,7 @@ impl JobHost for Stubborn {
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(jobs::job_not_found(job_id))
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         JobsEnded {
             ended: Vec::new(),
             left: vec![std::process::id(), NO_JOBS_PROCESS],

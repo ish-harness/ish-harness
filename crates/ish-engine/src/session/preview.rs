@@ -32,7 +32,7 @@ impl SessionHost {
         if !factory.given("models") {
             read.offer_models(&mut config);
         }
-        let of_settings = read.sandbox_mode(state.unconfined_allowed);
+        let of_settings = read.sandbox_mode(state.unconfined_allowed, super::mode_of(&state));
         let sandbox = sandbox::of_stored(factory, self.store(), &context, &state, of_settings);
         let commands = state.options.commands;
         Ok(SessionPreview {

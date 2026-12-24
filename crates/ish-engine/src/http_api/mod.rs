@@ -140,11 +140,10 @@ pub const DEFAULT_MAX_SESSIONS: usize = 64;
 /// How long a server's session may stay idle by default before it is closed
 /// ([`ClientLimits::idle_timeout`]).
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-/// How long [`SessionApi::close_sessions`] waits for the sessions to close: the wait of a close
-/// for its turn ([`CLOSE_TURN_WAIT`](crate::session::CLOSE_TURN_WAIT)) and time to end jobs and
-/// stop MCP servers.
+/// How long [`SessionApi::close_sessions`] waits for the sessions to close: what a close takes at
+/// most ([`CLOSE_LIMIT`](crate::session::CLOSE_LIMIT); they close at the same time) and a margin.
 pub const SESSION_CLOSE_DEADLINE: Duration =
-    Duration::from_secs(crate::session::CLOSE_TURN_WAIT.as_secs() + 8);
+    Duration::from_secs(crate::session::CLOSE_LIMIT.as_secs() + 2);
 
 /// MCP servers a client may name for one session ([`SessionOptions::mcp_servers`], the
 /// `mcp_servers` of a load): each is a connection (or, where allowed, a process) the server starts
@@ -1111,7 +1110,7 @@ impl SessionApi {
         Ok(ok(json!({ "option": option })))
     }
 
-    /// `DELETE …/{id}` closes the session, which stays stored; one that is closed already is no error. With `?stored=true` it is deleted.
+    /// `DELETE …/{id}` closes the session, which stays stored; one that is closed already is no error. `warnings` in the answer: what the close could not wait for. With `?stored=true` it is deleted.
     async fn close(&self, id: &str, request: &ApiRequest) -> Result<ApiReply, UiError> {
         let query = request.query.as_deref();
         match query_param(query, "stored")?.as_deref() {
@@ -1119,15 +1118,20 @@ impl SessionApi {
                 routes::may_delete(self.limits)?;
                 let mut deleted = json!(self.host.delete_session(id).await?);
                 hide_log_paths(&mut deleted["jobs_not_ended"]);
-                return Ok(ok(deleted));
+                Ok(ok(deleted))
             }
             // one that is stored but not open, as after a time of no use, is closed already
             None | Some("false") => match self.host.close_session(id).await {
-                Err(error) if error.code == UiErrorCode::SessionNotFound => self.host.known(id)?,
-                closed => closed?,
+                Err(error) if error.code == UiErrorCode::SessionNotFound => {
+                    self.host.known(id)?;
+                    Ok(ok(json!({})))
+                }
+                closed => match closed? {
+                    said if said.is_empty() => Ok(ok(json!({}))),
+                    said => Ok(ok(json!({ "warnings": said }))),
+                },
             },
-            Some(_) => return Err(bad("'stored' must be true or false")),
+            Some(_) => Err(bad("'stored' must be true or false")),
         }
-        Ok(ok(json!({})))
     }
 }

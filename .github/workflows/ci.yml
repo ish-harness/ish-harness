@@ -71,6 +71,8 @@ jobs:
       - name: Test the workspace with the minimum version
         timeout-minutes: 60
         run: cargo test --workspace --locked --no-fail-fast
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Check the bundled library's feature set with the minimum version
         run: cargo check -p ish-core --no-default-features --features "$(python scripts/build_native_library.py features linux)" --locked
 
@@ -136,6 +138,8 @@ jobs:
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/${{ matrix.platform }}/${{ matrix.library }}
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ matrix.library }}
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ish-typescript-native-${{ matrix.platform }}
@@ -312,6 +316,8 @@ jobs:
         env:
           ISH_NATIVE_LIBRARY: ${{ github.workspace }}/sdks/typescript/native/linux-x86_64/libish_core.so
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/libish_core.so
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
 
   rust:
     name: Rust format, check, and test (${{ matrix.platform }})
@@ -374,6 +380,8 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test --workspace --locked --no-fail-fast
         timeout-minutes: 60
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Store, list and remove a key in the system's own credential store
         timeout-minutes: 20
         # Ignored elsewhere: it writes to the user's store, and the runner's user is thrown away.
@@ -576,6 +584,8 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           ISH_ABI_RESPONSE_TRACE_FILE: ${{ runner.temp }}/abi-responses.txt
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Check every response Rust returned against its closed response schema
         run: python sdks/conformance/check_response_schemas.py "${{ runner.temp }}/abi-responses.txt"
       - run: uv run --no-sync --python ${{ matrix.python-version }} python -m pytest ../../sdks/conformance/tests/test_agent_run_surface_parity.py -q
@@ -915,6 +925,8 @@ jobs:
         run: dotnet run --project sdks/csharp/tests/Ish.Harness.Tests.csproj --configuration Release
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Build C# NuGet packages
         run: |
           dotnet pack sdks/csharp/Ish.Harness.csproj --configuration Release --output dist/nuget
@@ -972,6 +984,8 @@ jobs:
         run: mvn -f sdks/java/pom.xml install
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       - name: Print Windows JVM crash dump on failure
         if: failure()
         shell: bash
@@ -1043,6 +1057,8 @@ jobs:
         working-directory: sdks/go
         env:
           ISH_TEST_HOOK_LIBRARY: ${{ runner.temp }}/test-hooks/${{ runner.os == 'Windows' && 'ish_core.dll' || runner.os == 'macOS' && 'libish_core.dylib' || 'libish_core.so' }}
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
       # The Go module as a user gets it: the library embedded in this platform's module (sdks/go/native/<goos>-<goarch>, staged as the
       # release stages it) and extracted to the user's own cache folder, with no ISH_NATIVE_LIBRARY.
       - name: Stage the tested library into this platform's Go module
@@ -1294,6 +1310,8 @@ jobs:
           systemd-run --user --scope -p Delegate=yes bash "$RUNNER_TEMP/cgroup-scope.sh"
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/cgroup-tests.log"
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
 
   container-sandboxes:
     name: Container sandboxes with real engines (Docker, rootless Podman)
@@ -1359,6 +1377,8 @@ jobs:
           for engine in docker podman; do
             grep -Eq "^$engine ${ISH_TEST_IMAGES##*,}: sessions apart" "$RUNNER_TEMP/container-tests.log"
           done
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
 
   ish-release-tarball:
     name: Static ish tarball and clean-container smoke (${{ matrix.platform }})

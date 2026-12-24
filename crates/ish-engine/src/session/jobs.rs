@@ -11,6 +11,7 @@
 
 use super::store::JobRecord;
 use ish_data_plane::events::{JobInfo, UiError, UiErrorCode};
+use std::time::Duration;
 use tokio::sync::broadcast;
 
 /// What a job host tells the session.
@@ -90,8 +91,9 @@ pub trait JobHost: Send + Sync {
     /// End one job (a signal to its process group), waiting for it to exit.
     fn end(&self, session_id: &str, job_id: &str) -> Result<JobEnd, UiError>;
     /// End every running job of a session (session close), and every process of a tool call of the session
-    /// that has not returned. Returns what ended and the processes that survived.
-    fn end_all(&self, session_id: &str) -> JobsEnded;
+    /// that has not returned. Returns what ended and the processes that survived. The close waits `within`
+    /// for it: a host that asks a process to end before it kills it does both in that time.
+    fn end_all(&self, session_id: &str, within: Duration) -> JobsEnded;
     /// Cancel the tool calls of a session that have not returned, as their timeout would, and wait until each
     /// has returned, so the jobs that survived them are listed (the close of a session that keeps its jobs).
     fn cancel_calls(&self, _session_id: &str) {}
@@ -114,7 +116,7 @@ impl JobHost for NoJobs {
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(job_not_found(job_id))
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         JobsEnded::default()
     }
     fn adopt(&self, _session_id: &str, recorded: &[JobRecord]) -> Vec<JobRecord> {

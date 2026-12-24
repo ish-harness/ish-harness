@@ -301,6 +301,7 @@ impl Session {
             .store(true, std::sync::atomic::Ordering::SeqCst);
         #[cfg(test)]
         self.settings.joined.lock().push("sandbox changed".into());
+        self.sandbox_follows_mode();
         self.sandbox_look();
     }
 
