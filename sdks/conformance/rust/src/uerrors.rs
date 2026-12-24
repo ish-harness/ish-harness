@@ -426,76 +426,28 @@ pub fn queued_tool_after_cancel() -> Value {
     })
 }
 
-/// The C-ABI host of [`tool_timeout_code`]: its model's answers and the end of the call.
-struct SlowTool {
-    script: Mutex<VecDeque<Value>>,
-    answer: Mutex<Option<Value>>,
-}
-
-unsafe extern "C" fn slow_tool(
-    id: u64,
-    name: *const std::ffi::c_char,
-    args: *const std::ffi::c_char,
-    host: *mut std::ffi::c_void,
-) {
-    let host = &*(host as *const SlowTool);
-    let complete = move |answer: Value| {
-        let answer = std::ffi::CString::new(answer.to_string()).unwrap();
-        ish_core::ffi::ish_ffi_callback_complete(id, answer.as_ptr());
-    };
-    match std::ffi::CStr::from_ptr(name).to_bytes() {
-        b"__ish_done" => {
-            let args = std::ffi::CStr::from_ptr(args).to_string_lossy();
-            *host.answer.lock() = Some(serde_json::from_str(&args).unwrap());
-        }
-        b"__ish_model" => {
-            let answer = host.script.lock().pop_front().unwrap_or_default();
-            std::thread::spawn(move || complete(answer));
-        }
-        b"slow" => {
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(3000));
-                complete(json!("late"));
-            });
-        }
-        _ => {}
-    }
-}
-
-/// `tool_timeout_code`: a tool misses the deadline of its request (`callback_timeout_ms`): the run that raises tool errors ends with
-/// `handler_timeout`, the model of the other one reads the error and goes on. The typed SDK sets no deadline, so the call is made through the C ABI.
+/// `tool_timeout_code`: a tool misses the deadline of its request (the case has the core give it one): the run that raises tool errors
+/// ends with `handler_timeout`, the model of the other one reads the error and goes on.
 pub fn tool_timeout_code() -> Value {
     let outcome = |tool_errors: &str| {
         let mut request = tool_request("slow");
         request["tool_errors"] = json!(tool_errors);
-        let request = std::ffi::CString::new(request.to_string()).unwrap();
-        let host: &'static SlowTool = Box::leak(Box::new(SlowTool {
-            script: Mutex::new(tool_call_script("slow").into()),
-            answer: Mutex::new(None),
-        }));
-        let status = unsafe {
-            ish_core::ffi::ish_ffi_spawn_completion(
-                c"ish_ffi_agent_run_completion_v2".as_ptr(),
-                request.as_ptr(),
-                None,
-                Some(slow_tool),
-                host as *const SlowTool as *mut std::ffi::c_void,
-                0,
-                2000,
-                1 << 31 | 4,
-            )
+        let probe = Probe::new(
+            tool_call_script("slow"),
+            Box::new(|_, _| {
+                std::thread::sleep(Duration::from_secs(3));
+                Ok("late".into())
+            }),
+        );
+        let (code, content) = match run_raw(&probe, &request, None) {
+            Ok(response) => (None, response["content"].clone()),
+            Err(error) => (error.code().map(str::to_string), Value::Null),
         };
-        assert_eq!(status, 0);
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        while host.answer.lock().is_none() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        let envelope = host.answer.lock().clone().unwrap_or_default();
-        let code = envelope_code(&envelope);
+        let code = code.as_deref();
         json!({
             "code": code,
             "error_type": code.map(|code| error_type(Some(code))),
-            "content": envelope["data"]["content"],
+            "content": content,
         })
     };
     json!({"raise": outcome("raise"), "report": outcome("report")})

@@ -3045,7 +3045,6 @@
         "producer": "Source register payload."
       },
       "resolve_source_data_in_rust": false,
-      "skip_rust_deref": false,
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -16487,14 +16486,6 @@
       "kind": "host_handler_forms",
       "level": "sdk",
       "temperature": null,
-      "no_form": {
-        "rust": {
-          "host_handler_forms_results/lifecycle/async_in_async": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
-          "host_handler_forms_results/policy/async_in_async": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function",
-          "host_handler_forms_results/lifecycle/async_in_blocking": "the Rust SDK declares no asynchronous lifecycle handler: `Agent::on_lifecycle` takes a plain function",
-          "host_handler_forms_results/policy/async_in_blocking": "the Rust SDK declares no asynchronous policy handler: `Agent::policy_handler` takes a plain function"
-        }
-      },
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -20486,6 +20477,7 @@
         {
           "key": "plan_null",
           "operation": "agent.resume.plan",
+          "raw": true,
           "payload": {
             "snapshot": {
               "snapshot_id": "snap-asked",
@@ -20502,6 +20494,7 @@
         {
           "key": "begin_null",
           "operation": "approval.resume.begin",
+          "raw": true,
           "payload": {
             "handle": "$ref:store.handle",
             "snapshot_id": "snap-asked",
@@ -20512,6 +20505,7 @@
         {
           "key": "session_null",
           "operation": "approval.resume.session.begin",
+          "raw": true,
           "payload": {
             "persistence_handle": "$ref:store.handle",
             "snapshot_id": "snap-asked",
@@ -20522,6 +20516,7 @@
         {
           "key": "save_progress_null",
           "operation": "approval.resume.save_progress",
+          "raw": true,
           "payload": {
             "handle": "$ref:store.handle",
             "snapshot_id": "snap-asked",
@@ -21593,11 +21588,12 @@
       "kind": "basic",
       "level": "sdk",
       "temperature": null,
-      "description": "A permission rule that cannot be read is refused with `invalid_argument` and names what is wrong, in place of a rule that denies nothing: a member that no rule has (`path` for `paths`), and `paths` or `operations` that is no list of strings.",
+      "description": "A permission rule that cannot be read is refused with `invalid_argument` and names what is wrong, in place of a rule that denies nothing: a member that no rule has (`path` for `paths`), and `paths` or `operations` that is no list of strings. The rules go to Rust as written: the typed SDKs cannot express them.",
       "operation_sequence": [
         {
           "key": "unknown_member",
           "operation": "permissions.create",
+          "raw": true,
           "payload": {
             "default_mode": "allow",
             "rules": [
@@ -21614,6 +21610,7 @@
         {
           "key": "paths_text",
           "operation": "permissions.create",
+          "raw": true,
           "payload": {
             "default_mode": "allow",
             "rules": [
@@ -21628,6 +21625,7 @@
         {
           "key": "operations_text",
           "operation": "permissions.create",
+          "raw": true,
           "payload": {
             "default_mode": "allow",
             "rules": [
@@ -32001,6 +31999,7 @@
       "description": "A command prints a line and waits for a file; the line comes as a tool_update while the command still runs. Once the file is there the rest comes, in order and before the call's tool_end, and the model reads the whole output. Same events in every SDK.",
       "temperature": null,
       "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
       "operation_sequence": [
         {
           "key": "sandbox",
@@ -51171,6 +51170,7 @@
       ],
       "temperature": null,
       "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
       "description": "A session is named by its first prompt and then by the user (one line, never empty), its log is read backwards in pages, a search over the prompts, replies and titles of all sessions names the session and the event, and a copy goes on by itself under a name of its own. The name and the search outlast a load, and a deleted copy is found no more. Same answers and codes in every SDK.",
       "mock_script": [
         {
@@ -52618,6 +52618,7 @@
       "description": "A turn starts a background job that writes two lines. session.job_output reads them from a position while the job runs and after it was ended, from a position counted from the end, and at most as many bytes as asked for (at least 1 KiB), says where to go on and whether that was all, and answers job_not_found for a job the session does not have.",
       "temperature": null,
       "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
       "mock_script": [
         {
           "match": "call_wait",
@@ -52932,6 +52933,11 @@
           "record": false
         }
       ],
+      "expected_on": {
+        "windows": {
+          "operation_sequence_results/ended/signal": "TERMINATE"
+        }
+      },
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -53385,7 +53391,10 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             },
             {
@@ -53396,7 +53405,10 @@
               "calls_before": [],
               "options": [
                 "allow_once",
-                "reject_once"
+                "allow_session",
+                "allow_project",
+                "reject_once",
+                "reject_session"
               ]
             }
           ],
@@ -53404,6 +53416,7 @@
           "calls": [],
           "policy": [],
           "offered": [
+            "ask_user",
             "fetch",
             "publish"
           ],
@@ -55348,7 +55361,7 @@
             ],
             [
               "prompt",
-              "touch a file"
+              "write a note"
             ],
             [
               "until",
@@ -56200,7 +56213,40 @@
             "files_changed",
             "turn_end",
             "session_closed"
-          ]
+          ],
+          "rows/rules_changed/shown/0/1/rule/folder": "<storage>\\workspace",
+          "rows/rules_changed/shown/0/1/rule/text": "Allow edits of files in <storage>\\workspace",
+          "rows/files_changed/shown/0/1/files/0/path": "<storage>\\workspace\\note.txt",
+          "rows/permission_requested/shown/0/1/options/1/name": "Always allow edits of files in <storage>\\workspace, for this session",
+          "rows/permission_requested/shown/0/1/options/1/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/1/rules/0/text": "Allow edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/2/name": "Always allow edits of files in <storage>\\workspace, for this project",
+          "rows/permission_requested/shown/0/1/options/2/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/2/rules/0/text": "Allow edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/4/name": "Always reject edits of files in <storage>\\workspace, for this session",
+          "rows/permission_requested/shown/0/1/options/4/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/4/rules/0/text": "Reject edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/diff/path": "<storage>\\workspace\\note.txt",
+          "rows/checkpoint_restored/shown/0/1/files/deleted/0": "<storage>\\workspace\\note.txt",
+          "rows/sandbox_state/shown/0/1": {
+            "mode": "workspace",
+            "files": "<system>",
+            "network": "<system>",
+            "backend": "<system>",
+            "write_roots": [],
+            "limits": "<system>",
+            "reason": "<system>"
+          },
+          "rows/trust_changed/shown/0/1/path": "<storage>\\workspace",
+          "rows/trust_changed/shown/0/1/settings_path": "<storage>\\workspace\\.ish/settings.json",
+          "rows/folders_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "folders_changed",
+            "session_closed"
+          ],
+          "rows/folders_changed/shown/0/1/cwd": "<storage>\\workspace",
+          "rows/folders_changed/shown/0/1/folders/0/path": "<storage>\\other"
         },
         "macos": {
           "rows/trust_changed/kinds": [
@@ -57469,10 +57515,9 @@
                     "rule_id": "<rule>",
                     "effect": "allow",
                     "scope": "session",
-                    "kind": "command_exact",
-                    "command": "touch made.txt",
-                    "cwd": "<storage>/workspace",
-                    "text": "Allow exactly the command `touch made.txt` in <storage>/workspace",
+                    "kind": "edit",
+                    "folder": "<storage>/workspace",
+                    "text": "Allow edits of files in <storage>/workspace",
                     "created_at": "<time>"
                   }
                 }
@@ -61538,11 +61583,11 @@
       "retry_attempts": 1,
       "retry_failures": 1,
       "retry_after_seconds": 3600,
-      "description": "The provider refuses the first request with Retry-After: 3600, longer than the longest backoff (60 seconds). The call ends at once and its error says why; no second request is sent.",
+      "description": "The provider refuses the first request with Retry-After: 3600, longer than the longest backoff (60 seconds) and than the 600 seconds a call without a timeout waits. The call ends at once and its error says why; no second request is sent.",
       "expected": {
         "request_temperature": null,
         "error": true,
-        "error_contains": "the provider asked to wait 3600 s before a retry, longer than retry_backoff_max (60 s)",
+        "error_contains": "the provider asked to wait 3600 s before a retry, longer than a call without a timeout waits (600 s)",
         "model_calls": 1
       }
     },
@@ -61938,7 +61983,7 @@
         "D",
         "F.events"
       ],
-      "description": "An answer that allows a command for the session holds for the next turn's command, which is not asked about. A folder named when the session starts is worked in like the session's own: a file written there is the tool's change and goes back to a checkpoint. What is refused is refused with the same error code.",
+      "description": "An answer that allows a command for the session holds for the next turn's command, which is not asked about (on Windows, where no command is read, no answer for the session is offered and the next turn's command is asked about again). A folder named when the session starts is worked in like the session's own: a file written there is the tool's change and goes back to a checkpoint. What is refused is refused with the same error code.",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -62083,6 +62128,11 @@
           "options": {
             "interactive": true
           },
+          "on": {
+            "windows": {
+              "steps": [["set_mode", "ask"], ["prompt", "say hello"], ["until", "permission_requested"], ["answer_permission", "allow_once"], ["until", "turn_end"], ["prompt", "say it again"], ["until", "permission_requested"], ["answer_permission", "allow_once"], ["until", "turn_end"], ["close"], ["until", "session_closed"]]
+            }
+          },
           "steps": [
             [
               "set_mode",
@@ -62224,6 +62274,133 @@
           ]
         }
       ],
+      "expected_on": {
+        "windows": {
+          "rows/allowed_for_the_session/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "mode_changed",
+            "turn_start",
+            "checkpoint_created",
+            "session_info_changed",
+            "usage",
+            "tool_start",
+            "permission_requested",
+            "permission_resolved",
+            "tool_end",
+            "token",
+            "usage",
+            "files_changed",
+            "turn_end",
+            "turn_start",
+            "checkpoint_created",
+            "usage",
+            "tool_start",
+            "permission_requested",
+            "permission_resolved",
+            "tool_end",
+            "token",
+            "usage",
+            "turn_end",
+            "session_closed"
+          ],
+          "rows/allowed_for_the_session/shown": [
+            [
+              "permission_requested",
+              {
+                "tool": "bash",
+                "kind": "execute",
+                "title": "touch hello.txt",
+                "arguments": {
+                  "command": "touch hello.txt"
+                },
+                "locations": [],
+                "options": [
+                  {
+                    "option_id": "allow_once",
+                    "name": "Allow once",
+                    "kind": "allow_once"
+                  },
+                  {
+                    "option_id": "reject_once",
+                    "name": "Reject once",
+                    "kind": "reject_once"
+                  }
+                ],
+                "request_id": "<request>",
+                "tool_call_id": "call_hello"
+              }
+            ],
+            [
+              "permission_resolved",
+              {
+                "request_id": "<request>",
+                "tool_call_id": "call_hello",
+                "outcome": "allow_once"
+              }
+            ],
+            [
+              "tool_end",
+              {
+                "id": "call_hello",
+                "name": "bash",
+                "status": "completed",
+                "kind": "execute",
+                "locations": [],
+                "result": ""
+              }
+            ],
+            [
+              "permission_requested",
+              {
+                "tool": "bash",
+                "kind": "execute",
+                "title": "touch hello.txt",
+                "arguments": {
+                  "command": "touch hello.txt"
+                },
+                "locations": [],
+                "options": [
+                  {
+                    "option_id": "allow_once",
+                    "name": "Allow once",
+                    "kind": "allow_once"
+                  },
+                  {
+                    "option_id": "reject_once",
+                    "name": "Reject once",
+                    "kind": "reject_once"
+                  }
+                ],
+                "request_id": "<request>",
+                "tool_call_id": "call_again"
+              }
+            ],
+            [
+              "permission_resolved",
+              {
+                "request_id": "<request>",
+                "tool_call_id": "call_again",
+                "outcome": "allow_once"
+              }
+            ],
+            [
+              "tool_end",
+              {
+                "id": "call_again",
+                "name": "bash",
+                "status": "completed",
+                "kind": "execute",
+                "locations": [],
+                "result": ""
+              }
+            ]
+          ],
+          "rows/a_folder_at_the_start/shown/0/1/result": "Wrote 7 bytes (1 lines) to <storage>\\workspace\\../beside/note.txt.",
+          "rows/a_folder_at_the_start/shown/1/1/files/0/path": "<storage>\\beside\\note.txt",
+          "rows/a_folder_at_the_start/shown/2/1/files/deleted/0": "<storage>\\beside\\note.txt"
+        }
+      },
       "expected": {
         "rows": {
           "allowed_for_the_session": {

@@ -115,6 +115,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+      - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the shared Rust runtime
         run: cargo build -p ish-core --release --locked
       - name: Install Python SDK and test dependencies

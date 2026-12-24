@@ -1241,7 +1241,7 @@ field ish.Agent.context_prompt: String
 field ish.Agent.context_storage_dir: String
 field ish.Agent.context_tools: Option<Vec<Json>>
 field ish.Agent.context_window_tokens: Option<i64>
-field ish.Agent.cost_rate_provenance: CostRateProvenance
+field ish.Agent.cost_rate_provenance: Option<CostRateProvenance>
 field ish.Agent.data_plane_policy: Json
 field ish.Agent.data_policy: Option<DataPolicy>
 field ish.Agent.delegation: Json
@@ -1293,7 +1293,7 @@ field ish.Agent.skip_rust_deref: bool
 field ish.Agent.sovereign: bool
 field ish.Agent.speculative_draft_model: ModelConfig
 field ish.Agent.speculative_gate: Option<String>
-field ish.Agent.spent: RunSpent
+field ish.Agent.spent: Option<RunSpent>
 field ish.Agent.structured_output_retries: Option<i64>
 field ish.Agent.structured_output_schema: Json
 field ish.Agent.subagent_definitions: Option<Vec<SubagentDefinition>>
@@ -2006,7 +2006,7 @@ field ish.types.AgentRunRequest.timeout: Option<f64>
 field ish.types.AgentRunRequest.tool_errors: Option<ToolErrorPolicy>
 field ish.types.AgentRunRequest.tool_toggles: Option<ToolToggles>
 field ish.types.AgentRunRequest.tools: Option<Vec<Tool>>
-field ish.types.AgentRunRequest.trace_context: TraceContext
+field ish.types.AgentRunRequest.trace_context: Option<TraceContext>
 field ish.types.AgentRunRequest.trace_id: String
 field ish.types.AgentRunRequest.user_prompt: String
 field ish.types.AgentRunRequest.web: Option<bool>
@@ -2160,7 +2160,7 @@ field ish.types.ApprovalResumePersistReapprovalRequest.inherited_source_data: Js
 field ish.types.ApprovalResumePersistReapprovalRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.snapshot_id: String
 field ish.types.ApprovalResumePersistReapprovalRequest.source_data: Json
-field ish.types.ApprovalResumePersistReapprovalRequest.spent: RunSpent
+field ish.types.ApprovalResumePersistReapprovalRequest.spent: Option<RunSpent>
 field ish.types.ApprovalResumePersistReapprovalRequest.trace_id: String
 field ish.types.ApprovalResumePersistReapprovalResponse.saved: Json
 field ish.types.ApprovalResumePersistReapprovalResponse.snapshot_id: String
@@ -2197,14 +2197,14 @@ field ish.types.ApprovalResumeSessionSaveProgressRequest.history: Vec<ChatMessag
 field ish.types.ApprovalResumeSessionSaveProgressResponse.revision: Option<i64>
 field ish.types.ApprovalResumeSessionSaveProgressResponse.saved: bool
 field ish.types.ApprovalResumeSessionSaveProgressResponse.snapshot: Option<Json>
-field ish.types.ApprovalResumeSessionSettleRequest.action: ToolInvocation
+field ish.types.ApprovalResumeSessionSettleRequest.action: Option<ToolInvocation>
 field ish.types.ApprovalResumeSessionSettleRequest.history: Option<Vec<ChatMessage>>
 field ish.types.ApprovalResumeSessionSettleRequest.inherited_source_data: Json
 field ish.types.ApprovalResumeSessionSettleRequest.next_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSessionSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSessionSettleRequest.source_data: Json
-field ish.types.ApprovalResumeSessionSettleRequest.spent: RunSpent
+field ish.types.ApprovalResumeSessionSettleRequest.spent: Option<RunSpent>
 field ish.types.ApprovalResumeSessionSettleRequest.trace_id: String
 field ish.types.ApprovalResumeSessionSettleResponse.settled: bool
 field ish.types.ApprovalResumeSessionSettleResponse.snapshot_id: Option<String>
@@ -2215,7 +2215,7 @@ field ish.types.ApprovalResumeSessionStateResponse.plan: Json
 field ish.types.ApprovalResumeSessionStateResponse.revision: i64
 field ish.types.ApprovalResumeSessionStateResponse.snapshot: Json
 field ish.types.ApprovalResumeSessionStateResponse.snapshot_id: String
-field ish.types.ApprovalResumeSettleRequest.action: ToolInvocation
+field ish.types.ApprovalResumeSettleRequest.action: Option<ToolInvocation>
 field ish.types.ApprovalResumeSettleRequest.claim_token: String
 field ish.types.ApprovalResumeSettleRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalResumeSettleRequest.history: Option<Vec<ChatMessage>>
@@ -2225,12 +2225,12 @@ field ish.types.ApprovalResumeSettleRequest.outcome: ResumeOutcome
 field ish.types.ApprovalResumeSettleRequest.previous_snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.snapshot_id: String
 field ish.types.ApprovalResumeSettleRequest.source_data: Json
-field ish.types.ApprovalResumeSettleRequest.spent: RunSpent
+field ish.types.ApprovalResumeSettleRequest.spent: Option<RunSpent>
 field ish.types.ApprovalResumeSettleRequest.trace_id: String
 field ish.types.ApprovalResumeSettleResponse.settled: bool
 field ish.types.ApprovalResumeSettleResponse.snapshot_id: Option<String>
 field ish.types.ApprovalResumeSettleResponse.status: Option<String>
-field ish.types.ApprovalSnapshotPrepareRequest.action: ToolInvocation
+field ish.types.ApprovalSnapshotPrepareRequest.action: Option<ToolInvocation>
 field ish.types.ApprovalSnapshotPrepareRequest.extra: BTreeMap<String, Json>
 field ish.types.ApprovalSnapshotPrepareRequest.history: Vec<ChatMessage>
 field ish.types.ApprovalSnapshotPrepareRequest.snapshot_id: String
@@ -3027,9 +3027,9 @@ field ish.types.EvalCaseResponse.result: Option<Json>
 field ish.types.EvalCaseResponse.tokens: Option<i64>
 field ish.types.EvalCaseResponse.tools_called: Option<Vec<String>>
 field ish.types.EvalCaseResponse.turns: Option<i64>
-field ish.types.EvalDiffRequest.after_artifact: EvalArtifact
+field ish.types.EvalDiffRequest.after_artifact: Option<EvalArtifact>
 field ish.types.EvalDiffRequest.after_cases: Option<Vec<Json>>
-field ish.types.EvalDiffRequest.before_artifact: EvalArtifact
+field ish.types.EvalDiffRequest.before_artifact: Option<EvalArtifact>
 field ish.types.EvalDiffRequest.before_cases: Option<Vec<Json>>
 field ish.types.EvalDiffResponse.added: Vec<CaseOutcome>
 field ish.types.EvalDiffResponse.after_input_sha256: Option<String>
@@ -3358,7 +3358,7 @@ field ish.types.HostCallbackOpenResponse.owner: String
 field ish.types.HostContextStore.handle: String
 field ish.types.HostContextStore.storage_dir: String
 field ish.types.HostDescription.ambient_delegation: Json
-field ish.types.HostDescription.context: HostContextStore
+field ish.types.HostDescription.context: Option<HostContextStore>
 field ish.types.HostDescription.layers: Vec<HostLayer>
 field ish.types.HostDurableStepOptions.backoff_factor: Option<f64>
 field ish.types.HostDurableStepOptions.backoff_seconds: Option<f64>
@@ -3629,7 +3629,7 @@ field ish.types.McpResultAction.name: String
 field ish.types.McpResultAction.output_schema: Json
 field ish.types.McpResultAction.prompt_description: String
 field ish.types.McpResultAction.uri: String
-field ish.types.McpServerCompleteResultRequest.action: McpResultAction
+field ish.types.McpServerCompleteResultRequest.action: Option<McpResultAction>
 field ish.types.McpServerCompleteResultRequest.cacheable: bool
 field ish.types.McpServerCompleteResultRequest.callback_error: bool
 field ish.types.McpServerCompleteResultRequest.callback_error_message: String
@@ -3648,7 +3648,7 @@ field ish.types.McpServerCompleteToolRequest.output_schema: Json
 field ish.types.McpServerCompleteToolRequest.server_name: Option<String>
 field ish.types.McpServerCompleteToolRequest.server_version: String
 field ish.types.McpServerCompleteToolRequest.text: String
-field ish.types.McpServerCompleteToolRequest.tool_error: McpToolError
+field ish.types.McpServerCompleteToolRequest.tool_error: Option<McpToolError>
 field ish.types.McpServerCompleteToolRequest.tool_result: Json
 field ish.types.McpServerCompleteToolRequest.tool_value: Json
 field ish.types.McpServerConfigureRequest.catalog_page_size: Option<i64>
@@ -5918,12 +5918,14 @@ fn ish.Agent::object_table(mut self, value: impl Into<ObjectTable>) -> Agent
 fn ish.Agent::on_budget_exceeded(mut self, value: impl Into<BudgetExitPolicy>) -> Agent
 fn ish.Agent::on_event(mut self, function: impl Fn(StreamEvent) -> Result<(), Error> + Send + Sync + 'static) -> Agent
 fn ish.Agent::on_lifecycle(mut self, function: impl Fn(LifecycleRequest) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
+fn ish.Agent::on_lifecycle_async(mut self, function: impl Fn(LifecycleRequest) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> Agent
 fn ish.Agent::on_tool_stage(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
 fn ish.Agent::pass_by_reference(mut self, value: impl Into<bool>) -> Agent
 fn ish.Agent::persistence(mut self, value: impl Into<Persistence>) -> Agent
 fn ish.Agent::persistence_hooks(mut self, hooks: impl IntoIterator<Item = (impl Into<String>, crate::handlers::ToolHandler)>) -> Agent
 fn ish.Agent::plan(mut self, value: impl Into<Plan>) -> Agent
 fn ish.Agent::policy_handler(mut self, function: impl Fn(Json) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> Agent
+fn ish.Agent::policy_handler_async(mut self, function: impl Fn(Json) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> Agent
 fn ish.Agent::preset(mut self, value: impl Into<String>) -> Agent
 fn ish.Agent::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> Agent
 fn ish.Agent::reasoning_effort(mut self, value: impl Into<String>) -> Agent
@@ -7377,12 +7379,14 @@ fn ish.types.AgentRunRequest::object_table(mut self, value: impl Into<ObjectTabl
 fn ish.types.AgentRunRequest::on_budget_exceeded(mut self, value: impl Into<BudgetExitPolicy>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::on_event(mut self, function: impl Fn(StreamEvent) -> Result<(), Error> + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::on_lifecycle(mut self, function: impl Fn(LifecycleRequest) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
+fn ish.types.AgentRunRequest::on_lifecycle_async(mut self, function: impl Fn(LifecycleRequest) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::on_tool_stage(mut self, function: impl Fn(Map<String, Json>, Cancellation) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::pass_by_reference(mut self, value: impl Into<bool>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::persistence(mut self, value: impl Into<Persistence>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::persistence_hooks(mut self, hooks: impl IntoIterator<Item = (impl Into<String>, crate::handlers::ToolHandler)>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::plan(mut self, value: impl Into<Plan>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::policy_handler(mut self, function: impl Fn(Json) -> Result<impl Serialize + 'static, Error> + Send + Sync + 'static) -> types.AgentRunRequest
+fn ish.types.AgentRunRequest::policy_handler_async(mut self, function: impl Fn(Json) -> impl std::future::Future<Output = Result<R, Error>> + Send + 'static + Send + Sync + 'static) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::preset(mut self, value: impl Into<String>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::prompt_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.AgentRunRequest
 fn ish.types.AgentRunRequest::reasoning_effort(mut self, value: impl Into<String>) -> types.AgentRunRequest

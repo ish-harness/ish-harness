@@ -950,9 +950,19 @@ def rust_runner_without_server():
     return variant
 
 
+def rust_runner_with_hooks():
+    """The Rust runner linked against ish-core with the test hooks, as the library the other SDKs load for `library: with_hooks`."""
+    target_dir = hooked_library.TARGET_DIR / "rust-runner"
+    _tool_run(["cargo", "build", "--release", "--locked", "--manifest-path", str(HERE / "rust" / "Cargo.toml"),
+               "--target-dir", str(target_dir), "--features", hooked_library.FEATURE], cwd=ROOT, check=True)
+    return target_dir / "release" / ("ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner")
+
+
 def command_for(sdk, case=None):
     if sdk == "rust" and case is not None and case.get("library") == "without_server":
         return [str(rust_runner_without_server())]
+    if sdk == "rust" and case is not None and case.get("library") == "with_hooks" and not HOOKED:
+        return [str(rust_runner_with_hooks())]
     if sdk in PREBUILT_COMMANDS:
         return PREBUILT_COMMANDS[sdk]
     if sdk == "rust":
@@ -1217,7 +1227,7 @@ CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 def case_library(case):
     """The native library a case loads: the shared one, or (`library: without_server`) the same Rust core built without the
     `server` feature, so the `feature_disabled` code a default build can never produce is asserted like every other code, or
-    (`library: with_hooks`) the one with the test hooks. The Rust runner links the core itself: it has no use for the hooks."""
+    (`library: with_hooks`) the one with the test hooks. The Rust runner links the core itself: `command_for` picks its build."""
     kind = case.get("library")
     if kind is None:
         return SDK_LIB

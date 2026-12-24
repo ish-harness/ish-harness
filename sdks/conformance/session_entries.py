@@ -13,7 +13,8 @@ A row: `row` (its name), `steps`, and, only where an entry point has no such thi
 `signal` (lets a scripted model answer go that waits for it), or a control (`cancel`, `answer_permission`, `set_mode`, `set_config`,
 `end_job`, `close`, `load`). `shows` names the events whose payloads the expectation holds; of the others it holds the kinds. `beside`
 names the kinds that something beside the turn writes (the watcher of background jobs), so that their place among the turn's events is
-not fixed: they are compared after the others. A new event kind or control is one more row.
+not fixed: they are compared after the others. `on` gives the `steps` of a system where the product offers something else by design
+(like the case's `expected_on`). A new event kind or control is one more row.
 
 A case with `tools` gives the agent functions of its own (see the runners' `session_functions`). They run in the runner's process, so
 each writes its call to a file this module reads: a row then also holds the `calls` that reached a function and which of the tools
@@ -751,6 +752,8 @@ def run_session_entries(sdk, case, tools):
     """Every row through its entry points. Returns the observation: for each row the kinds of its log, the payloads of the events it
     shows, the number of requests the model received and, for an agent with functions of its own, their calls and the tools offered.
     `tools` is run.py's module (its mock model and its way to start a runner)."""
+    system = tools.this_system()
+    case = {**case, "rows": [{**row, **row.get("on", {}).get(system, {})} for row in case["rows"]]}
     logs = {name: run_entry(sdk, case, name, tools) for name in ENTRIES}
     logs["acp"].update(run_entry(sdk, case, "acp", tools, settings_files=True))
     observed = {}

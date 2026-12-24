@@ -3414,7 +3414,7 @@ async function leftovers_handler_form(kind, asynchronous, blocking) {
   const Kind = asynchronous ? ish.AsyncTool : ish.Tool;
   const members = { model: "openai:x", model_handler: model };
   if (kind === "tool") members.tools = [new Kind("echo", "Echo", "value: string", handler("v"))];
-  else if (kind === "workflow") members.workflows = [new Kind("flow", "Flow", "value: string", handler("v"))];
+  else if (kind === "workflow") members.workflows = [new Kind("flow", "Echo", "value: string", handler("v"))];
   else if (kind === "subagent") members.subagents = [new (asynchronous ? ish.AsyncSubagent : ish.Subagent)("helper", "Help", handler("v"))];
   else if (kind === "model") {
     delete members.model_handler;
@@ -4504,16 +4504,18 @@ async function simple_api_results(kind, test_case) {
       sandbox.writeFile("log.txt", `found ${secret} ${"word ".repeat(30)}\n`.repeat(100));
       let shown = "";
       let asked = 0;
+      const masker = new ish.SecretMasker({ known_secrets: [secret] });
       const agent = new ish.Agent({
         tools: [new ish.Tool("look", "Look.", "city: string", () => { shown = sandbox.grep("found"); return "looked"; })],
         model_handler: () => (asked++ === 0 ? { tool_calls: [{ id: "call_1", name: "look", arguments: { city: "x" } }] } : { content: "ok" }),
-        secret_masker: new ish.SecretMasker({ known_secrets: [secret] }),
+        secret_masker: masker,
       });
       const content = agent.run(prompt).content;
       // the answer names the file with all of the output
       const named = shown.split(/[\s"'`[\](),;]+/).map((word) => word.replace(/\.+$/, "")).find((word) => word.endsWith(".out"));
       const stored = readFileSync(named, "utf8");
       sandbox.close();
+      masker.close();
       return { content, secret_stored: stored.includes(secret), masked_lines: stored.split(`found ${"*".repeat(secret.length)} word`).length - 1 };
     }
     case "optional_function_option": {

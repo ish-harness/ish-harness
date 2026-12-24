@@ -959,7 +959,7 @@ field ish.Agent.ContextPrompt string `json:"context_prompt,omitzero"`
 field ish.Agent.ContextStorageDir string `json:"context_storage_dir,omitzero"`
 field ish.Agent.ContextTools []any `json:"context_tools,omitzero"`
 field ish.Agent.ContextWindowTokens *int `json:"context_window_tokens,omitzero"`
-field ish.Agent.CostRateProvenance types.CostRateProvenance `json:"cost_rate_provenance,omitzero"`
+field ish.Agent.CostRateProvenance *types.CostRateProvenance `json:"cost_rate_provenance,omitzero"`
 field ish.Agent.DataPlanePolicy any `json:"data_plane_policy,omitzero"`
 field ish.Agent.DataPolicy *DataPolicy `json:"-"`
 field ish.Agent.Delegation any `json:"delegation,omitzero"`
@@ -1018,7 +1018,7 @@ field ish.Agent.SkipRustDeref bool `json:"skip_rust_deref,omitzero"`
 field ish.Agent.Sovereign bool `json:"sovereign,omitzero"`
 field ish.Agent.SpeculativeDraftModel types.ModelConfig `json:"speculative_draft_model,omitzero"`
 field ish.Agent.SpeculativeGate *string `json:"speculative_gate,omitzero"`
-field ish.Agent.Spent types.RunSpent `json:"spent,omitzero"`
+field ish.Agent.Spent *types.RunSpent `json:"spent,omitzero"`
 field ish.Agent.StructuredOutputRetries *int `json:"structured_output_retries,omitzero"`
 field ish.Agent.StructuredOutputSchema any `json:"structured_output_schema,omitzero"`
 field ish.Agent.SubagentDefinitions []types.SubagentDefinition `json:"subagents,omitzero"`
@@ -1272,7 +1272,7 @@ field ish.RemoteAgent.ApiKey string `json:"api_key,omitzero"`
 field ish.RemoteAgent.Timeout *float64 `json:"timeout,omitzero"`
 field ish.RemoteAgent.URL *string `json:"url,omitzero"`
 field ish.Sandbox.Backend *SandboxBackend `json:"-"`
-field ish.Sandbox.Container types.ContainerOptions `json:"container,omitzero"`
+field ish.Sandbox.Container *types.ContainerOptions `json:"container,omitzero"`
 field ish.Sandbox.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.Sandbox.Isolated bool `json:"isolated,omitzero"`
 field ish.Sandbox.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -1297,7 +1297,7 @@ field ish.SandboxBackendOptions.Scope *types.SandboxScope `json:"scope,omitzero"
 field ish.SandboxBackendOptions.UploadFiles func(types.SandboxUpload) ([]types.SandboxFile, error) `json:"-"`
 field ish.SandboxBackendOptions.WorkingDir string `json:"working_dir,omitzero"`
 field ish.SandboxOptions.Backend *SandboxBackend `json:"-"`
-field ish.SandboxOptions.Container types.ContainerOptions `json:"container,omitzero"`
+field ish.SandboxOptions.Container *types.ContainerOptions `json:"container,omitzero"`
 field ish.SandboxOptions.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field ish.SandboxOptions.Isolated bool `json:"isolated,omitzero"`
 field ish.SandboxOptions.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -1569,7 +1569,7 @@ field types.AgentRunRequest.Timeout *float64 `json:"timeout,omitzero"`
 field types.AgentRunRequest.ToolErrors *ToolErrorPolicy `json:"tool_errors,omitzero"`
 field types.AgentRunRequest.ToolToggles *ToolToggles `json:"tool_toggles,omitzero"`
 field types.AgentRunRequest.Tools []Tool `json:"-"`
-field types.AgentRunRequest.TraceContext TraceContext `json:"trace_context,omitzero"`
+field types.AgentRunRequest.TraceContext *TraceContext `json:"trace_context,omitzero"`
 field types.AgentRunRequest.TraceID string `json:"trace_id,omitzero"`
 field types.AgentRunRequest.UserPrompt string `json:"user_prompt,omitzero"`
 field types.AgentRunRequest.Web *bool `json:"web,omitzero"`
@@ -1723,7 +1723,7 @@ field types.ApprovalResumePersistReapprovalRequest.InheritedSourceData any `json
 field types.ApprovalResumePersistReapprovalRequest.PreviousSnapshotID string `json:"previous_snapshot_id"`
 field types.ApprovalResumePersistReapprovalRequest.SnapshotID string `json:"snapshot_id,omitzero"`
 field types.ApprovalResumePersistReapprovalRequest.SourceData any `json:"source_data,omitzero"`
-field types.ApprovalResumePersistReapprovalRequest.Spent RunSpent `json:"spent,omitzero"`
+field types.ApprovalResumePersistReapprovalRequest.Spent *RunSpent `json:"spent,omitzero"`
 field types.ApprovalResumePersistReapprovalRequest.TraceID string `json:"trace_id,omitzero"`
 field types.ApprovalResumePersistReapprovalResponse.Saved any `json:"saved"`
 field types.ApprovalResumePersistReapprovalResponse.SnapshotID string `json:"snapshot_id"`
@@ -1760,14 +1760,14 @@ field types.ApprovalResumeSessionSaveProgressRequest.History []ChatMessage `json
 field types.ApprovalResumeSessionSaveProgressResponse.Revision *int `json:"revision,omitzero"`
 field types.ApprovalResumeSessionSaveProgressResponse.Saved bool `json:"saved"`
 field types.ApprovalResumeSessionSaveProgressResponse.Snapshot *any `json:"snapshot,omitzero"`
-field types.ApprovalResumeSessionSettleRequest.Action ToolInvocation `json:"action,omitzero"`
+field types.ApprovalResumeSessionSettleRequest.Action *ToolInvocation `json:"action,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.History []ChatMessage `json:"history,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.InheritedSourceData any `json:"inherited_source_data,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.NextSnapshotID string `json:"next_snapshot_id,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.Outcome ResumeOutcome `json:"outcome"`
 field types.ApprovalResumeSessionSettleRequest.PreviousSnapshotID string `json:"previous_snapshot_id,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.SourceData any `json:"source_data,omitzero"`
-field types.ApprovalResumeSessionSettleRequest.Spent RunSpent `json:"spent,omitzero"`
+field types.ApprovalResumeSessionSettleRequest.Spent *RunSpent `json:"spent,omitzero"`
 field types.ApprovalResumeSessionSettleRequest.TraceID string `json:"trace_id,omitzero"`
 field types.ApprovalResumeSessionSettleResponse.Settled bool `json:"settled"`
 field types.ApprovalResumeSessionSettleResponse.SnapshotID *string `json:"snapshot_id,omitzero"`
@@ -1778,7 +1778,7 @@ field types.ApprovalResumeSessionStateResponse.Plan any `json:"plan"`
 field types.ApprovalResumeSessionStateResponse.Revision int `json:"revision"`
 field types.ApprovalResumeSessionStateResponse.Snapshot any `json:"snapshot"`
 field types.ApprovalResumeSessionStateResponse.SnapshotID string `json:"snapshot_id"`
-field types.ApprovalResumeSettleRequest.Action ToolInvocation `json:"action,omitzero"`
+field types.ApprovalResumeSettleRequest.Action *ToolInvocation `json:"action,omitzero"`
 field types.ApprovalResumeSettleRequest.ClaimToken string `json:"claim_token"`
 field types.ApprovalResumeSettleRequest.Extra map[string]any `json:"-"`
 field types.ApprovalResumeSettleRequest.History []ChatMessage `json:"history,omitzero"`
@@ -1788,12 +1788,12 @@ field types.ApprovalResumeSettleRequest.Outcome ResumeOutcome `json:"outcome"`
 field types.ApprovalResumeSettleRequest.PreviousSnapshotID string `json:"previous_snapshot_id,omitzero"`
 field types.ApprovalResumeSettleRequest.SnapshotID string `json:"snapshot_id"`
 field types.ApprovalResumeSettleRequest.SourceData any `json:"source_data,omitzero"`
-field types.ApprovalResumeSettleRequest.Spent RunSpent `json:"spent,omitzero"`
+field types.ApprovalResumeSettleRequest.Spent *RunSpent `json:"spent,omitzero"`
 field types.ApprovalResumeSettleRequest.TraceID string `json:"trace_id,omitzero"`
 field types.ApprovalResumeSettleResponse.Settled bool `json:"settled"`
 field types.ApprovalResumeSettleResponse.SnapshotID *string `json:"snapshot_id,omitzero"`
 field types.ApprovalResumeSettleResponse.Status *string `json:"status,omitzero"`
-field types.ApprovalSnapshotPrepareRequest.Action ToolInvocation `json:"action,omitzero"`
+field types.ApprovalSnapshotPrepareRequest.Action *ToolInvocation `json:"action,omitzero"`
 field types.ApprovalSnapshotPrepareRequest.Extra map[string]any `json:"-"`
 field types.ApprovalSnapshotPrepareRequest.History []ChatMessage `json:"history,omitzero"`
 field types.ApprovalSnapshotPrepareRequest.SnapshotID string `json:"snapshot_id,omitzero"`
@@ -2590,9 +2590,9 @@ field types.EvalCaseResponse.Result *any `json:"result,omitzero"`
 field types.EvalCaseResponse.Tokens *int `json:"tokens,omitzero"`
 field types.EvalCaseResponse.ToolsCalled *[]string `json:"tools_called,omitzero"`
 field types.EvalCaseResponse.Turns *int `json:"turns,omitzero"`
-field types.EvalDiffRequest.AfterArtifact EvalArtifact `json:"after_artifact,omitzero"`
+field types.EvalDiffRequest.AfterArtifact *EvalArtifact `json:"after_artifact,omitzero"`
 field types.EvalDiffRequest.AfterCases []any `json:"after_cases,omitzero"`
-field types.EvalDiffRequest.BeforeArtifact EvalArtifact `json:"before_artifact,omitzero"`
+field types.EvalDiffRequest.BeforeArtifact *EvalArtifact `json:"before_artifact,omitzero"`
 field types.EvalDiffRequest.BeforeCases []any `json:"before_cases,omitzero"`
 field types.EvalDiffResponse.Added []CaseOutcome `json:"added"`
 field types.EvalDiffResponse.AfterInputSha256 *string `json:"after_input_sha256,omitzero"`
@@ -2921,7 +2921,7 @@ field types.HostCallbackOpenResponse.Owner string `json:"owner"`
 field types.HostContextStore.Handle string `json:"handle"`
 field types.HostContextStore.StorageDir string `json:"storage_dir,omitzero"`
 field types.HostDescription.AmbientDelegation any `json:"ambient_delegation,omitzero"`
-field types.HostDescription.Context HostContextStore `json:"context,omitzero"`
+field types.HostDescription.Context *HostContextStore `json:"context,omitzero"`
 field types.HostDescription.Layers []HostLayer `json:"layers,omitzero"`
 field types.HostDurableStepOptions.BackoffFactor *float64 `json:"backoff_factor,omitzero"`
 field types.HostDurableStepOptions.BackoffSeconds *float64 `json:"backoff_seconds,omitzero"`
@@ -3192,7 +3192,7 @@ field types.McpResultAction.Name string `json:"name,omitzero"`
 field types.McpResultAction.OutputSchema any `json:"output_schema,omitzero"`
 field types.McpResultAction.PromptDescription string `json:"prompt_description,omitzero"`
 field types.McpResultAction.Uri string `json:"uri,omitzero"`
-field types.McpServerCompleteResultRequest.Action McpResultAction `json:"action,omitzero"`
+field types.McpServerCompleteResultRequest.Action *McpResultAction `json:"action,omitzero"`
 field types.McpServerCompleteResultRequest.Cacheable bool `json:"cacheable,omitzero"`
 field types.McpServerCompleteResultRequest.CallbackError bool `json:"callback_error,omitzero"`
 field types.McpServerCompleteResultRequest.CallbackErrorMessage string `json:"callback_error_message,omitzero"`
@@ -3211,7 +3211,7 @@ field types.McpServerCompleteToolRequest.OutputSchema any `json:"output_schema,o
 field types.McpServerCompleteToolRequest.ServerName *string `json:"server_name,omitzero"`
 field types.McpServerCompleteToolRequest.ServerVersion string `json:"server_version,omitzero"`
 field types.McpServerCompleteToolRequest.Text string `json:"text,omitzero"`
-field types.McpServerCompleteToolRequest.ToolError McpToolError `json:"tool_error,omitzero"`
+field types.McpServerCompleteToolRequest.ToolError *McpToolError `json:"tool_error,omitzero"`
 field types.McpServerCompleteToolRequest.ToolResult any `json:"tool_result,omitzero"`
 field types.McpServerCompleteToolRequest.ToolValue any `json:"tool_value,omitzero"`
 field types.McpServerConfigureRequest.CatalogPageSize *int `json:"catalog_page_size,omitzero"`
@@ -4164,7 +4164,7 @@ field types.SandboxCommandResult.ExitCode int `json:"exit_code"`
 field types.SandboxCommandResult.Output string `json:"output"`
 field types.SandboxCommandResult.Truncated *bool `json:"truncated,omitzero"`
 field types.SandboxCreateRequest.Backend core.SandboxBackend `json:"-"`
-field types.SandboxCreateRequest.Container ContainerOptions `json:"container,omitzero"`
+field types.SandboxCreateRequest.Container *ContainerOptions `json:"container,omitzero"`
 field types.SandboxCreateRequest.DefaultTimeout *float64 `json:"default_timeout,omitzero"`
 field types.SandboxCreateRequest.Isolated bool `json:"isolated,omitzero"`
 field types.SandboxCreateRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
@@ -5095,7 +5095,7 @@ field types.Tool.Name string `json:"name"`
 field types.Tool.Operation *string `json:"operation,omitzero"`
 field types.Tool.OutputSchema any `json:"output_schema,omitzero"`
 field types.Tool.ParallelSafe *bool `json:"parallel_safe,omitzero"`
-field types.Tool.Parameters string `json:"parameters"`
+field types.Tool.Parameters string `json:"parameters,omitzero"`
 field types.Tool.RawHandles bool `json:"raw_handles,omitzero"`
 field types.Tool.ReadOnly *bool `json:"read_only,omitzero"`
 field types.Tool.RequiresApproval bool `json:"requires_approval,omitzero"`

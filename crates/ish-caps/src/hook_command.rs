@@ -5,6 +5,7 @@
 //! What a hook's result means is decided by the caller; this only runs it.
 
 use crate::mcp::process::ServerProcess;
+use crate::quiet_pipe::QuietPipe;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -181,7 +182,7 @@ pub async fn run_hook_command(run: HookCommand<'_>) -> HookRun {
     let input = run.input.to_vec();
     writer.spawn(async move {
         // A command that does not read its input closes the pipe: no error.
-        let _ = stdin.write_all(&input).await;
+        let _ = QuietPipe(&mut stdin).write_all(&input).await;
     });
     let mut readers = tokio::task::JoinSet::new();
     readers.spawn(keep(stdout, out.clone()));
