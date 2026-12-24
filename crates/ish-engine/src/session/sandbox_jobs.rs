@@ -321,6 +321,13 @@ mod tests {
             cwd: Some(folder("ccc")),
             ..LoadOptions::default()
         };
+        let open = host.load_session_with(session.id(), moved.clone()).await;
+        let refused = open
+            .err()
+            .expect("an open session keeps the folders its container has");
+        assert_eq!(refused.details["reason"], "container_started");
+        assert_eq!(has(), [folder("a"), folder("bb")]);
+        session.close().await;
         host.load_session_with(session.id(), moved).await.unwrap();
         assert_eq!(has(), [folder("bb"), folder("ccc")]);
     }

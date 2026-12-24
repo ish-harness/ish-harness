@@ -27,7 +27,6 @@ fn on_cancel_callbacks_and_the_closed_hook_run_off_the_notifying_thread() {
     let session = Session::new(
         HashMap::from([("work".to_string(), route)]),
         None,
-        true,
         vec!["__ish_test_closed".to_string()],
     );
     session.on_closed(Box::new(move || {
