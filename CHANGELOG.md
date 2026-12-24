@@ -56,6 +56,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `AgentSession`: prompt, cancel, permission answers, modes, config options, background jobs and a durable event log (`events()`).
 - The option `effort` of a session offers the values its current model takes, and changes with the option `model`. Where ish does not know what a model takes it offers all of them.
 - Settings files, for the user and for a project, set the models, mode, features, MCP servers, permission rules and hooks of a session (`settings_files`, also of `serve_acp` for the sessions of its clients; `ish code serve-acp` reads them). A project's file can only make a session stricter until its folder is trusted, and asks again when its content changes.
+- `sandbox` in a settings file is one value, or one for each mode (`{"auto": "workspace", "ask": "workspace_network"}`) that changes with the mode of the session.
 - "Always" in a permission request keeps a stated rule, such as a command prefix, for the session or the project; a compound command is covered only when each of its commands is. The request for an edit shows its diff. Rules can be listed and removed.
 - Hooks: commands of a settings file that run at session start, before a prompt, before and after a tool call and at turn end. A `before_tool` hook can block the call.
 - A session can have further workspace folders beside `cwd`, given at the start or added later (`additionalDirectories` over ACP).

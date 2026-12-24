@@ -8,7 +8,7 @@ use super::trust::FolderStore;
 use super::user_hooks::{Hook, HookRunner};
 use super::{Session, SessionFactory, SessionFiles};
 use crate::session::mcp;
-use crate::settings::file::Sandbox;
+use crate::settings::file::{ByMode, Sandbox};
 use crate::settings::resolve::{
     resolve, ClientValues, Confinement, Defaults, Effective, Layers, Server, HOOK_PROGRAMS_WRITABLE,
 };
@@ -231,7 +231,8 @@ impl InForce {
             let mut resolved = resolve(&client, &read, defaults, Confinement::Off);
             // Where commands are confined, what they can write is not started from where it lies. The sandbox cannot
             // except single files of a folder.
-            let off = resolved.sandbox == Sandbox::Off && state.unconfined_allowed;
+            // (The mode can change while they run: one confined mode is enough.)
+            let off = resolved.sandbox == ByMode::every(Sandbox::Off) && state.unconfined_allowed;
             confined = !brings || (!off && ish_caps::confine::status().files);
             if confined {
                 let confinement = Confinement::On {
@@ -365,7 +366,7 @@ impl InForce {
                 "planner" => Some(json!(effective.planner)),
                 "subagents" => Some(json!(effective.subagents)),
                 "sandbox" => self
-                    .sandbox_mode(state.unconfined_allowed)
+                    .sandbox_mode(state.unconfined_allowed, super::mode_of(state))
                     .map(|mode| json!(mode)),
                 _ => Some(json!(effective.skills)),
             };
@@ -379,9 +380,9 @@ impl InForce {
         changed
     }
 
-    /// The sandbox that holds by the settings files and what counts before them, where the files could be read.
-    pub(crate) fn sandbox_mode(&self, unconfined_allowed: bool) -> Option<SandboxMode> {
-        Some(match self.effective.as_ref()?.sandbox {
+    /// The sandbox that holds in `mode` by the settings files and what counts before them, where the files could be read.
+    pub(crate) fn sandbox_mode(&self, unconfined_allowed: bool, mode: Mode) -> Option<SandboxMode> {
+        Some(match self.effective.as_ref()?.sandbox.of(mode) {
             Sandbox::Off if unconfined_allowed => SandboxMode::Off,
             Sandbox::WorkspaceNetwork => SandboxMode::WorkspaceNetwork,
             _ => SandboxMode::Workspace,
@@ -496,11 +497,45 @@ impl Session {
         let confinement = earlier.is_some_and(|earlier| sandbox(&earlier) != sandbox(&read));
         *self.settings.latest.lock() = Some(read.clone());
         let options = factory.config_options(&self.context_of(&state));
-        let changes = read.configure(&mut state.clone(), &options, &*factory);
+        let changes = self.follow(&read, &options, state)?;
         let skills = changes.iter().any(|key| key == super::features::SKILLS);
+        drop(_reading);
+        if skills {
+            self.announce_commands();
+        }
+        if confinement {
+            self.sandbox_changed();
+        }
+        self.tell_trust();
+        Ok(read)
+    }
+
+    /// Makes the option `sandbox` the value the settings files have for the session's mode.
+    pub(super) fn sandbox_follows_mode(&self) {
+        let _reading = self.settings.reading.lock();
+        let Some(read) = self.settings_read() else {
+            return;
+        };
+        let state = self.state.lock().clone();
+        let factory = self.factory();
+        let mut options = factory.config_options(&self.context_of(&state));
+        options.retain(|option| option.key == "sandbox");
+        // (a log that takes nothing any more ends the session)
+        let _ = self.follow(&read, &options, state);
+    }
+
+    /// Puts what `read` says for `options` into the session `state` is of, and says what that changed.
+    fn follow(
+        &self,
+        read: &InForce,
+        options: &[ConfigOption],
+        mut state: SessionState,
+    ) -> Result<Vec<String>, UiError> {
+        let factory = self.factory();
+        let changes = read.configure(&mut state, options, &*factory);
         if !changes.is_empty() {
             self.commit::<_, UiError>(|state, events| {
-                for key in read.configure(state, &options, &*factory) {
+                for key in read.configure(state, options, &*factory) {
                     let all = self.config_of(state);
                     let value = state.config.get(&key).cloned();
                     events.push((
@@ -511,15 +546,7 @@ impl Session {
                 Ok(())
             })?;
         }
-        drop(_reading);
-        if skills {
-            self.announce_commands();
-        }
-        if confinement {
-            self.sandbox_changed();
-        }
-        self.tell_trust();
-        Ok(read)
+        Ok(changes)
     }
 
     /// Says what the client has not been told: a folder whose settings wait for an answer, or whose trust is another
@@ -687,7 +714,7 @@ impl Session {
         let running = self.settings.turn_id.lock().is_some();
         let turn = self.settings.turn.lock().clone().filter(|_| running);
         let read = turn.or_else(|| self.settings_read())?;
-        read.sandbox_mode(unconfined_allowed)
+        read.sandbox_mode(unconfined_allowed, self.mode())
     }
 
     /// Starts the MCP servers of the settings files that are not running yet, and stops those the files, or the

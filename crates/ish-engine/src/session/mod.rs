@@ -2493,7 +2493,7 @@ impl Session {
     }
 
     pub fn mode(&self) -> Mode {
-        Mode::parse(&self.state.lock().mode).unwrap_or(Mode::Auto)
+        mode_of(&self.state.lock())
     }
 
     pub fn cwd(&self) -> Option<String> {
@@ -4196,6 +4196,11 @@ impl TurnHandle {
     pub fn into_cursor(self) -> EventCursor {
         self.cursor
     }
+}
+
+/// The mode of a session in `state`.
+fn mode_of(state: &SessionState) -> Mode {
+    Mode::parse(&state.mode).unwrap_or(Mode::Auto)
 }
 
 /// The options of a session in `state` with their values. `effort` offers what the model of the next turn takes, and the

@@ -214,6 +214,27 @@ async fn no_hook_of_the_project_starts_and_the_users_own_starts_elsewhere() {
     }
 }
 
+/// `session/in_force.rs`: the agent's own sandbox holds in every mode, whatever the user's file has for each.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_sandbox_of_the_agent_holds_in_every_mode() {
+    for form in FORMS {
+        let settings = json!({"sandbox": {"auto": "off", "ask": "workspace_network"}});
+        let place = place(form, Vec::new(), settings);
+        let session = place.session("ask").await;
+        let holds = || {
+            let config = session.config();
+            let option = config.into_iter().find(|option| option.key == "sandbox");
+            (option.unwrap().value, session.sandbox_state().mode)
+        };
+        let before = holds();
+        assert!(before.1.is_apart(), "{before:?}");
+        for mode in ["auto", "plan", "ask"] {
+            session.set_mode(mode).unwrap();
+            assert_eq!(holds(), before, "{form} {mode}");
+        }
+    }
+}
+
 /// `session/rules.rs`: a rule of the project decides nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_rules_of_the_project_do_not_count() {

@@ -723,6 +723,52 @@ async fn a_sandbox_that_the_settings_change_is_told_to_the_sandbox() {
     );
 }
 
+/// Each mode has its own sandbox in the settings: another mode brings it, in the option and in what holds, until the
+/// client chooses one, which holds in every mode.
+#[tokio::test]
+async fn the_sandbox_of_the_settings_follows_the_mode() {
+    let option = super::sandbox::sandbox_option(SandboxMode::Workspace);
+    let work = work_with(Vec::new(), vec![option]);
+    work.write(
+        "data/settings.json",
+        &json!({"sandbox": {"auto": "workspace_network", "ask": "workspace"}}),
+    );
+    let session = work.start(Some("ask"), true).await;
+    let holds = || {
+        let config = session.config();
+        let option = config.iter().find(|option| option.key == "sandbox");
+        let state = session.sandbox_state();
+        (option.unwrap().value.clone(), json!(state.mode))
+    };
+    let both = |mode: &str| (json!(mode), json!(mode));
+    let since = |last: u64| {
+        let store = &session.host.store;
+        let events = store.events_after(session.id(), last, 100).unwrap();
+        events.into_iter().map(|e| e.kind).collect::<Vec<_>>()
+    };
+    assert_eq!(holds(), both("workspace"));
+    let last = session.last_sequence();
+    session.set_mode("auto").unwrap();
+    assert_eq!(holds(), both("workspace_network"));
+    assert_eq!(
+        since(last),
+        ["mode_changed", "config_changed", "sandbox_state"]
+    );
+    // the modes that change nothing have the one of `ask`
+    session.set_mode("plan").unwrap();
+    assert_eq!(holds(), both("workspace"));
+    let last = session.last_sequence();
+    session.set_mode("ask").unwrap();
+    assert_eq!(since(last), ["mode_changed"]);
+    session
+        .set_config("sandbox", json!("workspace_network"))
+        .unwrap();
+    for mode in ["auto", "ask"] {
+        session.set_mode(mode).unwrap();
+        assert_eq!(holds(), both("workspace_network"), "{mode}");
+    }
+}
+
 /// The sandbox is told of the client's own choice of it.
 #[tokio::test]
 async fn a_sandbox_the_client_chooses_is_told_to_the_sandbox() {
