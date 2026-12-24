@@ -143,7 +143,7 @@ impl SessionHost {
                 let stored = self.store().load_state(id).map_err(ui_store_error)?;
                 let state = stored.ok_or_else(|| UiError::session_not_found(id))?;
                 let context = context(Some(id), &state, None);
-                let options = super::with_values(self.factory().config_options(&context), &state);
+                let options = super::options_of(&**self.factory(), &context, &state);
                 // what this machine can confine may be tried out here for the first time, by a process
                 let of_settings = crate::blocking::off_the_worker(|| {
                     ish_caps::confine::status();

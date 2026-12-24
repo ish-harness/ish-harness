@@ -278,6 +278,11 @@ pub trait SessionFactory: Send + Sync {
     fn default_settings(&self) -> SessionSettings {
         SessionSettings::default()
     }
+    /// The API (`anthropic`, `gemini`, `openai_chat` or `openai_responses`) and the model that a turn calls whose option
+    /// `model` is `model`; `None`: not known, and the session offers every effort.
+    fn called_model(&self, _context: &SessionContext, _model: &str) -> Option<(String, String)> {
+        None
+    }
     /// The secrets the agent is given: provider keys, the values of its secret variables. Asked for
     /// when a session starts or is loaded and at each turn; they are hidden in what is stored and
     /// shown, and are not stored themselves.
@@ -3125,8 +3130,7 @@ impl Session {
 
     fn config_of(&self, state: &SessionState) -> Vec<ConfigOption> {
         let factory = self.factory();
-        let options = factory.config_options(&self.context_of(state));
-        let mut options = with_values(options, state);
+        let mut options = options_of(&*factory, &self.context_of(state), state);
         // (a list the program was started with counts before that of the files)
         if let (Some(read), false) = (self.settings_read(), factory.given("models")) {
             read.offer_models(&mut options);
@@ -4154,14 +4158,31 @@ impl TurnHandle {
 }
 
 /// `options` with the values `state` has for them.
-fn with_values(options: Vec<ConfigOption>, state: &SessionState) -> Vec<ConfigOption> {
-    let valued = options.into_iter().map(|mut option| {
+/// The options of a session in `state` with their values. `effort` offers what the model of the next turn takes, and the
+/// value it has, which may be from before another model was chosen.
+fn options_of(
+    factory: &dyn SessionFactory,
+    context: &SessionContext,
+    state: &SessionState,
+) -> Vec<ConfigOption> {
+    let mut options = factory.config_options(context);
+    for option in &mut options {
         if let Some(value) = state.config.get(&option.key) {
             option.value = value.clone();
         }
-        option
-    });
-    valued.collect()
+    }
+    let model = options.iter().find(|option| option.key == "model");
+    let model = model.and_then(|option| option.value.as_str());
+    let called = factory.called_model(context, model.unwrap_or_default());
+    let offered = called.and_then(|(api, model)| ish_models::effort::offered(&api, &model));
+    let effort = options.iter_mut().find(|option| option.key == "effort");
+    if let (Some(offered), Some(option)) = (offered, effort) {
+        let current = option.value.clone();
+        option.allowed_values.retain(|value| {
+            *value == current || value.as_str().is_some_and(|value| offered.contains(&value))
+        });
+    }
+    options
 }
 
 type BuildFn = Arc<dyn Fn(&TurnBuild<'_>) -> Result<TurnAgent, UiError> + Send + Sync>;
@@ -4205,6 +4226,8 @@ pub struct FnSessionFactory {
     pub folder: Option<FolderFn>,
     /// The agent's name, for [`SessionFactory::rules_owner`]; else the one of `info`.
     pub rules_owner: Option<String>,
+    /// The API of [`SessionFactory::called_model`], where every turn calls the model its option names.
+    pub model_api: Option<String>,
 }
 
 pub type FolderFn = Arc<dyn Fn(&str) -> Result<String, UiError> + Send + Sync>;
@@ -4228,6 +4251,7 @@ impl FnSessionFactory {
             secrets: Arc::new(Vec::new),
             folder: None,
             rules_owner: None,
+            model_api: None,
         }
     }
 }
@@ -4251,6 +4275,9 @@ impl SessionFactory for FnSessionFactory {
     }
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         (self.build)(build)
+    }
+    fn called_model(&self, _context: &SessionContext, model: &str) -> Option<(String, String)> {
+        Some((self.model_api.clone()?, model.to_string()))
     }
     fn workspace(&self, _context: &SessionContext) -> Arc<dyn commands::WorkspaceCommands> {
         self.workspace.clone()

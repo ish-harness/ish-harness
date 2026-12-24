@@ -128,6 +128,15 @@ fn optional_f64(map: &Map<String, Value>, name: &str) -> Result<Option<f64>, UiE
 }
 
 impl AgentOptions {
+    /// The model a turn calls whose option `model` is `chosen`.
+    fn model_name(&self, chosen: &str) -> String {
+        match (chosen, &self.model) {
+            ("", Some(model)) => model.clone(),
+            ("", None) => DEFAULT_MODEL.to_string(),
+            _ => chosen.to_string(),
+        }
+    }
+
     /// What a session of this agent can switch on: each works on the workspace, so an agent without its tools has none.
     fn features(&self) -> Features {
         let served = self.workspace_tools.then_some(false);
@@ -637,6 +646,15 @@ impl SessionFactory for ServerSessionFactory {
         options
     }
 
+    fn called_model(&self, context: &SessionContext, model: &str) -> Option<(String, String)> {
+        let agent = AgentOptions::parse(context.agent.as_ref()).ok()?;
+        let provider = match crate::canonical_provider(&agent.provider) {
+            native @ ("anthropic" | "gemini") => native,
+            _ => return None,
+        };
+        Some((provider.to_string(), agent.model_name(model)))
+    }
+
     /// The skills of the session's folder.
     fn workspace(&self, context: &SessionContext) -> Arc<dyn WorkspaceCommands> {
         let agent = AgentOptions::parse(context.agent.as_ref());
@@ -651,14 +669,8 @@ impl SessionFactory for ServerSessionFactory {
 
     fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
         let options = AgentOptions::parse(build.agent)?;
-        let model_name = build
-            .config
-            .get("model")
-            .and_then(Value::as_str)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string)
-            .or_else(|| options.model.clone())
-            .unwrap_or_else(|| DEFAULT_MODEL.to_string());
+        let chosen = build.config.get("model").and_then(Value::as_str);
+        let model_name = options.model_name(chosen.unwrap_or_default());
         let model = self.model_for(build, &options, &model_name)?;
         let mut tools = self.tools_for(build, &options)?;
         // Opening the log waits for the database, and a turn is built on an async worker.

@@ -156,6 +156,7 @@ struct Definition {
     prepared: Arc<Value>,
     features: Features,
     options: Vec<ConfigOption>,
+    model_api: String,
     auth_env_names: Vec<String>,
     places: CommandPlaces,
     tools_root: Option<Result<PathBuf, String>>,
@@ -186,6 +187,7 @@ impl Definition {
         factory.secrets = Arc::new(move || crate::models::config::secrets_in(&prepared));
         factory.workspace = Arc::new(AgentWorkspace(self.prepared.clone()));
         factory.options = self.options.clone();
+        factory.model_api = Some(self.model_api.clone());
         factory.places = self.places.clone();
         factory.auth_env_names = auth_env_names;
         // an agent without a name keeps its rules with the other agents without one
@@ -420,6 +422,7 @@ pub(super) fn host_of(
         prepared: Arc::new(prepared),
         features,
         options,
+        model_api: provider.to_string(),
         auth_env_names,
         places,
         tools_root,

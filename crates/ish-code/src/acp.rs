@@ -266,6 +266,11 @@ impl SessionFactory for CodingSessionFactory {
         options
     }
 
+    fn called_model(&self, _context: &SessionContext, model: &str) -> Option<(String, String)> {
+        let api = self.started()?.provider_api;
+        Some((api.provider().to_string(), model.to_string()))
+    }
+
     /// The settings files are read, and hold unless a flag or a variable says otherwise.
     fn default_settings(&self) -> SessionSettings {
         SessionSettings {
@@ -1153,6 +1158,9 @@ mod tests {
             added.contains(&"task") && added.contains(&"update_plan"),
             "{added:?}"
         );
+        let native = factory(&["--provider-api", "anthropic", "--model", "m"], &[]);
+        let called = native.called_model(&SessionContext::default(), "chosen");
+        assert_eq!(called, Some(("anthropic".into(), "chosen".into())));
         let keys = ["mode", "model", "models", "effort", "sandbox", "planner"];
         for key in keys {
             assert!(!plain.given(key), "{key}");

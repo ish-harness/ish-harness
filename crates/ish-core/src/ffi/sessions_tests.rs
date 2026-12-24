@@ -247,6 +247,39 @@ fn a_session_runs_turns_and_reports_its_log() {
     data("handle.close", json!({"handle": persistence}));
 }
 
+/// A session offers the efforts its model takes, for each model it is given; what was chosen before stays.
+#[test]
+fn the_efforts_offered_follow_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let mut agent = agent(&Model::new("unused"), &persistence);
+    agent["model_config"]["provider"] = json!("anthropic");
+    agent["model_config"]["name"] = json!("claude-opus-4-8");
+    let handle = data("session.start", json!({"agent": agent}))["handle"].clone();
+    let efforts = || {
+        let options = data("session.config", json!({"handle": handle}))["options"].clone();
+        let options = options.as_array().unwrap().clone();
+        let effort = options.iter().find(|option| option["key"] == "effort");
+        effort.unwrap()["allowed_values"].clone()
+    };
+    let set = |key: &str, value: &str| json!({"handle": handle, "key": key, "value": value});
+    let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
+    assert_eq!(efforts(), all);
+    data("session.set_config", set("effort", "xhigh"));
+    data("session.set_config", set("model", "claude-haiku-4-5"));
+    let kept = json!(["default", "none", "low", "medium", "high", "xhigh"]);
+    assert_eq!(efforts(), kept);
+    let refused = failure("session.set_config", set("effort", "max"));
+    assert_eq!(refused["code"], "invalid_option_value", "{refused}");
+    data("session.set_config", set("effort", "high"));
+    let taken = json!(["default", "none", "low", "medium", "high"]);
+    assert_eq!(efforts(), taken);
+    data("session.set_config", set("model", "a-model-of-tomorrow"));
+    assert_eq!(efforts().as_array().unwrap().len(), 9);
+    data("handle.close", json!({"handle": handle}));
+    data("handle.close", json!({"handle": persistence}));
+}
+
 #[test]
 fn modes_config_permissions_and_jobs_answer_through_rust() {
     let model = Model::new("ok");

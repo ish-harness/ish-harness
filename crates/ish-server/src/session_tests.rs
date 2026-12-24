@@ -2049,3 +2049,27 @@ async fn a_folder_outside_the_workspace_is_refused_when_the_session_is_created()
     };
     assert_eq!(status, 200, "{body}");
 }
+
+/// The efforts a session of ish-server offers are those of the model its next turn calls: the option's, else the agent's.
+#[tokio::test]
+async fn the_efforts_offered_follow_the_model() {
+    let root = std::env::temp_dir().join(format!("ish-session-efforts-{}", uuid::Uuid::new_v4()));
+    let env = Env::start(&root, "control.sqlite3", ControlPlaneSettings::default());
+    let id = env
+        .create(json!({"agent": {"provider": "anthropic", "model": "claude-haiku-4-5"}}))
+        .await;
+    let path = format!("/api/sessions/{id}/config");
+    for (model, count) in [("", 5), ("claude-opus-4-8", 7), ("a-model-of-tomorrow", 9)] {
+        let set = json!({"key": "model", "value": model});
+        let (status, body) = env.json("PATCH", &path, Some(set)).await;
+        assert_eq!(status, 200, "{body}");
+        let (_, info) = env
+            .json("GET", &format!("/api/sessions/{id}/info"), None)
+            .await;
+        let options = info["config"].as_array().unwrap();
+        let effort = options.iter().find(|option| option["key"] == "effort");
+        let offered = effort.unwrap()["allowed_values"].as_array().unwrap();
+        assert_eq!(offered.len(), count, "{model}: {offered:?}");
+    }
+    env.stop();
+}
