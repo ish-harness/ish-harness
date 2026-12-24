@@ -321,6 +321,12 @@ mod tests {
             cwd: Some(folder("ccc")),
             ..LoadOptions::default()
         };
+        // open, it keeps the folders its container has
+        let refused = host.load_session_with(session.id(), moved.clone()).await;
+        let refused = refused.map(|_| ()).unwrap_err();
+        assert_eq!(refused.details["reason"], "container_started");
+        assert_eq!(has(), [folder("a"), folder("bb")]);
+        host.close_session(session.id()).await.unwrap();
         host.load_session_with(session.id(), moved).await.unwrap();
         assert_eq!(has(), [folder("bb"), folder("ccc")]);
     }

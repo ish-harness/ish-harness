@@ -54,7 +54,9 @@ chose it. For rules the strictest wins, wherever it stands: `reject`, then `ask`
 Every key is optional. A key that is not known is refused, and an error names the place in the file, not the value. A
 file holds no secret: name the environment variable that holds it. Only the file of the session's own folder sets a
 model, the effort, the mode, a feature or the sandbox; the files of added folders bring rules, hooks and servers. The
-time limit of a hook and of an MCP server is `timeout_seconds`.
+time limit of a hook and of an MCP server is `timeout_seconds`. When a session closes, a stdio MCP server has 0.25 s to
+exit after its standard input is closed and, on Linux and macOS, 1 s after SIGTERM; then it is killed. So closing takes up
+to 1.25 s longer only with a server that ignores both.
 
 `sandbox` is `workspace` or `workspace_network`, and in your own file also `off`, `container` or `container_network`, the
 last two with `sandbox_image` for the image. A project's file with one of those is refused as a whole. See

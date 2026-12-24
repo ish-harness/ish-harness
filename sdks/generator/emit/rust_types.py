@@ -105,7 +105,8 @@ class TypesMixin:
         t = f["type"]
         if t["k"] == "list" and t["of"]["k"] == "bytes":
             return False
-        return True
+        # A yes or no with no default is the caller's to give: left unset it is absent, and the core refuses it.
+        return not (t["k"] == "boolean" and struct["direction"] == "request" and f.get("default") is None)
 
     def shape(self, struct: dict, f: dict) -> dict:
         """How a member is declared: Rust type, serde attributes and the setter that sets it."""
