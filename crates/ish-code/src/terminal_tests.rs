@@ -332,14 +332,34 @@ async fn a_prompt_is_answered_and_the_session_goes_on_after_a_restart() {
 }
 
 #[tokio::test]
-async fn a_session_without_a_conversation_is_not_kept() {
+async fn a_session_in_which_no_turn_was_started_is_not_kept() {
     let folder = Folder::new("empty");
     let seen = folder
-        .typed(&[], Model::new(vec![]), "/status\n/clear\n")
+        .typed(&[], Model::new(vec![]), "/history\n/clear\n")
         .await;
     assert_eq!(seen.left, Ok(false));
     assert!(!seen.notes.contains("--resume"), "{}", seen.notes);
     assert!(folder.stored().await.is_empty());
+}
+
+/// ish deletes no session in which a turn ran, whatever is left of its conversation.
+#[tokio::test]
+async fn a_session_whose_turns_were_undone_is_kept() {
+    let folder = Folder::new("undone");
+    let model = Model::new(vec![write("made.txt")]);
+    let seen = folder.typed(&[], model, "first\n/undo\n/history\n").await;
+    assert!(!folder.workspace().join("made.txt").exists());
+    assert!(!seen.answers.contains(" user: "), "{}", seen.answers);
+    let [id] = &folder.stored().await[..] else {
+        panic!("the session is kept")
+    };
+    let how = format!("ish code --resume {id}");
+    assert!(seen.notes.contains(&how), "{}", seen.notes);
+
+    // a command that runs as a turn counts too
+    let folder = Folder::new("command-only");
+    folder.typed(&[], Model::new(vec![]), "/status\n").await;
+    assert_eq!(folder.stored().await.len(), 1);
 }
 
 #[tokio::test]
@@ -389,6 +409,23 @@ async fn a_failed_turn_says_so_and_undo_takes_it_out_of_the_conversation() {
 }
 
 // ----- flags and the settings file -----
+
+#[tokio::test]
+async fn the_mode_of_the_settings_file_holds_unless_one_is_given() {
+    let status = "/status\n/clear\n/status\n";
+    for (flags, mode) in [
+        (&[][..], "Mode: ask\n"),
+        (&["--mode", "readonly"], "Mode: readonly\n"),
+        (&["--mode", "auto"], "Mode: auto\n"),
+    ] {
+        let folder = Folder::new("default-mode");
+        folder.settings(json!({"default_mode": "ask"}));
+        let seen = folder.typed(flags, Model::new(vec![]), status).await;
+        // `/clear` goes on in the mode it had
+        let said = seen.answers.matches(mode).count();
+        assert_eq!(said, 2, "{flags:?}: {}", seen.answers);
+    }
+}
 
 /// The sandbox the log of the one stored session says last.
 async fn sandbox_in_force(folder: &Folder) -> Value {

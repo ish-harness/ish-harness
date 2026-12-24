@@ -116,7 +116,9 @@ pub(crate) async fn run(
                 let folder = options.workspace.display();
                 format!("Invalid coding workspace '{folder}': {error}")
             })?;
-            started(host, &folder, &options.mode).await
+            // (a mode that was not given leaves the choice to the settings files)
+            let mode = options.mode_given.then_some(&*options.mode);
+            started(host, &folder, mode).await
         }
     }
     .map_err(|error| error.message)?;
@@ -126,6 +128,7 @@ pub(crate) async fn run(
         host,
         shared,
         session,
+        prompted: false,
         lines: Lines::of(input),
         screen,
         asked_trust: HashSet::new(),
@@ -144,9 +147,14 @@ fn settings_of_a_person() -> SettingsChange {
     }
 }
 
-async fn started(host: &SessionHost, folder: &Path, mode: &str) -> Result<Arc<Session>, UiError> {
+/// `mode`: `None` starts it in the mode of the settings files, else in the default one.
+async fn started(
+    host: &SessionHost,
+    folder: &Path,
+    mode: Option<&str>,
+) -> Result<Arc<Session>, UiError> {
     host.start_session(SessionOptions {
-        mode: Some(mode.into()),
+        mode: mode.map(str::to_string),
         cwd: Some(folder.to_string_lossy().into_owned()),
         settings: settings_of_a_person(),
         ..SessionOptions::default()
@@ -170,6 +178,8 @@ struct TerminalSession<'a> {
     host: &'a SessionHost,
     shared: &'a Shared,
     session: Arc<Session>,
+    /// A turn was started in the session here, also one of a command.
+    prompted: bool,
     lines: Lines,
     screen: Screen,
     /// The folders whose trust was asked about here, with their settings of then.
@@ -303,11 +313,12 @@ impl TerminalSession<'_> {
             Terminal::Help => self.screen.say(&help_text(&terminal_commands(workspace))),
             Terminal::Clear => {
                 let mode = self.session.mode();
-                let next = started(self.host, &self.folder(), mode.as_str()).await;
+                let next = started(self.host, &self.folder(), Some(mode.as_str())).await;
                 let next = next.map_err(|error| error.message)?;
                 let before = self.sandbox();
                 self.leave().await;
                 self.session = next;
+                self.prompted = false;
                 if self.sandbox() != before {
                     self.say_sandbox();
                 }
@@ -370,6 +381,7 @@ impl TerminalSession<'_> {
             Err(_) if cancel.is_cancelled() => return,
             Err(error) => return self.failed(&error.message),
         };
+        self.prompted = true;
         let mut line_open = false;
         while let Some(event) = self.next_event(&mut turn, cancel).await {
             let data = &event.payload;
@@ -594,10 +606,11 @@ impl TerminalSession<'_> {
         }
     }
 
-    /// Close the session. One that nobody has prompted is not kept.
+    /// Close the session. One that began here and in which no turn was ever started is not kept; any other stays, also
+    /// where its conversation is empty.
     async fn leave(&mut self) {
         let id = self.session.id().to_string();
-        if self.options.resume.as_ref() != Some(&id) && self.session.history().is_empty() {
+        if self.options.resume.as_ref() != Some(&id) && !self.prompted {
             let _ = self.host.delete_session(&id).await;
             return;
         }
