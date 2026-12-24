@@ -61,6 +61,9 @@ const POLL: Duration = Duration::from_millis(5);
 thread_local! {
     /// Set on the host callback thread of a request the run awaits even after its token fired.
     pub(crate) static AWAITED_THROUGH_CANCEL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the last request of this thread was kept from starting by the cancel of its run: no function of the host
+    /// ran. Its error text says the same, but a function that ran can fail with any text.
+    static NEVER_STARTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Default)]
@@ -75,6 +78,8 @@ struct Slot {
     /// Partial output of a streaming request (`ish_ffi_callback_chunk`), when the waiting caller
     /// accepts it.
     chunks: Option<ChunkSink>,
+    /// A blocking call asked: nothing can wait for a function that answers later ([`answers_later`]).
+    blocking: bool,
     /// Set when the host failed the request (`ish_ffi_callback_fail`).
     host_failed: std::sync::atomic::AtomicBool,
     /// The requester answers a failure of this request itself and never names it
@@ -87,6 +92,8 @@ struct Slot {
     keeps_from_starting: Vec<CancellationToken>,
     /// Refused ([`refuse`]): a function of the host may still run, so its `__ish_cancel` notice is owed.
     refused: std::sync::atomic::AtomicBool,
+    /// Ended by [`over_before_start`]: no function of the host ran for it.
+    never_started: std::sync::atomic::AtomicBool,
 }
 
 /// Receiver of the partial output of one streaming request.
@@ -141,6 +148,9 @@ pub(super) fn over_before_start(id: u64) -> bool {
             .any(CancellationToken::is_cancelled)
     });
     if cancelled {
+        if let Ok(slot) = pending(id) {
+            slot.never_started.store(true, Ordering::SeqCst);
+        }
         finish(id, Err(CANCELLED_BEFORE_START.into()));
     }
     over(id)
@@ -262,6 +272,21 @@ pub(super) fn refuse(id: u64) -> i32 {
         id,
         ish_data_plane::host_error::async_handler_in_sync_call_report(),
     )
+}
+
+/// The function the host has for the request `id` answers later. A blocking call cannot wait for that: the request is
+/// refused ([`refuse`]). Returns `COMPLETION_OK` when the call waits for the answer, else the `COMPLETION_*` status of
+/// a request that is over.
+pub(super) fn answers_later(id: u64) -> i32 {
+    match pending(id) {
+        Err(status) => status,
+        Ok(slot) if slot.completed.load(Ordering::SeqCst) => COMPLETION_ALREADY_COMPLETED,
+        Ok(slot) if slot.blocking => {
+            refuse(id);
+            COMPLETION_ALREADY_COMPLETED
+        }
+        Ok(_) => COMPLETION_OK,
+    }
 }
 
 fn finish_with(
@@ -695,6 +720,11 @@ impl CompletionHost {
         cancel: Option<&CancellationToken>,
         awaited: bool,
     ) -> Result<String, String> {
+        NEVER_STARTED.set(false);
+        let never_started = || {
+            NEVER_STARTED.set(true);
+            Err(CANCELLED_BEFORE_START.into())
+        };
         let through_cancel = AWAITED_THROUGH_CANCEL.with(std::cell::Cell::get);
         let follows_token = !through_cancel;
         let request_cancelled =
@@ -744,23 +774,24 @@ impl CompletionHost {
             .lock()
             .get(&(self.notify as usize, self.user_data))
             .map(|(gate, _)| gate.clone());
-        let _handler_slot = match gate {
+        let handler_slot = match gate {
             Some(gate) => {
                 match gate.acquire(&|| cancelled() || request_cancelled() || must_not_start()) {
                     Some(slot) => Some(slot),
-                    None if must_not_start() => return Err(CANCELLED_BEFORE_START.into()),
+                    None if must_not_start() => return never_started(),
                     None => return Err(CANCELLED.into()),
                 }
             }
             None => None,
         };
         if must_not_start() {
-            return Err(CANCELLED_BEFORE_START.into());
+            return never_started();
         }
         let registry = registry();
         let id = registry.next.fetch_add(1, Ordering::SeqCst);
         let slot = Arc::new(Slot {
             chunks: CHUNK_SINK.with(|sink| sink.borrow().clone()),
+            blocking: handler_slot.is_some(),
             failure_answered: self.answers_failures,
             asked: Some(super::loops::Asked {
                 host: (self.notify as usize, self.user_data),
@@ -842,6 +873,8 @@ impl CompletionHost {
                         // The callback this thread reports next is request `id`.
                         super::host_failure::mark_pending(id);
                     }
+                    // Last: the notice above may have made a request of its own on this thread.
+                    NEVER_STARTED.set(slot.never_started.load(Ordering::SeqCst));
                     return outcome;
                 }
             }
@@ -1028,6 +1061,10 @@ pub(super) fn send_notice(notify: IshCompletionCallback, user_data: usize, name:
     let _ = host.send(0, name, "{}");
 }
 
+/// The status with which [`tool_trampoline`] reports a call that was kept from starting ([`NEVER_STARTED`]). It means that
+/// only when that trampoline answers it: from a callback of the host it is a failure like every other nonzero status.
+pub(super) const TOOL_NEVER_STARTED: i32 = 2;
+
 /// Tool-shaped trampoline that lets agent entry points drive a [`CompletionHost`]: `user_data`
 /// is a `*const CompletionHost` that outlives the run.
 pub(super) unsafe extern "C" fn tool_trampoline(
@@ -1049,6 +1086,7 @@ pub(super) unsafe extern "C" fn tool_trampoline(
     let args = serde_json::from_str(&args).unwrap_or(Value::String(args));
     let (status, text) = match host.request_text(&name, &args) {
         Ok(text) => (0, text),
+        Err(text) if NEVER_STARTED.get() => (TOOL_NEVER_STARTED, failure_report(text)),
         Err(text) => (1, failure_report(text)),
     };
     let text = CString::new(text).unwrap_or_else(|_| CString::new("invalid result").unwrap());
@@ -2005,6 +2043,45 @@ mod tests {
             .filter(|n| n.1 == CANCEL_NOTICE && n.2.contains(&format!("\"id\":{id}")))
             .count();
         assert_eq!(notices, 1);
+    }
+
+    /// Rust decides whether a call waits for a function that answers later: only one that is not blocking does.
+    #[test]
+    fn a_function_that_answers_later_is_refused_in_a_blocking_call_only() {
+        use crate::ffi::{ish_ffi_callback_answers_later, ish_ffi_callback_complete};
+        let _serial = SERIAL.lock();
+        NOTICES.lock().clear();
+        assert_eq!(
+            ish_ffi_callback_answers_later(u64::MAX),
+            COMPLETION_UNKNOWN_ID
+        );
+        for (name, user_data, blocking) in
+            [("al_waits", 0x6a81, false), ("al_blocks", 0x6a82, true)]
+        {
+            let _bound =
+                blocking.then(|| bound_handlers(record, user_data, BLOCKING_HANDLER_BOUND));
+            let mut asked = host(None, None);
+            asked.user_data = user_data;
+            let call = std::thread::spawn(move || asked.request_text(name, &json!({})));
+            let id = id_of(name);
+            let status = if blocking {
+                COMPLETION_ALREADY_COMPLETED
+            } else {
+                COMPLETION_OK
+            };
+            assert_eq!(ish_ffi_callback_answers_later(id), status, "{name}");
+            // A refused request takes no later answer.
+            let late = unsafe { ish_ffi_callback_complete(id, c"1".as_ptr()) };
+            assert_eq!(late == COMPLETION_OK, !blocking, "{name}");
+            let answer = call.join().unwrap();
+            assert_eq!(answer.is_err(), blocking, "{name}: {answer:?}");
+            if let Err(error) = answer {
+                assert!(
+                    error.contains("pending awaitable during a blocking call"),
+                    "{error}"
+                );
+            }
+        }
     }
 
     /// A refused request is told once that it is over, also when its host closes or its deadline passes before the

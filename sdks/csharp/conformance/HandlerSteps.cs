@@ -193,7 +193,7 @@ internal static class HandlerSteps
     {
         var invoked = 0;
         // C# has no blocking handler that returns an awaitable (the type of ToolHandler.Blocking is a plain value), so both forms register
-        // the handler as asynchronous; Rust refuses it through ish_ffi_callback_reject_async.
+        // the handler as asynchronous; Rust refuses it when it is told (ish_ffi_callback_answers_later).
         var handler = ToolHandler.Asynchronous(async (_n, _a, _c) =>
         {
             Interlocked.Exchange(ref invoked, 1);

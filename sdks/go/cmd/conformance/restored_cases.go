@@ -174,7 +174,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, 
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 			return nil, err
 		}
-		session, err := create("approval.resume.session.begin", map[string]any{"persistence_handle": store, "snapshot_id": "snap_settle"})
+		session, err := create("approval.resume.session.begin", map[string]any{"persistence_handle": store, "snapshot_id": "snap_settle", "approved": true})
 		if err != nil {
 			return nil, err
 		}

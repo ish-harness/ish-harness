@@ -302,7 +302,7 @@ class ClassesMixin:
                             f"                    crate::runtime::run_work(close.work(&Cancellation::new()));\n                }}));\n            }}\n")
             out += (f"        if let Some(storage) = self.{host}.clone() {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
                     f"            let mut routes = HashMap::new();\n            routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
-                    f"            let session = crate::runtime::Session::new(routes, None, true, vec![{json.dumps(alt['close_notice'])}.to_string()]);\n{on_close}"
+                    f"            let session = crate::runtime::Session::new(routes, None, vec![{json.dumps(alt['close_notice'])}.to_string()]);\n{on_close}"
                     f"            let response = crate::runtime::open_retained(ish_core::ffi::{alt['completion_entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"
                     f"            let id = crate::runtime::handle_in(&response)?;\n            return Ok((id, response));\n        }}\n")
         return f"    fn create(&self) -> Result<(String, Json), Error> {{\n{out}{head}{plain}    }}\n\n"
@@ -330,7 +330,7 @@ class ClassesMixin:
                 f"        let mut names: Vec<String> = Vec::new();\n"
                 f"{table}"
                 f"        members.insert({json.dumps(h['names_field'])}.to_string(), serde_json::json!(names));\n"
-                f"        let session = crate::runtime::Session::new(HashMap::new(), Some(ToolHandler::table(map)), true, vec![{json.dumps(sess['close_notice'])}.to_string()]);\n"
+                f"        let session = crate::runtime::Session::new(HashMap::new(), Some(ToolHandler::table(map)), vec![{json.dumps(sess['close_notice'])}.to_string()]);\n"
                 f"        let response = crate::runtime::open_retained(ish_core::ffi::{sess['entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"
                 f"        let id = crate::runtime::handle_in(&response)?;\n        Ok((id, response))\n    }}\n\n")
 
@@ -627,7 +627,7 @@ class ClassesMixin:
         run = (f"    fn {name}_run({storage}: StorageHandler, request: {request}, {close_opt}: Option<StorageCloseHandler>) -> Result<{cls}, Error> {{\n"
                f"        let payload = encode_value(&request)?;\n"
                f"        let mut routes = HashMap::new();\n        routes.insert(\"__ish_storage\".to_string(), {storage}.route());\n"
-               f"        let session = crate::runtime::Session::new(routes, None, true, vec![{json.dumps(conn['close_notice'])}.to_string()]);\n"
+               f"        let session = crate::runtime::Session::new(routes, None, vec![{json.dumps(conn['close_notice'])}.to_string()]);\n"
                f"        if let Some(close) = {close_opt} {{\n            session.on_closed(Box::new(move || {{\n                crate::runtime::run_work(close.work(&Cancellation::new()));\n            }}));\n        }}\n"
                f"        let data = crate::runtime::open_retained(ish_core::ffi::{conn['entry']}, &encode(&payload)?, session, 0)?;\n"
                f"        Ok({cls}::opened(crate::runtime::handle_in(&data)?))\n    }}\n\n")

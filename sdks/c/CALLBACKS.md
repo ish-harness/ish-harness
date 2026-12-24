@@ -35,6 +35,12 @@ SDKs.
      applies this rule; the asynchronous form of a call awaits such handlers.
      The function may run already, so Rust also sends the request's
      `__ish_cancel` notice: keep the function's cancellation until its work ends.
+   - `ish_ffi_callback_answers_later(id)` asks Rust instead of deciding in the
+     host: call it when the function is asynchronous (before it starts) or
+     answered with an awaitable. `0` says that the call waits for the answer.
+     Any other answer says that the request is over, in a blocking call because
+     Rust refused it now as `ish_ffi_callback_reject_async` does: do not start
+     the function; one that runs already keeps its cancellation until it ends.
    - `ish_ffi_callback_on_loop(id, event_loop)` is for a host that serves the
      request on an event loop. The host also says which loop a thread runs
      (`ish_ffi_thread_loop(event_loop)`). When a blocking operation on that

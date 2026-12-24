@@ -710,7 +710,7 @@ def agent_resume_claim() -> dict:
                     "data", "claim")
 
     before = claim("snap_claim")
-    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim"}),
+    session = _get(_call("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_claim", "approved": True}),
                    "data", "handle")
     session_state_ok = _call("approval.resume.session.state", {"handle": session}).get("ok")
     _call("handle.close", {"handle": session})

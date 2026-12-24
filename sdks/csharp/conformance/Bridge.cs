@@ -109,14 +109,14 @@ internal static class Bridge
     {
         var routes = Routes(table);
         var payload = Core.HandlersPayload(operation, request ?? new JsonObject(), routes.Keys.ToList());
-        return Js.FromEl(Core.RunEntryCall(new Prepared("ish_ffi_call_with_completion_handlers", payload, routes, fallback?.AsRoute(), 0), cancel, false));
+        return Js.FromEl(Core.RunEntryCall(new Prepared("ish_ffi_call_with_completion_handlers", payload, routes, fallback?.AsRoute(), 0), cancel));
     }
 
     /// <summary>A completion entry point with the handlers given (the request carries its own `registered_handlers`).</summary>
     public static JsonNode? Entry(string entry, JsonNode? request, IReadOnlyDictionary<string, ToolHandler>? table, ToolHandler? fallback, Cancellation? cancel = null)
     {
         var routes = Routes(table);
-        return Js.FromEl(Core.RunEntryCall(new Prepared(entry, Codec.Encode(request ?? new JsonObject()), routes, fallback?.AsRoute(), 0), cancel, false));
+        return Js.FromEl(Core.RunEntryCall(new Prepared(entry, Codec.Encode(request ?? new JsonObject()), routes, fallback?.AsRoute(), 0), cancel));
     }
 
     /// <summary>The route table of a retained session: one handler per name.</summary>
@@ -125,7 +125,7 @@ internal static class Bridge
     /// <summary>Opens a retained entry (a fleet, an HTTP server) over `table`: `request` names the handlers; the opened object is owned by the result.</summary>
     public static Owned OpenSession(string entry, string closeNotice, JsonNode? request, IReadOnlyDictionary<string, ToolHandler> table, string label)
     {
-        var session = new Session(null, Table(table), true, closeNotice);
+        var session = new Session(null, Table(table), closeNotice);
         var data = Runtime.OpenRetained(entry, Codec.Encode(request ?? new JsonObject()), session);
         var opened = Js.FromEl(data);
         return new Owned(Js.Str(Js.At(opened, "handle")) ?? "", label) { Opened = opened };
@@ -135,7 +135,7 @@ internal static class Bridge
     public static Owned OpenConnector(JsonNode? request, StorageHandler storage, StorageCloseHandler? storageClose)
     {
         var routes = new Dictionary<string, Route> { ["__ish_storage"] = storage.AsRoute() };
-        var session = new Session(routes, null, true, "__ish_storage_closed");
+        var session = new Session(routes, null, "__ish_storage_closed");
         if (storageClose is not null)
         {
             session.OnClosed(() => Task.Run(() =>
@@ -207,7 +207,7 @@ internal static class Bridge
         var (composed, routes, mask) = Compose(request, handlers, cancel);
         return Js.FromEl(allowAsync
             ? Core.RunEntryCallAsync(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel).GetAwaiter().GetResult()
-            : Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel, false));
+            : Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel));
     }
 
     public static AgentStream Stream(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)

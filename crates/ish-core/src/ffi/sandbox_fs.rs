@@ -196,6 +196,7 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
                 }
                 ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
                 | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+                | ish_data_plane::tool_backend::ToolCallError::NotStarted(message)
                 | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
             })?;
         let text = output

@@ -1234,6 +1234,17 @@ fn test_agent_resume_plan_is_shared_through_abi() {
     );
     assert_eq!(approved["data"]["step_index"], 3);
 
+    for request in [
+        json!({"snapshot":snapshot}),
+        json!({"snapshot":snapshot, "approved":null}),
+    ] {
+        let refused: Value =
+            serde_json::from_str(&ish_invoke_json("agent.resume.plan", &request.to_string()))
+                .unwrap();
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(refused["code"], "invalid_argument", "{refused}");
+    }
+
     for not_a_boolean in [json!("false"), json!(0), json!({"status": 4})] {
         let refused: Value = serde_json::from_str(&ish_invoke_json(
             "agent.resume.plan",
@@ -1264,7 +1275,8 @@ fn test_agent_resume_plan_is_shared_through_abi() {
 
     let consumed: Value = serde_json::from_str(&ish_invoke_json(
         "agent.resume.plan",
-        &json!({"snapshot":{"snapshot_id":"snap_plan_test","status":"completed"}}).to_string(),
+        &json!({"snapshot":{"snapshot_id":"snap_plan_test","status":"completed"}, "approved":true})
+            .to_string(),
     ))
     .unwrap();
     assert_eq!(consumed["ok"], false);
