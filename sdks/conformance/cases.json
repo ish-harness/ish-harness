@@ -23301,7 +23301,7 @@
       "kind": "agent_run_forms",
       "level": "sdk",
       "temperature": null,
-      "description": "A run option that is false, 0, an empty text of an optional member, an empty list or an empty object replaces what the agent has: Rust lays the run's members over the agent's by presence (agent.request.layer), so every SDK sends the option although it is the zero value of its type. The agent.run request built from the typed options equals, byte for byte, the one that holds the same members written out.",
+      "description": "A run option that is false, 0, an empty text of an optional member, an empty list or an empty object replaces what the agent has: Rust lays the run's members over the agent's by presence (agent.request.layer), so every SDK sends the option although it is the zero value of its type. The agent.run request built from the typed options equals, byte for byte, the one that holds the same members written out. The agent's own run, without the options, asks the model twice: its finish gate is on.",
       "agent_definition": {
         "name": "assistant",
         "instructions": "Answer in one word.",
@@ -23339,7 +23339,7 @@
       "expected": {
         "request_temperature": null,
         "content": "ok",
-        "model_calls": 1,
+        "model_calls": 2,
         "agent_run_forms_results": {
           "requests_equal_bytes": true,
           "content_equal": true,
@@ -38524,7 +38524,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "One command of sandbox.execute or sandbox.process.execute with network false has no network in a sandbox whose commands have it, and one with kernel_isolation false runs unconfined in a sandbox that confines its commands; a command that gives neither has what the sandbox has. The false is the zero value of its type, so what the command could do shows that it reached Rust. The command connects to the mock model server of the case. Windows has no kernel isolation: the calls are made there, and the command answers the same each time.",
+      "description": "One command of sandbox.execute or sandbox.process.execute with network false has no network in a sandbox whose commands have it, and one with kernel_isolation false runs unconfined in a sandbox that confines its commands; a command that gives neither has what the sandbox has. The false is the zero value of its type, so what the command could do shows that it reached Rust. The command connects to a local port: with a network the system answers, also when it says that nobody listens there; without one it does not let the command try. (Its environment is not the caller's, so it cannot be told the mock server's port.) Windows has no kernel isolation: the calls are made there, and the command answers the same each time.",
       "operation_sequence": [
         {
           "key": "open",
@@ -38561,7 +38561,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38577,7 +38577,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "network": false
           },
           "payload_on": {
@@ -38594,7 +38594,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38610,7 +38610,7 @@
           "operation": "sandbox.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "kernel_isolation": false
           },
           "payload_on": {
@@ -38627,7 +38627,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38643,7 +38643,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:open.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "network": false
           },
           "payload_on": {
@@ -38660,7 +38660,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'"
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'"
           },
           "payload_on": {
             "windows": {
@@ -38676,7 +38676,7 @@
           "operation": "sandbox.process.execute",
           "payload": {
             "handle": "$ref:closed.handle",
-            "command": "bash -c 'u=${ISH_CONFORMANCE_MOCK_URL#http://}; u=${u%%/*}; if (exec 3<>/dev/tcp/127.0.0.1/${u##*:}) 2>/dev/null; then echo reached; else echo refused; fi'",
+            "command": "bash -c 'said=$( (exec 3<>/dev/tcp/127.0.0.1/9) 2>&1 ) || case $said in *refused*) ;; *) echo blocked; exit;; esac; echo reached'",
             "kernel_isolation": false
           },
           "payload_on": {
@@ -38693,10 +38693,10 @@
         "windows": {
           "operation_sequence_results/execute_with_network_off/output": "reached\n[exit_code: 0]",
           "operation_sequence_results/execute_as_the_closed_sandbox/output": "reached\n[exit_code: 0]",
-          "operation_sequence_results/process_as_the_open_sandbox/stdout": "reached\r\n",
-          "operation_sequence_results/process_with_network_off/stdout": "reached\r\n",
-          "operation_sequence_results/process_as_the_closed_sandbox/stdout": "reached\r\n",
-          "operation_sequence_results/process_with_isolation_off/stdout": "reached\r\n"
+          "operation_sequence_results/process_as_the_open_sandbox/stdout": "reached",
+          "operation_sequence_results/process_with_network_off/stdout": "reached",
+          "operation_sequence_results/process_as_the_closed_sandbox/stdout": "reached",
+          "operation_sequence_results/process_with_isolation_off/stdout": "reached"
         }
       },
       "expected": {
@@ -38708,25 +38708,25 @@
             "output": "reached\n[exit_code: 0]"
           },
           "execute_with_network_off": {
-            "output": "refused\n[exit_code: 0]"
+            "output": "blocked\n[exit_code: 0]"
           },
           "execute_as_the_closed_sandbox": {
-            "output": "refused\n[exit_code: 0]"
+            "output": "blocked\n[exit_code: 0]"
           },
           "execute_with_isolation_off": {
             "output": "reached\n[exit_code: 0]"
           },
           "process_as_the_open_sandbox": {
-            "stdout": "reached\n"
+            "stdout": "reached"
           },
           "process_with_network_off": {
-            "stdout": "refused\n"
+            "stdout": "blocked"
           },
           "process_as_the_closed_sandbox": {
-            "stdout": "refused\n"
+            "stdout": "blocked"
           },
           "process_with_isolation_off": {
-            "stdout": "reached\n"
+            "stdout": "reached"
           }
         }
       }
