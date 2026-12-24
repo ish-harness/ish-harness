@@ -326,9 +326,11 @@ fn replaced<'a>(known: &[String], text: &'a str) -> (Cow<'a, str>, Vec<String>) 
     (Cow::Owned(masked), values)
 }
 
-/// Whether `text` begins with what a secret was replaced with, here or by a run's own masker.
-fn is_masked(text: &str) -> bool {
-    text.starts_with(REDACTED) || text.starts_with("[SECRET:")
+/// Whether `text` begins with what a secret was replaced with, here or by a run's own masker, or is what one was
+/// overwritten with.
+pub(crate) fn is_masked(text: &str) -> bool {
+    let overwritten = text.bytes().all(|byte| byte == b'*');
+    text.starts_with(REDACTED) || text.starts_with("[SECRET:") || overwritten
 }
 
 /// A text with its known values replaced, and the way back to its own offsets.

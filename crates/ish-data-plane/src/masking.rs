@@ -1,4 +1,5 @@
 use super::guardrails::NativeDataPlanePolicy;
+use super::redact::is_masked;
 use crate::permissions::fnmatch_simple;
 use parking_lot::RwLock;
 use regex::Regex;
@@ -233,7 +234,7 @@ pub(crate) fn hits(text: &str) -> Vec<&str> {
             let Some(hit) = captures.get(*group).map(|hit| hit.as_str()) else {
                 continue;
             };
-            if !hit.bytes().all(|b| b == b'*') && !hit.starts_with("[SECRET:") {
+            if !is_masked(hit) {
                 hits.push(hit);
             }
         }
@@ -1020,6 +1021,23 @@ mod in_place_tests {
         assert!(!masked.contains("Zq9"), "{masked}");
         assert_eq!(masker.unmask_str(&masked), long);
         assert_eq!(masker.mask(&masked), masked, "a token is masked again");
+    }
+
+    /// What was masked before, by this masker or by a session, is no secret of its own.
+    #[test]
+    fn a_mask_is_not_masked_again() {
+        let masker = SecretMasker::default();
+        let redactor = Redactor::from(&masker);
+        for text in [
+            "password: \"[redacted]\" and [redacted]",
+            "token = '[SECRET:ab12cd]' and [SECRET:ab12cd]",
+            "secret='*********' and *********",
+        ] {
+            assert_eq!(masker.mask(text), text);
+            assert_eq!(redactor.mask(text), text);
+            assert_eq!(redactor.mask_in_place(text), text);
+        }
+        assert_eq!(masker.known_secrets(), Vec::<String>::new());
     }
 
     /// Known values that overlap leave nothing of either.
