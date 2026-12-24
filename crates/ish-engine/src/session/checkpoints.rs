@@ -443,6 +443,7 @@ impl Session {
         let folders = self.recorded_folders(&workspaces);
         let tracker = ChangeTracker::open(&self.host.store, &self.id, &folders, Limits::default())?;
         tracker.mask_with(self.redactor.clone());
+        tracker.waits_as(self.close_waits.clone());
         if !matches!(self.factory().files(), super::SessionFiles::Machine) {
             tracker.files_are_apart();
         }
