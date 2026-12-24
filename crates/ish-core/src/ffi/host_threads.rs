@@ -54,6 +54,8 @@ pub(super) fn spawn<T: Send + 'static>(
     let done = finished.clone();
     let thread = builder.spawn(move || {
         let _ = sender.send(catch_unwind(AssertUnwindSafe(body)));
+        // before the thread may park: nothing of the work is held then
+        drop(sender);
         done.store(true, Ordering::SeqCst);
         leave();
     })?;
@@ -193,7 +195,8 @@ mod tests {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&child.stdout);
-        assert!(child.status.success(), "{said}");
+        let errors = String::from_utf8_lossy(&child.stderr);
+        assert!(child.status.success(), "{said}{errors}");
         assert!(said.contains("1 passed"), "the child ran no test: {said}");
     }
 
