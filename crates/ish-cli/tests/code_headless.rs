@@ -110,6 +110,53 @@ fn text_mode_streams_answer_and_writes_result_json_to_the_log_dir() {
     // Not isolated and no log dir flag would have written nothing: nothing under /logs.
 }
 
+/// The files a run was asked for follow the umask, so another user can collect the results of a run in a container;
+/// ish's own session database stays with its owner.
+#[cfg(unix)]
+#[test]
+fn log_files_follow_the_umask_and_the_session_database_does_not() {
+    use std::os::unix::fs::PermissionsExt;
+    for (umask, expected) in [("022", 0o644), ("077", 0o600)] {
+        let stub = Stub::start(vec![Reply::Text("all done".into())]);
+        let dir = Scratch::new("umask");
+        let (logs, db) = (dir.path("logs"), dir.path("own/sessions.db"));
+        let mut args = base_args(&stub, &dir);
+        for (flag, path) in [
+            ("--log-dir", &logs),
+            ("--trajectory", &logs.join("trajectory.json")),
+            ("--db", &db),
+        ] {
+            args.extend([flag.to_string(), path.to_string_lossy().into_owned()]);
+        }
+        let ish = ish(&dir.0);
+        let mut shell = std::process::Command::new("sh");
+        shell.args(["-c", "umask \"$1\"; shift; exec \"$@\"", "sh", umask]);
+        shell.arg(ish.get_program()).args(args);
+        shell
+            .env_clear()
+            .current_dir(ish.get_current_dir().unwrap_or(&dir.0));
+        shell.envs(
+            ish.get_envs()
+                .filter_map(|(name, value)| Some((name, value?))),
+        );
+        let output = shell.output().unwrap();
+        assert_eq!(status(&output), 0, "{}", text(&output.stderr));
+        let mode = |path: &std::path::Path| {
+            let found =
+                std::fs::metadata(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            found.permissions().mode() & 0o777
+        };
+        for name in ["trajectory.json", "result.json"] {
+            assert_eq!(
+                mode(&logs.join(name)),
+                expected,
+                "{name} under umask {umask}"
+            );
+        }
+        assert_eq!(mode(&db), 0o600, "the database under umask {umask}");
+    }
+}
+
 #[test]
 fn text_mode_without_a_log_dir_ends_stderr_with_the_json_result() {
     let stub = Stub::start(vec![Reply::Text("hello".into())]);
