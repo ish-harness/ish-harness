@@ -14763,6 +14763,7 @@ SandboxLimit: public static final SandboxLimit HOOK_PROGRAMS_WRITABLE
 SandboxLimit: public static final SandboxLimit IO_URING_REACHABLE
 SandboxLimit: public static final SandboxLimit KEYS_READABLE
 SandboxLimit: public static final SandboxLimit PROCESSES_REACHABLE
+SandboxLimit: public static final SandboxLimit SELINUX_LABELS_OFF
 SandboxLimit: public static final SandboxLimit UNIX_SOCKETS_REACHABLE
 SandboxLimit: record-component SandboxLimit: String value
 SandboxLsRequest: public SandboxLsRequest withPath(String value)

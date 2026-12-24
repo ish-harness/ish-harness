@@ -1037,6 +1037,7 @@ impl SessionHost {
             cwd,
             options: settings,
             sandbox: options.settings.sandbox,
+            apart: files.fixed_mode(),
             folders: files.added(
                 options.cwd.as_deref(),
                 options.settings.additional_folders.as_deref(),
@@ -1402,6 +1403,9 @@ impl SessionHost {
             open_mark::remove_mark(&self.inner.store, id);
             return Err(UiError::session_not_found(id));
         };
+        if !deleting {
+            self.factory.files().check_place(state.apart)?;
+        }
         if mcp_servers.is_none() {
             // their values are not saved with a session; a refusal here releases the claim
             mcp::saved_values_missing(&state.mcp_servers)?;

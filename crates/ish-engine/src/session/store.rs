@@ -128,6 +128,10 @@ pub struct SessionState {
     /// What the start options asked for as the sandbox; `None`: what the settings say.
     #[serde(default)]
     pub sandbox: Option<SandboxMode>,
+    /// The kind of sandbox apart from this machine its tools have worked in since its start, whether an option named it
+    /// or not; `None`: on this machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apart: Option<SandboxMode>,
     /// The session this one is a copy of, once the model was told that the files are in that one's sandbox.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub told_of_files: Option<String>,
@@ -391,6 +395,7 @@ impl Default for SessionState {
             title: None,
             title_source: None,
             forked_from: None,
+            apart: None,
             told_of_files: None,
             checkpoint_files: CheckpointFiles::default(),
             checkpoint_writes: CheckpointWrites::default(),

@@ -568,6 +568,17 @@ async fn ask(
     sandbox.backend().execute(command).await.unwrap_err()
 }
 
+/// The command and the end of it are both without an answer: the tool's error keeps the code that says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_whose_function_does_not_answer_is_late() {
+    let (slow, sandbox) = Slow::open();
+    let error = sandbox.tool_bash("one", Some(0.05), None).await;
+    let error = error.unwrap_err();
+    assert_eq!(error.code(), Some("handler_timeout"), "{error}");
+    assert!(error.to_string().contains("could not be ended"), "{error}");
+    slow.free();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_function_that_does_not_answer_is_late_and_too_many_of_them_end_the_run() {
     let (slow, sandbox) = Slow::open();

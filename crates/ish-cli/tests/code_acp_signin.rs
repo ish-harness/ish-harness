@@ -844,3 +844,33 @@ fn a_terminal_that_closes_during_the_login_ends_it_and_stores_nothing() {
         assert!(!dir.path("config").join("credentials.json").exists());
     }
 }
+
+/// Standard output belongs to the protocol: a server that cannot start says why on standard error only. A missing key is
+/// told to the session instead (see the sign-in tests).
+#[test]
+fn a_server_with_a_setting_that_is_not_valid_ends_with_the_reason() {
+    let dir = Scratch::new("acp-not-valid");
+    for (flag, variable) in [
+        (Some("--effort"), None),
+        (None, Some("ISH_EFFORT")),
+        (Some("--provider-api"), None),
+        (None, Some("ISH_SANDBOX")),
+    ] {
+        let mut cmd = ish(&dir.path("home"));
+        cmd.args(["code", "serve-acp"]);
+        if let Some(flag) = flag {
+            cmd.args([flag, "no-such-value"]);
+        }
+        if let Some(variable) = variable {
+            cmd.env(variable, "no-such-value");
+        }
+        let output = fed(cmd, "");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!output.status.success(), "{flag:?} {variable:?}: {said}");
+        assert!(
+            said.contains("no-such-value"),
+            "{flag:?} {variable:?}: {said}"
+        );
+        assert!(output.stdout.is_empty(), "{flag:?} {variable:?}");
+    }
+}

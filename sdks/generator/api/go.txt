@@ -549,6 +549,7 @@ const types.SandboxLimitHookProgramsWritable SandboxLimit = "hook_programs_writa
 const types.SandboxLimitIoUringReachable SandboxLimit = "io_uring_reachable"
 const types.SandboxLimitKeysReadable SandboxLimit = "keys_readable"
 const types.SandboxLimitProcessesReachable SandboxLimit = "processes_reachable"
+const types.SandboxLimitSelinuxLabelsOff SandboxLimit = "selinux_labels_off"
 const types.SandboxLimitUnixSocketsReachable SandboxLimit = "unix_sockets_reachable"
 const types.SandboxModeApp SandboxMode = "app"
 const types.SandboxModeContainer SandboxMode = "container"

@@ -6120,6 +6120,7 @@ Types.g/SandboxLimit: public static readonly SandboxLimit HookProgramsWritable
 Types.g/SandboxLimit: public static readonly SandboxLimit IoUringReachable
 Types.g/SandboxLimit: public static readonly SandboxLimit KeysReadable
 Types.g/SandboxLimit: public static readonly SandboxLimit ProcessesReachable
+Types.g/SandboxLimit: public static readonly SandboxLimit SelinuxLabelsOff
 Types.g/SandboxLimit: public static readonly SandboxLimit UnixSocketsReachable
 Types.g/SandboxLimit: public string Value { get; }
 Types.g/SandboxLsRequest: public string? Path { get; set; }
