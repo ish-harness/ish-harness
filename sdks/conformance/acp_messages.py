@@ -104,6 +104,8 @@ class Messages:
                 if isinstance(value, dict):
                     for name in value.keys() - schema.get("properties", {}).keys():
                         found += self.errors(rule, value[name], f"{at}.{name}")
+            elif word == "unevaluatedProperties" and rule is True:
+                continue  # it allows everything
             elif word == "items":
                 if isinstance(value, list):
                     for index, item in enumerate(value):
