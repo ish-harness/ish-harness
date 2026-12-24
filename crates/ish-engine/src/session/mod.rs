@@ -735,7 +735,7 @@ type Delivery<T, K> = (T, oneshot::Sender<()>, Arc<Mutex<Option<K>>>);
 impl HostInner {
     /// The store was opened: the output files that earlier processes left are masked, in the
     /// background, whichever session they belong to.
-    fn mask_left_outputs(&self) {
+    fn mask_left_outputs(&self, factory: &Arc<dyn SessionFactory>) {
         let store = Arc::downgrade(&self.store);
         let logs = move || {
             let mut logs = Vec::new();
@@ -750,10 +750,12 @@ impl HostInner {
             }
             logs
         };
+        let factory = Arc::downgrade(factory);
+        let known = move || Redactor::new(factory.upgrade().map_or(Vec::new(), |f| f.secrets()));
         let kept = open_mark::output_roots(&self.store);
         let kept = kept.into_iter().flatten().collect();
         let folders = ["code-jobs", "session-jobs"].map(ish_caps::user_temp_dir);
-        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs);
+        ish_caps::output_mask::mask_left_behind(folders.into(), kept, logs, known);
     }
 
     /// Give `value` to the caller that waits on `answer` and wait until it has it. The caller lets
@@ -947,7 +949,7 @@ impl SessionHost {
                 life: weak_life,
             }
         });
-        inner.mask_left_outputs();
+        inner.mask_left_outputs(&config.factory);
         inner.finish_deletes(&config.factory, None);
         fork::sweep_unfinished(&inner.store);
         if let Err(error) = crate::changes::forget_left_files(&inner.store, owner_runs) {
@@ -1974,15 +1976,16 @@ impl pause::PauseObserver for RequestLog {
         !event.event_id.is_empty()
     }
 
-    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
+        let stored = |stored: bool| stored.then_some(()).ok_or(PauseError::Unstored);
         let Some(session) = self.0.upgrade() else {
-            return false;
+            return stored(false);
         };
         let (_, settled) = request.kinds();
         if !matches!(request.ask, Ask::Plan(_)) {
             let parent = request.parent_call.clone();
             let event = session.emit_with(settled, request.resolution(how), parent, None);
-            return !event.event_id.is_empty();
+            return stored(!event.event_id.is_empty());
         }
         let approved = match how {
             Settled::Answered(Answer::Plan(PlanDecision::Approved { mode })) => Some(*mode),
@@ -1991,7 +1994,7 @@ impl pause::PauseObserver for RequestLog {
         // In one write: the session is never in the new mode without the approval, nor the
         // other way round.
         let (mut late, cancelled) = (false, Settled::Cancelled);
-        let stored = session.commit::<_, UiError>(|state, events| {
+        let written = session.commit::<_, UiError>(|state, events| {
             // The mode was changed just now: that is what holds, and the plan is not approved.
             late = approved.is_some() && Mode::parse(&state.mode) != Some(Mode::Plan);
             let (how, approved) = match late {
@@ -2013,11 +2016,15 @@ impl pause::PauseObserver for RequestLog {
             }
             Ok(())
         });
-        if stored.is_ok() && approved.is_some() && !late {
+        stored(written.is_ok())?;
+        if late {
+            return Err(PauseError::Overtaken);
+        }
+        if approved.is_some() {
             session.sandbox_changed();
             session.rebuild_turn();
         }
-        stored.is_ok() && !late
+        Ok(())
     }
 
     fn mask(&self, text: &str) -> String {
@@ -3145,8 +3152,11 @@ impl Session {
         };
         let approves = matches!(decision, PlanDecision::Approved { .. });
         let decided = self.pauses.decide_plan(decision);
-        if decided.map_err(|_| self.unstored_error())? && approves {
-            return Ok(());
+        match decided {
+            Ok(true) if approves => return Ok(()),
+            // Another switch came first; this one is the later.
+            Ok(_) | Err(PauseError::Overtaken) => {}
+            Err(_) => return Err(self.unstored_error()),
         }
         self.commit(|state, events| {
             state.mode = parsed.as_str().to_string();

@@ -251,6 +251,8 @@ fn given_title(title: &str, redactor: &Redactor) -> Result<String, UiError> {
 impl Session {
     fn rename(&self, title: &str) -> Result<String, UiError> {
         self.refuse_closed()?;
+        // An agent that cannot be made now, without a key say, has no secrets to tell: the host's are known.
+        let _ = self.known_masker();
         let title = given_title(title, self.redactor())?;
         self.commit::<_, UiError>(|state, events| {
             state.set_title(title.clone(), TitleSource::User, events);

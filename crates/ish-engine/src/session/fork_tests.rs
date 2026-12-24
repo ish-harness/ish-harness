@@ -1,5 +1,8 @@
 use super::super::tests::{call, host_with, response, text, FixedTool, ScriptModel, TestFactory};
-use super::super::{Session, SessionHost, SessionHostConfig, SessionOptions, TurnHandle};
+use super::super::{
+    ConfigOption, Session, SessionContext, SessionFactory, SessionHost, SessionHostConfig,
+    SessionOptions, TurnAgent, TurnBuild, TurnHandle, UiError,
+};
 use super::*;
 use crate::context_archive::CONTEXT_ARCHIVE_KEY_PREFIX;
 use crate::models::ModelBackend;
@@ -764,7 +767,9 @@ fn a_copy_nobody_waits_for_stops_between_two_pieces() {
         gone.cancel();
         Ok(())
     })));
-    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    let answer = log
+        .store
+        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
     BETWEEN.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!((pieces.get(), rows(&path, "copy")), (1, 0));
@@ -779,7 +784,9 @@ fn a_copy_given_up_after_its_last_piece_is_not_stored() {
     let stop = tokio_util::sync::CancellationToken::new();
     let gone = stop.clone();
     ALL_COPIED.set(Some(Box::new(move || gone.cancel())));
-    let answer = log.store.fork_until("s", "copy", ForkPoint::Whole, &stop);
+    let answer = log
+        .store
+        .fork_until("s", "copy", ForkPoint::Whole, &stop, Redactor::default());
     ALL_COPIED.set(None);
     assert!(answer.is_err(), "{answer:?}");
     assert_eq!(rows(&path, "copy"), 0);
@@ -1326,6 +1333,77 @@ fn a_copy_reads_the_outputs_its_history_names_when_the_source_is_deleted() {
         text = page["messages"].take().to_string();
     }
     assert_eq!(read(path_in(&text, "bash-1.out")), "the output");
+}
+
+/// The test factory, whose agents were given a secret.
+struct Given(Arc<TestFactory>);
+
+const GIVEN: &str = "correct-horse-of-the-host";
+
+impl SessionFactory for Given {
+    fn config_options(&self, context: &SessionContext) -> Vec<ConfigOption> {
+        self.0.config_options(context)
+    }
+    fn build_turn(&self, build: &TurnBuild<'_>) -> Result<TurnAgent, UiError> {
+        self.0.build_turn(build)
+    }
+    fn secrets(&self) -> Vec<String> {
+        vec![GIVEN.into()]
+    }
+}
+
+/// Nobody may ever open the copy: its files hide at once what the host and the open source know.
+#[tokio::test]
+async fn the_files_of_a_copy_hide_what_the_source_knows_before_it_is_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(vec![response(Some("ok"), vec![])]);
+    let host = SessionHost::new(SessionHostConfig {
+        store: Arc::new(SessionStore::open(&db).unwrap()),
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(model, vec![]))),
+    });
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session
+        .redactor()
+        .learn(["learnt-by-the-source".to_string()]);
+    let mut source = Folders::beside(&db);
+    source.id = session.id().to_string();
+    let named = source.put(false, "bash-1.out", "");
+    turn(&session, &format!("see {named}")).await;
+    // Written after the turn, whose end masks what is there.
+    let text = format!("a {GIVEN} b learnt-by-the-source c\n");
+    source.put(false, "bash-1.out", &text);
+    let copy = host.fork(session.id(), None).await.unwrap().session_id;
+    let copied = std::fs::read_to_string(source.path(&copy).join("bash-1.out")).unwrap();
+    let stars = |hidden: &str| "*".repeat(hidden.len());
+    let hidden = format!("a {} b {} c\n", stars(GIVEN), stars("learnt-by-the-source"));
+    assert_eq!(copied, hidden);
+    session.close().await;
+}
+
+/// Nobody may ever open the session of a process that died: a host that opens the store hides what it knows.
+#[tokio::test]
+async fn the_files_a_crash_left_hide_what_the_host_knows() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let store = Arc::new(SessionStore::open(&db).unwrap());
+    let left = Folders::beside(&db);
+    left.put(false, "bash-1.out", &format!("a {GIVEN}\n"));
+    let _host = SessionHost::new(SessionHostConfig {
+        store,
+        jobs: Arc::new(super::super::NoJobs),
+        factory: Arc::new(Given(TestFactory::new(ScriptModel::new(vec![]), vec![]))),
+    });
+    let file = left.path(&left.id).join("bash-1.out");
+    let hidden = format!("a {}\n", "*".repeat(GIVEN.len()));
+    for _ in 0..500 {
+        if std::fs::read_to_string(&file).unwrap() == hidden {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{}", std::fs::read_to_string(&file).unwrap());
 }
 
 #[test]

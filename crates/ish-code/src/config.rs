@@ -14,7 +14,54 @@ pub enum ProviderApi {
     Gemini,
 }
 
+/// The variables that hold a key for the provider the flags or `ISH_PROVIDER_API` name.
+pub(crate) fn auth_env_names(
+    flags: &RawFlags,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let chosen = pick(&flags.provider_api, env, "ISH_PROVIDER_API");
+    let chosen = chosen.and_then(|name| ProviderApi::parse(&name).ok());
+    let provider = chosen.unwrap_or(ProviderApi::ChatCompletions).provider();
+    let names = ish_models::config::api_key_env_names(provider);
+    let mut names: Vec<String> = names.iter().map(|name| name.to_string()).collect();
+    if let Some(custom) = pick(&flags.api_key_env, env, "ISH_API_KEY_ENV") {
+        if !names.contains(&custom) {
+            names.push(custom);
+        }
+    }
+    names
+}
+
+/// What a session and a headless run both hide: the key in use, `used`, and those in the variables of every provider,
+/// each with the forms it takes in a request to `base_url`.
+pub(crate) fn known_secrets(
+    flags: &RawFlags,
+    env: &dyn Fn(&str) -> Option<String>,
+    base_url: &str,
+    used: Option<&str>,
+) -> Vec<String> {
+    let mut names = auth_env_names(flags, env);
+    for provider in ProviderApi::ALL.map(ProviderApi::provider) {
+        let others = ish_models::config::api_key_env_names(provider);
+        names.extend(others.iter().map(|name| name.to_string()));
+    }
+    names.sort_unstable();
+    names.dedup();
+    let mut keys: Vec<String> = names.iter().filter_map(|name| env(name)).collect();
+    keys.extend(used.map(str::to_string));
+    keys.iter()
+        .flat_map(|key| ish_models::transport::request_secrets(base_url, key, &Default::default()))
+        .collect()
+}
+
 impl ProviderApi {
+    const ALL: [Self; 4] = [
+        Self::ChatCompletions,
+        Self::Responses,
+        Self::Anthropic,
+        Self::Gemini,
+    ];
+
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "chat-completions" => Ok(Self::ChatCompletions),

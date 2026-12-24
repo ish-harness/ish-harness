@@ -65,7 +65,9 @@ last two with `sandbox_image` for the image. A project's file with one of those 
 A command rule covers a command only when every simple command in it is covered: with `cargo test` allowed,
 `cargo test && rm -r x` is asked. What cannot be read for certain (a substitution, a wrapper that runs another command,
 an interpreter given its program) is asked too. So is a program ish does not know that is given a command a `reject` or
-an `ask` rule names: with `git push` rejected, `some-wrapper git push` is asked.
+an `ask` rule names: with `git push` rejected, `some-wrapper git push` is asked. Where nobody can be asked it is refused.
+Such a rule can therefore also stop a harmless command, whose words only name the rejected one or a program that runs
+others (`mytool env x`).
 
 A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
 may have one name and are different tools: neither rule says anything about the other. A rule about a function that
@@ -130,8 +132,7 @@ keys and the credentials of MCP servers from 8 bytes on, the secrets the agent w
 One in another encoding (base64, percent-encoded) is not found. The environment of a hook has no provider key and no
 declared secret.
 
-The files that hold the whole output of a command are masked in the same way, once nothing writes them any more: while
-a command or a background job runs, its file holds what it printed.
+[Secret masking](sandboxing-and-safety.md#secret-masking) says what is hidden elsewhere.
 
 A `before_tool` hook that ends with status 2 blocks the call, and what it wrote to standard error (else to standard
 output) is what the model is told. A hook that ends with another status, cannot start or takes too long blocks as well,

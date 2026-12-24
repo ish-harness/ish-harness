@@ -127,7 +127,12 @@ async fn a_jobs_log_is_masked_when_the_job_has_ended_and_not_before() {
     until("a line", || text(&log).ends_with('\n')).await;
     // A host that opens its store now leaves the file alone.
     let logs = vec![log.clone()];
-    ish_caps::output_mask::mask_left_behind(Vec::new(), Vec::new(), move || logs);
+    ish_caps::output_mask::mask_left_behind(
+        Vec::new(),
+        Vec::new(),
+        move || logs,
+        Redactor::default,
+    );
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(text(&log), format!("log {SECRET} {key}\n"));
     std::fs::write(&go, "").unwrap();

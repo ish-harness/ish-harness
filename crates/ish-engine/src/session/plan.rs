@@ -187,8 +187,8 @@ pub(crate) struct PresentPlanTool {
     pauses: Arc<Pauses>,
     host: Arc<dyn PlanHost>,
     limit: AnswerLimit,
-    /// The user rejected the plan of the last call: its result ends the turn.
-    rejected: AtomicBool,
+    /// The user rejected the plan of the last call, or did not answer: its result ends the turn.
+    ends_turn: AtomicBool,
 }
 
 impl PresentPlanTool {
@@ -197,7 +197,7 @@ impl PresentPlanTool {
             pauses,
             host,
             limit,
-            rejected: AtomicBool::new(false),
+            ends_turn: AtomicBool::new(false),
         }
     }
 }
@@ -224,7 +224,7 @@ impl ToolBackend for PresentPlanTool {
         DESCRIPTION
     }
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.rejected.store(false, Ordering::SeqCst);
+        self.ends_turn.store(false, Ordering::SeqCst);
         let arguments = own_tool_arguments(PRESENT_PLAN, &parameters(), arguments)?;
         let text = arguments["plan"].as_str().unwrap_or_default().trim();
         if text.is_empty() {
@@ -273,12 +273,15 @@ impl ToolBackend for PresentPlanTool {
                  You are still in plan mode."
             )),
             Settled::Answered(Answer::Plan(PlanDecision::Rejected { text })) => {
-                self.rejected.store(true, Ordering::SeqCst);
+                self.ends_turn.store(true, Ordering::SeqCst);
                 let why = text.map_or(".".to_string(), |text| format!(":\n{text}"));
                 Ok(format!("The user rejected the plan{why}"))
             }
             Settled::Answered(_) => Err("the answer does not belong to a plan".into()),
-            Settled::TimedOut => Ok(format!("{} {UNDECIDED}", no_answer(limit))),
+            Settled::TimedOut => {
+                self.ends_turn.store(true, Ordering::SeqCst);
+                Ok(format!("{} {UNDECIDED}", no_answer(limit)))
+            }
             Settled::Declined | Settled::Cancelled => {
                 Err("The plan was taken back: the turn was cancelled.".into())
             }
@@ -291,9 +294,10 @@ impl ToolBackend for PresentPlanTool {
     fn available_to_model(&self) -> bool {
         !in_subagent() && self.host.planning() && self.host.can_ask()
     }
-    /// A rejection is the end of the turn: the user says how to go on.
+    /// A rejection is the end of the turn: the user says how to go on. So is no answer: the model would only present
+    /// the plan again to nobody.
     fn return_direct(&self) -> bool {
-        self.rejected.load(Ordering::SeqCst)
+        self.ends_turn.load(Ordering::SeqCst)
     }
     /// It changes nothing itself; what changes the mode is the user's answer.
     fn read_only(&self) -> bool {
@@ -425,6 +429,7 @@ impl Session {
             PauseError::InvalidAnswer { message, allowed } => UiError::invalid_argument(message)
                 .with_details(json!({"request_id": request_id, "allowed": allowed})),
             PauseError::Unstored => self.unstored_error(),
+            PauseError::Overtaken => UiError::conflict(error.to_string()),
             // settled just now by someone else
             _ => UiError::item_not_found(kind, request_id),
         })

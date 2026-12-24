@@ -44,9 +44,9 @@ impl PauseObserver for Log {
         self.opened.notify_one();
         true
     }
-    fn settled(&self, request: &PauseRequest, how: &Settled) -> bool {
+    fn settled(&self, request: &PauseRequest, how: &Settled) -> Result<(), PauseError> {
         if self.loses.load(Ordering::SeqCst) {
-            return false;
+            return Err(PauseError::Unstored);
         }
         if self.slow.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(50));
@@ -57,7 +57,7 @@ impl PauseObserver for Log {
             how["outcome"].as_str().unwrap(),
             request.id
         ));
-        true
+        Ok(())
     }
     fn mask(&self, text: &str) -> String {
         text.replace("swordfish", "[hidden]")

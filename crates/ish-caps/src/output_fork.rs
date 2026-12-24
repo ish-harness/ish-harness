@@ -29,6 +29,7 @@ use crate::os_sandbox::{
 };
 use crate::output_mask::{mask_folder, CallOutput, Reach, MARKS};
 use crate::session_outputs::plain;
+use ish_data_plane::redact::Redactor;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -49,6 +50,8 @@ pub struct ForkedOutputs {
     /// What the notes say.
     note: Vec<u8>,
     link: Link,
+    /// What the files are masked with that nobody writes.
+    masker: Redactor,
 }
 
 struct Folder {
@@ -218,7 +221,14 @@ impl ForkedOutputs {
             logs: Vec::new(),
             note: note_of(new_id, store)?,
             link,
+            masker: Redactor::default(),
         })
+    }
+
+    /// The files of the copy hide what `masker` knows, also when no session is ever opened with them.
+    pub fn hiding(mut self, masker: Redactor) -> Self {
+        self.masker = masker;
+        self
     }
 
     /// Take the log of an ended job along; its path in the copy.
@@ -319,7 +329,7 @@ impl ForkedOutputs {
                     log || named.has(index, name)
                 });
                 if !files.is_empty() {
-                    finish_masking(source);
+                    finish_masking(source, &self.masker);
                 }
                 // Before the files: what a mark says is masked was masked when its file is linked.
                 marks = marks_in(source);
@@ -376,7 +386,7 @@ impl ForkedOutputs {
     ) {
         // only this call: the folder is not the session's
         if let Some(call) = CallOutput::of_log(&log.source).filter(|call| call.note().exists()) {
-            let _ = call.mask(&Default::default(), Reach::Forms);
+            let _ = call.mask(&self.masker, Reach::Forms);
         }
         let parent = log.source.parent().unwrap_or(Path::new(""));
         let (folder, prefix) = match parent.parent() {
@@ -405,6 +415,8 @@ impl ForkedOutputs {
     pub fn keep(mut self) {
         for folder in &mut self.folders {
             if let Some(held) = folder.held.take() {
+                // A copy of a file that is still written has no writer of its own.
+                mask_folder(&folder.target, &self.masker, Reach::Forms);
                 let _ = fs::remove_file(folder.target.join(NOTE));
                 drop(held);
             }
@@ -534,14 +546,14 @@ fn replace_whole(text: &str, from: &str, to: &str) -> String {
 
 /// Half a masked secret is not found again once its note is gone with the source: do now what a
 /// dead process left to do.
-fn finish_masking(folder: &Path) {
+fn finish_masking(folder: &Path, masker: &Redactor) {
     let noted = fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
         .any(|entry| entry.file_name().to_string_lossy().ends_with(".mask"));
     if noted {
-        mask_folder(folder, &Default::default(), Reach::Forms);
+        mask_folder(folder, masker, Reach::Forms);
     }
 }
 

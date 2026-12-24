@@ -739,6 +739,7 @@ impl LocalSandbox {
                     .message(path, "write"));
             }
         }
+        self.refuse_hidden(&resolved, path, content)?;
         self.create_parent_folders(&resolved)
             .map_err(|e| format!("could not create folders for '{path}': {e}"))?;
         // Opened for writing so a file the caller may not write stays refused, as before; the
@@ -761,6 +762,24 @@ impl LocalSandbox {
         file.read_to_end(&mut bytes)
             .map_err(|e| format!("could not read '{path}': {e}"))?;
         Ok(bytes)
+    }
+
+    /// Refuses a `write` that would replace what was hidden from the model ([`crate::hidden_text`]).
+    pub(crate) fn refuse_hidden(
+        &self,
+        resolved: &Path,
+        path: &str,
+        content: &str,
+    ) -> Result<(), String> {
+        if crate::hidden_text::marks(content) == 0 {
+            return Ok(());
+        }
+        // What cannot be read has no mark that is known of.
+        let held = self
+            .open_regular(resolved, Access::Read)
+            .ok()
+            .and_then(|file| crate::hidden_text::marks_in(file).ok());
+        crate::hidden_text::refuse_write(path, content, held.unwrap_or(0))
     }
 
     /// Refuses a `write` that would replace what was hidden from the model ([`crate::hidden_text`]).

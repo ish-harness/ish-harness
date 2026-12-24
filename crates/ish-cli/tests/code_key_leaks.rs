@@ -222,12 +222,16 @@ fn serve(dir: &Scratch, stub: &Stub, isolated: bool) -> Command {
     cmd
 }
 
-/// `run` with every place a run writes to.
 fn headless(dir: &Scratch, stub: &Stub, isolated: bool) -> Output {
     let mut cmd = ish_code(dir, stub, "run");
     if isolated {
         cmd.arg("--isolated=force");
     }
+    headless_as(cmd, dir)
+}
+
+/// `run` with every place a run writes to.
+fn headless_as(mut cmd: Command, dir: &Scratch) -> Output {
     cmd.arg("--trajectory")
         .arg(dir.path("trajectory.json"))
         .arg("--log-dir")
@@ -697,6 +701,50 @@ fn a_key_that_commands_print_stays_out_of_all_that_is_kept_and_shown() {
         ],
     );
     assert_key_was_sent(&stub, 8);
+}
+
+/// The key of a provider that is not in use has no form that shows it either: a headless run hides what a session does.
+#[cfg(unix)]
+#[test]
+fn the_key_of_another_provider_is_hidden_in_a_session_and_in_a_headless_run() {
+    const OTHER: &str = "of-another-provider-7c1e";
+    let dir = Scratch::new("leak-other");
+    let script = || {
+        [
+            bash("echo it-is-printed; cat other.txt"),
+            Reply::Text("done".into()),
+        ]
+    };
+    let stub = Stub::start(script().into_iter().chain(script()).collect());
+    log_in(&dir, &stub);
+    let file = dir.path("ws").join("other.txt");
+    std::fs::write(&file, OTHER).unwrap();
+    let given = |mut cmd: Command| {
+        cmd.env("ANTHROPIC_API_KEY", OTHER);
+        cmd
+    };
+    let mut server = Server::start(given(serve(&dir, &stub, false)));
+    let session = server.new_session(&dir, json!([]));
+    let done = server.prompt(&session);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    server.finish();
+    let run = headless_as(given(ish_code(&dir, &stub, "run")), &dir);
+    assert!(run.status.success(), "{}", clean_text(&run));
+    assert_files_clean(
+        &dir,
+        &[
+            ("config/sessions.db", "it-is-printed"),
+            ("trajectory.json", "it-is-printed"),
+            ("run.db", "it-is-printed"),
+        ],
+    );
+    for (path, bytes) in contents(&dir) {
+        let leaks = path != file && holds(&bytes, OTHER);
+        assert!(!leaks, "{}", path.display());
+    }
+    for request in stub.requests() {
+        assert!(!request.body.to_string().contains(OTHER));
+    }
 }
 
 /// A stdio MCP server with one tool, `probe`. It writes its environment and arguments to a file

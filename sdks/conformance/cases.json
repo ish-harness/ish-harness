@@ -21263,6 +21263,84 @@
       }
     },
     {
+      "id": "a_permission_rule_that_cannot_be_read_is_refused",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A permission rule that cannot be read is refused with `invalid_argument` and names what is wrong, in place of a rule that denies nothing: a member that no rule has (`path` for `paths`), and `paths` or `operations` that is no list of strings.",
+      "operation_sequence": [
+        {
+          "key": "unknown_member",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "path": [
+                  "secret/**"
+                ],
+                "mode": "deny"
+              }
+            ]
+          },
+          "expect_error": "rules[0] has no member 'path'"
+        },
+        {
+          "key": "paths_text",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "paths": "secret/**",
+                "mode": "deny"
+              }
+            ]
+          },
+          "expect_error": "rules[0].paths must be an array of strings"
+        },
+        {
+          "key": "operations_text",
+          "operation": "permissions.create",
+          "payload": {
+            "default_mode": "allow",
+            "rules": [
+              {
+                "paths": [
+                  "secret/**"
+                ],
+                "operations": "read",
+                "mode": "deny"
+              }
+            ]
+          },
+          "expect_error": "rules[0].operations must be an array of strings"
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "unknown_member": {
+            "error_contains": "rules[0] has no member 'path'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "paths_text": {
+            "error_contains": "rules[0].paths must be an array of strings",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "operations_text": {
+            "error_contains": "rules[0].operations must be an array of strings",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
       "id": "search_tools_take_every_declared_argument_and_bound_their_patterns",
       "kind": "basic",
       "level": "sdk",
