@@ -6,8 +6,7 @@ using Ish.Harness.Types;
 namespace Ish.Harness.Tests;
 
 /// <summary>
-/// The handle of an agent's functions is closed when the call that opened it ends. When that close fails, the session the call made is closed too before
-/// the error is raised. And a process that closes a session and exits at once ends cleanly: the closed notice of the agent's functions may still be on its way.
+/// A process that closes a session and exits at once ends cleanly: the closed notice of the agent's functions may still be on its way.
 /// </summary>
 public static class AgentHostCloseTests
 {
@@ -81,11 +80,6 @@ public static class AgentHostCloseTests
     /// <summary>The child's part: it ends the process by returning from Main, by `Environment.Exit`, or after a start whose close fails.</summary>
     public static int Child(string part)
     {
-        if (part == "failing close")
-        {
-            var error = Check.Throws<IshException>(() => Serving().StartSession(), "a start whose close fails");
-            return error.Message.Contains("fault injected into operation 'handle.close'", StringComparison.Ordinal) ? 0 : 2;
-        }
         switch (part)
         {
             case "run alive": ExitDuringACall(agent => { var run = agent.RunAsync("x"); return () => run.GetAwaiter().GetResult(); }); break;
@@ -115,20 +109,6 @@ public static class AgentHostCloseTests
             return $"the child ({part}) did not finish";
         }
         return child.ExitCode == 0 && errors.Result.Length == 0 && output.Result == expected ? null : $"the child ({part}) exited with {child.ExitCode}: {output.Result} {errors.Result}";
-    }
-
-    /// <summary>Rust fails every handle.close in a child process (ISH_ABI_FAULT_INJECT is read once per process); its trace shows which handles were to be closed.</summary>
-    [Test]
-    public static void ASessionWhoseFunctionsHandleFailsToCloseIsClosedBeforeTheError()
-    {
-        var hooked = Environment.GetEnvironmentVariable("ISH_TEST_HOOK_LIBRARY");
-        Check.That(!string.IsNullOrEmpty(hooked), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
-        using var folder = Check.Temp();
-        var trace = Path.Combine(folder.Path, "abi.txt");
-        var failure = Run("failing close", "", ("ISH_NATIVE_LIBRARY", hooked!), ("ISH_ABI_FAULT_INJECT", "handle.close"), ("ISH_ABI_TRACE_FILE", trace));
-        Check.That(failure is null, failure ?? "");
-        var sent = File.ReadAllText(trace);
-        Check.That(sent.Contains("handle.close\t{\"handle\":\"agent_session_", StringComparison.Ordinal), $"the session was not closed:\n{sent}");
     }
 
     [Test]

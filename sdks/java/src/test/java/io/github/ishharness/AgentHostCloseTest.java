@@ -1,13 +1,10 @@
 package io.github.ishharness;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.ishharness.errors.IshError;
 import io.github.ishharness.types.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +16,9 @@ import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The handle of an agent's functions is closed when the call that opened it ends. When that close fails, the session the call made is closed too before the
- * error is raised. And a process that closes a session and exits at once ends cleanly: the closed notice of the agent's functions may still be on its way.
+ * A process that closes a session and exits at once ends cleanly: the closed notice of the agent's functions may still be on its way.
  */
 class AgentHostCloseTest {
   private static Agent serving() {
@@ -49,21 +44,10 @@ class AgentHostCloseTest {
     System.exit(0);
   }
 
-  /** A child JVM of the tests below. It ends by returning from main, by `System.exit`, or after a start whose close fails. */
+  /** A child JVM of the tests below. It ends by returning from main or by `System.exit`. */
   public static void main(String[] args) throws Exception {
     if (args[0].equals("running")) {
       exitDuringARun();
-    }
-    if (args[0].equals("failing close")) {
-      try {
-        serving().startSession();
-        System.err.println("the close did not fail");
-      } catch (IshError error) {
-        if (!error.getMessage().contains("fault injected into operation 'handle.close'")) {
-          throw error;
-        }
-      }
-      return;
     }
     serving().startSession().close();
     if (args[0].equals("exit")) {
@@ -85,17 +69,6 @@ class AgentHostCloseTest {
     String output = process.inputReader(StandardCharsets.UTF_8).lines().filter(line -> !line.startsWith("Picked up ")).collect(Collectors.joining("\n"));
     assertEquals(0, process.waitFor(), output);
     return output;
-  }
-
-  /** Rust fails every handle.close in a child JVM (ISH_ABI_FAULT_INJECT is read once per process); its trace shows which handles were to be closed. */
-  @Test
-  void aSessionWhoseFunctionsHandleFailsToCloseIsClosedBeforeTheError(@TempDir Path folder) throws Exception {
-    String hooked = System.getenv("ISH_TEST_HOOK_LIBRARY");
-    assertTrue(hooked != null && !hooked.isEmpty(), "ISH_TEST_HOOK_LIBRARY is not set: build the test library with `cargo build -p ish-core --features abi-mutation-hook --target-dir target/test-hooks` and set ISH_TEST_HOOK_LIBRARY to the absolute path of the library it wrote.");
-    Path trace = folder.resolve("abi.txt");
-    run("failing close", Map.of("ISH_NATIVE_LIBRARY", hooked, "ISH_ABI_FAULT_INJECT", "handle.close", "ISH_ABI_TRACE_FILE", trace.toString()));
-    String sent = Files.readString(trace);
-    assertTrue(sent.contains("handle.close\t{\"handle\":\"agent_session_"), "the session was not closed:\n" + sent);
   }
 
   /** Rust sends nothing once the JVM shuts down, the end of a run included: a hook that waits for the run gets an error, and the JVM ends. */

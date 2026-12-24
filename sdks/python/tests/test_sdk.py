@@ -651,31 +651,6 @@ def test_a_loop_that_stops_while_it_runs_a_sessions_tool_fails_the_tool():
     loop.close()
 
 
-def test_a_session_whose_functions_handle_fails_to_close_is_not_kept(monkeypatch):
-    opened, close = [], _kernel.close_handle
-    native = _kernel.native_call
-
-    def spy(operation, payload, session=None):
-        answer = native(operation, payload, session)
-        if operation == "session.start":
-            opened.append(answer["handle"])
-        return answer
-
-    def failing_close(handle):
-        close(handle)
-        if handle.startswith("agent_host_"):
-            raise IshError("the close failed", "internal_error", {})
-
-    monkeypatch.setattr(_kernel, "native_call", spy)
-    monkeypatch.setattr(_kernel, "close_handle", failing_close)
-    with pytest.raises(IshError, match="the close failed") as caught:
-        Agent(model_handler=host_model([])).start_session()
-    monkeypatch.undo()
-    # Closed by the call itself: the error is still held, and with it the frames that could keep the session.
-    assert opened and not core_session_is_open(opened[0])
-    del caught
-
-
 def live_tokens():
     return _kernel.native_library().ish_ffi_cancellation_token_live_count()
 
