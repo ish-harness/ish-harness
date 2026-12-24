@@ -25816,13 +25816,13 @@
       "items": [
         "A.6"
       ],
-      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write and an edit to the same path run one after another in call order; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order.",
+      "description": "Concurrency: with the stuck guard on, parallel-safe calls still run together; a write, edit or delete of ish starts when the calls before it have ended and holds back those after it; an app's changing tools that are declared parallel-safe keep the order of one path; read, edit, read keeps order and the second read sees the edit; two bash calls never overlap; results are committed in call order.",
       "suites": [
         {
           "package": "ish-engine",
           "tests": [
             "loop_acceptance::parallel_safe_reads_run_together_and_results_keep_call_order",
-            "loop_acceptance::write_then_edit_same_path_run_in_call_order",
+            "loop_acceptance::an_apps_changing_tools_declared_parallel_safe_keep_the_order_of_one_path",
             "loop_acceptance::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
             "loop_acceptance::two_bash_calls_run_one_after_another"
           ]
@@ -25841,7 +25841,7 @@
       "expected": {
         "passed": [
           "ish-engine/lib::loop_acceptance::parallel_safe_reads_run_together_and_results_keep_call_order",
-          "ish-engine/lib::loop_acceptance::write_then_edit_same_path_run_in_call_order",
+          "ish-engine/lib::loop_acceptance::an_apps_changing_tools_declared_parallel_safe_keep_the_order_of_one_path",
           "ish-engine/lib::loop_acceptance::read_edit_read_run_in_order_and_the_second_read_sees_the_edit",
           "ish-engine/lib::loop_acceptance::two_bash_calls_run_one_after_another",
           "ish-engine/lib::schedule::tests::dependency_rules",
