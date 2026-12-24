@@ -3206,7 +3206,8 @@
             "type": "object",
             "required": [
               "name",
-              "description"
+              "description",
+              "parameters"
             ],
             "properties": {
               "name": {
@@ -36923,7 +36924,8 @@
             "type": "object",
             "required": [
               "name",
-              "description"
+              "description",
+              "parameters"
             ],
             "properties": {
               "name": {

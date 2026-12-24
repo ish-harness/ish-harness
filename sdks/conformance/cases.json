@@ -56215,7 +56215,38 @@
             "session_closed"
           ],
           "rows/rules_changed/shown/0/1/rule/folder": "<storage>\\workspace",
-          "rows/rules_changed/shown/0/1/rule/text": "Allow edits of files in <storage>\\workspace"
+          "rows/rules_changed/shown/0/1/rule/text": "Allow edits of files in <storage>\\workspace",
+          "rows/files_changed/shown/0/1/files/0/path": "<storage>\\workspace\\note.txt",
+          "rows/permission_requested/shown/0/1/options/1/name": "Always allow edits of files in <storage>\\workspace, for this session",
+          "rows/permission_requested/shown/0/1/options/1/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/1/rules/0/text": "Allow edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/2/name": "Always allow edits of files in <storage>\\workspace, for this project",
+          "rows/permission_requested/shown/0/1/options/2/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/2/rules/0/text": "Allow edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/4/name": "Always reject edits of files in <storage>\\workspace, for this session",
+          "rows/permission_requested/shown/0/1/options/4/rules/0/folder": "<storage>\\workspace",
+          "rows/permission_requested/shown/0/1/options/4/rules/0/text": "Reject edits of files in <storage>\\workspace",
+          "rows/permission_requested/shown/0/1/diff/path": "<storage>\\workspace\\note.txt",
+          "rows/checkpoint_restored/shown/0/1/files/deleted/0": "<storage>\\workspace\\note.txt",
+          "rows/sandbox_state/shown/0/1": {
+            "mode": "workspace",
+            "files": "<system>",
+            "network": "<system>",
+            "backend": "<system>",
+            "write_roots": [],
+            "limits": "<system>",
+            "reason": "<system>"
+          },
+          "rows/trust_changed/shown/0/1/path": "<storage>\\workspace",
+          "rows/trust_changed/shown/0/1/settings_path": "<storage>\\workspace\\.ish/settings.json",
+          "rows/folders_changed/kinds": [
+            "sandbox_state",
+            "available_commands",
+            "folders_changed",
+            "session_closed"
+          ],
+          "rows/folders_changed/shown/0/1/cwd": "<storage>\\workspace",
+          "rows/folders_changed/shown/0/1/folders/0/path": "<storage>\\other"
         },
         "macos": {
           "rows/trust_changed/kinds": [
@@ -62364,7 +62395,10 @@
                 "result": ""
               }
             ]
-          ]
+          ],
+          "rows/a_folder_at_the_start/shown/0/1/result": "Wrote 7 bytes (1 lines) to <storage>\\workspace\\../beside/note.txt.",
+          "rows/a_folder_at_the_start/shown/1/1/files/0/path": "<storage>\\beside\\note.txt",
+          "rows/a_folder_at_the_start/shown/2/1/files/deleted/0": "<storage>\\beside\\note.txt"
         }
       },
       "expected": {

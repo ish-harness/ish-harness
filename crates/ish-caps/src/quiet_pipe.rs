@@ -14,7 +14,9 @@ use tokio::io::AsyncWrite;
 
 /// What a pipe to write into is: on Unix, a file descriptor.
 #[cfg(unix)]
-pub use std::os::fd::AsRawFd as Pipe;
+pub trait Pipe: std::os::fd::AsRawFd {}
+#[cfg(unix)]
+impl<T: std::os::fd::AsRawFd> Pipe for T {}
 
 /// What a pipe to write into is: Windows has no signal to keep a write from.
 #[cfg(not(unix))]

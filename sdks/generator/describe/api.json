@@ -7645,13 +7645,12 @@
      "type": {
       "k": "string"
      },
-     "required": false,
+     "required": true,
      "nullable": false,
      "doc": "The parameters of the tool as the short form \"city: string, days: integer?\": comma-separated `name: type` members, the type one of string, integer, number, boolean, array, object, a trailing `?` for an optional parameter (every other one is required). Rust expands it into the JSON Schema the model sees and refuses an unknown type with invalid_argument. A full JSON Schema goes in `schema` instead; the two together are refused. Empty: no parameters (or the `schema`).",
      "default": "",
      "plain": true,
-     "render": "plain",
-     "empty_unset": true
+     "render": "required"
     },
     {
      "key": "schema",
@@ -7941,7 +7940,8 @@
    "string_shorthand": null,
    "required_order": [
     "name",
-    "description"
+    "description",
+    "parameters"
    ],
    "direction": "request",
    "all_optional": true,
