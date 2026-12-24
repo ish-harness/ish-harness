@@ -143,9 +143,12 @@ class HandleLifetimeTest {
   @Test
   void aLoopThatReachedTheEndLeavesTheStreamOpenForItsResult() {
     AgentStream stream = new Agent().withModelConfig(modelConfig).stream("x");
-    for (StreamEvent event : stream) {
-      assertNotNull(event);
+    java.util.Iterator<StreamEvent> events = stream.iterator();
+    while (events.hasNext()) {
+      assertNotNull(events.next());
     }
+    assertFalse(events.hasNext(), "the end is the end when it is asked again");
+    events = null;
     collectEverything();
     assertEquals("done", stream.result().getContent());
   }

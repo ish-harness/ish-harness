@@ -156,7 +156,7 @@ class CallsMixin:
         res = nxt["result"]
         evt = self.jty(res["type"])
         decode_event = self.dec_call(res["type"], "node")
-        return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
+        return (head(self.package_of(n)) + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
                 + javadoc(c["doc"] + " Synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`) and `close`; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class {n} implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
@@ -167,7 +167,7 @@ class CallsMixin:
                 "  /** A pull failed: the local handle is released and the pull's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return new StreamLoop<>(this::pull, stream);\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull, stream));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     def stream_java(self) -> str:
@@ -177,7 +177,7 @@ class CallsMixin:
         demand_call = 'Ish.call("agent.stream.demand", body)'
         if demand not in self.T:
             raise SystemExit("the description has no AgentStreamDemandResponse type")
-        return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
+        return (head() + ALL_IMPORTS + "import java.util.Iterator;\nimport java.util.Spliterators;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\n\n"
                 + javadoc("One Rust pull stream of an agent run: synchronous iteration (a for loop), asynchronous iteration (`nextAsync`, `aiter`), `result` and `close`. The run starts with the first pull; `close()` stops it early (use try-with-resources when a loop may stop before the end).")
                 + f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
                 f"  private final HandleCell stream;\n  private final Session session;\n  private final PullQueue<Optional<{evt}>> pulls;\n\n"
@@ -197,7 +197,7 @@ class CallsMixin:
                 "  /** Rust's close failed: the local handle is released all the same and Rust's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return new StreamLoop<>(this::pull, stream);\n  }}\n\n"
+                f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. A loop that is left early closes the stream too, once the garbage collector finds the loop's iterator: do not read on from the stream after it, and use try-with-resources or `close()` to stop it at once. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull, stream));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
     # ---- the agent: Host (what serves a run) and compose ----
