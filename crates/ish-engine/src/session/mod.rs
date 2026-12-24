@@ -822,6 +822,11 @@ async fn detached<T: Send + 'static>(
 pub const CLOSE_TURN_WAIT: Duration =
     Duration::from_secs(crate::batch::CANCELLED_CALL_GRACE.as_secs() + 2);
 
+/// How long a close takes at most, from the moment it is asked for: the turn has
+/// [`CLOSE_TURN_WAIT`] of it, then jobs and MCP servers are ended side by side, and its last writes keep
+/// a share that nothing before them uses. What was cut short is said in the log and in the answer.
+pub const CLOSE_LIMIT: Duration = Duration::from_secs(18);
+
 /// Events read from the store at a time, by every reader of a log.
 const STORED_PAGE: usize = 512;
 
@@ -1743,12 +1748,13 @@ impl SessionHost {
     }
 
     /// Close a session (`close` event reason `closed`); its log stays.
-    pub async fn close_session(&self, id: &str) -> Result<(), UiError> {
+    /// Returns what the close could not wait for ([`CLOSE_LIMIT`]).
+    pub async fn close_session(&self, id: &str) -> Result<Vec<String>, UiError> {
         self.close_session_with(id, "closed").await
     }
 
     /// Close a session with `reason` as its `session_closed` reason; its log stays.
-    pub async fn close_session_with(&self, id: &str, reason: &str) -> Result<(), UiError> {
+    pub async fn close_session_with(&self, id: &str, reason: &str) -> Result<Vec<String>, UiError> {
         if reason == store::DELETED {
             // it would be taken for a delete to finish
             return Err(UiError::invalid_request(
@@ -1756,8 +1762,7 @@ impl SessionHost {
             ));
         }
         let session = self.session(id)?;
-        session.close_with(reason).await;
-        Ok(())
+        Ok(session.close_with(reason).await)
     }
 
     /// Delete a session: it closes with reason `deleted`, whereby its jobs end, but for those in an
@@ -1834,6 +1839,8 @@ impl SessionHost {
         // a session of which a part could not be read writes nothing
         let writes = !session.state_sealed.load(Ordering::SeqCst);
         let left = session.close_for_delete().await;
+        // a restore that outlasted the close still needs the rows and the copies
+        session.whole_ended().await;
         // The session goes here, under the load lock: a load of this id finds it either whole or
         // gone, and a delete the store refused before anything went is the caller's answer (the session
         // stays stored, closed). Its files go before its rows: as long as the rows are there, they name the files
@@ -1903,6 +1910,7 @@ impl SessionHost {
         };
         let mark = session.open_mark.lock().take();
         warnings.extend(unread_jobs);
+        warnings.extend(session.cut_short.lock().iter().cloned());
         let rows_removed = rows.is_ok();
         if draining {
             let host = host.clone();
@@ -2203,6 +2211,8 @@ pub struct Session {
     closing: CancellationToken,
     /// What its writes may wait once it closes.
     close_waits: Arc<store::CloseWaits>,
+    /// What the close did not wait for to its end.
+    cut_short: Mutex<Vec<String>>,
     /// The log of this open has ended (its `session_closed` is stored, or an event could not be
     /// stored): it takes no more events and its state is saved no more. Set under the `log` lock.
     log_ended: AtomicBool,
@@ -2395,6 +2405,7 @@ impl Session {
             starts: Mutex::new(closing.child_token()),
             start_given_up: AtomicBool::new(false),
             close_waits: Arc::new(store::CloseWaits::new(closing.clone())),
+            cut_short: Mutex::default(),
             closing,
             log_ended: AtomicBool::new(false),
             state_sealed: AtomicBool::new(false),
@@ -3402,21 +3413,42 @@ impl Session {
     /// Close with `reason` as the `session_closed` reason. The close holds the load lock of the
     /// session's id (a load or delete of the same id waits for it) and runs to its end on a task of
     /// its own, so a caller that stops waiting does not leave the session half closed. A second
-    /// close waits for the first.
-    pub(crate) async fn close_with(&self, reason: &str) {
+    /// close waits for the first. No caller waits longer than [`CLOSE_LIMIT`]: returns what the close
+    /// could not wait for, or that it goes on.
+    pub(crate) async fn close_with(&self, reason: &str) -> Vec<String> {
+        let until = tokio::time::Instant::now() + self.close_waits.limits().answer;
         let Some(session) = self.weak.upgrade() else {
-            return;
+            return Vec::new();
         };
         // Told first: an open that still holds the lock gives up starting its MCP servers.
         session.closing.cancel();
         let reason = reason.to_string();
         let life = session.host.life.upgrade();
-        detached(async move {
+        let close = detached(async move {
             let _life = life;
             let _load_guard = session.host.lock_session(&session.id).await;
             session.close_locked(&reason).await;
-        })
-        .await;
+        });
+        // A restore of files is not cut short, nor is an open or a delete that has the lock.
+        if tokio::time::timeout_at(until, close).await.is_err() {
+            let still = "the session was still closing when the time of its close was over: it \
+                         goes on, and the session is closed when it has ended";
+            report(format_args!("session {}: {still}", self.id));
+            let mut said = self.cut_short.lock().clone();
+            said.push(still.to_string());
+            return said;
+        }
+        self.cut_short.lock().clone()
+    }
+
+    /// Say what the close did not wait for: in the log and in its answer.
+    fn cut_short(&self, message: String, pids: &[u32]) {
+        report(format_args!("session {}: {message}", self.id));
+        self.emit(
+            kind::WARNING,
+            json!({"code": "cleanup_incomplete", "message": message, "pids": pids}),
+        );
+        self.cut_short.lock().push(message);
     }
 
     /// Close the session (reason `closed`) unless an owner outside the host holds it
@@ -3506,79 +3538,38 @@ impl Session {
         };
         self.close_waits.close_begins();
         self.closing.cancel();
+        let limits = self.close_waits.limits();
+        let left_until = |end| self.close_waits.left(end);
         // stop a running turn and wait for its end event
         let turn = self.running_turn();
         if let Some((cancel, done)) = &turn {
             cancel.cancel();
             self.pauses.withdraw_all(Withdrawal::Closed);
-            let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+            let _ = tokio::time::timeout(left_until(limits.turn), turn_ended(done)).await;
         }
         if self.whole_ended().await {
+            self.close_waits.held_up();
             // the turn (of an `/undo`) can come to its end only now
             if let Some((_, done)) = &turn {
-                let _ = tokio::time::timeout(CLOSE_TURN_WAIT, turn_ended(done)).await;
+                let _ = tokio::time::timeout(left_until(limits.turn), turn_ended(done)).await;
             }
+        }
+        if turn.is_some_and(|(_, done)| !done.is_cancelled()) {
+            let message = "the cancelled turn had not ended when the session closed";
+            self.cut_short(message.into(), &[]);
         }
         self.pauses.withdraw_all(Withdrawal::Closed);
-        // Tool calls of the turn that have not returned are ended (or, in a session that keeps its jobs,
-        // cancelled and waited for), then the jobs; only then is the session reported closed. Ending waits
-        // for processes (seconds), so it runs on the blocking pool.
-        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
-        let mut left = Vec::new();
-        if !release || self.factory().end_jobs_on_close() {
-            // The listener may be behind, and a call that is cancelled here can leave a job: the
-            // start of each is in the log before its end.
-            let ending = move || {
-                let mut now = jobs.now(&id);
-                let done = jobs.end_all(&id);
-                now.extend(jobs.now(&id));
-                (now, done)
-            };
-            let done = match tokio::task::spawn_blocking(ending).await {
-                Ok((now, done)) => {
-                    self.catch_up_jobs(now);
-                    done
-                }
-                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-                Err(_) => JobsEnded::default(),
-            };
-            for end in done.ended {
-                self.record_job_end(&end.job_id, end.exit_code, end.signal);
-            }
-            for message in done.warnings {
-                self.emit(
-                    kind::WARNING,
-                    json!({"code": "cleanup_incomplete", "message": message, "pids": []}),
-                );
-            }
-            left = done.left;
-            if !release {
-                left.extend(self.untaken_processes());
-                left.sort_unstable();
-                left.dedup();
-            }
-            if !left.is_empty() {
-                self.emit(
-                    kind::WARNING,
-                    json!({"code": "cleanup_incomplete",
-                           "message": format!("processes could not be ended: {left:?}"),
-                           "pids": left}),
-                );
-            }
-        } else {
-            let cancelling = move || {
-                jobs.cancel_calls(&id);
-                jobs.now(&id)
-            };
-            match tokio::task::spawn_blocking(cancelling).await {
-                Ok(now) => self.catch_up_jobs(now),
-                Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
-                Err(_) => {}
-            }
+        // The turn may have used both, so they come after it; neither needs the other.
+        let (left, ()) = tokio::join!(
+            self.end_jobs(release, left_until(limits.stop)),
+            self.stop_servers(left_until(limits.stop)),
+        );
+        let recorded = self.close_record();
+        if (tokio::time::timeout(left_until(limits.record), recorded).await).is_err() {
+            let message =
+                "the record of the changed files was not complete when the session closed";
+            self.cut_short(message.into(), &[]);
         }
-        let connections = std::mem::take(&mut *self.mcp.lock().await);
-        mcp::stop_all(connections).await;
-        self.close_record().await;
         // The state is held from the last save to `session_closed`: a control that meets the
         // close is written before both, or refused and not written.
         self.close_waits.last_writes();
@@ -3601,6 +3592,101 @@ impl Session {
         let last = std::mem::replace(&mut *self.factory.lock(), closed);
         drop((factory, last));
         left
+    }
+
+    /// For a close: end the tool calls that have not returned (or, in a session that keeps its jobs,
+    /// cancel and wait for them), then the jobs. Ending waits for processes, so it runs on the blocking
+    /// pool, where it goes on when `within` is over. Returns the processes that could not be ended.
+    async fn end_jobs(&self, release: bool, within: Duration) -> Vec<u32> {
+        let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
+        let ends = !release || self.factory().end_jobs_on_close();
+        let ending = move || {
+            if !ends {
+                jobs.cancel_calls(&id);
+                return (jobs.now(&id), JobsEnded::default());
+            }
+            // The listener may be behind, and a call that is cancelled here can leave a job: the
+            // start of each is in the log before its end.
+            let mut now = jobs.now(&id);
+            let done = jobs.end_all(&id, within.mul_f32(0.9));
+            now.extend(jobs.now(&id));
+            (now, done)
+        };
+        let ending = tokio::task::spawn_blocking(ending);
+        let done = match tokio::time::timeout(within, ending).await {
+            Ok(Ok((now, done))) => {
+                self.catch_up_jobs(now);
+                done
+            }
+            Ok(Err(error)) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Ok(Err(_)) => JobsEnded::default(),
+            Err(_) if !ends => {
+                let message = "the cancelled tool calls had not returned when the session closed";
+                self.cut_short(message.into(), &[]);
+                JobsEnded::default()
+            }
+            Err(_) => {
+                let state = self.state.lock();
+                let running = state.jobs.iter().filter(|job| job.state != "exited");
+                let mut left: Vec<u32> = running
+                    .filter_map(|job| u32::try_from(job.pid).ok())
+                    .collect();
+                drop(state);
+                if !release {
+                    left.extend(self.untaken_processes());
+                    left.sort_unstable();
+                    left.dedup();
+                }
+                let message = "the end of the session's jobs was still going on when it closed";
+                self.cut_short(message.into(), &left);
+                return left;
+            }
+        };
+        if !ends {
+            return Vec::new();
+        }
+        for end in done.ended {
+            self.record_job_end(&end.job_id, end.exit_code, end.signal);
+        }
+        for message in done.warnings {
+            self.cut_short(message, &[]);
+        }
+        let mut left = done.left;
+        if !release {
+            left.extend(self.untaken_processes());
+            left.sort_unstable();
+            left.dedup();
+        }
+        if !left.is_empty() {
+            self.cut_short(format!("processes could not be ended: {left:?}"), &left);
+        }
+        left
+    }
+
+    /// For a close: stop the MCP servers. The stops go on when `within` is over.
+    async fn stop_servers(&self, within: Duration) {
+        let Some(session) = self.weak.upgrade() else {
+            return;
+        };
+        let within = within.min(mcp::STOP_DEADLINE);
+        // (a turn that did not end may have the lock)
+        let stopping = tokio::spawn(async move {
+            let connections = std::mem::take(&mut *session.mcp.lock().await);
+            mcp::stop_within(connections, within).await
+        });
+        // The stops keep to `within` themselves: only the lock is waited for here.
+        let grace = Duration::from_millis(100);
+        let message = match tokio::time::timeout(within + grace, stopping).await {
+            Ok(Ok(late)) if late.is_empty() => return,
+            Ok(Ok(late)) => format!(
+                "these MCP servers had not stopped when the session closed: {}",
+                late.join(", ")
+            ),
+            Ok(Err(error)) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Ok(Err(_)) => return,
+            Err(_) => "the MCP servers had not stopped when the session closed".into(),
+        };
+        self.cut_short(message, &[]);
     }
 
     /// An ACP client follows this session from now on; `forms`: it shows questions

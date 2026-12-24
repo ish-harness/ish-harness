@@ -36,7 +36,7 @@ impl JobHost for Stubborn {
     fn end(&self, _session_id: &str, job_id: &str) -> Result<JobEnd, UiError> {
         Err(jobs::job_not_found(job_id))
     }
-    fn end_all(&self, _session_id: &str) -> JobsEnded {
+    fn end_all(&self, _session_id: &str, _within: Duration) -> JobsEnded {
         self.calls.lock().push("end");
         JobsEnded {
             ended: Vec::new(),
