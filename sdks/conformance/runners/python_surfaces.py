@@ -222,7 +222,7 @@ def facade_method_results(kind: str) -> Any:
         invoke("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_session", "payload": {
             "snapshot_id": "snap_session", "trace_id": "tr_session", "status": "pending_approval", "step_index": 0,
             "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"write","arguments":{}}]'}})
-        begin = {"persistence_handle": store, "snapshot_id": "snap_session"}
+        begin = {"persistence_handle": store, "snapshot_id": "snap_session", "approved": True}
         session = _str(_at(invoke("approval.resume.session.begin", dict(begin)), "handle"))
         first = invoke("approval.resume.session.state", {"handle": session})
         second_claim_refused = _is_err(lambda: invoke("approval.resume.session.begin", begin))
@@ -931,7 +931,7 @@ def restored_surface_results(kind: str) -> Any:
         invoke("persistence.snapshot.save", {"handle": store, "snapshot_id": "snap_settle", "payload": {
             "snapshot_id": "snap_settle", "trace_id": "tr_settle", "status": "pending_approval", "step_index": 0,
             "history_json": "[]", "pending_actions_json": '[{"id":"call_1","name":"write","arguments":{}}]'}})
-        session = handle_of(invoke("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_settle"}))
+        session = handle_of(invoke("approval.resume.session.begin", {"persistence_handle": store, "snapshot_id": "snap_settle", "approved": True}))
         inspected = invoke("approval.resume.session.inspect", {"handle": session, "verify_environment": False})
         history = _at(invoke("approval.resume.history", {
             "history": [{"role": "user", "content": [{"type": "text", "text": "go"}]}],

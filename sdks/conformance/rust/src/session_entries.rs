@@ -48,6 +48,10 @@ impl Calls {
                 if let Some(read) = call["settings_files"].as_bool() {
                     options = options.settings_files(read);
                 }
+                if let Some(folders) = call["additional_folders"].as_array() {
+                    let folders = folders.iter().filter_map(Value::as_str);
+                    options = options.additional_folders(folders);
+                }
                 let started = self
                     .agent
                     .start_session_with(SessionStartRequest::new().options(options))?;

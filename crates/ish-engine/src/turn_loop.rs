@@ -3111,7 +3111,8 @@ impl CoreRunner {
                             }
                             Err(
                                 ToolCallError::Recoverable(err)
-                                | ToolCallError::RecoverableObservation(err),
+                                | ToolCallError::RecoverableObservation(err)
+                                | ToolCallError::NotStarted(err),
                             ) => {
                                 failed_calls += 1;
                                 child_results.push(serde_json::json!({
@@ -3201,7 +3202,7 @@ impl CoreRunner {
                             }
                             return Err(CoreRunnerError::fatal_tool(err));
                         }
-                        Err(ToolCallError::Recoverable(err)) => {
+                        Err(ToolCallError::Recoverable(err) | ToolCallError::NotStarted(err)) => {
                             raw_output.failed = true;
                             if let (Some(observer), Some(context)) = (
                                 self.config.lifecycle_observer.as_ref(),

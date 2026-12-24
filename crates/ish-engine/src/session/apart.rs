@@ -2,7 +2,10 @@
 //! value its `sandbox` option has, and its folders, which stay as they were when its sandbox was made.
 
 use super::store::SessionState;
+use super::user_hooks::HookEntry;
 use super::{Session, SessionFiles, SessionHost};
+use crate::settings::file::SettingsFile;
+use crate::settings::resolve::Server;
 use ish_data_plane::events::{
     ConfigOption, FolderPresence, ForkedFiles, NetworkConfinement, SandboxMode, SandboxState,
     UiError, WorkspaceFolder,
@@ -70,9 +73,19 @@ impl SessionFiles {
 
     /// The `sandbox` option as this agent has it.
     pub(super) fn fix_option(&self, option: &mut ConfigOption) {
-        if let Some(fixed) = self.fixed_mode().filter(|_| option.key == "sandbox") {
-            option.value = json!(fixed);
-            option.allowed_values = vec![json!(fixed)];
+        if option.key != "sandbox" {
+            return;
+        }
+        match self.fixed_mode() {
+            Some(fixed) => {
+                option.value = json!(fixed);
+                option.allowed_values = vec![json!(fixed)];
+            }
+            // What `check_mode` refuses is not offered.
+            None => option.allowed_values.retain(|value| {
+                let mode = value.as_str().and_then(SandboxMode::parse);
+                !mode.is_some_and(SandboxMode::is_apart)
+            }),
         }
     }
 
@@ -290,6 +303,81 @@ impl Session {
     }
 }
 
+impl Session {
+    /// A session that is open keeps the folders its container has: with others the next call would get a new container,
+    /// and what was installed or runs in this one would be gone.
+    pub(super) fn keeps_mounted_folders(
+        &self,
+        now: &SessionState,
+        next: &SessionState,
+    ) -> Result<(), UiError> {
+        let files = self.factory().files();
+        let mounted = match &files {
+            SessionFiles::Machine => false,
+            SessionFiles::Sandbox(sandbox) => sandbox.mounts_workspace(),
+            SessionFiles::Several(sandboxes) => sandboxes.iter().any(|s| s.mounts_workspace()),
+        };
+        if !mounted || now.all_folders() == next.all_folders() {
+            return Ok(());
+        }
+        Err(UiError::unavailable(
+            "container_started",
+            "the session is open, and its container has the folders it was opened with: close it before you load it with \
+             others",
+        ))
+    }
+
+    /// What of this session runs on this machine although its commands and files are in a sandbox: a line for each MCP
+    /// server and hook. Empty when the commands run on this machine too.
+    pub fn programs_here(&self) -> Vec<String> {
+        if self.factory().files().fixed_mode().is_none() {
+            return Vec::new();
+        }
+        let given = self.state.lock().mcp_servers.clone();
+        let read = self.settings_read();
+        let effective = read.as_ref().and_then(|read| read.effective.as_ref());
+        let of_files = effective.iter().flat_map(|e| &e.mcp_servers);
+        let of_files = of_files.filter_map(|server| match server {
+            Server::File {
+                entry,
+                files: Ok(_),
+                ..
+            } => Some((&*entry.name, entry.url.is_some())),
+            _ => None,
+        });
+        let servers = given.iter().map(|spec| (&*spec.name, spec.url.is_some()));
+        let hooks = effective.iter().flat_map(|e| &e.hooks);
+        lines(servers.chain(of_files), hooks.map(|hook| &hook.entry))
+    }
+}
+
+/// What the user's settings file `settings` starts on this machine, also for a session whose commands and files are in
+/// a sandbox: a line for each MCP server and hook.
+pub fn programs_here(settings: &SettingsFile) -> Vec<String> {
+    let servers = settings.mcp_servers.iter();
+    let servers = servers.map(|entry| (&*entry.name, entry.url.is_some()));
+    lines(servers, settings.hooks.iter())
+}
+
+fn lines<'a>(
+    servers: impl Iterator<Item = (&'a str, bool)>,
+    hooks: impl Iterator<Item = &'a HookEntry>,
+) -> Vec<String> {
+    let servers = servers.map(|(name, remote)| match remote {
+        true => format!("MCP server '{name}' is called from this machine, not from the sandbox"),
+        false => format!("MCP server '{name}' runs on this machine, not in the sandbox"),
+    });
+    let hooks = hooks.map(|hook| {
+        // (its arguments may hold what is nobody's business)
+        let program = hook.command.first().map_or("", String::as_str);
+        let name = hook.id.as_deref().unwrap_or(program);
+        let event = json!(hook.event);
+        let event = event.as_str().unwrap_or_default();
+        format!("hook '{name}' ({event}) runs on this machine, not in the sandbox")
+    });
+    servers.chain(hooks).collect()
+}
+
 impl SessionHost {
     /// Whether `state`, stored before and now loaded, can go on with this agent: a session that asked for a sandbox apart
     /// does not go on without one, nor in another kind.
@@ -353,7 +441,7 @@ mod tests {
             description: String::new(),
             value_type: "enum".into(),
             value: json!("workspace"),
-            allowed_values: vec![json!("workspace"), json!("off")],
+            allowed_values: SandboxMode::ALL.iter().map(|mode| json!(mode)).collect(),
             category: None,
         }];
         factory.files = files;
@@ -429,7 +517,12 @@ mod tests {
         assert_eq!(error.code, UiErrorCode::InvalidArgument, "{error:?}");
         let error = here.start_session(start(SandboxMode::Container)).await;
         assert_eq!(error.err().unwrap().code, UiErrorCode::InvalidArgument);
-        here.start_session(start(SandboxMode::Off)).await.unwrap();
+        let open = here.start_session(start(SandboxMode::Off)).await.unwrap();
+        let offered = &here.info(open.id()).unwrap().config[0].allowed_values;
+        assert_eq!(
+            json!(offered),
+            json!(["workspace", "workspace_network", "off"])
+        );
         there.load_session(&id, None).await.unwrap();
     }
 

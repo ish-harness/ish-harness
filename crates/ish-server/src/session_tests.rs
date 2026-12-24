@@ -2063,9 +2063,7 @@ async fn the_efforts_offered_follow_the_model() {
         let set = json!({"key": "model", "value": model});
         let (status, body) = env.json("PATCH", &path, Some(set)).await;
         assert_eq!(status, 200, "{body}");
-        let (_, info) = env
-            .json("GET", &format!("/api/sessions/{id}/info"), None)
-            .await;
+        let (_, info) = env.json("GET", &format!("/api/sessions/{id}"), None).await;
         let options = info["config"].as_array().unwrap();
         let effort = options.iter().find(|option| option["key"] == "effort");
         let offered = effort.unwrap()["allowed_values"].as_array().unwrap();
