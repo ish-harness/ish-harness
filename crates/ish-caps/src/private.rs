@@ -26,6 +26,9 @@ pub(crate) fn create_dir_all(dir: &Path) -> io::Result<()> {
     })
 }
 
+#[cfg(windows)]
+pub(crate) use windows::user_profile;
+
 /// Says that this process writes `file` until it is closed. Waits for a masking of it to end.
 /// (Windows: a file open for writing says so by itself.)
 fn written_here(file: File) -> File {
@@ -124,7 +127,7 @@ fn verbatim(path: Vec<u16>) -> Vec<u16> {
 mod windows {
     use std::ffi::c_void;
     use std::io;
-    use std::os::windows::ffi::OsStrExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::Path;
 
     type Handle = *mut c_void;
@@ -142,6 +145,11 @@ mod windows {
         fn GetCurrentProcess() -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
         fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    }
+
+    #[link(name = "userenv")]
+    extern "system" {
+        fn GetUserProfileDirectoryW(token: Handle, directory: *mut u16, size: *mut u32) -> i32;
     }
 
     #[link(name = "advapi32")]
@@ -205,6 +213,33 @@ mod windows {
             let sid = String::from_utf16_lossy(std::slice::from_raw_parts(text, length));
             LocalFree(text.cast());
             Ok(sid)
+        }
+    }
+
+    /// The profile folder of the user this process runs as, as the system has it: no variable of the
+    /// environment, which processes of one user may be given differently, changes it.
+    pub(crate) fn user_profile() -> io::Result<std::path::PathBuf> {
+        const TOKEN_QUERY: u32 = 8;
+        // SAFETY: every pointer names memory of this function for the time of the call, and
+        // `size` says how much of it there is.
+        unsafe {
+            let mut token: Handle = std::ptr::null_mut();
+            done(OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_QUERY,
+                &mut token,
+            ))?;
+            let mut folder = vec![0u16; 32_768];
+            let mut size = folder.len() as u32;
+            let read = done(GetUserProfileDirectoryW(
+                token,
+                folder.as_mut_ptr(),
+                &mut size,
+            ));
+            CloseHandle(token);
+            read?;
+            let length = folder.iter().position(|unit| *unit == 0).unwrap_or(0);
+            Ok(std::ffi::OsString::from_wide(&folder[..length]).into())
         }
     }
 

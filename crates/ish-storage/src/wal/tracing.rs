@@ -33,6 +33,13 @@ pub(super) fn ensure_session_message_parts(conn: &Connection) -> Result<(), rusq
                  FROM session_messages_0_2_0 ORDER BY created_at, rowid;
              DROP TABLE session_messages_0_2_0;",
         )?;
+        // Up to here the rows are those of 0.2.0; what is added later is this release's. The
+        // session store imports the former only.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS ish_messages_0_2_0(last INTEGER NOT NULL);
+             DELETE FROM ish_messages_0_2_0;
+             INSERT INTO ish_messages_0_2_0 SELECT COALESCE(MAX(message_id), 0) FROM session_messages;",
+        )?;
     }
     Ok(())
 }

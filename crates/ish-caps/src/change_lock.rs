@@ -5,6 +5,7 @@
 //! holds back only what takes it; what does not (an editor, a command) is found by the file tools,
 //! which compare the file with what they read before they replace it.
 
+use crate::private::Held;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -24,11 +25,18 @@ fn folder() -> Option<PathBuf> {
         crate::private::ensure_user_dir(&folder, uid).ok()?;
         Some(folder)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let folder = std::env::temp_dir().join("ish-changes");
-        std::fs::create_dir_all(&folder).ok()?;
+        // Not `TEMP`, for the same reason; in the profile only its user writes.
+        let folder = crate::private::user_profile()
+            .ok()?
+            .join(r"AppData\Local\ish-changes");
+        crate::private::create_dir_all(&folder).ok()?;
         Some(folder)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
     }
 }
 
@@ -61,8 +69,8 @@ fn open(path: &Path) -> Option<File> {
 pub(crate) fn hold(
     path: &Path,
     stop: impl Fn() -> Result<(), String>,
-) -> Result<Option<File>, String> {
-    let Some(lock) = open(path) else {
+) -> Result<Option<Held>, String> {
+    let Some(lock) = open(path).map(Held) else {
         return Ok(None);
     };
     let end = Instant::now() + LIMIT;
@@ -82,5 +90,36 @@ pub(crate) fn hold(
             }
             Err(TryLockError::Error(_)) => return Ok(None),
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A process another thread starts holds a copy of the descriptor until it runs its program.
+    #[test]
+    fn the_right_ends_with_its_value_though_the_file_is_still_open_elsewhere() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("f");
+        let held = hold(&path, || Ok(())).unwrap().expect("a lock");
+        let copy = held.try_clone().unwrap();
+        drop(held);
+        let again = hold(&path, || Err("it is still held".to_string()));
+        assert!(again.unwrap().is_some());
+        drop(copy);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    #[test]
+    fn the_folder_of_the_locks_is_the_users_whatever_temp_says() {
+        let profile = crate::private::user_profile().unwrap();
+        assert!(profile.is_dir());
+        assert_eq!(
+            super::folder().unwrap(),
+            profile.join(r"AppData\Local\ish-changes")
+        );
     }
 }

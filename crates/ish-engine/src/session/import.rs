@@ -1,6 +1,7 @@
 //! The sessions of a 0.2.0 control database: the messages of its `session_messages` table, which
 //! that release listed, loaded and forked as sessions, brought into the session store. The database
 //! is only read. A session keeps its id and is imported once; what cannot be imported is named.
+//! What this release itself adds to that table is not of 0.2.0 and is left there.
 
 use super::fork::put_event;
 use super::store::{SessionState, SessionStore, StoreError};
@@ -11,7 +12,7 @@ use ish_data_plane::events::{
     kind, payload, ContentPart, CoreEvent, TitleSource, TurnSource, TurnStart,
 };
 use rusqlite::types::ValueRef;
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
@@ -49,14 +50,89 @@ fn text_of(value: ValueRef<'_>) -> Result<Option<String>, String> {
     }
 }
 
-/// The rows of session `id`, in the order 0.2.0 showed them. `typed`: the table holds `content_json`
-/// (this release has migrated it) and not `content`.
-fn rows_of(source: &Connection, id: &str, typed: bool) -> rusqlite::Result<Vec<Row>> {
+/// The connection the import reads through.
+fn open_source(database: &Path) -> rusqlite::Result<Connection> {
+    let source = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    source.busy_timeout(std::time::Duration::from_secs(30))?;
+    source.pragma_update(None, "query_only", true)?;
+    let readable = source.query_row("SELECT COUNT(*) FROM sqlite_master", [], |_| Ok(()));
+    let Err(error) = readable else {
+        return Ok(source);
+    };
+    // A database in WAL mode needs a file beside it even to be read, which a folder that cannot
+    // be written does not take. Without a log there is nothing but the database itself to read.
+    let mut log = database.as_os_str().to_owned();
+    log.push("-wal");
+    let refused = matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen)
+    );
+    if !refused || std::fs::metadata(log).is_ok_and(|log| log.len() > 0) {
+        return Err(error);
+    }
+    Connection::open_with_flags(
+        immutable_uri(database),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+}
+
+/// `database` as the URI of a file that nobody changes.
+fn immutable_uri(database: &Path) -> String {
+    let path = database.to_string_lossy();
+    let path = if cfg!(windows) {
+        path.replace('\\', "/")
+    } else {
+        path.into_owned()
+    };
+    let start = if path.starts_with("//") {
+        "file://"
+    } else if cfg!(windows) && path.get(1..2) == Some(":") {
+        "file:///"
+    } else {
+        "file:"
+    };
+    let escaped: String = path
+        .bytes()
+        .map(|byte| match byte {
+            b'%' | b'?' | b'#' => format!("%{byte:02X}"),
+            byte if byte.is_ascii() => char::from(byte).to_string(),
+            byte => format!("%{byte:02X}"),
+        })
+        .collect();
+    format!("{start}{escaped}?immutable=1")
+}
+
+/// Which rows of the message table 0.2.0 wrote, as an SQL condition. A table that still has the
+/// columns of 0.2.0 holds its rows only, as this release converts a table before it writes in it.
+/// In a converted one they are those the conversion moved; a table this release made has none.
+fn rows_of_0_2_0(source: &Connection, typed: bool) -> rusqlite::Result<Option<String>> {
+    if !typed {
+        return Ok(Some("1".to_string()));
+    }
+    let converted = source
+        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ish_messages_0_2_0'")?
+        .exists([])?;
+    if !converted {
+        return Ok(None);
+    }
+    let last: i64 =
+        source.query_row("SELECT last FROM ish_messages_0_2_0", [], |row| row.get(0))?;
+    Ok(Some(format!("message_id <= {last}")))
+}
+
+/// The rows of session `id` that are of 0.2.0, in the order it showed them. `typed`: the table holds
+/// `content_json` (this release has migrated it) and not `content`.
+fn rows_of(
+    source: &Connection,
+    id: &str,
+    typed: bool,
+    of_0_2_0: &str,
+) -> rusqlite::Result<Vec<Row>> {
     let content = if typed { "content_json" } else { "content" };
     source
         .prepare(&format!(
             "SELECT role, {content}, tool_calls_json, tool_call_id, name, created_at \
-             FROM session_messages WHERE session_id=?1 ORDER BY created_at, rowid"
+             FROM session_messages WHERE session_id=?1 AND {of_0_2_0} ORDER BY created_at, rowid"
         ))?
         .query_map([id], |row| {
             let time_ms = match row.get_ref(5)? {
@@ -238,9 +314,7 @@ impl SessionStore {
         if !database.is_file() {
             return Ok(report);
         }
-        let source = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        source.busy_timeout(std::time::Duration::from_secs(30))?;
-        source.pragma_update(None, "query_only", true)?;
+        let source = open_source(database)?;
         let columns: HashSet<String> = source
             .prepare("SELECT name FROM pragma_table_info('session_messages')")?
             .query_map([], |row| row.get(0))?
@@ -249,9 +323,15 @@ impl SessionStore {
         if !typed && !columns.contains("content") {
             return Ok(report);
         }
+        let Some(of_0_2_0) = rows_of_0_2_0(&source, typed)? else {
+            return Ok(report);
+        };
         self.connection().execute_batch(IMPORTS)?;
         let without_id: i64 = source.query_row(
-            "SELECT COUNT(*) FROM session_messages WHERE typeof(session_id) <> 'text' OR session_id = ''",
+            &format!(
+                "SELECT COUNT(*) FROM session_messages \
+                 WHERE (typeof(session_id) <> 'text' OR session_id = '') AND {of_0_2_0}"
+            ),
             [],
             |row| row.get(0),
         )?;
@@ -261,14 +341,16 @@ impl SessionStore {
                 .push(format!("{without_id} messages that name no session"));
         }
         let sessions: Vec<(String, i64)> = source
-            .prepare(
+            .prepare(&format!(
                 "SELECT session_id, COUNT(*) FROM session_messages \
-                 WHERE typeof(session_id) = 'text' AND session_id <> '' GROUP BY session_id",
-            )?
+                 WHERE typeof(session_id) = 'text' AND session_id <> '' AND {of_0_2_0} \
+                 GROUP BY session_id"
+            ))?
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         for (id, count) in sessions {
-            self.import_session(&source, (&id, count), typed, owner, &mut report)?;
+            let rows = (typed, of_0_2_0.as_str());
+            self.import_session(&source, (&id, count), rows, owner, &mut report)?;
         }
         Ok(report)
     }
@@ -277,7 +359,7 @@ impl SessionStore {
         &self,
         source: &Connection,
         (id, count): (&str, i64),
-        typed: bool,
+        (typed, of_0_2_0): (bool, &str),
         owner: &str,
         report: &mut ImportReport,
     ) -> Result<(), StoreError> {
@@ -307,7 +389,7 @@ impl SessionStore {
             return Ok(());
         }
 
-        let rows = rows_of(source, id, typed)?;
+        let rows = rows_of(source, id, typed, of_0_2_0)?;
         let created = rows.first().map_or(0, |row| row.time_ms);
         let updated = rows.last().map_or(0, |row| row.time_ms);
         let mut left_out = Vec::new();

@@ -754,8 +754,9 @@ impl LocalSandbox {
 
     /// `write`: create or replace a file, creating parent folders.
     pub fn tool_write(&self, path: &str, content: &str) -> Result<String, String> {
+        // Refused before a folder is made for it, and again once the write has its turn.
         self.refuse_hidden(&self.tool_path(path)?, path, content)?;
-        self.write_bytes(path, content.as_bytes())?;
+        self.write_checked(path, content.as_bytes(), Some(content))?;
         Ok(format!(
             "Wrote {} bytes ({} lines) to {path}.",
             content.len(),
@@ -765,6 +766,11 @@ impl LocalSandbox {
 
     /// Creates or replaces the file `path`, creating parent folders.
     pub(crate) fn write_bytes(&self, path: &str, content: &[u8]) -> Result<(), String> {
+        self.write_checked(path, content, None)
+    }
+
+    /// [`Self::write_bytes`]; `text`, a model's, is held against what the file it replaces hides.
+    fn write_checked(&self, path: &str, content: &[u8], text: Option<&str>) -> Result<(), String> {
         let resolved = self.tool_path(path)?;
         if resolved.is_dir() {
             return Err(format!("'{path}' is a directory."));
@@ -778,6 +784,10 @@ impl LocalSandbox {
         self.create_parent_folders(&resolved)
             .map_err(|e| format!("could not create folders for '{path}': {e}"))?;
         let _turn = crate::change_lock::hold(&resolved, || self.interrupt.check())?;
+        // Asked of the file that is then replaced: another change may have hidden more in it.
+        if let Some(text) = text {
+            self.refuse_hidden(&resolved, path, text)?;
+        }
         // Opened for writing so a file the caller may not write stays refused, as before; the
         // replace writes in place through this descriptor when it must.
         let existing = match self.open_regular(&resolved, Access::Write) {
@@ -3167,6 +3177,64 @@ mod tests {
                 _outputs: self._outputs,
             }
         }
+    }
+
+    /// Runs `change` while another change of `path` has its turn, then `meanwhile`, then ends that turn.
+    fn while_another_changes(
+        path: &Path,
+        change: impl FnOnce() -> String + Send,
+        meanwhile: impl FnOnce(),
+    ) -> String {
+        let turn = crate::change_lock::hold(path, || Ok(())).unwrap();
+        std::thread::scope(|scope| {
+            let change = scope.spawn(change);
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            assert!(!change.is_finished(), "it did not wait its turn");
+            meanwhile();
+            drop(turn);
+            change.join().unwrap()
+        })
+    }
+
+    /// Whether a `write` would replace hidden text is asked of the file it then replaces.
+    #[test]
+    fn a_write_looks_for_hidden_text_once_it_has_its_turn() {
+        let place = tempfile::tempdir().unwrap();
+        let sandbox = sandbox(&place);
+        let file = sandbox.tool_path("f.txt").unwrap();
+        let mark = "[redacted]";
+        assert_eq!(crate::hidden_text::marks(mark), 1);
+        std::fs::write(&file, mark).unwrap();
+        let written = while_another_changes(
+            &file,
+            || format!("{:?}", sandbox.tool_write("f.txt", mark)),
+            || std::fs::write(&file, "nothing hidden").unwrap(),
+        );
+        assert!(written.starts_with("Err("), "{written}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "nothing hidden");
+    }
+
+    /// The sandbox's own file calls take turns with the file tools.
+    #[test]
+    fn the_file_calls_of_a_sandbox_wait_for_a_change_of_the_file() {
+        let place = tempfile::tempdir().unwrap();
+        let sandbox = sandbox(&place);
+        let file = sandbox.tool_path("f.txt").unwrap();
+        std::fs::write(&file, "one").unwrap();
+        let sandbox = &sandbox.sandbox;
+        let changes: [Box<dyn FnOnce() -> String + Send + '_>; 3] = [
+            Box::new(|| sandbox.write_file("f.txt", "two").unwrap()),
+            Box::new(|| sandbox.edit_file("f.txt", "two", "three").unwrap()),
+            Box::new(|| sandbox.delete("f.txt", false).unwrap()),
+        ];
+        for change in changes {
+            let before = std::fs::read(&file).unwrap();
+            let done = while_another_changes(&file, change, || {
+                assert_eq!(std::fs::read(&file).unwrap(), before);
+            });
+            assert!(done.starts_with("Successfully"), "{done}");
+        }
+        assert!(!file.exists());
     }
 
     /// What an open file is, is asked of the file: a link may have been put in its path after that was checked.

@@ -2,7 +2,8 @@
 
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentRunRequest, ChatMessage, EvalAssertRequest, HostModelRequest, ModelResponse, ToolCall,
+    AgentRunRequest, ChatMessage, ContextSetRequest, EvalAssertRequest, HostModelRequest,
+    ModelResponse, ToolCall,
 };
 use ish_harness::*;
 use serde_json::{json, Map, Value as Json};
@@ -60,10 +61,23 @@ fn rust_refuses_a_non_finite_number() {
 #[test]
 fn a_text_is_sent_as_it_is_whatever_it_looks_like() {
     let context = Context::new(ContextOptions::new()).unwrap();
-    for text in ["\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "1e+9001"] {
+    for text in [
+        "\0ish:NaN\0",
+        "\0ish:+Inf\0",
+        "\0ish:-Inf\0",
+        "\0ish:invalid\0",
+        "1e+9001",
+        "\"1e+9002\" \\ 1e+9003",
+    ] {
         let value = Json::Object([(text.to_string(), json!([text]))].into_iter().collect());
         context.set(text, value.clone()).unwrap();
         assert_eq!(context.get(text).unwrap().unwrap().value, value);
+        for number in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            // a value cannot hold one; a typed member beside the text can
+            let request = ContextSetRequest::new().timestamp(number);
+            let error = context.set_with(text, value.clone(), request).unwrap_err();
+            assert_eq!(error.code(), Some("invalid_argument"), "{error}");
+        }
     }
     context.close().unwrap();
 }

@@ -12,8 +12,8 @@
 //! first seen bare and only later recognised by its form was already shown the first time.)
 
 use crate::masking::{
-    beside_a_name, half_masked, hits, joined, names_a_value, secret_patterns, stands_as_name,
-    SecretMasker,
+    beside_a_name, half_masked, hits, inside_a_word, joined, names_a_value, secret_patterns,
+    stands_as_name, SecretMasker,
 };
 use parking_lot::RwLock;
 use regex::Regex;
@@ -101,7 +101,10 @@ impl Values {
             let found = text.match_indices(value.as_str());
             found
                 .map(|(at, value)| (at, at + value.len()))
-                .filter(move |(from, to)| self.hides(value, text, *from, *to))
+                .filter(move |(from, to)| {
+                    !inside_a_word(&self.before, text, *from, *to)
+                        && self.hides(value, text, *from, *to)
+                })
         });
         joined(places.collect())
     }
@@ -539,7 +542,10 @@ impl Replaced {
                     let at = look + at;
                     look = at + secret.len();
                     let stands_for = secret.len() < MIN_KNOWN && in_placeholder(text, at, look);
-                    if !stands_for && known.hides(secret, text, at, look) {
+                    if !stands_for
+                        && !inside_a_word(&known.before, text, at, look)
+                        && known.hides(secret, text, at, look)
+                    {
                         rest.push((from, at));
                         found.push((at, look));
                         from = look;
@@ -607,7 +613,10 @@ fn settled(known: &Values, text: &str) -> usize {
         .iter()
         .flat_map(|secret| {
             let sizes = secret.char_indices().map(|(at, _)| at).skip(1);
+            // a short one that ends the text is one or a part of a word by what follows it
+            let whole = Some(secret.len()).filter(|len| *len < MIN_KNOWN);
             sizes
+                .chain(whole)
                 .filter(|size| *size <= text.len() && text.ends_with(&secret[..*size]))
                 .map(|size| text.len() - size)
         })

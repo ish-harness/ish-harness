@@ -152,5 +152,12 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
         self.assertEqual(len(found[0]), 1)
 
 
+    def test_the_judge_reads_a_trace_of_the_gates_job_also_when_the_gates_called_nothing(self):
+        record = PARITY.split("name: Record every response Rust returns in the parity run")[1].split("\n      - ")[0]
+        self.assertIn('if [ "${{ matrix.work }}" = gates ]; then : > "$trace"; fi', record)
+        # a part that ran cases writes its own: a missing one still fails the judge
+        self.assertEqual(PARITY.count(': > "$trace"'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

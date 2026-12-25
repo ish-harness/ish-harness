@@ -1,9 +1,12 @@
 """release_guard.py: only the head of main is released, and a commit main has moved past is not skipped quietly."""
 
 import base64
+import json
 import pathlib
 import sys
+import types
 import unittest
+import unittest.mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import release_guard as guard  # noqa: E402
@@ -15,7 +18,7 @@ MOVED = {**AUTOMATIC, "MAIN_SHA": HEAD}
 
 
 def api(tags=(), version="0.2.1"):
-    def get(path):
+    def get(path, pages=False):
         if "matching-refs" in path:
             return [{"ref": f"refs/tags/{tag}"} for tag in tags]
         return {"content": base64.b64encode(f'[workspace.package]\nversion = "{version}"\n'.encode()).decode()}
@@ -41,6 +44,19 @@ class GuardTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "superseded"):
             guard.state(MANUAL, api(tags=["v0.3.0"]))
         self.assertFalse(guard.state(MANUAL, api(tags=["v0.2.1"])), "a manual run finishes a tagged release")
+
+    def test_every_page_of_the_tags_is_read(self):
+        def gh(command, **_):
+            pages = [[{"ref": "refs/tags/v0.1.0"}], [{"ref": "refs/tags/v0.2.1"}]]
+            if "--paginate" not in command:
+                answer = pages[0]
+            else:
+                answer = pages if "--slurp" in command else None
+            return types.SimpleNamespace(returncode=0, stdout=json.dumps(answer), stderr="")
+
+        with unittest.mock.patch.object(guard.subprocess, "run", gh):
+            found = guard.gh_api("repos/o/r/git/matching-refs/tags/v", pages=True)
+        self.assertEqual([ref["ref"] for ref in found], ["refs/tags/v0.1.0", "refs/tags/v0.2.1"])
 
 
 if __name__ == "__main__":

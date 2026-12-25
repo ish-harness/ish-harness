@@ -1,8 +1,11 @@
 use super::ModelError;
 use base64::Engine as _;
+use ish_data_plane::masking::replace_secret;
+use ish_data_plane::redact::MIN_KNOWN;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, RequestBuilder, Response};
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::future::Future;
@@ -456,8 +459,8 @@ fn percent_decoded(text: &str) -> String {
 /// request headers), and that reply's text goes into the error.
 pub(crate) fn without_secrets(mut text: String, secrets: &[String]) -> String {
     for secret in secrets {
-        if text.contains(secret.as_str()) {
-            text = text.replace(secret.as_str(), "[redacted]");
+        if let Cow::Owned(replaced) = replace_secret(&text, secret, "[redacted]") {
+            text = replaced;
         }
     }
     text
@@ -472,7 +475,13 @@ fn without_cut_secret(mut text: String, secrets: &[String]) -> String {
             (4..secret.len())
                 .rev()
                 .filter_map(|length| secret.get(..length))
-                .find(|start| text.ends_with(start))
+                // the start of a short one in the middle of a word is that word
+                .find(|start| {
+                    text.ends_with(start)
+                        && (secret.len() >= MIN_KNOWN
+                            || !text[..text.len() - start.len()]
+                                .ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-'))
+                })
         })
         .map(str::len)
         .max();
@@ -1058,5 +1067,18 @@ IM6UxT4p2hYfGzbSNvLtlRf7Ou7ZpFHlLYo=
             CONNECT_TIMEOUT_MAX_SECONDS
         );
         assert_eq!(quantized_connect_timeout(-1.0), CONNECT_TIMEOUT_MIN_SECONDS);
+    }
+
+    #[test]
+    fn a_short_key_leaves_the_words_of_a_reply_that_hold_it() {
+        let secrets = super::request_secrets("https://host/v1", "x", &super::HeaderMap::new());
+        let reply = "model 'x-large' not found, the next one: x".to_string();
+        assert_eq!(
+            super::without_secrets(reply, &secrets),
+            "model 'x-large' not found, the next one: [redacted]"
+        );
+        let secrets = super::request_secrets("https://host/v1", "none", &super::HeaderMap::new());
+        let cut = "nonexistent, then non".to_string();
+        assert_eq!(super::without_cut_secret(cut.clone(), &secrets), cut);
     }
 }
