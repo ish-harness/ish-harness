@@ -3512,6 +3512,28 @@ impl ReviewServer {
             .await
     }
 
+    async fn revoke(&self, hash: &str) -> u16 {
+        reqwest::Client::new()
+            .delete(format!(
+                "http://127.0.0.1:{}/api/auth/keys/{hash}",
+                self.server.port
+            ))
+            .bearer_auth(REVIEW_ADMIN)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    async fn roll_back(&self, skill: &str, revision: &str) -> u16 {
+        self.post(
+            &format!("/api/skills/{skill}/rollback"),
+            json!({"revision_id":revision}),
+        )
+        .await
+    }
+
     fn stop(mut self) {
         self.server.stop();
         let _ = std::fs::remove_dir_all(&self.root);
@@ -3590,5 +3612,33 @@ async fn a_review_whose_audit_record_cannot_be_written_is_not_made() {
         review.text("SELECT status FROM side_effect_intents"),
         "uncertain"
     );
+    review.stop();
+}
+
+#[tokio::test]
+async fn a_revocation_or_rollback_that_fails_leaves_no_audit_record() {
+    let review = ReviewServer::start();
+    // The rollback's revision exists; neither its change nor the revocation can be made.
+    review.sql(
+        "INSERT INTO studio_skills(id,name,version,description,prompt) VALUES('s','n','2','d','now');
+         INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES('r','s','n','1','d','before',1000);
+         INSERT INTO issued_api_keys(key_hash,tenant,role,name,created_at) VALUES('aaaaaaaaaaaaaaaa','acme','auditor','k',1000);
+         CREATE TRIGGER no_revoke BEFORE DELETE ON issued_api_keys BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER no_insert BEFORE INSERT ON studio_skills BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    );
+    assert_eq!(review.revoke("aaaaaaaaaaaaaaaa").await, 500);
+    assert_eq!(review.roll_back("s", "r").await, 500);
+    assert_eq!(review.text("SELECT prompt FROM studio_skills"), "now");
+    assert_eq!(review.revoke("bbbbbbbbbbbbbbbb").await, 404);
+    assert_eq!(review.roll_back("s", "absent").await, 404);
+    assert_eq!(review.audited("API_KEY_REVOKED"), 0);
+    assert_eq!(review.audited("SKILL_ROLLED_BACK"), 0);
+
+    review.sql("DROP TRIGGER no_revoke; DROP TRIGGER no_insert;");
+    assert_eq!(review.revoke("aaaaaaaaaaaaaaaa").await, 200);
+    assert_eq!(review.roll_back("s", "r").await, 200);
+    assert_eq!(review.text("SELECT prompt FROM studio_skills"), "before");
+    assert_eq!(review.audited("API_KEY_REVOKED"), 1);
+    assert_eq!(review.audited("SKILL_ROLLED_BACK"), 1);
     review.stop();
 }
