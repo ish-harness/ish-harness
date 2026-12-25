@@ -886,10 +886,7 @@ mod tests {
             }
             "ended"
         };
-        assert_eq!(
-            blocking(&raise, Some(&token), work).await.unwrap(),
-            "ended"
-        );
+        assert_eq!(blocking(&raise, Some(&token), work).await.unwrap(), "ended");
     }
 
     fn names(tools: &[Value]) -> Vec<&str> {
