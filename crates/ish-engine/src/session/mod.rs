@@ -3296,18 +3296,12 @@ impl Session {
     /// A job's command as the session stores and lists it: without secrets. A job host has the command as it
     /// runs.
     fn masked_command(&self, command: &str) -> String {
-        let mut masked = self.hider().mask(command);
-        // A long command is listed cut, and the cut may go through a known value.
-        if let Some(body) = masked.strip_suffix('…') {
-            let cut = self.redactor.cut_secret_at_end(body.as_bytes());
-            if cut > 0 {
-                let kept = body.len() - cut;
-                masked.truncate(kept);
-                masked.push_str(ish_data_plane::redact::REDACTED);
-                masked.push('…');
-            }
+        let masked = self.hider().mask(command);
+        // A long command is listed cut, and the cut may go through a secret.
+        match masked.strip_suffix('…') {
+            Some(body) => self.redactor.mask_cut(body) + "…",
+            None => masked,
         }
-        masked
     }
 
     fn masked_jobs(&self, mut jobs: Vec<JobInfo>) -> Vec<JobInfo> {
