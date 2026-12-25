@@ -491,27 +491,35 @@ impl WorkflowGraph {
             )
             .await
             {
-                Ok(outcome) if outcome.status == "pending_approval" => {
-                    let snapshot_id = outcome.snapshot_id.unwrap_or_default();
-                    return Ok(WorkflowRunOutcome::PendingApproval {
-                        approval: crate::sequence::sequence_step_approval(&node.id, &snapshot_id),
-                        snapshot_id,
-                        node_id: node.id.clone(),
-                        state,
-                        executed_steps: executed,
-                    });
+                Ok(outcome) if !outcome.pending.is_empty() => {
+                    // A paused fan-out keeps the outputs of its completed items in the state.
+                    if let Some(output) = outcome.output {
+                        let patch = output_patch(node, output);
+                        if patch.is_object() {
+                            if let Err(error) = reduce_state(&mut state, &patch, &self.reducers) {
+                                let error = self
+                                    .fail_with_compensation(
+                                        cancellation.as_ref(),
+                                        logger,
+                                        workflow_id,
+                                        handlers,
+                                        &completed,
+                                        error,
+                                    )
+                                    .await;
+                                return Err(error);
+                            }
+                        }
+                    }
+                    let pending = outcome
+                        .pending
+                        .into_iter()
+                        .map(|snapshot_id| (node.id.clone(), snapshot_id))
+                        .collect();
+                    return Ok(pending_approval(pending, state, executed));
                 }
                 Ok(outcome) => {
-                    let output = outcome.output.unwrap_or(Value::Null);
-                    let patch = node
-                        .output_key
-                        .as_ref()
-                        .map(|key| {
-                            let mut object = Map::new();
-                            object.insert(key.clone(), output.clone());
-                            Value::Object(object)
-                        })
-                        .unwrap_or_else(|| output.clone());
+                    let patch = output_patch(node, outcome.output.unwrap_or(Value::Null));
                     if patch.is_object() {
                         if let Err(error) = reduce_state(&mut state, &patch, &self.reducers) {
                             completed.push((node.compensate.clone(), state.clone()));
@@ -658,7 +666,7 @@ impl WorkflowGraph {
                 }
                 let outputs = futures::future::join_all(futures).await;
                 let mut branch_join: Option<String> = None;
-                let mut branch_approval: Option<(String, String)> = None;
+                let mut pending: Vec<(String, String)> = Vec::new();
                 let mut branch_error: Option<String> = None;
                 for (branch, result) in outputs {
                     let outcome = match result {
@@ -671,21 +679,25 @@ impl WorkflowGraph {
                             continue;
                         }
                     };
-                    if outcome.status == "pending_approval" {
-                        branch_approval =
-                            Some((branch.id.clone(), outcome.snapshot_id.unwrap_or_default()));
+                    if !outcome.pending.is_empty() {
+                        pending.extend(
+                            outcome
+                                .pending
+                                .into_iter()
+                                .map(|snapshot_id| (branch.id.clone(), snapshot_id)),
+                        );
+                        if let Some(output) = outcome.output {
+                            let patch = output_patch(branch, output);
+                            if patch.is_object() {
+                                if let Err(error) = reduce_state(&mut state, &patch, &self.reducers)
+                                {
+                                    branch_error.get_or_insert(error);
+                                }
+                            }
+                        }
                         continue;
                     }
-                    let output = outcome.output.unwrap_or(Value::Null);
-                    let patch = branch
-                        .output_key
-                        .as_ref()
-                        .map(|key| {
-                            let mut object = Map::new();
-                            object.insert(key.clone(), output.clone());
-                            Value::Object(object)
-                        })
-                        .unwrap_or(output);
+                    let patch = output_patch(branch, outcome.output.unwrap_or(Value::Null));
                     if patch.is_object() {
                         if let Err(error) = reduce_state(&mut state, &patch, &self.reducers) {
                             completed.push((branch.compensate.clone(), state.clone()));
@@ -732,14 +744,8 @@ impl WorkflowGraph {
                         .await;
                     return Err(error);
                 }
-                if let Some((node_id, snapshot_id)) = branch_approval {
-                    return Ok(WorkflowRunOutcome::PendingApproval {
-                        approval: crate::sequence::sequence_step_approval(&node_id, &snapshot_id),
-                        snapshot_id,
-                        node_id,
-                        state,
-                        executed_steps: executed,
-                    });
+                if !pending.is_empty() {
+                    return Ok(pending_approval(pending, state, executed));
                 }
                 let Some(next) = branch_join else {
                     let error = self
@@ -876,6 +882,36 @@ fn graph_node_cost(node: &GraphNode, state: &Value) -> Result<usize, String> {
     }
 }
 
+/// What a node's output adds to the state: under `output_key`, or the output itself.
+fn output_patch(node: &GraphNode, output: Value) -> Value {
+    match &node.output_key {
+        Some(key) => Value::Object(Map::from_iter([(key.clone(), output)])),
+        None => output,
+    }
+}
+
+/// The paused outcome of the steps waiting for approval, each `(node_id, snapshot_id)`, in
+/// branch and item order. `pending` is not empty.
+fn pending_approval(
+    pending: Vec<(String, String)>,
+    state: Value,
+    executed_steps: usize,
+) -> WorkflowRunOutcome {
+    let approvals: Vec<Value> = pending
+        .iter()
+        .map(|(node_id, snapshot_id)| crate::sequence::sequence_step_approval(node_id, snapshot_id))
+        .collect();
+    let (node_id, snapshot_id) = pending.into_iter().next().unwrap_or_default();
+    WorkflowRunOutcome::PendingApproval {
+        approval: approvals.first().cloned().unwrap_or_default(),
+        approvals,
+        snapshot_id,
+        node_id,
+        state,
+        executed_steps,
+    }
+}
+
 #[async_trait]
 pub trait StepHandler: Send + Sync {
     async fn execute(&self, handler: &str, input: Value) -> Result<Value, String>;
@@ -889,6 +925,7 @@ pub enum WorkflowRunOutcome {
         executed_steps: usize,
     },
     PendingApproval {
+        /// The first step waiting for approval; `approvals` lists them all.
         snapshot_id: String,
         node_id: String,
         state: Value,
@@ -898,6 +935,10 @@ pub enum WorkflowRunOutcome {
         /// [`crate::sequence::sequence_step_approval`]).
         #[serde(default)]
         approval: Value,
+        /// The approval request of every step waiting for approval (parallel branches and map
+        /// fan-out items), in branch and item order; the first is `approval`.
+        #[serde(default)]
+        approvals: Vec<Value>,
     },
 }
 
@@ -916,6 +957,13 @@ struct GraphNodeRun {
     step_key: String,
     visit: usize,
     compensate_on_failure: bool,
+}
+
+/// A node that ran or paused. `pending` holds the snapshot ids waiting for approval; `output` is
+/// then what a fan-out's completed items returned, with null for the others.
+struct GraphNodeOutcome {
+    output: Option<Value>,
+    pending: Vec<String>,
 }
 
 struct GraphNodeError {
@@ -939,7 +987,7 @@ async fn execute_graph_node(
     run: GraphNodeRun,
     state: Value,
     handlers: &dyn StepHandler,
-) -> Result<DurableStepOutcome, GraphNodeError> {
+) -> Result<GraphNodeOutcome, GraphNodeError> {
     let GraphNodeRun {
         step_key,
         visit,
@@ -963,6 +1011,10 @@ async fn execute_graph_node(
             &handler,
         )
         .await
+        .map(|outcome| GraphNodeOutcome {
+            pending: pending_snapshot(&outcome).into_iter().collect(),
+            output: outcome.output,
+        })
         .map_err(GraphNodeError::from);
     }
     let items = json_path(&state, node.items_path.as_deref().unwrap_or(""))
@@ -1017,7 +1069,7 @@ async fn execute_graph_node(
     }))
     .buffer_unordered(concurrency);
     let mut outputs: Vec<Option<Value>> = vec![None; item_count];
-    let mut pending_approval = None;
+    let mut waiting: Vec<Option<String>> = vec![None; item_count];
     let mut failures = Vec::new();
     while let Some(result) = pending.next().await {
         let (index, outcome) = match result {
@@ -1027,12 +1079,7 @@ async fn execute_graph_node(
                 continue;
             }
         };
-        if outcome.status == "pending_approval" {
-            pending_approval = outcome.snapshot_id;
-        }
-        if outputs.len() <= index {
-            outputs.resize(index + 1, None);
-        }
+        waiting[index] = pending_snapshot(&outcome);
         outputs[index] = outcome.output;
     }
 
@@ -1058,20 +1105,14 @@ async fn execute_graph_node(
             compensation,
         });
     }
-    if let Some(snapshot_id) = pending_approval {
-        return Ok(DurableStepOutcome {
-            status: "pending_approval".into(),
-            output: None,
-            snapshot_id: Some(snapshot_id),
-            error: None,
-        });
-    }
-    Ok(DurableStepOutcome {
-        status: "completed".into(),
+    Ok(GraphNodeOutcome {
         output: Some(Value::Array(ordered)),
-        snapshot_id: None,
-        error: None,
+        pending: waiting.into_iter().flatten().collect(),
     })
+}
+
+fn pending_snapshot(outcome: &DurableStepOutcome) -> Option<String> {
+    (outcome.status == "pending_approval").then(|| outcome.snapshot_id.clone().unwrap_or_default())
 }
 
 impl Condition {

@@ -39,6 +39,8 @@ pub(crate) struct Shared {
     pub(crate) output_dir: Option<PathBuf>,
     /// Where the commands run when that is a container, as its own line says it.
     pub(crate) container: Arc<std::sync::OnceLock<String>>,
+    /// The sandbox of the last turn's agent, for what an approval shows.
+    pub(crate) sandbox: Arc<std::sync::Mutex<Option<Arc<ish_caps::LocalSandbox>>>>,
 }
 
 /// Where the session writes: the answers, and beside them what is asked and warned about.
@@ -632,8 +634,17 @@ impl TerminalSession<'_> {
 
     /// The option chosen.
     async fn permission(&mut self, ask: &PermissionAsk, cancel: &CancellationToken) -> String {
-        let sandbox = ish_caps::LocalSandbox::new(&self.folder().to_string_lossy());
-        let preview = approval_preview(&ask.tool, &sandbox, &ask.arguments);
+        let sandbox = self
+            .shared
+            .sandbox
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .clone();
+        // (No call asks before its turn's agent is built.)
+        let preview = match sandbox {
+            Some(sandbox) => approval_preview(&ask.tool, &sandbox, &ask.arguments),
+            None => Err(String::new()),
+        };
         let preview = preview.unwrap_or_else(|_| {
             let arguments = collapsed_blanks(&visible(&ask.arguments.to_string()));
             format!("{}\n{arguments}", visible(&ask.title))

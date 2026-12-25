@@ -63783,6 +63783,28 @@
           }
         }
       }
+    },
+    {
+      "id": "graph_run_lists_every_pending_approval",
+      "kind": "rust_tests",
+      "level": "rust",
+      "sdks": [
+        "rust"
+      ],
+      "description": "A graph run that pauses on several parallel branches and map_fan_out items lists every approval request in approvals, in branch and item order, keeps the outputs of the completed items in the paused state, and each listed snapshot can be approved.",
+      "suites": [
+        {
+          "package": "ish-workflows",
+          "tests": [
+            "durable_recovery_tests::every_pending_branch_and_item_is_listed_and_completed_items_are_kept"
+          ]
+        }
+      ],
+      "expected": {
+        "passed": [
+          "ish-workflows/lib::durable_recovery_tests::every_pending_branch_and_item_is_listed_and_completed_items_are_kept"
+        ]
+      }
     }
   ]
 }

@@ -114,6 +114,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - `Trace.trajectory(run)` and `AgentSession.trajectory()` export a run or a session as an ATIF-v1.7 trajectory, and write it to a file when given a `path`.
 - Closing a session keeps the background jobs of an isolated sandbox running; only its unfinished calls are ended. `end_job` ends one.
 - Background jobs are tracked and ended in containers whose seccomp filter denies `pidfd_send_signal`.
+- A graph run that waits for approval on several parallel branches or `map_fan_out` items lists every request in `approvals` (also in the details of its `ApprovalRequired` error), and the paused state keeps the outputs of the completed items; before, one snapshot id was returned.
 
 ### Network and MCP
 
