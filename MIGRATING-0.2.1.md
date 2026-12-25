@@ -53,6 +53,7 @@ The summary lists every change. Section 2 shows the construction call of each la
   whose calls and results do not pair up is refused before the first request with `invalid_argument` (`details.kind` `invalid_history`); in 0.2.0 the provider refused it.
 - **A session asks before an app's operation tool unless it is declared `read_only`.** Its name (`fetch`, `read`) does not count, and in `readonly` mode an undeclared one is not offered.
 - **Several tool calls in one reply** follow the rules of a single call: a cancel ends the running ones, tools get the run's registers and trace context.
+- **A cancelled run waits for its file calls.** The built-in file tools stop at their next safe point and the run ends only then (within 10 s, as for a tool that changes state), so nothing is still at work in the workspace once the result is returned; a change that was already made is reported as the call's result. A `bash` call is ended by its job supervisor, as before.
 - **Approval resume history**: the tool results follow their calls directly and the drift warning comes after them (it came before).
 - **Approval resume budgets**: the `approval_required` details and the resume plan carry `spent`; pass it as the resumed run's `spent` and that run counts on from what the paused run used, held to the original caps. In 0.2.0 a
   resumed run started its budgets from zero, as it still does without `spent`.
