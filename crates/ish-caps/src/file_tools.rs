@@ -349,12 +349,22 @@ impl LocalSandbox {
         shown: &str,
         bytes: &[u8],
         existing: Option<&std::fs::File>,
+        expected: Option<&[u8]>,
     ) -> Result<(), String> {
+        // Asked right before the target changes: `bytes` may be made from what it held.
+        let unchanged = || match expected {
+            Some(expected) => self.refuse_changed(resolved, shown, expected),
+            None => Ok(()),
+        };
+        let write_in_place = |file: &std::fs::File| {
+            unchanged()?;
+            self.write_in_place(file, shown, bytes)
+        };
         let fail = |e: std::io::Error| format!("could not write '{shown}': {e}");
         // An existing target may still be written in place after a refusal; anything else is an
         // error that leaves it untouched.
         let fall_back = |e: std::io::Error| match existing {
-            Some(file) if refused(&e) => self.write_in_place(file, shown, bytes),
+            Some(file) if refused(&e) => write_in_place(file),
             _ => Err(fail(e)),
         };
         let name = resolved
@@ -372,7 +382,7 @@ impl LocalSandbox {
             // The NT calls below take a name as it is; Win32 paths drop a trailing dot or space
             // and read `:` as a stream.
             return match existing {
-                Some(file) => self.write_in_place(file, shown, bytes),
+                Some(file) => write_in_place(file),
                 None => Err(format!(
                     "'{shown}': a file name ending in a dot or a space, or holding ':', cannot be created."
                 )),
@@ -384,7 +394,7 @@ impl LocalSandbox {
             (Some(file), Some(metadata)) => {
                 match unix_replace::target_attributes(file, metadata, false) {
                     Some(attributes) => Some(attributes),
-                    None => return self.write_in_place(file, shown, bytes),
+                    None => return write_in_place(file),
                 }
             }
             _ => None,
@@ -393,7 +403,7 @@ impl LocalSandbox {
         let target_security = match existing {
             Some(file) => match windows_replace::target_security(file) {
                 Some(security) => Some(security),
-                None => return self.write_in_place(file, shown, bytes),
+                None => return write_in_place(file),
             },
             None => None,
         };
@@ -476,7 +486,7 @@ impl LocalSandbox {
             Ok(false) => {
                 file.discard(&dir, &temp);
                 return match existing {
-                    Some(target) => self.write_in_place(target, shown, bytes),
+                    Some(target) => write_in_place(target),
                     None => Err(format!(
                         "could not write '{shown}': the new file could not be completed."
                     )),
@@ -488,7 +498,13 @@ impl LocalSandbox {
             }
         }
         let renamed = match replace_hooks::at(ReplaceStep::Rename, &temp_path) {
-            Ok(()) => file.rename(&dir, &temp, name),
+            Ok(()) => {
+                if let Err(error) = unchanged() {
+                    file.discard(&dir, &temp);
+                    return Err(error);
+                }
+                file.rename(&dir, &temp, name)
+            }
             Err(e) => {
                 file.discard(&dir, &temp);
                 Err(e)
@@ -503,6 +519,26 @@ impl LocalSandbox {
             let _ = folder.sync_all();
         }
         Ok(())
+    }
+
+    /// An error when `resolved` no longer holds `expected`.
+    fn refuse_changed(&self, resolved: &Path, shown: &str, expected: &[u8]) -> Result<(), String> {
+        let limit = expected.len() as u64;
+        let same = match self.open_regular(resolved, Access::Read) {
+            Ok(file) => read_bounded(&file, limit, &self.interrupt)
+                .map_err(|e| format!("could not read '{shown}' again: {e}"))?
+                .is_ok_and(|now| now == expected),
+            Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(failure) => return Err(failure.message(shown, "read")),
+        };
+        if same {
+            Ok(())
+        } else {
+            Err(format!(
+                "'{shown}' changed while it was being edited; nothing was written. Read it again \
+                 and repeat the edit."
+            ))
+        }
     }
 
     /// Writes `bytes` over the target through `file`, the descriptor the tool opened and checked
@@ -741,6 +777,7 @@ impl LocalSandbox {
         }
         self.create_parent_folders(&resolved)
             .map_err(|e| format!("could not create folders for '{path}': {e}"))?;
+        let _turn = crate::change_lock::hold(&resolved, || self.interrupt.check())?;
         // Opened for writing so a file the caller may not write stays refused, as before; the
         // replace writes in place through this descriptor when it must.
         let existing = match self.open_regular(&resolved, Access::Write) {
@@ -748,7 +785,7 @@ impl LocalSandbox {
             Err(OpenFailure::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(failure) => return Err(failure.message(path, "write")),
         };
-        self.replace_contents(&resolved, path, content, existing.as_ref())
+        self.replace_contents(&resolved, path, content, existing.as_ref(), None)
     }
 
     /// Every byte of the regular file `path`.
@@ -789,6 +826,8 @@ impl LocalSandbox {
         if edits.is_empty() {
             return Err("edits must hold at least one {old_string, new_string}".into());
         }
+        // Taken before the read, so that the edits of two sessions follow each other.
+        let _turn = crate::change_lock::hold(&resolved, || self.interrupt.check())?;
         let file = self
             .open_regular(&resolved, Access::ReadWrite)
             .map_err(|failure| failure.message(path, "read"))?;
@@ -809,7 +848,13 @@ impl LocalSandbox {
         let original = String::from_utf8(bytes)
             .map_err(|_| format!("'{path}' is not valid UTF-8; edit works on text files."))?;
         let (text, shown) = apply_edits(path, &original, edits, &self.interrupt)?;
-        self.replace_contents(&resolved, path, text.as_bytes(), Some(&file))?;
+        self.replace_contents(
+            &resolved,
+            path,
+            text.as_bytes(),
+            Some(&file),
+            Some(original.as_bytes()),
+        )?;
         Ok(edit_summary(path, edits.len(), &shown))
     }
 
