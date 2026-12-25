@@ -782,9 +782,12 @@ pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
     match value {
         Value::String(text) => *text = masker.mask(text),
         Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| mask_value(member, masker)),
+        Value::Object(members) => {
+            ish_data_plane::redact::mask_names(members, &|name| masker.mask(name));
+            members
+                .values_mut()
+                .for_each(|member| mask_value(member, masker));
+        }
         _ => {}
     }
 }

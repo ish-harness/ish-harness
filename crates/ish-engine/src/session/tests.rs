@@ -2724,3 +2724,42 @@ async fn a_deleted_session_leaves_nothing_whether_it_ran_a_turn_was_open_or_only
         assert_eq!(again.code, UiErrorCode::SessionNotFound, "{how}");
     }
 }
+
+/// A key somebody configured is hidden however short it is, and also where a tool writes it as a name.
+#[tokio::test]
+async fn a_configured_secret_is_not_stored_as_a_short_value_or_as_a_name() {
+    const SHORT: &str = "q7z4m2";
+    const NAME: &str = "made-up-value-0123456789";
+    let model = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call("c1", "read", json!({"path": "a.txt", NAME: SHORT}))],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let tool = FixedTool::new(
+        "read",
+        true,
+        r#"{"made-up-value-0123456789": "found", "[redacted]": "kept", "other": "q7z4m2"}"#,
+    );
+    let tools: Vec<Arc<dyn ToolBackend>> = vec![tool];
+    let mut factory = FnSessionFactory::new(move |_| {
+        Ok(TurnAgent {
+            model: model.clone(),
+            tools: tools.clone(),
+            config: RunnerConfig::default(),
+            system_prompt: None,
+            host: None,
+        })
+    });
+    factory.secrets = Arc::new(|| vec![SHORT.into(), NAME.into()]);
+    let (host, _jobs) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("hi")).await.unwrap()).await;
+    let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
+    let history = host.store().load_state(session.id()).unwrap().unwrap();
+    for held in [json!(events), json!(stored), json!(history)] {
+        let held = held.to_string();
+        assert!(!held.contains(SHORT) && !held.contains(NAME), "{held}");
+    }
+}

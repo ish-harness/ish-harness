@@ -11,6 +11,7 @@ use ish_caps::mcp::{
 };
 use ish_data_plane::events::McpServerSpec;
 use ish_data_plane::events::MCP_URL_CUT;
+use ish_data_plane::redact::MIN_KNOWN;
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError, ToolOutput};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -539,14 +540,22 @@ pub(super) fn secrets(server: &McpServerSpec) -> Vec<String> {
         let mut paths = std::env::split_paths(value);
         paths.any(|path| path.is_absolute() && path.exists())
     };
-    let variables = server.env.iter().map(|variable| variable.value.as_str());
+    // A value is taken for a secret from a length on; one whose name says it is a credential always is.
+    let telling = |name: &str, value: &str| {
+        value.len() >= MIN_KNOWN || ish_models::transport::holds_a_credential(name)
+    };
+    let variables = server
+        .env
+        .iter()
+        .filter(|variable| !is_path(&variable.value) && telling(&variable.name, &variable.value));
     let headers = server.headers.iter().flat_map(|header| {
         // `Bearer <token>`: the token by itself too.
         let token = header.value.rsplit(' ').next();
-        [Some(header.value.as_str()), token].into_iter().flatten()
+        let values = [Some(header.value.as_str()), token].into_iter().flatten();
+        values.filter(move |value| telling(&header.name, value))
     });
     variables
-        .filter(|value| !is_path(value))
+        .map(|variable| variable.value.as_str())
         .chain(headers)
         .map(str::to_string)
         .collect()
