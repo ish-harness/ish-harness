@@ -38,6 +38,7 @@ import pathlib
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -167,6 +168,80 @@ def sign_windows(binary: pathlib.Path, values: dict[str, str], scratch: pathlib.
         tool("signtool verify", [signtool, "verify", "/pa", "/tw", str(binary)])
 
 
+def macho_payload(data: bytes) -> bytes:
+    """A Mach-O without its code signature: the file up to the signature, with the signature's size and the size of __LINKEDIT
+    (which holds it) blanked. ValueError when there is no signature or anything follows it."""
+    out, end, position = bytearray(data), None, 32
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("not a 64-bit Mach-O file of one architecture")
+    for command, body in packager.macho_load_commands(data):
+        if command == 0x1D:  # LC_CODE_SIGNATURE: dataoff, datasize
+            end, size = struct.unpack_from("<II", body, 8)
+            if end + size != len(data):
+                raise ValueError("the code signature does not end the file")
+            out[position + 12 : position + 16] = bytes(4)
+        elif command == 0x19 and body[8:24].rstrip(b"\0") == b"__LINKEDIT":  # LC_SEGMENT_64: vmsize, filesize
+            out[position + 32 : position + 40] = bytes(8)
+            out[position + 48 : position + 56] = bytes(8)
+        position += len(body)
+    if end is None:
+        raise ValueError("no code signature")
+    return bytes(out[:end])
+
+
+def pe_payload(data: bytes) -> bytes:
+    """A PE file without its Authenticode signature: the checksum and the certificate directory blanked, the certificate table
+    cut off, padded to 8 bytes as signing pads it. ValueError when anything follows the certificate table."""
+    header = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[:2] != b"MZ" or data[header : header + 4] != b"PE\0\0":
+        raise ValueError("not a PE file")
+    optional = header + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    if magic not in (0x10B, 0x20B):
+        raise ValueError("unknown PE optional header")
+    security = optional + (96 if magic == 0x10B else 112) + 4 * 8
+    offset, size = struct.unpack_from("<II", data, security)
+    if size and offset + size != len(data):
+        raise ValueError("the certificate table does not end the file")
+    out = bytearray(data[: offset if size else len(data)])
+    out[optional + 64 : optional + 68] = bytes(4)
+    out[security : security + 8] = bytes(8)
+    return bytes(out) + bytes(-len(out) % 8)
+
+
+def payload(data: bytes, target: str) -> bytes:
+    """What of a macOS or Windows binary signing does not change."""
+    try:
+        return macho_payload(data) if packager.system_of(target) == "macos" else pe_payload(data)
+    except (struct.error, IndexError) as error:
+        raise ValueError(f"cannot read the binary ({error})") from None
+
+
+def same_release(signed: pathlib.Path, unsigned: pathlib.Path) -> list[str]:
+    """How the archive `signed` differs from the approved archive `unsigned` in more than its binary's signature."""
+    problems, members = packager.verify(signed)
+    if problems:
+        return problems
+    other, approved = packager.verify(unsigned)
+    if other:
+        return other
+    top, target = packager.parse_name(signed.name)
+    binary = f"{top}/{packager.binary_name(target)}"
+    ours = {member[0]: member[1:] for member in approved}
+    for name, *rest in members:
+        theirs = tuple(rest)
+        if name != binary:
+            if theirs != ours[name]:
+                problems.append(f"{signed.name}: {name} is not the approved file")
+            continue
+        try:
+            if payload(theirs[2], target) != payload(ours[name][2], target):
+                problems.append(f"{signed.name}: {name} without its signature is not the approved binary")
+        except ValueError as error:
+            problems.append(f"{signed.name}: {name}: {error}")
+    return problems
+
+
 def sign(args) -> int:
     system = packager.system_of(args.target)
     if system == "linux":
@@ -177,12 +252,17 @@ def sign(args) -> int:
         print(f"::notice::{args.target}: no signing certificate is configured; the binary stays "
               f"{'ad-hoc signed, not notarized' if system == 'macos' else 'unsigned'}")
     else:
+        before = args.binary.read_bytes() if args.binary.is_file() else None
         with tempfile.TemporaryDirectory() as scratch:
             if system == "macos":
                 notarized = sign_macos(args.binary.resolve(), values, pathlib.Path(scratch), args.self_test)
             else:
                 sign_windows(args.binary.resolve(), values, pathlib.Path(scratch), args.self_test)
         signed = True
+        # A re-run of publish-release compares signed binaries this way; a difference shows here, before anything is published.
+        after = args.binary.read_bytes() if args.binary.is_file() else None
+        if after != before and payload(after, args.target) != payload(before, args.target):
+            raise SystemExit("signing failed: it changed more than the signature of the binary")
     outputs = f"signed={str(signed).lower()}\nnotarized={str(notarized).lower()}\n"
     print(outputs, end="")
     if os.environ.get("GITHUB_OUTPUT"):

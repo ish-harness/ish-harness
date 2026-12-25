@@ -8,6 +8,9 @@ license.workspace = true
 repository.workspace = true
 description = "Capabilities, OS sandboxing (Seatbelt, Bubblewrap, Docker), WASM isolation, and MCP transports for ISH."
 readme = "README.md"
+# The stand-in container engine of the tests is not published, so no feature makes the published crate build or install it
+# (Cargo drops a target whose file the package lacks). The test that runs it stays out with it.
+exclude = ["tests/support/stand_in_engine.rs", "tests/container_sandbox.rs"]
 
 [features]
 default = ["wasm", "native-tls"]
