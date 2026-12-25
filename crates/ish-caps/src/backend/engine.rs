@@ -414,14 +414,23 @@ mod tests {
         assert!(error.contains("was not found"), "{error}");
     }
 
+    /// Writes a program that a test runs. Another process writes it: a program this one holds open for writing,
+    /// or that a test starting beside this one inherited, cannot be run ("Text file busy").
+    fn installed(program: &std::path::Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let text = program.with_extension("text");
+        std::fs::write(&text, script).unwrap();
+        let mut copy = std::process::Command::new("cp");
+        assert!(copy.arg(&text).arg(program).status().unwrap().success());
+        std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// A command of the engine that prints without end is ended when it printed too much, not when its time is over.
     #[tokio::test]
     async fn what_prints_too_much_is_ended_at_once() {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("docker");
-        std::fs::write(&program, "#!/bin/sh\necho $$ >\"$1\"\nexec yes\n").unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        installed(&program, "#!/bin/sh\necho $$ >\"$1\"\nexec yes\n");
         let engine = Engine {
             kind: EngineKind::Docker,
             program,
@@ -451,15 +460,12 @@ mod tests {
     /// A program the command left behind holds its output open: the command has ended all the same, and nothing waits.
     #[tokio::test]
     async fn a_program_left_behind_does_not_hold_up_the_answer() {
-        use std::os::unix::fs::PermissionsExt as _;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("docker");
-        std::fs::write(
+        installed(
             &program,
             "#!/bin/sh\nsleep 30 &\necho said\necho warned >&2\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         let engine = Engine {
             kind: EngineKind::Docker,
             program,
