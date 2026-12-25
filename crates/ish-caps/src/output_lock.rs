@@ -13,7 +13,10 @@
 //! a session is kept until the session is deleted, however long no process uses it.
 //! (Stored MCP results have a folder of their own, a session's kept as long: `mcp::model_output`.)
 
-use std::fs::{self, File, OpenOptions};
+use crate::private::Held;
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -32,7 +35,7 @@ const SWEEP_MAX_TIME: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub(crate) struct FolderLock {
     #[cfg_attr(not(unix), allow(dead_code))] // Windows: the open handle is the lock
-    file: File,
+    file: Held,
     path: PathBuf,
 }
 
@@ -60,7 +63,7 @@ impl FolderLock {
 
 /// The lock of `folder` when no process holds it, to be kept while the folder's owner is settled; `None` while one does.
 /// A folder without a lock file is held by nobody.
-pub(crate) fn unheld(folder: &Path) -> Option<Option<File>> {
+pub(crate) fn unheld(folder: &Path) -> Option<Option<Held>> {
     match platform::take_unheld(&folder.join(LOCK_FILE)) {
         Ok(file) => Some(Some(file)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Some(None),
@@ -97,12 +100,12 @@ mod platform {
         }
     }
 
-    pub(super) fn hold(folder: &Path, path: &Path) -> io::Result<File> {
+    pub(super) fn hold(folder: &Path, path: &Path) -> io::Result<Held> {
         match open(path) {
             Ok(file) => {
                 flock(&file, libc::LOCK_SH)?;
                 if same_file(&file, path) {
-                    return Ok(file);
+                    return Ok(Held(file));
                 }
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -110,7 +113,7 @@ mod platform {
         }
         // Locked under another name first: a lock file is never seen before somebody holds it.
         let unnamed = folder.join(format!("{LOCK_FILE}.{}", uuid::Uuid::new_v4().simple()));
-        let file = crate::private::create_file(&unnamed)?;
+        let file = Held(crate::private::create_file(&unnamed)?);
         let named = flock(&file, libc::LOCK_SH).and_then(|()| fs::rename(&unnamed, path));
         if let Err(error) = named {
             let _ = fs::remove_file(&unnamed);
@@ -120,8 +123,8 @@ mod platform {
     }
 
     /// The lock, when nobody holds it: nobody can take it while the answer is kept.
-    pub(super) fn take_unheld(path: &Path) -> io::Result<File> {
-        let file = open(path)?;
+    pub(super) fn take_unheld(path: &Path) -> io::Result<Held> {
+        let file = Held(open(path)?);
         flock(&file, libc::LOCK_EX)?;
         Ok(file)
     }
@@ -137,7 +140,7 @@ mod platform {
     /// FILE_FLAG_OPEN_REPARSE_POINT: a link is opened itself, never followed.
     const NO_FOLLOW: u32 = 0x0020_0000;
 
-    pub(super) fn hold(_folder: &Path, path: &Path) -> io::Result<File> {
+    pub(super) fn hold(_folder: &Path, path: &Path) -> io::Result<Held> {
         OpenOptions::new()
             .read(true)
             .write(true)
@@ -146,14 +149,16 @@ mod platform {
             .share_mode(SHARED)
             .custom_flags(NO_FOLLOW)
             .open(path)
+            .map(Held)
     }
 
-    pub(super) fn take_unheld(path: &Path) -> io::Result<File> {
+    pub(super) fn take_unheld(path: &Path) -> io::Result<Held> {
         OpenOptions::new()
             .read(true)
             .share_mode(0)
             .custom_flags(NO_FOLLOW)
             .open(path)
+            .map(Held)
     }
 }
 
@@ -164,17 +169,17 @@ mod platform {
     fn unsupported() -> io::Error {
         io::Error::from(io::ErrorKind::Unsupported)
     }
-    pub(super) fn hold(_folder: &Path, _path: &Path) -> io::Result<File> {
+    pub(super) fn hold(_folder: &Path, _path: &Path) -> io::Result<Held> {
         Err(unsupported())
     }
-    pub(super) fn take_unheld(_path: &Path) -> io::Result<File> {
+    pub(super) fn take_unheld(_path: &Path) -> io::Result<Held> {
         Err(unsupported())
     }
 }
 
 /// Holds `folder` when no process uses it, so that none does until the answer is dropped (it is `None` inside
 /// when the folder has no lock file). `None`: it is in use.
-pub(crate) fn take_unused(folder: &Path) -> Option<Option<File>> {
+pub(crate) fn take_unused(folder: &Path) -> Option<Option<Held>> {
     match platform::take_unheld(&folder.join(LOCK_FILE)) {
         Ok(lock) => Some(Some(lock)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Some(None),
@@ -306,6 +311,19 @@ mod tests {
     }
 
     /// Not a test of its own: the process that holds a folder for `a_folder_another_process_holds_stays`.
+    /// A process that starts meanwhile holds a copy of the lock's descriptor until it runs its program.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_done_with_is_free_although_a_copy_of_its_lock_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = FolderLock::hold(dir.path()).unwrap();
+        let copy = lock.file.try_clone().unwrap();
+        assert!(unheld(dir.path()).is_none());
+        drop(lock);
+        assert!(unheld(dir.path()).is_some());
+        drop(copy);
+    }
+
     #[test]
     fn hold_a_folder_until_stdin_closes() {
         let Some(folder) = std::env::var_os(HOLD) else {
