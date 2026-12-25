@@ -26,10 +26,14 @@ await mkdir(outputDirectory, { recursive: true });
 const coreDestination = join(outputDirectory, coreName);
 // Replacing in place preserves the old inode and macOS can retain its cached
 // code-signature page hashes. Remove each prior artifact before copying the
-// freshly copied build, which is signed below, so Node validates the new signature.
+// freshly copied build, so Node validates the new file's signature.
 await rm(coreDestination, { force: true });
 await copyFile(prebuilt || join(process.env.CARGO_TARGET_DIR || join(repositoryRoot, "target"), "release", coreName), coreDestination);
-if (process.platform === "darwin") {
+if (process.platform === "darwin" && prebuilt) {
+  // A prebuilt library is the tested one, and the package must hold it byte for byte (scripts/check_bundled_libraries.py),
+  // as every other SDK's package does. It carries the signature its build gave it: check it, and leave the file as it is.
+  execFileSync("codesign", ["--verify", coreDestination], { cwd: repositoryRoot, stdio: "inherit" });
+} else if (process.platform === "darwin") {
   // Koffi loads the shared runtime through dlopen. Re-sign Rust's linker-signed
   // Mach-O outputs so macOS verifies their executable pages when Node loads them.
   // Sign only the copies shipped with this SDK: target/release/libish_core is

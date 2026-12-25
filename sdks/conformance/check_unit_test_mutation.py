@@ -115,6 +115,18 @@ def run_unit(sdk: str, command: list[str], cwd: Path, extra: dict[str, str]) -> 
     return code, time.time() - started, rows, "\n".join(output.splitlines()[-40:])
 
 
+def warm_offline_cache(sdk: str, test_units: list) -> None:
+    """Java's units run Maven offline (-o), and nothing before them need have run a test: the surefire plugin, its JUnit
+    provider and JUnit may be missing from the Maven cache. Runs the first unit once online, which fetches them. A failure
+    is only printed: the offline units that follow fail and are reported."""
+    if sdk != "java" or not test_units:
+        return
+    unit_id, command, cwd = test_units[0]
+    code, _seconds, _ops, output = run_unit(sdk, [arg for arg in command if arg != "-o"], cwd, {})
+    if code != 0:
+        print(f"{sdk}: the online run of {unit_id} that fills the cache failed; its output ends:\n{output}", flush=True)
+
+
 def try_units(sdk: str, op: str, test_units: list, candidates: list) -> tuple[str, list[str]]:
     """Reruns the ``candidates`` units with ``op`` poisoned until one proves it: ("killed by <unit>", notes), else
     ("SURVIVED", ...) when a unit passed with a poisoned answer, ("vacuous", ...) when every unit that passed had
@@ -185,6 +197,7 @@ def main(argv: list[str]) -> int:
         if not targets:
             continue
         test_units = units(sdk)
+        warm_offline_cache(sdk, test_units)
         workers = 1 if sdk in ("java", "csharp", "rust") else 4
         print(f"[{sdk}] tracing {len(test_units)} test units", flush=True)
         with ThreadPoolExecutor(workers) as pool:
