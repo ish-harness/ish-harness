@@ -102,11 +102,11 @@ internal static class Redacted
 
     /// <summary>Rust's answer (`ish_ffi_union_variant("DebugText", ..)`) in C#'s form. Debug text never throws: a value that cannot be sent
     /// is hidden whole.</summary>
-    internal static string Text(object? value)
+    internal static string Text(object? value, string union)
     {
         try
         {
-            return value is null ? "" : Show(Runtime.DebugText(value));
+            return value is null ? "" : Show(Runtime.DebugText(value, union));
         }
         catch (Exception)
         {
