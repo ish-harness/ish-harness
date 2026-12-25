@@ -7,12 +7,14 @@ import base64
 import hashlib
 import io
 import json
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_release_registries as registries  # noqa: E402
@@ -115,6 +117,64 @@ class Registries(unittest.TestCase):
             self.state("npm", {f"https://registry.npmjs.org/ish-harness/{VERSION}": (503, b"")})
         found = registries.states(MANIFEST, self.prepared, lambda url: (0, b""), "x", {"npm": registries.npm})
         self.assertTrue(found["npm"].missing, "the wait treats an outage as not served yet")
+
+class GoTags(unittest.TestCase):
+    """The tags against a local bare repository that stands in for origin."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.origin, self.clone = root / "origin.git", root / "clone"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.origin)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.clone)], check=True)
+        self.git("remote", "add", "origin", str(self.origin))
+        patch = mock.patch.object(registries, "ROOT", self.clone)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.source = self.commit("source")
+        self.release = self.commit("approved")
+        self.trees = registries.go_trees(self.release)
+
+    def git(self, *arguments):
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "tag.gpgSign=false", "-c", "commit.gpgSign=false"]
+        done = subprocess.run(["git", *identity, *arguments], cwd=self.clone, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, content):
+        for module in registries.GO_MODULES:
+            (self.clone / module).mkdir(parents=True, exist_ok=True)
+            (self.clone / module / "go.mod").write_text(content)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", content)
+        return self.git("rev-parse", "HEAD")
+
+    def tag(self, commit):
+        for module in registries.GO_MODULES:
+            self.git("tag", "-f", "-a", f"{module}/v{VERSION}", "-m", "t", commit)
+            self.git("push", "-q", "-f", "origin", f"refs/tags/{module}/v{VERSION}")
+
+    def state(self):
+        return registries.go_tags({"version": VERSION, "go_trees": self.trees}, None, None, self.source)
+
+    def test_the_generated_commit_passes_and_absent_tags_are_waited_for(self):
+        self.assertEqual(len(self.state().missing), len(registries.GO_MODULES))
+        self.tag(self.release)
+        state = self.state()
+        self.assertEqual((state.missing, state.different), ([], []))
+
+    def test_a_tag_with_another_module_tree_or_parent_is_a_difference(self):
+        self.git("checkout", "-q", "--detach", self.source)
+        self.tag(self.commit("something else"))
+        self.assertEqual(len(self.state().different), len(registries.GO_MODULES))
+        # The approved module content, on a commit that is not a child of the approved source.
+        self.git("checkout", "-q", "--detach", self.release)
+        self.git("commit", "-q", "--allow-empty", "-m", "later")
+        self.tag(self.git("rev-parse", "HEAD"))
+        different = self.state().different
+        self.assertEqual(len(different), len(registries.GO_MODULES))
+        self.assertIn("not the approved source", different[0])
+
 
 
 if __name__ == "__main__":

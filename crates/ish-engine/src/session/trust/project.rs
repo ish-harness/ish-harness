@@ -59,7 +59,9 @@ pub(crate) fn read(path: &Path) -> Result<Vec<u8>, String> {
             path.display()
         )
     };
-    let file = std::fs::File::open(path).map_err(|e| failed(&format!("cannot be read: {e}")))?;
+    // Whatever is there now: opened without a wait, and read only when it is a regular file.
+    let file = crate::settings::file::open(path, true)
+        .map_err(|e| failed(&format!("cannot be read: {e}")))?;
     let mut bytes = Vec::new();
     file.take(MAX_PROGRAM_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -274,6 +276,24 @@ pub fn main_repository(folder: &Folder) -> Option<PathBuf> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    /// The program may be replaced between the look at it and its reading.
+    #[cfg(unix)]
+    #[test]
+    fn a_pipe_in_the_place_of_a_program_is_refused_without_a_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = dir.path().join("hook.sh");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: a valid path.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o700) }, 0);
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(read(&pipe)));
+        let error = result
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the read waits for a writer of the pipe")
+            .unwrap_err();
+        assert!(error.contains("not a regular file"), "{error}");
+    }
 
     struct Work {
         _dir: tempfile::TempDir,

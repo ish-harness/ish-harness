@@ -196,6 +196,15 @@ The summary lists every change. Section 2 shows the construction call of each la
   of a stdio server that is not valid JSON or UTF-8 fails its request at once with that reason (before, the request waited for its timeout).
 - **Session MCP servers start together**, so a slow or unreachable server no longer delays the others. A stdio server that exits when its first
   message is not `initialize` is started once more and sent `initialize` straight away.
+- Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
+  a command) changed while it was being edited, and writes nothing.
+- The user's settings file is used only when nobody but the user and the system's administrator can change it, since it can start programs. On Unix it may be written by
+  its group only when that is the user's private group (named after the user, their primary group, with nobody else in it) and no access list adds others; on macOS an
+  access list that lets others write is refused too. On Windows its owner and access list are checked. Where this cannot be told, the file is refused.
+- Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
+  be put in one does not start.
+- A login or logout that the system's credential store did not answer stays pending: a later change of the same key waits for it and fails, saying so, until the
+  store has answered, so a late answer cannot bring back a key that was removed.
 - **`readOnlyHint` is believed only for MCP servers the host configured** (the SDK's and ACP's sessions). The tools of a server that a client of
   the HTTP API put in `mcp_servers` (`POST /api/sessions` and `.../load`) all count as tools that change things: they are asked about in `ask`
   mode and are not offered in `readonly` mode, whatever the server says about them. Before, any server's hint was believed. A session imported

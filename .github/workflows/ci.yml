@@ -625,6 +625,9 @@ jobs:
           set -euo pipefail
           uv build --sdist --out-dir "$GITHUB_WORKSPACE/dist/sdist" sdks/python
           python scripts/smoke_installed_sdist.py dist/sdist/*.tar.gz "$RUNNER_TEMP/c-abi/target/release/libish_core.so"
+          # The wheel that `pip install` builds from the sdist holds no library, so it must be a pure one.
+          uv build --wheel --out-dir "$RUNNER_TEMP/sdist-wheel" dist/sdist/*.tar.gz
+          python scripts/check_sdist_wheel.py "$RUNNER_TEMP"/sdist-wheel/*.whl
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: matrix.platform == 'linux-x86_64'
         with:
