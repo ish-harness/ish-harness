@@ -1001,6 +1001,17 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
 
 interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; needed?: boolean; session?: number; call?: number }
 
+/** Whether the item is the final notice of a call spawned on the pump (its response envelope is `args`). */
+function finalNotice(item: Item): boolean {
+  return item.name === "__ish_done" && !item.routed;
+}
+
+/** Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped). */
+function serveItem(core: Core, call: Call, item: Item): void {
+  const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
+  session !== undefined && answerItem(core.host, session, item);
+}
+
 /** A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop. */
 function answerItem(host: Host, session: Session, item: Item): void {
   const id = item.id as Id;
@@ -1057,11 +1068,7 @@ export class StreamPump {
   }
 
   private serve(item: Item): void {
-    if (item.name !== "__ish_done" || item.routed) {
-      // A notification of its own call, or of a routed session (one that ended since is dropped).
-      const session = item.routed ? this.core.host.sessions.get(item.session as number) : this.call.session;
-      return session && answerItem(this.core.host, session, item);
-    }
+    if (!finalNotice(item)) return serveItem(this.core, this.call, item);
     if (item.call === 1) this.done = item.args;
     this.waiting.get(item.call as number)?.(item.args as string);
   }
@@ -1110,7 +1117,7 @@ export class StreamPump {
     const call = this.spawnCall(operation, request, cancellation);
     for (;;) {
       const item = this.next();
-      if (item.name === "__ish_done" && !item.routed && item.call === call) return openEnvelope(item.args as string, this.call.session);
+      if (finalNotice(item) && item.call === call) return openEnvelope(item.args as string, this.call.session);
       this.serve(item);
     }
   }
