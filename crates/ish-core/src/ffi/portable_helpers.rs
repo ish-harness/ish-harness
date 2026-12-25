@@ -301,11 +301,17 @@ fn run(op: &str, args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, S
                 Some(_) => return Err("tools must be an array".into()),
             };
             super::ensure_outside_tokio_runtime()?;
+            // The call's token ends the wait, also while the provider has not answered.
+            let cancel = super::call_cancellation().unwrap_or_default();
             let response = super::run_on_shared_ffi_runtime(async move {
-                backend
-                    .generate_with_tools_and_schema_model_error(&history, &tools, None)
-                    .await
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => None,
+                    response = backend
+                        .generate_with_tools_and_schema_model_error(&history, &tools, None) => Some(response),
+                }
             })?
+            .ok_or(super::OPERATION_CANCELLED)?
             .map_err(model_call_error)?;
             serde_json::to_value(response).map_err(|error| error.to_string())
         }

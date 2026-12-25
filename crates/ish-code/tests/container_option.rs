@@ -437,8 +437,15 @@ fn main() {
     for folder in [".ssh", ".config/gh", "project"] {
         std::fs::create_dir_all(user.join(folder)).unwrap();
     }
-    std::env::set_var("HOME", &user);
-    std::env::set_var("USERPROFILE", &user);
+    // every variable the user's data folder is found with, so that a command given no store keeps its sessions here
+    for (name, folder) in [
+        ("HOME", user.clone()),
+        ("USERPROFILE", user.clone()),
+        ("APPDATA", user.join("AppData").join("Roaming")),
+        ("XDG_DATA_HOME", user.join(".local").join("share")),
+    ] {
+        std::env::set_var(name, folder);
+    }
 
     let wanted = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
     let mut failed = 0;

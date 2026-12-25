@@ -39453,6 +39453,27 @@
       }
     },
     {
+      "id": "a_cancelled_model_call_and_workflow_run_fail_with_stream_cancelled",
+      "kind": "public_surface",
+      "probe": "cancelled_calls",
+      "level": "sdk",
+      "temperature": null,
+      "environment": {
+        "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
+        "OPENAI_API_KEY": "conformance-test-key"
+      },
+      "description": "A caller cancels a model call while the provider has not answered, and a workflow graph run from a node: each fails with stream_cancelled.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "model": "stream_cancelled",
+          "workflow": "stream_cancelled"
+        }
+      }
+    },
+    {
       "id": "a_cancelled_pull_loses_no_event_and_pulls_at_once_take_one_each",
       "kind": "public_surface",
       "probe": "pulls",

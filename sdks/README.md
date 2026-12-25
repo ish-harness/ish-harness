@@ -6,9 +6,8 @@ This directory contains the user-facing language SDKs for the Isolated State Har
 
 - **C ABI:** version 6.0, with 531 operation names and 531 published request schemas.
 - **Division of work:** the Rust workspace provides shared execution and state operations. SDKs expose typed APIs plus callback, runtime, and native transport adapters.
-- **Conformance:** the declared six-SDK catalog contains 172 cases, or 1019 case-and-SDK pairs (five cases run on a subset of the SDKs). See the [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) for its coverage and platform-specific limits.
-- **SDK API inventory:** 2,396 Python and TypeScript declarations (1,372 Python, 1,024 TypeScript) with zero unmapped items. Go, C#, and Java are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
-- **Rust API inventory:** all 2,438 declarations across 12 crates map to portable contracts or explicitly Rust-specific API records.
+- **Conformance:** every `sdk` case of the six-SDK catalog runs in all six SDKs. The [conformance guide](https://github.com/ish-harness/ish-harness/blob/main/sdks/conformance/README.md) has the current case and declaration counts, its coverage and its platform-specific limits.
+- **API inventories:** the public declarations of all six SDKs and of the Rust workspace are mapped, with zero unmapped items. Go, C#, Java, Python and TypeScript are generated and checked by [`generator/check_generated.py`](https://github.com/ish-harness/ish-harness/blob/main/sdks/generator/check_generated.py).
 - **CI reports** are attached to workflow runs.
 
 ## Directory layout

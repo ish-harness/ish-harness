@@ -270,6 +270,10 @@ class MockHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(response)
             return
+        if b"ish-hang-until-cancelled" in sent:  # a provider that answers only long after its caller has cancelled
+            time.sleep(20)
+            self.close_connection = True
+            return
         if self.path == "/v1/traces":
             with self.state.lock:
                 self.state.otel_requests.append({

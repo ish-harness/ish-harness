@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
@@ -23,10 +24,56 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return runClaim()
 	case "pulls":
 		return pulls()
+	case "cancelled_calls":
+		return cancelledCalls()
 	case "configuration_calls_nothing":
 		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
+}
+
+func cancelledCalls() (map[string]any, error) {
+	codeOf := func(err error) any {
+		var failure interface{ Code() *string }
+		if errors.As(err, &failure) {
+			return failure.Code()
+		}
+		return nil
+	}
+	stopModel := ish.NewCancellation()
+	timer := time.AfterFunc(500*time.Millisecond, stopModel.Cancel)
+	defer timer.Stop()
+	_, err := ish.Model{Model: "openai_chat:gpt-4.1"}.GenerateWith("ish-hang-until-cancelled", types.ModelGenerateRequest{Cancellation: stopModel})
+	model := codeOf(err)
+
+	stopRun := ish.NewCancellation()
+	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new("stop")})
+	if err != nil {
+		return nil, err
+	}
+	defer graph.Close()
+	if _, err := graph.AddNode("stop", func(map[string]any, *ish.Cancellation) (any, error) {
+		stopRun.Cancel()
+		return map[string]any{}, nil
+	}); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddNode("after", func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{}, nil }); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddEdge("stop", "after"); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddEdge("after", "END"); err != nil {
+		return nil, err
+	}
+	workflow, err := ish.NewWorkflow("cancelled-calls", ish.WorkflowOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer workflow.Close()
+	_, err = workflow.RunGraphWith(graph, map[string]any{}, types.WorkflowGraphRunRequest{Cancellation: stopRun})
+	return map[string]any{"model": model, "workflow": codeOf(err)}, nil
 }
 
 func refusedWithAWait() (map[string]any, error) {

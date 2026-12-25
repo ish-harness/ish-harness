@@ -17,6 +17,7 @@ internal static class PublicSurface
             "fleet_store_warnings" => FleetStoreWarnings(),
             "run_claim" => RunClaim(),
             "pulls" => Pulls().GetAwaiter().GetResult(),
+            "cancelled_calls" => CancelledCalls(),
             "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
@@ -41,6 +42,35 @@ internal static class PublicSurface
             return Js.Obj(("code", error.Code), ("retry_after_seconds", error.Details?.RetryAfterSeconds));
         }
         return Js.Obj(("code", null));
+    }
+
+    private static JsonNode CancelledCalls()
+    {
+        static string? CodeOf(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (IshException error)
+            {
+                return error.Code;
+            }
+            return null;
+        }
+        var stopModel = new Cancellation();
+        using var timer = new Timer(_ => stopModel.Cancel(), null, 500, Timeout.Infinite);
+        var model = CodeOf(() => new Model("openai_chat:gpt-4.1").Generate("ish-hang-until-cancelled", cancellation: stopModel));
+
+        var stopRun = new Cancellation();
+        using var graph = new Graph(entry: "stop");
+        graph.AddNode("stop", (args, cancel) => { stopRun.Cancel(); return new { }; });
+        graph.AddNode("after", (args, cancel) => new { });
+        graph.AddEdge("stop", "after");
+        graph.AddEdge("after", "END");
+        using var workflow = new Workflow("cancelled-calls");
+        var run = CodeOf(() => workflow.RunGraph(graph, new { }, cancellation: stopRun));
+        return Js.Obj(("model", model), ("workflow", run));
     }
 
     private static JsonNode FleetStoreWarnings()

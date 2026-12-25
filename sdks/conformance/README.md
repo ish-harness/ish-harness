@@ -84,8 +84,8 @@ the Rust schema has a typed entry point in each SDK, under the same name in the
 language's spelling (`max_total_tokens`, `MaxTotalTokens`, `withMaxTotalTokens`). This is a declaration-surface check; the
 mock-model matrix provides behavioral evidence for the contracts and host-adapter
 families linked below. The SDK inventory (`public-api-surface.json`) is read from the API locks of all six
-SDKs: 72,624 declarations (python 9,551, typescript 7,881, go 10,207, csharp 9,133, java 20,096, rust 15,756). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 475 cases (445 at level `sdk`, 30
-`rust_tests` cases at level `rust`) and 2,670 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
+SDKs: 72,624 declarations (python 9,551, typescript 7,881, go 10,207, csharp 9,133, java 20,096, rust 15,756). The Rust inventory (`capabilities.json` `rust_public_api_inventory`) counts the declarations by crate and classification; every one is linked or carries an approved reason. The declared suite contains 493 cases (463 at level `sdk`, 30
+`rust_tests` cases at level `rust`) and 2,808 SDK-case pairs (each `sdk` case in all six of `rust`, `python`,
 `typescript`, `csharp`, `java` and `go`, each `rust` case in Rust alone); the Rust inventory
 (`rust-public-api-surface.json`) holds 21,005 public declarations of 13 workspace crates. Six cases pin the Rust-owned error, callback, stream and cancellation contract in every SDK: a host tool
 that raises the SDK's ApprovalRequired error ends the run with `approval_required` and Rust's text; one Rust pull stream
