@@ -45,9 +45,19 @@ def sample(items: list, limit: int | None, chosen_seed: int) -> list:
     return sorted(items[:limit])
 
 
+def _every_call_marked(names: list[str], op: str, marks: tuple[str, ...]) -> bool:
+    calls = sum(1 for name in names if name == op)
+    marked = sum(1 for name in names if name in {f"~{mark}:{op}" for mark in marks})
+    return marked > 0 and marked >= calls
+
+
 def only_unchanged(names: list[str], op: str) -> bool:
     """True when Rust's answer had nothing to poison in every host call of ``op`` in one run: the run wrote a
-    ``~nochange:<op>`` row for each ``<op>`` row. One call with poisoned data makes the run count."""
-    calls = sum(1 for name in names if name == op)
-    unchanged = sum(1 for name in names if name == f"~nochange:{op}")
-    return unchanged > 0 and unchanged >= calls
+    ``~nochange:<op>`` row for each ``<op>`` row, so a failure of that run is not the poison's doing."""
+    return _every_call_marked(names, op, ("nochange",))
+
+
+def only_unprovable(names: list[str], op: str) -> bool:
+    """True when a pass of the run proves nothing about ``op``: every host call of it had nothing to poison
+    (``~nochange:<op>``) or was an acknowledgement (``~ack:<op>``). One call with poisoned data makes the run count."""
+    return _every_call_marked(names, op, ("nochange", "ack"))
