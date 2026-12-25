@@ -50,12 +50,13 @@ internal static class AgentRun
     private static string? Handle(JsonObject body, string key) => Js.Str(body[key]);
 
     /// <summary>Whether the public Agent class serves the run: a descriptor left in the request (an operation tool, a workflow) has no
-    /// function, and the class reports every tool as a host callable; a handler the runner did not build from a delegate has no
+    /// function, so it goes to Rust as written, as in every other runner; a handler the runner did not build from a delegate has no
     /// function either.</summary>
     public static bool Supported(JsonNode? request, AgentHandlers handlers)
     {
         if (request is not JsonObject body) return false;
         if (body["host_subagents"] is JsonArray { Count: > 0 }) return false;
+        if (body["tools"] is JsonArray { Count: > 0 } || body["workflows"] is JsonArray { Count: > 0 }) return false;
         if (handlers.Model is not null && !Host.Fns.TryGetValue(handlers.Model, out _)) return false;
         if (handlers.Lifecycle is not null && !Host.Fns.TryGetValue(handlers.Lifecycle, out _)) return false;
         if (handlers.PolicyDecision is not null && !Host.Fns.TryGetValue(handlers.PolicyDecision, out _)) return false;
@@ -112,13 +113,10 @@ internal static class AgentRun
                     break;
             }
         }
-        // A descriptor the request holds has no function (Rust runs it or refuses it); the handlers' primitives follow.
         var tools = new List<Tool>();
-        foreach (var descriptor in body["tools"] as JsonArray ?? new JsonArray()) tools.Add(ToolOf(new HostTool { Descriptor = descriptor }));
         foreach (var host in handlers.Tools) tools.Add(ToolOf(host));
         if (tools.Count > 0) run["tools"] = tools;
         var workflows = new List<Tool>();
-        foreach (var descriptor in body["workflows"] as JsonArray ?? new JsonArray()) workflows.Add(ToolOf(new HostTool { Descriptor = descriptor }));
         foreach (var host in handlers.Workflows) workflows.Add(ToolOf(host));
         if (workflows.Count > 0) run["workflows"] = workflows;
         var subagents = new List<Subagent>();

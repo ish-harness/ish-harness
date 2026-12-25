@@ -375,5 +375,46 @@ func b_callbackStepProbe(calls *int, mu *sync.Mutex) func(map[string]any, *ish.C
 // b_agentRun is the Rust runner's agent.run fallback (host.rs call): the payload as the SDK's typed request, run
 // with no host functions; the typed response as JSON.
 func b_agentRun(client *IshClient, payload map[string]any) (map[string]any, error) {
-	return client.Run(context.Background(), AgentRunRequest{AdditionalProperties: payload})
+	// A tool descriptor with an operation has no function (Rust runs it): no public Tool stands for it, so it goes to Rust as written, as in
+	// every other runner.
+	tools := asSlice(payload["tools"])
+	for _, tool := range tools {
+		if asMap(tool)["operation"] == nil {
+			tools = nil
+			break
+		}
+	}
+	if len(tools) == 0 {
+		return client.Run(context.Background(), AgentRunRequest{AdditionalProperties: payload})
+	}
+	return b_runDescribed(payload, tools)
+}
+
+// b_runDescribed layers and composes the request and its descriptors in Rust and runs it.
+func b_runDescribed(payload map[string]any, descriptors []any) (map[string]any, error) {
+	members := cloneMap(payload)
+	delete(members, "tools")
+	typed, err := typedAgentRequest(members)
+	if err != nil {
+		return nil, err
+	}
+	prompt := typed.UserPrompt
+	typed.UserPrompt = ""
+	layered, err := core.Layer(map[string]any{}, typed, map[string]any{"user_prompt": prompt})
+	if err != nil {
+		return nil, err
+	}
+	primitives := []any{}
+	for _, descriptor := range descriptors {
+		primitives = append(primitives, map[string]any{"kind": "tool", "name": asMap(descriptor)["name"], "has_executor": false, "descriptor": descriptor})
+	}
+	composed, err := core.Call[struct {
+		Request json.RawMessage `json:"request"`
+	}]("agent.request.compose", map[string]any{"request": layered, "host": map[string]any{"layers": []any{
+		map[string]any{"members": []any{}}, map[string]any{"members": []any{map[string]any{"member": "tools", "primitives": primitives}}}}}})
+	if err != nil {
+		return nil, err
+	}
+	response, err := core.RunEntryAs[types.AgentRunResponse](nil, "ish_ffi_agent_run_completion_v2", composed.Request, nil, map[string]core.Route{}, asyncRuns, 0)
+	return decodeRunResponse(&response, err)
 }

@@ -190,6 +190,23 @@ internal static class Bridge
         return copy;
     }
 
+    /// <summary>The tool and workflow descriptors a request holds, as primitives without a function ahead of the handlers' own (Rust runs
+    /// them or refuses them).</summary>
+    private static (JsonNode?, AgentHandlers) Described(JsonNode? request, AgentHandlers handlers)
+    {
+        if (request is not JsonObject body) return (request, handlers);
+        var rest = (JsonObject)body.DeepClone();
+        List<HostTool> Take(string member, IReadOnlyList<HostTool> own)
+        {
+            var items = (rest[member] as JsonArray ?? new JsonArray()).Select(descriptor => new HostTool { Descriptor = Js.Clone(descriptor) }).Concat(own).ToList();
+            rest.Remove(member);
+            return items;
+        }
+        var tools = Take("tools", handlers.Tools);
+        var workflows = Take("workflows", handlers.Workflows);
+        return (rest, handlers with { Tools = tools, Workflows = workflows });
+    }
+
     /// <summary>The layering Rust does of every agent run (`agent.request.layer`): the raw entries below make it themselves, as the class does.</summary>
     private static JsonNode? Layered(JsonNode? request)
     {
@@ -203,8 +220,8 @@ internal static class Bridge
     public static JsonNode? Run(JsonNode? request, AgentHandlers handlers, Cancellation? cancel, bool allowAsync = false)
     {
         if (AgentRun.Supported(request, handlers)) return AgentRun.Run(request, handlers, cancel, allowAsync);
-        request = Layered(request);
-        var (composed, routes, mask) = Compose(request, handlers, cancel);
+        (request, handlers) = Described(request, handlers);
+        var (composed, routes, mask) = Compose(Layered(request), handlers, cancel);
         return Js.FromEl(allowAsync
             ? Core.RunEntryCallAsync(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel).GetAwaiter().GetResult()
             : Core.RunEntryCall(new Prepared("ish_ffi_agent_run_completion_v2", composed, routes, null, mask), cancel));
@@ -213,8 +230,8 @@ internal static class Bridge
     public static AgentStream Stream(JsonNode? request, AgentHandlers handlers, Cancellation? cancel)
     {
         if (AgentRun.Supported(request, handlers)) return AgentRun.Stream(request, handlers, cancel);
-        request = Layered(request);
-        var (composed, routes, mask) = Compose(request, handlers, cancel);
+        (request, handlers) = Described(request, handlers);
+        var (composed, routes, mask) = Compose(Layered(request), handlers, cancel);
         return Agent.OpenComposed(composed, routes, mask, cancel, false, default);
     }
 

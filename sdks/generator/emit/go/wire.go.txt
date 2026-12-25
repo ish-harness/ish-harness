@@ -44,9 +44,12 @@ func Ptr[T any](value T) *T { return &value }
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
-// invalidText is written for a string that is not UTF-8: encoding/json would write U+FFFD for its bytes, so it is written as a lone surrogate
-// escape, which Rust refuses with its own invalid_argument.
-var invalidText = json.RawMessage(`"\ud800"`)
+// invalidText is how a string that is not UTF-8 is written: its valid text as it is, and each run of other bytes (which encoding/json would write as
+// U+FFFD) as a lone surrogate escape, which Rust refuses with its own invalid_argument.
+func invalidText(text string) json.RawMessage {
+	parts, _ := EncodePlain(strings.Split(strings.ToValidUTF8(text, "\xff"), "\xff")) // no valid text holds that byte; strings are always written
+	return bytes.ReplaceAll(parts[1:len(parts)-1], []byte(`","`), []byte(`\ud800`))
+}
 
 func EncodePlain(value any) ([]byte, error) {
 	var buffer bytes.Buffer
@@ -67,9 +70,6 @@ func Encode(value any) (string, error) {
 }
 
 func EncodeMarked(value any) ([]byte, error) {
-	if value == nil {
-		return EncodePlain(value)
-	}
 	return EncodePlain(Marked(reflect.ValueOf(value)))
 }
 
@@ -289,7 +289,7 @@ func MarkedText(value reflect.Value, _ within) any {
 		return value.Interface()
 	}
 	if !utf8.ValidString(value.String()) {
-		return invalidText
+		return invalidText(value.String())
 	}
 	return value.String()
 }
@@ -319,7 +319,7 @@ func markedEntries(value reflect.Value, w within) any {
 			return refused{err}
 		}
 		if !utf8.ValidString(name) {
-			return invalidText // the whole object: a member name cannot be written as anything else
+			return invalidText("\xff") // the whole object: a member name cannot be written as anything else
 		}
 		out[name] = w.mark(iterator.Value())
 	}
