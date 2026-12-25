@@ -479,9 +479,9 @@ public static class GeneratedRedactionTests
     [Test]
     public static void DebugTextKnowsANameValuePairByItsType()
     {{
-        var other = Redacted.Text(new object[] {{ new Dictionary<string, object> {{ ["name"] = Token, ["value"] = Token }} }});
-        Check.Equal("[{{name = {HIDDEN}, value = {HIDDEN}}}]", other, "a caller's object");
-        Check.Equal("[{{name = {NAME}, value = {HIDDEN}}}]", Redacted.Text(new List<NameValue> {{ new() {{ Name = Name, Value = Token }} }}), "a pair");
+        Check.Equal("[{{name = {HIDDEN}, value = {HIDDEN}}}]", Redacted.Text(new object[] {{ new Dictionary<string, object> {{ ["name"] = Token, ["value"] = Token }} }}, "DebugValues"), "a caller's object");
+        var spec = new McpServerSpec {{ Name = "s", Env = [new() {{ Name = Name, Value = Token }}] }}.ToString()!;
+        Check.That(spec.Contains(Name) && !spec.Contains(Token), "a pair: " + spec);
     }}
 
     private static void ShowsThePlaceholder(object extra)

@@ -21,6 +21,9 @@ mod fork;
 pub mod gate;
 mod history;
 mod hook_runs;
+mod import;
+#[cfg(test)]
+mod import_tests;
 mod in_force;
 mod info;
 mod job_output;
@@ -58,6 +61,7 @@ pub mod user_hooks;
 pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
+pub use import::ImportReport;
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 pub use preview::SessionPreview;
@@ -408,6 +412,9 @@ pub(crate) struct HostInner {
     /// Answers of creates and loads sent to their callers.
     #[cfg(test)]
     answers: AtomicUsize,
+    /// Runs before each page of a session's stored events is read.
+    #[cfg(test)]
+    pub(crate) on_stored_page: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// Held by the work of a session that outlives the host's handles (a turn, a close): the
     /// host counts as running, and keeps its sessions, until that work ended.
     life: Weak<HostLife>,
@@ -971,6 +978,8 @@ impl SessionHost {
                 searches: Arc::new(tokio::sync::Semaphore::new(search::SEARCHES)),
                 #[cfg(test)]
                 answers: AtomicUsize::new(0),
+                #[cfg(test)]
+                on_stored_page: Mutex::default(),
                 life: weak_life,
             }
         });
@@ -1091,7 +1100,10 @@ impl SessionHost {
             Some(text) => Mode::parse(text).ok_or_else(|| {
                 UiError::new(
                     UiErrorCode::InvalidOptionValue,
-                    format!("unknown mode '{text}'"),
+                    format!(
+                        "unknown mode '{}'",
+                        Redactor::new(self.factory.secrets()).mask(text)
+                    ),
                 )
             })?,
         };
@@ -1676,34 +1688,59 @@ impl SessionHost {
             .ok_or_else(|| UiError::session_not_found(id))
     }
 
+    /// Runs `hook` before each page of stored events this host reads from now on.
+    #[cfg(test)]
+    pub(crate) fn on_stored_page(&self, hook: Option<Box<dyn Fn() + Send>>) {
+        *self.inner.on_stored_page.lock() = hook;
+    }
+
     /// The stored events of any session (live or not), `after` a sequence.
     pub fn stored_events(&self, id: &str, after: u64) -> Result<Vec<CoreEvent>, UiError> {
         let mut events = Vec::new();
-        self.each_stored_page(id, after, |page| events.extend(page))?;
+        self.each_stored_page(id, after, u64::MAX, |page| events.extend(page))?;
         Ok(events)
     }
 
-    /// Hand the stored events of a session `after` a sequence to `take`, a page of the store at a
+    /// The stored events of a session up to the sequence `last`. What is logged after it, also while this reads,
+    /// does not lengthen the read.
+    pub(crate) fn stored_events_up_to(
+        &self,
+        id: &str,
+        last: u64,
+    ) -> Result<Vec<CoreEvent>, UiError> {
+        let mut events = Vec::new();
+        self.each_stored_page(id, 0, last, |page| events.extend(page))?;
+        Ok(events)
+    }
+
+    /// Hand the stored events of a session `after` a sequence, up to `last`, to `take`, a page of the store at a
     /// time: the store is not held for the whole log, and the caller keeps only what it needs.
     fn each_stored_page(
         &self,
         id: &str,
         mut after: u64,
+        last: u64,
         mut take: impl FnMut(Vec<CoreEvent>),
     ) -> Result<(), UiError> {
         self.known(id)?;
-        loop {
-            let page = self
+        while after < last {
+            #[cfg(test)]
+            if let Some(hook) = self.inner.on_stored_page.lock().as_ref() {
+                hook();
+            }
+            let mut page = self
                 .inner
                 .store
                 .events_after(id, after, STORED_PAGE)
                 .map_err(ui_store_error)?;
-            let Some(last) = page.last() else {
-                return Ok(());
+            let Some(read) = page.last() else {
+                break;
             };
-            after = last.sequence;
+            after = read.sequence;
+            page.retain(|event| event.sequence <= last);
             take(page);
         }
+        Ok(())
     }
 
     /// The stored events of any session (live or not) `after` a sequence, read from the store a
@@ -1758,7 +1795,7 @@ impl SessionHost {
             }
         };
         let mut view = HistoryView::default();
-        self.each_stored_page(id, 0, |page| {
+        self.each_stored_page(id, 0, u64::MAX, |page| {
             page.into_iter().for_each(|event| view.push(event));
             take(view.take_settled());
         })?;
@@ -3171,7 +3208,7 @@ impl Session {
         let parsed = Mode::parse(mode).ok_or_else(|| {
             UiError::new(
                 UiErrorCode::InvalidOptionValue,
-                format!("unknown mode '{mode}'"),
+                format!("unknown mode '{}'", self.redactor.mask(mode)),
             )
             .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;

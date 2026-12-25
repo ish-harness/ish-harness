@@ -29,9 +29,64 @@ final class PublicSurface {
       case "fleet_store_warnings" -> fleetStoreWarnings();
       case "run_claim" -> runClaim();
       case "pulls" -> pulls();
+      case "cancelled_calls" -> cancelledCalls();
+      case "model_settings" -> modelSettings();
+      case "debug_text_pairs" -> debugTextPairs();
       case "configuration_calls_nothing" -> configurationCallsNothing();
       default -> throw new IllegalStateException("no probe " + probe);
     };
+  }
+
+  private static String codeOf(Runnable call) {
+    try {
+      call.run();
+    } catch (IshError error) {
+      return error.getCode();
+    }
+    return null;
+  }
+
+  private static List<ChatMessage> systemMessage(String text) {
+    return List.of(new ChatMessage().withRole("system").withContent(List.of(new TextPart().withType("text").withText(text))));
+  }
+
+  private static JsonNode debugTextPairs() {
+    String text = new AgentRequestLayerResponse().withRequest(List.of(Map.of("name", "conformance-name", "value", "conformance-value"))).toString();
+    return Host.F.objectNode().put("placeholder", text.contains("<redacted>")).put("name", text.contains("conformance-name")).put("value", text.contains("conformance-value"));
+  }
+
+  private static JsonNode modelSettings() {
+    String name = "openai_chat:gpt-4.1";
+    Object tool = Map.of("name", "lookup", "description", "Look up a word", "parameters", Map.of("type", "object"));
+    Model model = new Model(name).withMessages(systemMessage("from the constructor")).withTools(List.of(tool));
+    model.generate("first");
+    model.generate("second", new ModelGenerateRequest().withMessages(systemMessage("from the call")));
+    // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    long started = System.nanoTime();
+    String failed = codeOf(() -> new Model(name).withTimeout(0.5).generate("ish-hang-until-cancelled"));
+    String timeout = System.nanoTime() - started < TimeUnit.SECONDS.toNanos(15) ? failed : "late";
+    String refused = codeOf(() -> new Model(name).withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4.1")).generate("third"));
+    return Host.F.objectNode().put("timeout", timeout).put("model_config", refused);
+  }
+
+  private static JsonNode cancelledCalls() {
+    Cancellation stopModel = new Cancellation();
+    CompletableFuture.delayedExecutor(500, TimeUnit.MILLISECONDS).execute(stopModel::cancel);
+    String model = codeOf(() -> new Model("openai_chat:gpt-4.1").generate("ish-hang-until-cancelled", new ModelGenerateRequest().withCancellation(stopModel)));
+
+    Cancellation stopRun = new Cancellation();
+    Graph graph = new Graph(new GraphOptions().withEntry("stop"));
+    graph.addNode("stop", (state, cancellation) -> {
+      stopRun.cancel();
+      return Map.of();
+    });
+    graph.addNode("after", (state, cancellation) -> Map.of());
+    graph.addEdge("stop", "after");
+    graph.addEdge("after", "END");
+    try (graph; Workflow workflow = new Workflow("cancelled-calls", new WorkflowOptions())) {
+      String run = codeOf(() -> workflow.runGraph(graph, Map.of(), new WorkflowGraphRunRequest().withCancellation(stopRun)));
+      return Host.F.objectNode().put("model", model).put("workflow", run);
+    }
   }
 
   private static JsonNode refusedWithAWait() {

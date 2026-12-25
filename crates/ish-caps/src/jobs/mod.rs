@@ -210,6 +210,11 @@ pub struct TestHooks {
     pub end_refused: bool,
     /// Unix: as on an OS that cannot hold a process to a memory limit (macOS).
     pub memory_unlimitable: bool,
+    /// Unix, without a supervisor: the readers take none of the call's output until the shell has ended, and then
+    /// only this much later, as readers the machine does not schedule.
+    pub output_stall: Option<Duration>,
+    /// Unix, without a supervisor: as `output_stall`, and reading the call's output then fails.
+    pub output_unreadable: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1265,7 +1270,13 @@ impl JobController {
         if abandoned {
             cancel.store(1, Ordering::SeqCst);
         }
-        let done = fallback::run(&req, &log_path, self.inner.cfg.rotate_bytes, cancel);
+        let done = fallback::run(
+            &req,
+            &log_path,
+            self.inner.cfg.rotate_bytes,
+            cancel,
+            &self.inner.cfg.test_hooks,
+        );
         req.keep = None;
         let done = match done {
             Ok(d) => d,

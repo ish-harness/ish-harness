@@ -30,7 +30,7 @@ pub(super) struct Held {
 /// A container no process uses.
 pub(super) struct Left {
     pub(super) removable: bool,
-    _taken: Option<std::fs::File>,
+    _taken: Option<crate::private::Held>,
 }
 
 /// Where ish keeps what outlives a process, sessions too.

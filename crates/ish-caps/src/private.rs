@@ -39,6 +39,35 @@ fn written_here(file: File) -> File {
     file
 }
 
+/// A file whose lock ends with this value, not with the last descriptor of it: a process another thread starts
+/// holds a copy of every descriptor until it runs its program, and the lock would stay that long.
+#[derive(Debug)]
+pub(crate) struct Held(pub(crate) File);
+
+impl std::ops::Deref for Held {
+    type Target = File;
+    fn deref(&self) -> &File {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Held {
+    fn deref_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            // SAFETY: the descriptor is open for as long as `self.0` lives.
+            unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+        }
+    }
+}
+
 fn options() -> OpenOptions {
     #[allow(unused_mut)]
     let mut options = OpenOptions::new();
@@ -72,7 +101,7 @@ pub(crate) fn append_file(path: &Path) -> io::Result<File> {
 
 /// Write `bytes` to a new or truncated owner-only file.
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    io::Write::write_all(&mut create_file(path)?, bytes)
+    io::Write::write_all(&mut *Held(create_file(path)?), bytes)
 }
 
 /// The absolute path `path` with the prefix that lets Windows take one longer than its old limit, which is

@@ -258,8 +258,7 @@ class ClassesMixin(CallsMixin):
             lines.append(f"    ObjectNode body = {'Wire.bodyOf(options, given -> ' + self.encode_call({'k': 'type', 'name': req}, 'given') + ')' if has_options else 'Wire.object()'};\n"
                          f"    Agents.Composed composed = composeOwn();\n    body.set({lit(call['members_key'])}, composed.request());\n")
         elif call["kind"] == "self_request":
-            given = f"options == null ? null : Wire.body({self.encode_call({'k': 'type', 'name': req}, 'options')})" if has_options else "null"
-            lines.append(f"    ObjectNode body = Wire.body(Ish.layer(wire(), {given}));\n")
+            lines.append("    ObjectNode body = " + (f"options == null ? Wire.object() : Wire.body({self.encode_call({'k': 'type', 'name': req}, 'options')})" if has_options else "Wire.object()") + ";\n")
         elif req and has_options:
             lines.append(f"    ObjectNode body = Wire.bodyOf(options, given -> {self.encode_call({'k': 'type', 'name': req}, 'given')});\n")
         else:
@@ -279,9 +278,9 @@ class ClassesMixin(CallsMixin):
             for carried in m.get("carried", []):
                 mem = next(x for x in c["members"] if x["name"] == carried["member"])
                 pinned.append(f"    Wire.put(pinned, {lit(carried['key'])}, {ident(mem['name'])}, {self.member_enc(mem)});\n")
-        if pinned:
-            # the members the call fixes lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-            lines.append("    ObjectNode pinned = Wire.object();\n" + "".join(pinned) + "    body = Wire.body(Ish.layer(null, body, pinned));\n")
+        own = call["kind"] == "self_request" and not call.get("members_key")  # one `agent.request.layer`: the object's members under, the fixed ones over
+        if pinned or own:
+            lines.append(("    ObjectNode pinned = Wire.object();\n" + "".join(pinned) if pinned else "") + f"    body = Wire.body(Ish.layer({'wire()' if own else 'null'}, body{', pinned' if pinned else ''}));\n")
         return lines
 
     def holds_nodes(self, p: dict) -> bool:

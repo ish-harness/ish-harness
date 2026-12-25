@@ -17,6 +17,9 @@ internal static class PublicSurface
             "fleet_store_warnings" => FleetStoreWarnings(),
             "run_claim" => RunClaim(),
             "pulls" => Pulls().GetAwaiter().GetResult(),
+            "cancelled_calls" => CancelledCalls(),
+            "model_settings" => ModelSettings(),
+            "debug_text_pairs" => DebugTextPairs(),
             "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
@@ -41,6 +44,69 @@ internal static class PublicSurface
             return Js.Obj(("code", error.Code), ("retry_after_seconds", error.Details?.RetryAfterSeconds));
         }
         return Js.Obj(("code", null));
+    }
+
+    private static JsonNode DebugTextPairs()
+    {
+        var text = new AgentRequestLayerResponse { Request = new object[] { new Dictionary<string, object> { ["name"] = "conformance-name", ["value"] = "conformance-value" } } }.ToString()!;
+        return Js.Obj(("placeholder", text.Contains("<redacted>")), ("name", text.Contains("conformance-name")), ("value", text.Contains("conformance-value")));
+    }
+
+    private static JsonNode ModelSettings()
+    {
+        static string? CodeOf(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (IshException error)
+            {
+                return error.Code;
+            }
+            return null;
+        }
+        static ChatMessage[] SystemMessage(string text) => [new ChatMessage { Role = "system", Content = [new TextPart { Type = "text", Text = text }] }];
+        const string name = "openai_chat:gpt-4.1";
+        var tool = new { name = "lookup", description = "Look up a word", parameters = new { type = "object" } };
+        var model = new Model(name, messages: SystemMessage("from the constructor"), tools: [tool]);
+        model.Generate("first");
+        model.Generate("second", messages: SystemMessage("from the call"));
+        // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var failed = CodeOf(() => new Model(name, timeout: 0.5).Generate("ish-hang-until-cancelled"));
+        var timeout = started.Elapsed < TimeSpan.FromSeconds(15) ? failed : "late";
+        var refused = CodeOf(() => new Model(name, modelConfig: new { provider = "openai_chat", name = "gpt-4.1" }).Generate("third"));
+        return Js.Obj(("timeout", timeout), ("model_config", refused));
+    }
+
+    private static JsonNode CancelledCalls()
+    {
+        static string? CodeOf(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (IshException error)
+            {
+                return error.Code;
+            }
+            return null;
+        }
+        var stopModel = new Cancellation();
+        using var timer = new Timer(_ => stopModel.Cancel(), null, 500, Timeout.Infinite);
+        var model = CodeOf(() => new Model("openai_chat:gpt-4.1").Generate("ish-hang-until-cancelled", cancellation: stopModel));
+
+        var stopRun = new Cancellation();
+        using var graph = new Graph(entry: "stop");
+        graph.AddNode("stop", (args, cancel) => { stopRun.Cancel(); return new { }; });
+        graph.AddNode("after", (args, cancel) => new { });
+        graph.AddEdge("stop", "after");
+        graph.AddEdge("after", "END");
+        using var workflow = new Workflow("cancelled-calls");
+        var run = CodeOf(() => workflow.RunGraph(graph, new { }, cancellation: stopRun));
+        return Js.Obj(("model", model), ("workflow", run));
     }
 
     private static JsonNode FleetStoreWarnings()

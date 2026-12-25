@@ -25,7 +25,9 @@ const ENDED_KEPT: usize = 256;
 struct Call {
     /// The call's own name in its sandbox.
     id: String,
-    place: Arc<dyn SandboxBackend>,
+    /// The sandbox the call ran in. More than one for a job of an earlier process when those that may have it gave
+    /// no answer: each is asked until one has it or all say they do not.
+    places: Vec<Arc<dyn SandboxBackend>>,
     job: JobInfo,
     /// Since when its sandbox gives no answer, and how often it was asked since.
     silent: Option<(tokio::time::Instant, u32)>,
@@ -42,6 +44,9 @@ impl Call {
 
 /// Told what happens to jobs; `false` when it wants to hear no more.
 type Sink = Arc<dyn Fn(JobEvent) -> bool + Send + Sync>;
+
+/// A call to end: its id, where it may run and the number of its process there.
+type Wanted = (String, Vec<Arc<dyn SandboxBackend>>, u32);
 
 #[derive(Default)]
 struct Shared {
@@ -156,7 +161,7 @@ impl SeparateJobs {
         }
         calls.push(Call {
             id: id.to_string(),
-            place,
+            places: vec![place],
             job: job.clone(),
             silent: None,
             lost: false,
@@ -168,7 +173,7 @@ impl SeparateJobs {
     }
 
     /// Takes on a job an earlier process noted; [`refresh`](Self::refresh) tells whether it still runs.
-    pub(super) fn adopt(&self, place: Arc<dyn SandboxBackend>, job: JobInfo) {
+    pub(super) fn adopt(&self, places: Vec<Arc<dyn SandboxBackend>>, job: JobInfo) {
         let Some(id) = job.id.strip_prefix("job-").map(str::to_string) else {
             return;
         };
@@ -176,7 +181,7 @@ impl SeparateJobs {
         if calls.iter().all(|call| call.id != id) {
             calls.push(Call {
                 id,
-                place,
+                places,
                 job,
                 silent: None,
                 lost: false,
@@ -279,27 +284,59 @@ impl SeparateJobs {
     /// Asks each sandbox which of its jobs still run. A sandbox that is gone or stopped took its jobs with it.
     pub async fn refresh(&self) {
         let mut asked: Vec<(Arc<dyn SandboxBackend>, Vec<String>)> = Vec::new();
+        let mut waiting: Vec<String> = Vec::new();
         for call in self.shared.calls.lock().iter() {
             if !call.may_run() {
                 continue;
             }
-            match asked
-                .iter_mut()
-                .find(|(place, _)| Arc::ptr_eq(place, &call.place))
-            {
-                Some((_, ids)) => ids.push(call.id.clone()),
-                None => asked.push((call.place.clone(), vec![call.id.clone()])),
+            waiting.push(call.id.clone());
+            for place in &call.places {
+                match asked.iter_mut().find(|(one, _)| Arc::ptr_eq(one, place)) {
+                    Some((_, ids)) => ids.push(call.id.clone()),
+                    None => asked.push((place.clone(), vec![call.id.clone()])),
+                }
             }
         }
+        let mut answers = Vec::with_capacity(asked.len());
         for (place, ids) in asked {
-            let Some(running) = running_calls(place.as_ref(), &ids).await else {
-                self.silent(&ids, tokio::time::Instant::now());
-                continue;
+            let running = running_calls(place.as_ref(), &ids).await;
+            if let Some(running) = running {
+                answers.push((place, ids, running));
+            }
+        }
+        for id in waiting {
+            let mut here = None;
+            let mut not_in = Vec::new();
+            for (place, ids, running) in &answers {
+                if running.contains(&id) {
+                    here = Some(place.clone());
+                } else if ids.contains(&id) {
+                    not_in.push(place.clone());
+                }
+            }
+            let runs = here.is_some();
+            let gone = {
+                let mut calls = self.shared.calls.lock();
+                let Some(call) = calls.iter_mut().find(|call| call.id == id) else {
+                    continue;
+                };
+                match here {
+                    Some(here) => call.places = vec![here],
+                    None => (call.places)
+                        .retain(|place| !not_in.iter().any(|no| Arc::ptr_eq(no, place))),
+                }
+                call.places.is_empty()
             };
-            self.answered(&ids);
-            self.found(&ids, &running);
-            for id in ids.iter().filter(|id| !running.contains(id)) {
-                self.ended(id, None);
+            let ids = [id];
+            if runs {
+                self.answered(&ids);
+                self.found(&ids, &ids);
+            } else if gone {
+                self.answered(&ids);
+                self.found(&ids, &[]);
+                self.ended(&ids[0], None);
+            } else {
+                self.silent(&ids, tokio::time::Instant::now());
             }
         }
     }
@@ -422,22 +459,27 @@ impl SeparateJobs {
 
     /// Ends the running jobs `pick` selects; the processes that survived, by their number in their sandbox.
     async fn end_where(&self, pick: impl Fn(&JobInfo) -> bool) -> Vec<u32> {
-        let wanted: Vec<(String, Arc<dyn SandboxBackend>, u32)> = self
+        let wanted: Vec<Wanted> = self
             .shared
             .calls
             .lock()
             .iter()
             .filter(|c| c.may_run() && pick(&c.job))
-            .map(|c| (c.id.clone(), c.place.clone(), c.job.pid))
+            .map(|c| (c.id.clone(), c.places.clone(), c.job.pid))
             .collect();
         let mut survivors = Vec::new();
-        for (id, place, pid) in wanted {
-            let left = end_call(place.as_ref(), &id).await;
-            match left {
-                Ok(left) if left.is_empty() => self.ended(&id, Some(15)),
-                Ok(left) => survivors.extend(left),
-                Err(_) => survivors.push(pid),
+        for (id, places, pid) in wanted {
+            let mut left = Vec::new();
+            for place in places {
+                match end_call(place.as_ref(), &id).await {
+                    Ok(still) => left.extend(still),
+                    Err(_) => left.push(pid),
+                }
             }
+            if left.is_empty() {
+                self.ended(&id, Some(15));
+            }
+            survivors.extend(left);
         }
         survivors
     }

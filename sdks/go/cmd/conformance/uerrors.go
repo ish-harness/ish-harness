@@ -568,7 +568,8 @@ func jsonNumbers(testCase map[string]any) any {
 			typedRoundTrip[name] = strconv.FormatInt(int64(*resp.WorkerID), 10)
 		}
 	}
-	nan := a_call("events.publish", map[string]any{"handle": bus, "topic": "n", "payload": map[string]any{"n": "\x00ish:NaN\x00"}})
+	_, refused := rawCall("events.publish", map[string]any{"handle": bus, "topic": "n", "payload": map[string]any{"n": math.NaN()}})
+	nan := a_envelope(nil, refused)
 	a_call("handle.close", map[string]any{"handle": bus})
 	return map[string]any{
 		"big_integer_exact": exact,

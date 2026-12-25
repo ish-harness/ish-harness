@@ -226,6 +226,8 @@ CI builds platform wheels for:
 
 Each wheel bundles the `libish_core` built for its platform and works on every supported Python version.
 
+On any other platform `pip` installs the source distribution, which holds no library: the package installs as a pure Python wheel, and it needs a `libish_core` of the same version that you build or provide, named by `ISH_NATIVE_LIBRARY`.
+
 ### Building from source
 
 From the `ish-harness` repository root:

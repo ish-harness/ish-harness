@@ -579,13 +579,13 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         .iter()
         .filter_map(|tool| tool.get("function"))
         .map(|function| {
-            json!({
+            let mut declaration = json!({
                 "name": function.get("name"),
                 "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
-                "input_schema": function.get("parameters").cloned()
-                    .map(crate::schema_annotations::strip_provider_annotations)
-                    .unwrap_or(json!({"type": "object", "properties": {}})),
-            })
+                "input_schema": null,
+            });
+            declaration["input_schema"] = crate::schema_annotations::parameters_of(function);
+            declaration
         })
         .collect();
     if input.caching {

@@ -13,7 +13,9 @@ during the release, from the same source commit.
 Nothing is published unless all of this holds for the exact commit:
 
 1. The CI run is a completed, successful **push** run on `main` of this repository, and its commit is the head of `main`. Pull
-   request runs, manual CI runs and forks are refused.
+   request runs, manual CI runs and forks are refused. When `main` has moved past a commit that passed and its version is not
+   released, the release run fails and says what to run; it ends quietly only when there was nothing to release (the version,
+   or a higher one, is already tagged).
 2. Conformance passed inside that CI run. CI's `conformance` job calls `.github/workflows/parity.yml`: every case in all six SDKs
    on Linux x86-64, Linux ARM64, macOS ARM64 and Windows x86-64, a sample of the fault-injection and mutation pairs, and the
    comparison of the four platform reports. The release looks up each of these jobs by name; a skipped, cancelled, failed or
@@ -121,6 +123,14 @@ A crate version published from another commit fails too. An unreachable registry
 To start again from CI's files, use **Actions → Release all packages** on `main`, enter the successful CI run ID, and set `publish`
 to `true`. The same conditions apply, and CI keeps its artifacts for 7 days. If `main` has moved on, the old commit can no
 longer be released this way: re-run the failed jobs instead.
+
+- **Maven Central**: the job saves the Central deployment ID as the artifact `ish-maven-deployment`. A re-run asks Central about
+  that deployment instead of uploading the coordinate again. A new workflow run does not see the artifact: enter the ID (from the
+  job log) as `maven_deployment_id`. A publication that Central does not report as published while some files are served stops the
+  job; look at it in the Central Portal.
+- **GitHub release**: a draft left by an interrupted run is completed by the re-run (its files are replaced by this run's and it
+  is published). A published release is checked: a signed macOS or Windows binary must equal the approved unsigned binary once
+  the signature is taken off.
 
 ## Pinned actions, images and toolchain
 

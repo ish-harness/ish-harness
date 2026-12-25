@@ -289,7 +289,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
-            out.append("func init() { core.PairType = reflect.TypeFor[NameValue]() }\n\n")
+            out.append("func init() { core.PairsType = reflect.TypeFor[[]NameValue]() }\n\n")
             out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"

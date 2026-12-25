@@ -16,8 +16,11 @@ const BLOCKING_CALL_MASK = @@BLOCKING_MASK@@;
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
-const NON_FINITE: { [text: string]: string } = { NaN: "\u0000ish:NaN\u0000", Infinity: "\u0000ish:+Inf\u0000", "-Infinity": "\u0000ish:-Inf\u0000" };
 const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
+
+/** A non-finite number has no JSON form: it is written as a number literal JSON.stringify never writes (no number reaches that exponent), which
+ * Rust then writes as the bare token (`bareTokens`). */
+const NON_FINITE: { [text: string]: unknown } = { NaN: rawJSON("1e+9001"), Infinity: rawJSON("1e+9002"), "-Infinity": rawJSON("1e+9003") };
 
 /** The deepest nesting of containers a value is written with (runtime.json json_codec.max_depth). */
 const MAX_DEPTH = @@MAX_DEPTH@@;
@@ -33,7 +36,7 @@ function encodeRaw(raw: unknown, value: unknown): unknown {
   return value;
 }
 
-/** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its mark (`bareTokens`). */
+/** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its literal (`bareTokens`). */
 function encodeNumber(written: unknown): unknown {
   return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
 }
@@ -55,8 +58,9 @@ function encodeReplacer(): (this: JsonObject, key: string, value: unknown) => un
   };
 }
 
+/** `text` with the literals of non-finite numbers as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one is not sent. */
 function bareTokens(text: string): string {
-  return Object.entries(NON_FINITE).reduce((out, [token, mark]) => out.replaceAll(JSON.stringify(mark), token), text);
+  return text.includes("e+900") ? (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text : text;
 }
 
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
@@ -64,7 +68,7 @@ export function encode(value: unknown): string {
   try {
     return bareTokens(JSON.stringify(value === undefined ? null : value, encodeReplacer()) as string);
   } catch (error) {
-    throw hostError("encode_failed", {}, error);
+    throw error instanceof IshError ? error : hostError("encode_failed", {}, error);
   }
 }
 
@@ -356,39 +360,34 @@ function decodeAttachExtra(out: JsonObject, extra: JsonObject, shape: StructShap
 /** The hook `util.inspect` (and so `console.log`) asks for a value's text. */
 export const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom") as never;
 
-/** A secret member as debug text shows it (runtime.json debug_text): names, never values. */
-function redacted(value: unknown): unknown {
-  return value === undefined || value === null || value === "" ? value : redactedSet(value);
-}
-
-function redactedSet(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactedItem);
-  return codecIsRecord(value) ? Object.fromEntries(Object.keys(value).map((key) => [key, "@@REDACTED@@"])) : "@@REDACTED@@";
-}
-
-/** A name-value pair shows its name; any other object (a provider entry) shows its keys. */
-function redactedItem(item: unknown): unknown {
-  return codecIsRecord(item) && "value" in item ? { name: item["name"], value: "@@REDACTED@@" } : redacted(item);
+/** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant`). Only a member that is a list of name-value pairs shows
+ * their names. Debug text never fails: a value that cannot be sent is hidden whole. */
+function redacted(value: unknown, union: string): unknown {
+  if (value === undefined || value === null) return value;
+  try {
+    return (openEnvelope(loadNative().ish_ffi_union_variant(union, encode(value)) as string | null) as { shown: unknown }).shown;
+  } catch {
+    return "@@REDACTED@@";
+  }
 }
 
 /** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
-export function shown(value: object, secret: readonly string[], dropped: readonly string[]): object {
+export function shown(value: object, secret: readonly string[], dropped: readonly string[], pairs: readonly string[]): object {
   const members = Object.entries(value)
     .filter(([key]) => !dropped.includes(key))
-    .map(([key, item]) => [key, shownMember(key, item, secret)]);
+    .map(([key, item]) => [key, shownMember(key, item, secret, pairs)]);
   const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
   Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
   return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
 }
 
-function shownMember(key: string, item: unknown, secret: readonly string[]): unknown {
-  if (key === "m") return shown(item as object, secret, []);
-  return secret.includes(key) ? redacted(item) : item;
+function shownMember(key: string, item: unknown, secret: readonly string[], pairs: readonly string[]): unknown {
+  if (key === "m") return shown(item as object, secret, [], pairs);
+  return secret.includes(key) ? redacted(item, pairs.includes(key) ? "DebugText" : "DebugValues") : item;
 }
 
-/** Gives a decoded value its redacted `util.inspect` text; the hook is not enumerable, so it is never serialised or compared. */
-function attachShown(out: JsonObject, secret: string[] | undefined): JsonObject {
-  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, []), enumerable: false, configurable: true });
+function attachShown(out: JsonObject, { secret, pairs }: StructShape): JsonObject {
+  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, [], pairs!), enumerable: false, configurable: true });
   return out;
 }
 
@@ -398,7 +397,7 @@ function decodeStruct(value: unknown, name: string): JsonObject {
   const out: JsonObject = {};
   const extra: JsonObject = {};
   for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
-  return attachShown(decodeAttachExtra(out, extra, shape), shape.secret);
+  return attachShown(decodeAttachExtra(out, extra, shape), shape);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -1452,12 +1451,9 @@ export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
   return list == null ? Array.from<T>({ length: 0 }) : Array.from(list);
 }
 
-/** A call's options: an option the method does not declare is refused (Rust's `state_unexpected` words it), never dropped. */
+/** A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  if (options == null) return;
-  for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) throw hostError("state_unexpected", { subject: `option ${key}`, state: "unknown" });
-  }
+  options && openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options), allowed })) as string | null);
 }
 
 /** The word Rust has (`host.value.require`) for each kind of value JavaScript names; an object is plain, an array or one with a form of its own. */
@@ -1480,10 +1476,10 @@ export function checkMembers(type: string, kind: string, members: unknown): void
 
 /** What `util.inspect` shows of a value type's instances: a secret member by its names only. The hook is on the prototype and not a member of the
  * type, so a plain object of the members is still a value of it. */
-export function hideSecrets(type: { prototype: object }, secret: readonly string[]): void {
+export function hideSecrets(type: { prototype: object }, secret: readonly string[], pairs: readonly string[]): void {
   Object.defineProperty(type.prototype, INSPECT, {
     value(this: object): object {
-      return shown(this, secret, []);
+      return shown(this, secret, [], pairs);
     },
   });
 }

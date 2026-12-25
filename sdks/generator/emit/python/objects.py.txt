@@ -74,15 +74,10 @@ def request_rows(rows: list[tuple[str, Any]], sent: tuple[str, ...] = ()) -> dic
     return {key: wire_value(value) for key, value in rows if value is not None or key in sent}
 
 
-@functools.cache
-def declared_keywords(allowed: tuple[str, ...]) -> inspect.Signature:
-    return inspect.Signature([inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=None) for name in allowed])
-
-
 def reject_unknown(options: Mapping[str, object], allowed: tuple[str, ...]) -> None:
-    """A keyword the method does not declare is refused by Python itself (`TypeError`), as for any function."""
-    if not options.keys() <= set(allowed):
-        declared_keywords(allowed).bind(**options)
+    """A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it."""
+    if options:
+        native_union_answer("CallOptions", {"given": list(options), "allowed": list(allowed)})
 
 
 def built_request(owner: Any, params: dict[str, Any], options: Mapping[str, object], shape: dict[str, Any]) -> dict[str, Any]:

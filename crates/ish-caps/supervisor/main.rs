@@ -220,6 +220,11 @@ fn output_warning(path: &Path, e: &std::io::Error) -> String {
     format!("WARN output_incomplete text={}", hex(&format!("the output could not be written to {}: {e}", path.display())))
 }
 
+/// The warning for a call whose output pipe could not be read: the call's output is incomplete.
+fn unread_warning(path: &Path, e: &std::io::Error) -> String {
+    format!("WARN output_incomplete text={}", hex(&format!("the output of the command could not be read for {}: {e}", path.display())))
+}
+
 /// Tests only (`ISH_SUPERVISOR_TEST_SLOW_SINK_MS`): each write of the call's output takes this long, so a
 /// background writer keeps the pipe full while the call's output is taken.
 fn slow_sink() {
@@ -500,8 +505,6 @@ mod unix {
     }
     /// How long a new job still between fork and exec may take to exec before it is first reported.
     const SETTLE: Duration = Duration::from_millis(50);
-    /// The longest the call's output is taken from the pipe after the shell exits.
-    const DRAIN_LIMIT: Duration = Duration::from_secs(2);
     /// At most this much output is read between two looks at requests and timers.
     const READ_PER_TURN: usize = 1 << 20;
 
@@ -1397,8 +1400,11 @@ mod unix {
                         clients.push(Client { stream: s, buf: Vec::new(), waiting: false, dead: false });
                     }
                 }
+                // Tests only: the output stays in the pipe while the shell runs (see `drain_now`).
+                let held = !self.call_done
+                    && (test_switch!("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS").is_some() || test_switch!("ISH_SUPERVISOR_TEST_DRAIN_FAILS").is_some());
                 for (i, source) in sources.iter_mut().enumerate() {
-                    if !place[i].is_some_and(|at| fds[at].revents != 0) {
+                    if held || !place[i].is_some_and(|at| fds[at].revents != 0) {
                         continue;
                     }
                     // What the pipe holds now (up to a bound, so requests and timers are still served).
@@ -1406,7 +1412,12 @@ mod unix {
                     while source.open && taken < READ_PER_TURN {
                         let mut buf = [0u8; 65536];
                         match source.file.read(&mut buf) {
-                            Ok(0) | Err(_) => source.open = false,
+                            Ok(0) => source.open = false,
+                            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => break,
+                            Err(e) => {
+                                self.output_unread(i, &e);
+                                source.open = false;
+                            }
                             Ok(n) => {
                                 self.sink(i, &buf[..n]);
                                 taken += n;
@@ -1508,9 +1519,18 @@ mod unix {
             }
         }
 
+        /// The pipe of one of the call's outputs could not be read: what was still in it is lost, and said so.
+        fn output_unread(&mut self, stream: usize, e: &std::io::Error) {
+            if !self.call_done && !self.out_failed {
+                self.out_failed = true;
+                self.warnings.push(unread_warning(self.a.outputs()[stream], e));
+            }
+        }
+
         /// Takes into the call's output the bytes that were in the pipe when the shell's exit was seen; what
-        /// the call's background processes write after that is theirs. Bounded by that count and by time (as on
-        /// Windows), so a background writer at pipe speed (`yes &`) cannot hold the call.
+        /// the call's background processes write after that is theirs. Bounded by that count alone (as on
+        /// Windows), so a background writer at pipe speed (`yes &`) cannot hold the call, and no part of the
+        /// count is left behind however late the supervisor runs.
         fn drain_now(&mut self, stream: usize, source: &mut Source) {
             let Source { file: pr, open } = source;
             let mut queued: c_int = 0;
@@ -1519,17 +1539,37 @@ mod unix {
             } else {
                 1 << 20 // the largest pipe buffer an unprivileged process can set
             };
-            let deadline = Instant::now() + DRAIN_LIMIT;
-            while left > 0 && Instant::now() < deadline {
+            // Tests only (`ISH_SUPERVISOR_TEST_DRAIN_STALL_MS`): the supervisor is not scheduled for this long once
+            // it has counted the call's bytes.
+            if let Some(ms) = test_switch!("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS").and_then(|v| v.to_str()?.parse().ok()) {
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+            // Tests only (`ISH_SUPERVISOR_TEST_DRAIN_FAILS`): a descriptor that cannot be read in place of the pipe.
+            if test_switch!("ISH_SUPERVISOR_TEST_DRAIN_FAILS").is_some() {
+                if let Ok(broken) = OpenOptions::new().write(true).open("/dev/null") {
+                    *pr = broken;
+                }
+            }
+            while left > 0 {
                 let mut fds = [PollFd { fd: pr.as_raw_fd(), events: POLLIN, revents: 0 }];
                 let r = unsafe { poll(fds.as_mut_ptr(), 1 as Nfds, 0) };
-                if r <= 0 || fds[0].revents == 0 {
-                    break;
+                if r == 0 {
+                    break; // the pipe is empty (the count was an estimate)
                 }
                 let mut buf = [0u8; 65536];
                 let want = left.min(buf.len());
-                match pr.read(&mut buf[..want]) {
-                    Ok(0) | Err(_) => {
+                let read = match r {
+                    1.. => pr.read(&mut buf[..want]),
+                    _ => Err(std::io::Error::last_os_error()),
+                };
+                match read {
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        self.output_unread(stream, &e);
+                        *open = false;
+                        break;
+                    }
+                    Ok(0) => {
                         *open = false;
                         break;
                     }
@@ -3395,6 +3435,15 @@ mod win {
         });
     }
 
+    /// A pipe that could not be read before the call's part of it was taken: the result says so.
+    fn output_unread(s: &mut State, i: usize, e: &std::io::Error) {
+        if !s.streams[i].closed && !s.out_failed {
+            s.out_failed = true;
+            let w = unread_warning(&s.streams[i].path, e);
+            s.warnings.push(w);
+        }
+    }
+
     fn route_output(s: &mut State, i: usize, data: &[u8]) {
         let stream = &mut s.streams[i];
         let call = if stream.closed { 0 } else { stream.cutoff.map(|c| c.saturating_sub(stream.consumed) as usize).unwrap_or(data.len()).min(data.len()) };
@@ -3621,7 +3670,14 @@ mod win {
                     let r = r_us as Handle;
                     let mut buf = vec![0u8; 65536];
                     let mut idle_ms = 1u64;
+                    // Tests only (`ISH_SUPERVISOR_TEST_DRAIN_STALL_MS`): the reader takes nothing until the shell has
+                    // ended, and is then not scheduled for this long once the call's bytes are counted.
+                    let mut stall: Option<u64> = test_switch!("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS").and_then(|v| v.to_str()?.parse().ok());
                     loop {
+                        if stall.is_some() && !st.lock().unwrap().exited {
+                            std::thread::sleep(Duration::from_millis(5));
+                            continue;
+                        }
                         let mut avail = 0u32;
                         // Fails once every writer is gone and the pipe is empty.
                         if PeekNamedPipe(r, std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut avail, std::ptr::null_mut()) == 0 {
@@ -3642,6 +3698,9 @@ mod win {
                             }
                             close_call_output(&mut s.streams[i]);
                         }
+                        if let Some(ms) = stall.take() {
+                            std::thread::sleep(Duration::from_millis(ms));
+                        }
                         if avail == 0 {
                             std::thread::park_timeout(Duration::from_millis(idle_ms));
                             idle_ms = (idle_ms * 2).min(25);
@@ -3649,8 +3708,14 @@ mod win {
                         }
                         idle_ms = 1;
                         let mut n = 0u32;
-                        if ReadFile(r, buf.as_mut_ptr(), (avail as usize).min(buf.len()) as u32, &mut n, std::ptr::null_mut()) == 0 || n == 0 {
+                        if ReadFile(r, buf.as_mut_ptr(), (avail as usize).min(buf.len()) as u32, &mut n, std::ptr::null_mut()) == 0 {
+                            let e = std::io::Error::last_os_error();
+                            output_unread(&mut st.lock().unwrap(), i, &e);
                             break;
+                        }
+                        // (a writer may write nothing, which reads as nothing: the pipe goes on)
+                        if n == 0 {
+                            continue;
                         }
                         let mut s = st.lock().unwrap();
                         route_output(&mut s, i, &buf[..n as usize]);
@@ -3779,19 +3844,12 @@ mod win {
                         std::thread::sleep(Duration::from_millis(ms));
                     }
                     // The call's output is what was in the pipe when the shell ended: the reader takes exactly
-                    // that into the output file and then lets this call return, within the same time bound as
-                    // the Unix supervisor's (what it has not taken by then is background output).
-                    let drain_until = std::time::Instant::now() + Duration::from_secs(2);
+                    // that into the output file and then lets this call return. There is no time limit: what the
+                    // reader still has to take is in the pipe already, and it closes its stream when it has it.
                     loop {
-                        let mut s = st.lock().unwrap();
-                        if s.streams.iter().all(|stream| stream.closed) {
+                        if st.lock().unwrap().streams.iter().all(|stream| stream.closed) {
                             break;
                         }
-                        if std::time::Instant::now() >= drain_until {
-                            s.streams.iter_mut().for_each(Stream::close);
-                            break;
-                        }
-                        drop(s);
                         reader_threads.iter().for_each(std::thread::Thread::unpark);
                         std::thread::sleep(Duration::from_millis(1));
                     }

@@ -4566,6 +4566,8 @@ async function simple_api_results(kind, test_case) {
 // These probes run after the case's base run: the mock's scripted answers are consumed in order, the base run's first.
 
 const LATE_SIMPLE_KINDS = new Set(["host_subagent_usage", "fleet_job_usage", "stream_attempts", "chunk_refused", "pinned_close", "sandbox_backend", "sandbox_backend_sessions", "sandbox_container_options", "public_runs"]);
+// a probe that calls the model: its requests follow the base run's, as in the other runners
+const runs_after_the_base_run = (kind, test_case) => kind === "public_surface" && str(at(test_case, "probe")) === "model_settings";
 
 /** Tells the mock that a point was reached (a scripted answer with `wait_for_signal` waits for it) and waits for its answer. */
 async function mock_signal(name) {
@@ -4797,6 +4799,7 @@ async function late_simple_results(kind, test_case) {
       case "sandbox_backend_sessions": return await sandbox_backend_sessions(test_case);
       case "sandbox_container_options": return await sandbox_container_options();
       case "public_runs": return await public_runs(test_case);
+      case "public_surface": return await public_surface(test_case);
       default: return late_chunk_refused();
     }
   } catch (error) {
@@ -4938,7 +4941,7 @@ async function run_case() {
   if (kind === "session_entries") return run_session_entries(test_case); // it answers run.py on standard output itself
   // The simple API cases run first: nothing has opened or loaded anything before them (no_client).
   var simple_results = {};
-  if (SIMPLE_API_KINDS.has(kind)) simple_results[`${kind}_results`] = await simple_api_results(kind, test_case);
+  if (SIMPLE_API_KINDS.has(kind) && !runs_after_the_base_run(kind, test_case)) simple_results[`${kind}_results`] = await simple_api_results(kind, test_case);
   var mock_url = env_str("ISH_CONFORMANCE_MOCK_URL");
   var owned_handles = [];
   var temp_guards = [];
@@ -7954,7 +7957,7 @@ async function run_case() {
     var trace_id = as_object(result) && result.trace_id !== undefined ? result.trace_id : null;
     var verification = metric_member("verification", null);
     // The 0.2.1 probes follow the base run (the mock answers its scripted bodies in order).
-    if (LATE_SIMPLE_KINDS.has(kind)) simple_results[`${kind}_results`] = await late_simple_results(kind, test_case);
+    if (LATE_SIMPLE_KINDS.has(kind) || runs_after_the_base_run(kind, test_case)) simple_results[`${kind}_results`] = await late_simple_results(kind, test_case);
     var operation_sequence_results = await run_operation_sequence(test_case);
     for (const context of DEFINITION_CONTEXTS.splice(0)) { try { context.close(); } catch { /* released */ } }
     var abi = invoke("abi.schema", {});

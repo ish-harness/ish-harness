@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
 	iserrors "github.com/ish-harness/ish-harness/sdks/go/ish/errors"
@@ -23,10 +25,97 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return runClaim()
 	case "pulls":
 		return pulls()
+	case "cancelled_calls":
+		return cancelledCalls()
+	case "model_settings":
+		return modelSettings()
+	case "debug_text_pairs":
+		return debugTextPairs()
 	case "configuration_calls_nothing":
 		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
+}
+
+func debugTextPairs() (map[string]any, error) {
+	answer := types.AgentRequestLayerResponse{Request: []any{map[string]any{"name": "conformance-name", "value": "conformance-value"}}}
+	text := fmt.Sprintf("%+v", answer)
+	return map[string]any{"placeholder": strings.Contains(text, "<redacted>"), "name": strings.Contains(text, "conformance-name"), "value": strings.Contains(text, "conformance-value")}, nil
+}
+
+func modelSettings() (map[string]any, error) {
+	codeOf := func(err error) any {
+		var failure interface{ Code() *string }
+		if errors.As(err, &failure) {
+			return failure.Code()
+		}
+		return nil
+	}
+	system := func(text string) []types.ChatMessage {
+		return []types.ChatMessage{{Role: "system", Content: &[]types.ContentPart{types.TextPart{Type: "text", Text: text}}}}
+	}
+	const name = "openai_chat:gpt-4.1"
+	tool := map[string]any{"name": "lookup", "description": "Look up a word", "parameters": map[string]any{"type": "object"}}
+	model := ish.Model{Model: name, Messages: system("from the constructor"), Tools: []any{tool}}
+	if _, err := model.Generate("first"); err != nil {
+		return nil, err
+	}
+	if _, err := model.GenerateWith("second", types.ModelGenerateRequest{Messages: system("from the call")}); err != nil {
+		return nil, err
+	}
+	// the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+	started := time.Now()
+	_, failed := ish.Model{Model: name, Timeout: new(0.5)}.Generate("ish-hang-until-cancelled")
+	timeout := codeOf(failed)
+	if time.Since(started) >= 15*time.Second {
+		timeout = "late"
+	}
+	_, refused := ish.Model{Model: name, ModelConfig: map[string]any{"provider": "openai_chat", "name": "gpt-4.1"}}.Generate("third")
+	return map[string]any{"timeout": timeout, "model_config": codeOf(refused)}, nil
+}
+
+func cancelledCalls() (map[string]any, error) {
+	codeOf := func(err error) any {
+		var failure interface{ Code() *string }
+		if errors.As(err, &failure) {
+			return failure.Code()
+		}
+		return nil
+	}
+	stopModel := ish.NewCancellation()
+	timer := time.AfterFunc(500*time.Millisecond, stopModel.Cancel)
+	defer timer.Stop()
+	_, err := ish.Model{Model: "openai_chat:gpt-4.1"}.GenerateWith("ish-hang-until-cancelled", types.ModelGenerateRequest{Cancellation: stopModel})
+	model := codeOf(err)
+
+	stopRun := ish.NewCancellation()
+	graph, err := ish.NewGraph(ish.GraphOptions{Entry: new("stop")})
+	if err != nil {
+		return nil, err
+	}
+	defer graph.Close()
+	if _, err := graph.AddNode("stop", func(map[string]any, *ish.Cancellation) (any, error) {
+		stopRun.Cancel()
+		return map[string]any{}, nil
+	}); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddNode("after", func(map[string]any, *ish.Cancellation) (any, error) { return map[string]any{}, nil }); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddEdge("stop", "after"); err != nil {
+		return nil, err
+	}
+	if _, err := graph.AddEdge("after", "END"); err != nil {
+		return nil, err
+	}
+	workflow, err := ish.NewWorkflow("cancelled-calls", ish.WorkflowOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer workflow.Close()
+	_, err = workflow.RunGraphWith(graph, map[string]any{}, types.WorkflowGraphRunRequest{Cancellation: stopRun})
+	return map[string]any{"model": model, "workflow": codeOf(err)}, nil
 }
 
 func refusedWithAWait() (map[string]any, error) {

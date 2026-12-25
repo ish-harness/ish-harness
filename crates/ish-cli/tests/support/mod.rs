@@ -222,13 +222,17 @@ impl Drop for Scratch {
     }
 }
 
-/// `ish` with a clean environment: only PATH, a private HOME, the stub's key variable (and, on Windows,
+/// `ish` with a clean environment: only PATH, a private home folder, the stub's key variable (and, on Windows,
 /// `SystemRoot`, without which Winsock cannot initialise and no process can open a socket).
 pub fn ish(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ish"));
     cmd.env_clear()
         .env("PATH", std::env::var("PATH").unwrap_or_default())
         .env("HOME", home)
+        // where Windows and a set XDG variable put the user's data: the test's home too
+        .env("USERPROFILE", home)
+        .env("APPDATA", home)
+        .env("XDG_DATA_HOME", home.join(".local").join("share"))
         .env("STUB_KEY", "stub-secret")
         // never the credential store of whoever runs the tests
         .env("ISH_CREDENTIAL_STORE", "file")

@@ -25760,6 +25760,198 @@
       }
     },
     {
+      "id": "text_that_spells_an_internal_mark_is_sent_as_it_is",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A text or a member name is never rewritten on the way to Rust, whatever it looks like.",
+      "operation_sequence": [
+        {
+          "key": "pad",
+          "operation": "scratchpad.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "set0",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:NaN\u0000",
+            "value": {
+              "\u0000ish:NaN\u0000": [
+                "\u0000ish:NaN\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get0",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:NaN\u0000"
+          },
+          "fields": [
+            "exists",
+            "value"
+          ]
+        },
+        {
+          "key": "set1",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:+Inf\u0000",
+            "value": {
+              "\u0000ish:+Inf\u0000": [
+                "\u0000ish:+Inf\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get1",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:+Inf\u0000"
+          },
+          "fields": [
+            "exists",
+            "value"
+          ]
+        },
+        {
+          "key": "set2",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:-Inf\u0000",
+            "value": {
+              "\u0000ish:-Inf\u0000": [
+                "\u0000ish:-Inf\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get2",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:-Inf\u0000"
+          },
+          "fields": [
+            "exists",
+            "value"
+          ]
+        },
+        {
+          "key": "set3",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:invalid\u0000",
+            "value": {
+              "\u0000ish:invalid\u0000": [
+                "\u0000ish:invalid\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get3",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:invalid\u0000"
+          },
+          "fields": [
+            "exists",
+            "value"
+          ]
+        },
+        {
+          "key": "set4",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "1e+9001",
+            "value": {
+              "1e+9001": [
+                "1e+9001"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get4",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "1e+9001"
+          },
+          "fields": [
+            "exists",
+            "value"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "get0": {
+            "exists": true,
+            "value": {
+              "\u0000ish:NaN\u0000": [
+                "\u0000ish:NaN\u0000"
+              ]
+            }
+          },
+          "get1": {
+            "exists": true,
+            "value": {
+              "\u0000ish:+Inf\u0000": [
+                "\u0000ish:+Inf\u0000"
+              ]
+            }
+          },
+          "get2": {
+            "exists": true,
+            "value": {
+              "\u0000ish:-Inf\u0000": [
+                "\u0000ish:-Inf\u0000"
+              ]
+            }
+          },
+          "get3": {
+            "exists": true,
+            "value": {
+              "\u0000ish:invalid\u0000": [
+                "\u0000ish:invalid\u0000"
+              ]
+            }
+          },
+          "get4": {
+            "exists": true,
+            "value": {
+              "1e+9001": [
+                "1e+9001"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "extra_that_is_not_an_object_is_invalid_argument",
       "kind": "basic",
       "level": "sdk",
@@ -39449,6 +39641,119 @@
           "run_id": "run-1",
           "released_again": false,
           "prepared_again": true
+        }
+      }
+    },
+    {
+      "id": "a_model_sends_the_settings_of_its_constructor_in_every_sdk",
+      "kind": "public_surface",
+      "probe": "model_settings",
+      "level": "sdk",
+      "temperature": null,
+      "environment": {
+        "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
+        "OPENAI_API_KEY": "conformance-test-key"
+      },
+      "description": "messages and tools set on a Model go with each generate call, a call's own messages lie over them, timeout ends a call the provider does not answer with model_failure, and model_config beside model is refused by Rust.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 3,
+        "public_surface_results": {
+          "timeout": "model_failure",
+          "model_config": "invalid_argument"
+        },
+        "request_messages": [
+          [
+            {
+              "role": "system",
+              "content": "Follow the user instruction exactly."
+            },
+            {
+              "role": "user",
+              "content": "Return the expected response."
+            }
+          ],
+          [
+            {
+              "role": "system",
+              "content": "from the constructor"
+            },
+            {
+              "role": "user",
+              "content": "first"
+            }
+          ],
+          [
+            {
+              "role": "system",
+              "content": "from the call"
+            },
+            {
+              "role": "user",
+              "content": "second"
+            }
+          ]
+        ],
+        "request_tools": [
+          [],
+          [
+            {
+              "name": "lookup",
+              "description": "Look up a word",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          ],
+          [
+            {
+              "name": "lookup",
+              "description": "Look up a word",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": "debug_text_shows_a_pair_name_only_for_name_value_pairs",
+      "kind": "public_surface",
+      "probe": "debug_text_pairs",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A secret member that is not a list of name-value pairs, holding a list of objects with `name` and `value`: the debug text of the answer shows the placeholder, and neither the name nor the value.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "placeholder": true,
+          "name": false,
+          "value": false
+        }
+      }
+    },
+    {
+      "id": "a_cancelled_model_call_and_workflow_run_fail_with_stream_cancelled",
+      "kind": "public_surface",
+      "probe": "cancelled_calls",
+      "level": "sdk",
+      "temperature": null,
+      "environment": {
+        "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
+        "OPENAI_API_KEY": "conformance-test-key"
+      },
+      "description": "A caller cancels a model call while the provider has not answered, and a workflow graph run from a node: each fails with stream_cancelled.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "model": "stream_cancelled",
+          "workflow": "stream_cancelled"
         }
       }
     },

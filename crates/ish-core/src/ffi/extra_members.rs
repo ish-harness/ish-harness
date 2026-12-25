@@ -67,7 +67,8 @@ fn fold_node(
     path: &str,
     depth: usize,
 ) -> Result<(), String> {
-    if depth > 32 {
+    // Only an object or a list can hold an `extra`: no schema is read for a scalar.
+    if depth > 32 || !matches!(value, Value::Object(_) | Value::Array(_)) {
         return Ok(());
     }
     let mut known = Shape {

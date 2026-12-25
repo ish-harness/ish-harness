@@ -209,6 +209,24 @@ fn the_live_token_count_follows_create_and_release() {
 }
 
 #[test]
+fn a_model_call_that_runs_out_its_timeout_fails_as_a_run_does() {
+    // Accepts the request and never answers it.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let request = json!({
+        "model_config": {"provider": "openai_chat", "name": "fixture",
+                  "base_url": format!("http://{address}/v1"), "api_key": "fixture"},
+        "prompt": "hello",
+        "timeout": 0.5,
+    });
+    let response: Value =
+        serde_json::from_str(&ish_invoke_json("model.generate", &request.to_string())).unwrap();
+    assert_eq!(response["code"], "model_failure", "{response}");
+    assert_eq!(response["details"]["kind"], "model_failure", "{response}");
+    drop(listener);
+}
+
+#[test]
 fn model_generate_returns_one_raw_completion() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();

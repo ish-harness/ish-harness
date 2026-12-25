@@ -5,11 +5,12 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ish import Agent, Cancellation, Evaluation, Fleet, Persistence, Tool, types
+from ish import Agent, Cancellation, Evaluation, Fleet, Graph, Model, Persistence, Tool, Workflow, types
 from ish.errors import IshError, ModelFailureError
 
 
@@ -84,6 +85,64 @@ def _pulls(_case: dict) -> dict:
     return asyncio.run(main())
 
 
+def _model_settings(_case: dict) -> dict:
+    def system(text: str) -> list[types.ChatMessage]:
+        return [{"role": "system", "content": [{"type": "text", "text": text}]}]
+
+    def code_of(model: Model, prompt: str) -> str | None:
+        try:
+            model.generate(prompt)
+        except IshError as error:
+            return error.code
+        return None
+
+    name = "openai_chat:gpt-4.1"
+    model = Model(name, messages=system("from the constructor"), tools=[{"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}}])
+    model.generate("first")
+    model.generate("second", messages=system("from the call"))
+    started = time.monotonic()
+    failed = code_of(Model(name, timeout=0.5), "ish-hang-until-cancelled")
+    # the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    return {"timeout": failed if time.monotonic() - started < 15 else "late",
+            "model_config": code_of(Model(name, model_config={"provider": "openai_chat", "name": "gpt-4.1"}), "third")}
+
+
+def _debug_text_pairs(_case: dict) -> dict:
+    text = repr(types.AgentRequestLayerResponse(request=[{"name": "conformance-name", "value": "conformance-value"}]))
+    return {"placeholder": "<redacted>" in text, "name": "conformance-name" in text, "value": "conformance-value" in text}
+
+
+def _cancelled_calls(_case: dict) -> dict:
+    def code_of(call: Any) -> str | None:
+        try:
+            call()
+        except IshError as error:
+            return error.code
+        return None
+
+    stop_model = Cancellation()
+    timer = threading.Timer(0.5, stop_model.cancel)
+    timer.start()
+    model = code_of(lambda: Model("openai_chat:gpt-4.1").generate("ish-hang-until-cancelled", cancellation=stop_model))
+
+    stop_run = Cancellation()
+
+    def stop(_state: Any, _cancellation: Any) -> Any:
+        stop_run.cancel()
+        return {}
+
+    graph = Graph(entry="stop")
+    graph.add_node("stop", stop)
+    graph.add_node("after", lambda _state, _cancellation: {})
+    graph.add_edge("stop", "after")
+    graph.add_edge("after", "END")
+    runner = Workflow("cancelled-calls")
+    workflow = code_of(lambda: runner.run_graph(graph, {}, cancellation=stop_run))
+    runner.close()
+    graph.close()
+    return {"model": model, "workflow": workflow}
+
+
 def _configuration_calls_nothing(_case: dict) -> dict:
     called: list[str] = []
 
@@ -109,6 +168,9 @@ PROBES: dict[str, Callable[[dict], dict]] = {
     "fleet_store_warnings": _fleet_store_warnings,
     "run_claim": _run_claim,
     "pulls": _pulls,
+    "cancelled_calls": _cancelled_calls,
+    "model_settings": _model_settings,
+    "debug_text_pairs": _debug_text_pairs,
     "configuration_calls_nothing": _configuration_calls_nothing,
 }
 

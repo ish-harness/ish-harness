@@ -56,8 +56,8 @@ def function_route(signature: str, function: Callable[..., Any], asynchronous: b
 
 
 def is_async_function(value: Any) -> bool:
-    """Whether a Tool, Subagent or function was declared asynchronous (`AsyncTool`, `AsyncSubagent`, an `async def`)."""
-    return bool(getattr(value, "is_async", inspect.iscoroutinefunction(value)))
+    """Whether a function was declared asynchronous (`async def`). No attribute a function carries changes how it is served."""
+    return inspect.iscoroutinefunction(value)
 
 
 def value_wire(value: Any) -> dict[str, Any]:
@@ -72,7 +72,7 @@ def primitive_of(kind: str, item: Any) -> dict[str, Any]:
 
 
 def item_route(item: Any) -> Route:
-    return function_route("tool", item.function, is_async_function(item))
+    return function_route("tool", item.function, type(item).is_async)  # Tool and Subagent, or AsyncTool and AsyncSubagent
 
 
 def present(mapping: Mapping[str, Any]) -> dict[str, Any]:

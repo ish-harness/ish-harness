@@ -625,4 +625,69 @@ mod tests {
             Some("task")
         );
     }
+
+    /// A stub provider whose tokenizer merges tokens across message boundaries: it counts the
+    /// whole request as one string, four bytes a token and rounded up once, so no message has a
+    /// count of its own and a moved one counts differently beside its new neighbours.
+    fn merged_count(history: &[ChatMessage], tools_bytes: i64) -> i64 {
+        let bytes: i64 = history
+            .iter()
+            .map(|message| {
+                let calls = message.tool_calls.iter().flatten();
+                let calls: usize = calls
+                    .map(|c| c.name.len() + c.arguments.to_string().len())
+                    .sum();
+                crate::counting::message_text_bytes(message) + calls as i64
+            })
+            .sum();
+        (bytes + tools_bytes + 3) / 4
+    }
+
+    #[tokio::test]
+    async fn c_bounds_a_merging_tokenizers_count_after_each_of_three_compactions() {
+        const TOOLS: i64 = 1_001;
+        let cfg = config(32_768, 1_024, None);
+        let mut w = WindowRuntime::new(&cfg);
+        w.set_tools_bytes(TOOLS);
+        let mut h = vec![m("system", "Sys"), m("user", "the task!")];
+        w.start(&h, &crate::prompt_parts("the task!"));
+        w.observe(&h, merged_count(&h, TOOLS) as u64);
+        let mut compactions = 0;
+        for turn in 0..200 {
+            let id = format!("c{turn}");
+            let mut reply = m("assistant", &"r".repeat(5 + turn % 4));
+            reply.tool_calls = Some(vec![crate::types::ToolCall {
+                id: id.clone(),
+                name: "read".into(),
+                arguments: serde_json::json!({ "path": format!("f{turn}") }),
+            }]);
+            let mut result = m("tool", &"z".repeat(4_001 + turn % 3));
+            result.tool_call_id = Some(id);
+            h.push(reply);
+            h.push(result);
+            if w.due(&h) {
+                let before = merged_count(&h, TOOLS);
+                let (compacted, outcome, _) =
+                    w.compact(h.clone(), &Ok1, None, false).await.unwrap();
+                h = compacted;
+                compactions += 1;
+                let c = w.count(&h).tokens;
+                let real = merged_count(&h, TOOLS);
+                assert_eq!(c, outcome.first_request_count);
+                assert!(
+                    c >= real,
+                    "compaction {compactions}: C {c} is below the stub's {real}"
+                );
+                assert!(real < before, "compaction {compactions} made no room");
+                assert!(outcome.kept_entries.len() > 1, "no recent turn was kept");
+                assert!(!w.due(&h), "compaction {compactions} is due again at once");
+                if compactions == 3 {
+                    return;
+                }
+            }
+            // The provider's count replaces the bound after the request.
+            w.observe(&h, merged_count(&h, TOOLS) as u64);
+        }
+        panic!("only {compactions} compactions in 200 turns");
+    }
 }

@@ -474,6 +474,9 @@ def build() -> dict:
                             continue
                         carried.append({"key": f["key"], "member": cm[f["key"]], "required": bool(f["required"] and not f["nullable"])})
                 me["carried"] = carried
+                # Held members: a call option the class also holds (Model.messages, ...). The class's value is sent, under the call's own.
+                options = me["options"]["members"] if me["call"]["kind"] == "self_request" and c["name"] != "Agent" else []
+                me["held"] = [{"key": o["key"], "member": cm[o["key"]]} for o in options if o["key"] in cm]
 
     # SDK-filled members: handle-derived members (`handle`, `handles`, `registered_handlers`, `*_handle`) that no public call, option or
     # class member exposes are filled by the SDK from the class that holds the handle / the host functions it registered. They are never
@@ -541,9 +544,9 @@ def build() -> dict:
     # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
     # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
     # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
-    # A positional member of a class whose default is the empty string is one of these: the call writes it, and "" means none.
+    # A required member is sent as the call writes it, the empty string included (a tool's `parameters`: "" means none, and Rust decides that).
     def mark_empty_unset(f: dict) -> None:
-        if f.get("type", {}).get("k") == "string" and (f.get("render") == "plain" or (f.get("positional") and f.get("default") == "")) and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
             f["empty_unset"] = True
 
     for t in M.types.values():
@@ -586,6 +589,12 @@ def build() -> dict:
     for n, t in M.types.items():
         t["public"] = n not in hidden_types
     check_secret_reach(M.types, classes, runtime["debug_text"])
+    # `pairs`: a secret member that is a list of the SDK's name-value pairs. Only such a member's debug text shows names of pairs.
+    name_values = {"k": "list", "of": {"k": "type", "name": "NameValue"}}
+    for members in [t.get("fields", []) for t in M.types.values()] + [c.get("members", []) for c in classes.values()]:
+        for f in members:
+            if f.get("secret") and f["type"] == name_values:
+                f["pairs"] = True
     runtime["debug_text"]["secret_members"] = secret_members(M.types, classes)
 
     public_classes = [n for n, c in classes.items() if not c["internal"]]

@@ -50,5 +50,6 @@ FUNCTIONS = {
 
 def debug_field(name: str, member: dict) -> str:
     """One member of a hand-made `Debug`: a secret one through `Redacted` (runtime.json debug_text)."""
-    value = f"crate::runtime::Redacted(&self.{name})" if member.get("secret") else f"self.{name}"
+    shown = "RedactedPairs" if member.get("pairs") else "Redacted"
+    value = f"crate::runtime::{shown}(&self.{name})" if member.get("secret") else f"self.{name}"
     return f'            .field("{name}", &{value})\n'

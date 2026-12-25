@@ -1397,9 +1397,11 @@ impl SessionStore {
         Ok(match row {
             Some(text) => {
                 let mut saved: Value = serde_json::from_str(&text)?;
-                if super::mcp::saved_specs::take_values(&mut saved) {
+                if super::mcp::saved_specs::take_values(&mut saved)
+                    && ish_storage::upgrade::keep_first_copy(conn).is_ok()
+                {
                     // written before the values of MCP servers stopped being saved: they are
-                    // taken out of the row now
+                    // taken out of the row now, with a copy of the database as it was
                     Self::rewrite_row(conn, id, &text, &saved);
                 }
                 let metered = saved.get("cost").is_some();

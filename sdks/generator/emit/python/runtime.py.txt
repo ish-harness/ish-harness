@@ -185,7 +185,8 @@ def _decode_list(hint: Any, data: Any) -> Any:
     if not isinstance(data, list):
         raise _host_error("decode_failed")
     (item,) = typing.get_args(hint)
-    return [decode(item, element) for element in data]
+    read = _decoder(item)
+    return [read(item, element) for element in data]
 
 
 def _decode_dict(hint: Any, data: Any) -> Any:
@@ -323,6 +324,7 @@ _DECODERS = {
 }
 
 
+@functools.cache
 def _decoder(hint: Any) -> Callable[[Any, Any], Any]:
     """The function that reads an answer of type `hint`."""
     return _DECODERS.get(typing.get_origin(hint) or hint, _decode_named)
@@ -1110,9 +1112,9 @@ class HandleCell:
             return None
 
 
-def layered(request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
+def layered(base: Any, request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
     """Layers a request over its base and constants via Rust's `agent.request.layer` (one call; a layer nobody fills is null)."""
-    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [None, request, fixed]}))["request"]
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [base, request, fixed]}))["request"]
 
 
 def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:

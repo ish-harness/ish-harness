@@ -2,16 +2,19 @@
 //! a session: settings, trust and features, messages that wait, questions, permissions and rules, live output, the
 //! context meter, and, after the process was killed in the middle of a turn and started again, the held messages, jobs,
 //! compaction, checkpoints, changed files, titles, copies and commands. (Sign-in and the model are in
-//! `code_acp_signin.rs`.) The model is a stub; every message of both directions is checked against the vendored ACP
+//! `code_acp_signin.rs`.) A second session cancels turns and calls an MCP server of its settings file. The model is a stub; every message of both directions is checked against the vendored ACP
 //! schema. Nothing waits for a time to pass: commands wait for a file the test writes, turns for an answer it gives.
 
 mod support;
 
 use ish_data_plane::acp::schema::{Direction, Validator};
 use serde_json::{json, Value};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use support::*;
 
@@ -722,4 +725,142 @@ fn a_client_uses_every_feature_of_a_session_across_a_restart_of_the_built_binary
     session.ok("session/close", json!({}));
     client.leave();
     assert_eq!(asked_of_model(), 17, "every reply was used once");
+}
+
+/// An MCP server over HTTP with one tool, `ping`. Returns its URL and how often the tool was called.
+fn mcp_over_http() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { break };
+            let counted = counted.clone();
+            std::thread::spawn(move || {
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                let (mut line, mut length) = (String::new(), 0);
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap();
+                        }
+                    }
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let request: Value = serde_json::from_slice(&body).unwrap_or_default();
+                let (status, body) = match request.get("id") {
+                    None => ("202 Accepted", String::new()),
+                    Some(id) => {
+                        let result = match request["method"].as_str().unwrap_or_default() {
+                            "initialize" => json!({
+                                "protocolVersion": request["params"]["protocolVersion"],
+                                "capabilities": {"tools": {}},
+                                "serverInfo": {"name": "stub", "version": "1"},
+                            }),
+                            "tools/list" => json!({"tools": [{
+                                "name": "ping", "description": "Answer pong.",
+                                "inputSchema": {"type": "object", "properties": {}},
+                            }]}),
+                            "tools/call" => {
+                                counted.fetch_add(1, Ordering::SeqCst);
+                                json!({"content": [{"type": "text", "text": "pong"}]})
+                            }
+                            _ => json!({}),
+                        };
+                        let answer = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                        ("200 OK", answer.to_string())
+                    }
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    (url, calls)
+}
+
+#[test]
+fn a_client_cancels_turns_and_calls_an_mcp_server_of_its_settings_file() {
+    let dir = Scratch::new("acp-cancel");
+    let ws = dir.path("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    let (url, pinged) = mcp_over_http();
+    put(
+        &dir.path("config").join("settings.json"),
+        &json!({"default_mode": "ask", "mcp_servers": [{"name": "web", "url": url}]}).to_string(),
+    );
+    let stub = Stub::start(vec![
+        bash("touch made"),
+        Reply::Hang,
+        says("went on"),
+        Reply::Tool {
+            name: "mcp__web__ping".into(),
+            args: json!({}),
+        },
+        says("got the pong"),
+    ]);
+    let mut client = Client::start(&dir, &stub);
+    let new = client.ok("session/new", json!({"cwd": ws, "mcpServers": []}));
+    let id = new["sessionId"].as_str().unwrap().to_string();
+    let mut session = Session {
+        client: &mut client,
+        id,
+    };
+    let cancel = |session: &mut Session, turn: i64, asked: Option<Value>| {
+        let params = session.of(json!({}));
+        session
+            .client
+            .send(json!({"jsonrpc": "2.0", "method": "session/cancel", "params": params}));
+        if let Some(request) = asked {
+            let outcome = json!({"outcome": {"outcome": "cancelled"}});
+            session.client.answer(&request, outcome);
+        }
+        let result = session.client.result(turn);
+        assert_eq!(result["stopReason"], "cancelled", "{result}");
+    };
+
+    // a turn cancelled while it waits for a permission runs nothing
+    let turn = session.start("Make a file");
+    let request = session.client.asked("session/request_permission", 0);
+    cancel(&mut session, turn, Some(request));
+    assert!(!ws.join("made").exists());
+
+    // a turn cancelled while the model answers holds the messages that wait
+    let turn = session.start("Never answered");
+    wait_until("the model is asked", || stub.requests().len() == 2);
+    let message = json!({"parts": parts("go on"), "message_id": "later"});
+    session.ok("_ish/session/queue/add", message);
+    cancel(&mut session, turn, None);
+    let held = session.ok("_ish/session/queue/list", json!({}));
+    assert_eq!(
+        (&held["held"], &held["reason"]),
+        (&json!(true), &json!("cancelled")),
+        "{held}"
+    );
+    assert_eq!(ids(&held["messages"]), ["later"]);
+    let from = session.client.seen.len();
+    session.ok("_ish/session/queue/resume", json!({}));
+    session.client.event("turn_end", from, |e| {
+        e["payload"]["stop_reason"] == "end_turn"
+    });
+    assert!(session.said(from).contains("went on"));
+
+    // the server of the user's settings file is the session's, and its tool is called
+    session.ok("session/set_mode", json!({"modeId": "auto"}));
+    session.prompt("Ping");
+    assert_eq!(pinged.load(Ordering::SeqCst), 1);
+    assert!(stub.requests()[4].body.to_string().contains("pong"));
+    client.leave();
 }

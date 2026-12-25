@@ -175,7 +175,10 @@ impl HostPersistence {
     ) -> Result<(Option<Vec<ChatMessage>>, Vec<ChatMessage>), String> {
         Self::ignore_failure(self.call(
             "start_trace",
-            json!({"trace_id": trace_id, "agent_name": agent_name, "input_prompt": user_prompt,
+            json!({"trace_id": trace_id, "agent_name": agent_name, "input_prompt": crate::caps::jobs::current_run_masker().map_or_else(
+                       || ish_data_plane::redact::Redactor::default().mask(user_prompt),
+                       |masker| masker.mask(user_prompt),
+                   ),
                    "start_time": now_seconds()}),
         ))?;
         let Some(session_id) = session_id.filter(|id| !id.is_empty()) else {

@@ -57,6 +57,17 @@ fn rust_refuses_a_non_finite_number() {
     assert_eq!(error.code(), Some("invalid_argument"));
 }
 
+#[test]
+fn a_text_is_sent_as_it_is_whatever_it_looks_like() {
+    let context = Context::new(ContextOptions::new()).unwrap();
+    for text in ["\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "1e+9001"] {
+        let value = Json::Object([(text.to_string(), json!([text]))].into_iter().collect());
+        context.set(text, value.clone()).unwrap();
+        assert_eq!(context.get(text).unwrap().unwrap().value, value);
+    }
+    context.close().unwrap();
+}
+
 #[tokio::test]
 async fn the_async_form_matches_the_blocking_form() {
     let blocking = Security::sanitize("abc").unwrap();

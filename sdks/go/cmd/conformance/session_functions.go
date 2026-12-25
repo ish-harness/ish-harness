@@ -885,7 +885,7 @@ func driveFleetJob(spec map[string]any, store *ish.Persistence) (_ any, err erro
 		return nil, err
 	}
 	release()
-	if _, err := fleet.Drain(); err != nil {
+	if _, err := fleet.DrainWith(types.AsyncFleetDrainRequest{TimeoutSeconds: new(30.0)}); err != nil {
 		return nil, err
 	}
 	jobs, err := fleet.List()

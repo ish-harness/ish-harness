@@ -67532,7 +67532,8 @@
      "doc": "Environment variables of the started program (stdio).",
      "secret": true,
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "pairs": true
     },
     {
      "key": "url",
@@ -67563,7 +67564,8 @@
      "doc": "HTTP headers sent to the server (http).",
      "secret": true,
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "pairs": true
     },
     {
      "key": "timeout",
@@ -92145,7 +92147,7 @@
    },
    "internal": false,
    "entry_only": false,
-   "cancellable": false
+   "cancellable": true
   },
   "model.provider.normalize": {
    "request": "ModelProviderNormalizeRequest",
@@ -100137,7 +100139,7 @@
    ],
    "any_of": [],
    "internal": false,
-   "cancellable": false
+   "cancellable": true
   },
   {
    "name": "model_provider_normalize",
@@ -103699,7 +103701,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unregister_endpoint",
@@ -103746,7 +103749,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "history",
@@ -103812,7 +103816,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stats",
@@ -103843,7 +103848,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "limits",
@@ -103874,7 +103880,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear",
@@ -103907,7 +103914,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "send",
@@ -103968,7 +103976,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -104075,7 +104084,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "append_message",
@@ -104123,7 +104133,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "route_message",
@@ -104169,7 +104180,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -107284,7 +107296,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stream",
@@ -108950,7 +108963,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "validate",
@@ -108978,7 +108992,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "configuration",
@@ -109011,7 +109026,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "What the agent's runs will use, with every default filled in. No request is sent and no program is started.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "start_session",
@@ -109192,7 +109208,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Start a session on an agent: a durable event log, controls that act on a running turn, modes, config options, background jobs and session-scoped MCP servers. The agent's host (one per agent definition and store) is created on first use.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "load_session",
@@ -109363,7 +109380,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Load a stored session of this agent's store and continue its event log. A session that is live is returned as it is, moved to cwd and with mcp_servers replaced when they are given: it is then open under several handles and closes when the last of them is closed or released. A session closed or deleted for all (DELETE on its HTTP server, a server that closes or expires it) answers invalid_request to the handles that still have it; it can be loaded again. This load is the host's own and is not held to the allow_* options of session.serve_http: it starts the stored MCP servers and uses the stored cwd, whoever chose them, unless it gives its own. An option given here replaces the stored one and is stored; one left out keeps it. Fails with conflict while another host has the session open.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "sessions",
@@ -109443,7 +109461,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The stored sessions of this agent, the most recently changed first.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search_sessions",
@@ -109566,7 +109585,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Search the titles, prompts and replies of this agent's stored sessions: the best match first, then the newest. The pages go through the matches in that order (titles, then prompts, then replies), so a session found by its title can come again on a later page with a prompt or a reply. All words must occur, the last one also as the beginning of a word; a part in double quotes is an exact phrase. Fails with invalid_argument for an empty query.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete_session",
@@ -109614,7 +109634,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Delete a stored session with everything kept for it: its log, conversation, checkpoints, file copies and tool output. A live one is closed first. This cannot be undone. Fails with session_not_found for an unknown session and with conflict while another host has it open, and with unavailable (restore_incomplete) when a restore was cut short and it cannot be told what it left; nothing is deleted then.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "serve_acp",
@@ -109677,7 +109698,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Serve the Agent Client Protocol (protocol version 1) on this process's standard input and output, with the agent's sessions. Blocks until the client closes standard input. The sessions the client opened are then closed, which ends their background jobs; a session this process holds open itself stays open. Nothing is deleted: every session can be loaded again.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "serve_http",
@@ -110000,7 +110022,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Serve the session routes (/api/sessions...) over HTTP with Server-Sent Events on a TCP port, with the agent's sessions. Only host, port (default 0: a free port), auth_token, max_body_bytes, max_connections, request_timeout_seconds (the head timeout), keepalive_seconds, max_sessions, session_idle_seconds, allow_stdio_mcp_servers, allow_private_mcp_servers, allow_session_cwd, allow_unconfined, allow_session_delete, public_base_url, webhook_url, webhook_timeout_seconds, webhook_max_redirects and allow_private_webhooks apply; any other option is refused with invalid_request, as is a host beyond loopback without auth_token. Closing the server first closes the sessions its clients started or loaded (not the ones an SDK handle holds; session_closed reason server_closed), waiting for them at most 20 seconds, so a client reading one receives its last events (turn_end, session_closed) before its stream ends; then it stops. A session of the server names at most 16 MCP servers (more: 400). The agent may be built once without a turn that follows, to learn which secrets a new sender's messages must not show: building it only makes it. A stored session's MCP servers and cwd that a client chose are held to the allow_* options again at every load (403, details.stored true).",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -110137,7 +110160,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "append",
@@ -110178,7 +110202,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "append_pitfall",
@@ -110236,7 +110261,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -110353,7 +110379,8 @@
        "member": "timestamp",
        "required": false
       }
-     ]
+     ],
+     "held": []
     },
     {
      "name": "sse",
@@ -110400,7 +110427,8 @@
        "member": "timestamp",
        "required": false
       }
-     ]
+     ],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -110507,7 +110535,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "receive",
@@ -110554,7 +110583,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "end",
@@ -110587,7 +110617,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -110722,7 +110753,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_progress",
@@ -110771,7 +110803,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish",
@@ -110820,7 +110853,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "inspect",
@@ -110896,7 +110930,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "approval.resume.inspect for the session's claimed snapshot.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "settle",
@@ -111058,7 +111093,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resume_history",
@@ -111164,7 +111200,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -111380,7 +111417,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -111425,7 +111463,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "metadata",
@@ -111473,7 +111512,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "has",
@@ -111520,7 +111560,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "path",
@@ -111567,7 +111608,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete",
@@ -111614,7 +111656,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "count",
@@ -111647,7 +111690,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear",
@@ -111674,7 +111718,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -111703,7 +111748,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "cache_stats",
@@ -111734,7 +111780,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -111806,7 +111853,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -111871,7 +111919,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -112127,7 +112176,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -112175,7 +112225,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "has",
@@ -112222,7 +112273,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete",
@@ -112309,7 +112361,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list",
@@ -112346,7 +112399,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompt_text",
@@ -112409,7 +112463,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "inspect_document",
@@ -112456,7 +112511,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search_document",
@@ -112532,7 +112588,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "compare_document",
@@ -112612,7 +112669,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_document",
@@ -112716,7 +112774,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "document_stats",
@@ -112761,7 +112820,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_lines",
@@ -112838,7 +112898,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_bytes",
@@ -112916,7 +112977,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_text",
@@ -112992,7 +113054,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search_text",
@@ -113082,7 +113145,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list_text",
@@ -113115,7 +113179,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "grep",
@@ -113209,7 +113274,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "append",
@@ -113298,7 +113364,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "replace_lines",
@@ -113414,7 +113481,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "sections",
@@ -113461,7 +113529,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "section",
@@ -113550,7 +113619,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "project",
@@ -113610,7 +113680,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "patch",
@@ -113713,7 +113784,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear",
@@ -113740,7 +113812,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_storage_path",
@@ -113803,7 +113876,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_file",
@@ -113864,7 +113938,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "write_file",
@@ -113938,7 +114013,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -114004,7 +114080,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_action",
@@ -114068,7 +114145,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "agent_tools",
@@ -114175,7 +114253,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -114497,7 +114576,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Report a running control plane. An unknown or stopped handle fails with code invalid_argument.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stop",
@@ -114544,7 +114624,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -114679,7 +114760,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "history",
@@ -114716,7 +114798,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record",
@@ -114776,7 +114859,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -114955,7 +115039,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "payload_length",
@@ -115002,7 +115087,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "describe",
@@ -115033,7 +115119,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check",
@@ -115137,7 +115224,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "data_policy.check decided by the host policy engine when it is registered (request {action:'authorize', calling_agent, source_tool, target_tool, payload_length}; Rust normalizes the answer as data_policy.normalize_callback_result does).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "sanitize",
@@ -115244,7 +115332,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unmask",
@@ -115384,7 +115473,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -115462,7 +115552,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "sanitize_plain",
@@ -115509,7 +115600,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "normalize_callback_result",
@@ -115569,7 +115661,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -115895,7 +115988,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -116029,7 +116123,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search",
@@ -116092,7 +116187,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "compare",
@@ -116159,7 +116255,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read",
@@ -116249,7 +116346,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stats",
@@ -116280,7 +116378,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -116425,7 +116524,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish",
@@ -116591,7 +116691,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -116668,7 +116769,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "scoreboard_text",
@@ -116716,7 +116818,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "case_id",
@@ -116791,7 +116894,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "validate_cases",
@@ -116845,7 +116949,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "evaluate_case",
@@ -117192,7 +117297,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "assert_case",
@@ -117434,7 +117540,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "aggregate",
@@ -117482,7 +117589,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "build_suite",
@@ -117606,7 +117714,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prepare_run",
@@ -117742,7 +117851,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "replay_artifact",
@@ -117804,7 +117914,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "aggregate_by_tag",
@@ -117850,7 +117961,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "quality_gate",
@@ -117910,7 +118022,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "diff",
@@ -118027,7 +118140,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_run",
@@ -118119,7 +118233,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "load_run",
@@ -118187,7 +118302,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "runs",
@@ -118258,7 +118374,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish_run",
@@ -118410,7 +118527,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "release_run_claim",
@@ -118475,7 +118593,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -118526,7 +118645,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "claim_run",
@@ -118604,7 +118724,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_claimed_run",
@@ -118696,7 +118817,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -118881,7 +119003,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "publish_batch",
@@ -118946,7 +119069,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "subscribe",
@@ -118993,7 +119117,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unsubscribe",
@@ -119040,7 +119165,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "poll",
@@ -119122,7 +119248,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "history",
@@ -119159,7 +119286,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear_history",
@@ -119186,7 +119314,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "inbox",
@@ -119266,7 +119395,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "matches_topic",
@@ -119326,7 +119456,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "register_callback",
@@ -119403,7 +119534,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unregister_callback",
@@ -119450,7 +119582,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "callback_plan",
@@ -119501,7 +119634,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -119539,7 +119673,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "ISH events.failures request/response",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear_delivery_failures",
@@ -119566,7 +119701,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "ISH events.clear_failures request/response",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record_failure",
@@ -119608,7 +119744,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "ISH events.record_failure request/response",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record_callback_failure",
@@ -119675,7 +119812,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "agent_tools",
@@ -119728,7 +119866,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "run_tool",
@@ -119802,7 +119941,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -119989,7 +120129,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -120037,7 +120178,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list",
@@ -120074,7 +120216,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "cancel",
@@ -120119,7 +120262,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "drain",
@@ -120173,7 +120317,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "Wait until no job of the fleet runs, or until the timeout. Cancelling the call ends only the wait: the call fails with stream_cancelled and the jobs go on, so a later drain waits for them again.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -120220,7 +120365,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_action",
@@ -120280,7 +120426,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_definitions",
@@ -120317,7 +120464,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -120459,7 +120607,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "add_node",
@@ -120643,7 +120792,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "add_edge",
@@ -120703,7 +120853,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "add_parallel",
@@ -120760,7 +120911,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "add_branch",
@@ -120837,7 +120989,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_reducer",
@@ -120893,7 +121046,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "validate",
@@ -120925,7 +121079,8 @@
      "short_form": false,
      "doc": "Give exactly one of graph and handle.",
      "stored_functions": true,
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -120958,7 +121113,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -121070,7 +121226,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_all",
@@ -121156,7 +121313,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -121470,7 +121628,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "address",
@@ -121501,7 +121660,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The bound address of the agent HTTP server; listening is false before http_server.start.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stop",
@@ -121548,7 +121708,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -121783,7 +121944,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "pop",
@@ -121817,7 +121979,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stats",
@@ -121848,7 +122011,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "drain_delivery_gaps",
@@ -121885,7 +122049,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "claim",
@@ -121935,7 +122100,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "ack",
@@ -121996,7 +122162,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -122059,7 +122226,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -122268,7 +122436,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The server's tools (tools/list, every page).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "call_tool",
@@ -122328,7 +122497,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Call one tool (tools/call); returns its text and its content as parts, images kept. A result the server flags `isError` fails the call with the tool's text.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resources",
@@ -122364,7 +122534,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The server's resources (resources/list, every page).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_resource",
@@ -122411,7 +122582,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Read one resource (resources/read).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompts",
@@ -122447,7 +122619,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The server's prompts (prompts/list, every page).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompt",
@@ -122512,7 +122685,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Get one prompt (prompts/get).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "request",
@@ -122574,7 +122748,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Send any MCP request method; returns its result.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "notify",
@@ -122637,7 +122812,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -122683,7 +122859,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. A result with more than 12,000 characters of text reaches the model as its first 4,000 and last 8,000 characters around a marker, and is stored whole in a private folder that is removed with the transport; the last descriptor (read_mcp_output, when the server has a tool) reads the stored results. The 0.1.2 Python load_mcp_tools in every SDK.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "call",
@@ -122751,7 +122928,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -122925,7 +123103,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "handle",
@@ -122992,7 +123171,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "serve_stdio",
@@ -123061,7 +123241,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -123135,7 +123316,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -123286,7 +123468,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -123349,7 +123532,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search",
@@ -123410,7 +123594,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "recall_text",
@@ -123473,7 +123658,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompt_text",
@@ -123506,7 +123692,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear",
@@ -123533,7 +123720,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -123572,7 +123760,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -123658,7 +123847,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record_error",
@@ -123685,7 +123875,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "snapshot",
@@ -123716,7 +123907,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "observer",
@@ -123788,7 +123980,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -123832,7 +124025,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -124054,6 +124248,24 @@
        "member": "model",
        "required": false
       }
+     ],
+     "held": [
+      {
+       "key": "model_config",
+       "member": "model_config"
+      },
+      {
+       "key": "messages",
+       "member": "messages"
+      },
+      {
+       "key": "tools",
+       "member": "tools"
+      },
+      {
+       "key": "timeout",
+       "member": "timeout"
+      }
      ]
     }
    ],
@@ -124180,7 +124392,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -124225,7 +124438,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "text",
@@ -124272,7 +124486,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "has",
@@ -124319,7 +124534,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete",
@@ -124366,7 +124582,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear",
@@ -124393,7 +124610,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "count",
@@ -124426,7 +124644,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -124706,7 +124925,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "observer",
@@ -124778,7 +124998,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "describe",
@@ -124809,7 +125030,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -124853,7 +125075,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -124990,7 +125213,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_tool_call",
@@ -125049,7 +125273,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "describe",
@@ -125080,7 +125305,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_file_tool",
@@ -125140,7 +125366,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -125434,7 +125661,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "flush",
@@ -125467,7 +125695,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "start_trace",
@@ -125551,7 +125780,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish_trace",
@@ -125621,7 +125851,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "traces",
@@ -125674,7 +125905,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_span",
@@ -125812,7 +126044,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "spans",
@@ -125863,7 +126096,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_session_message",
@@ -126002,7 +126236,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "session_messages",
@@ -126053,7 +126288,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_step",
@@ -126224,7 +126460,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "step",
@@ -126272,7 +126509,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "workflows",
@@ -126325,7 +126563,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_intent",
@@ -126373,7 +126612,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "intent",
@@ -126421,7 +126661,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "intent_by_idempotency_key",
@@ -126469,7 +126710,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "update_intent_status",
@@ -126559,7 +126801,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_snapshot",
@@ -126656,7 +126899,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "snapshot",
@@ -126701,7 +126945,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prepare_side_effect",
@@ -126747,7 +126992,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish_side_effect",
@@ -126817,7 +127063,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "journal_mode",
@@ -126851,7 +127098,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "step_result",
@@ -126928,7 +127176,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "spans_by_trace",
@@ -126965,7 +127214,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -126998,7 +127248,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get_workflow_steps",
@@ -127043,7 +127294,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "claim_irreversible_intent",
@@ -127089,7 +127341,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "save_snapshot_claimed",
@@ -127204,7 +127457,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "claim_resume",
@@ -127278,7 +127532,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish_resume",
@@ -127353,7 +127608,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get_resume_claim",
@@ -127401,7 +127657,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "reconcile_resume",
@@ -127491,7 +127748,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resolve_side_effect_status",
@@ -127565,7 +127823,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_diagnostic_capacity",
@@ -127678,7 +127937,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "diagnostics",
@@ -127795,7 +128055,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear_diagnostics",
@@ -127908,7 +128169,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record_diagnostic",
@@ -128021,7 +128283,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "record_commit_latency",
@@ -128134,7 +128397,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get_commit_latency_percentiles",
@@ -128251,7 +128515,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "commit_latency_samples",
@@ -128287,7 +128552,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -128372,7 +128638,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "steps",
@@ -128409,7 +128676,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "markdown",
@@ -128440,7 +128708,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -128479,7 +128748,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -128620,7 +128890,8 @@
        "member": "timeout",
        "required": false
       }
-     ]
+     ],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -128967,7 +129238,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "write_file",
@@ -129027,7 +129299,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "edit_file",
@@ -129104,7 +129377,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete",
@@ -129167,7 +129441,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "upload_files",
@@ -129238,7 +129513,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Write files into the sandbox, with the folders they lie in. One file that fails fails no other.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "download_files",
@@ -129308,7 +129584,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Read whole files out of the sandbox. One file that fails fails no other.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list",
@@ -129357,7 +129634,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "glob",
@@ -129420,7 +129698,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "grep",
@@ -129497,7 +129776,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "execute",
@@ -129671,7 +129951,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. What the command leaves running in the background ends when the sandbox is closed. On macOS a program that makes itself a session of its own and whose parent has ended can outlive the close.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "process_options",
@@ -129757,7 +130038,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "process_output_text",
@@ -129902,7 +130184,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "assess_profile",
@@ -129962,7 +130245,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "run_wasi_module",
@@ -130085,7 +130369,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resolve",
@@ -130132,7 +130417,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -130181,7 +130467,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "execute_process",
@@ -130362,7 +130649,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "agent_tools",
@@ -130423,7 +130711,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_bash",
@@ -130499,7 +130788,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The agent's `bash` tool: run a bash command in the workspace (stdin empty, stdout and stderr merged). Output over 12,000 characters shows its first 4,000 and last 8,000 and names a file holding all of it. Not available in a read-only sandbox.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_read",
@@ -130587,7 +130877,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The agent's `read` tool: a text file with line numbers from 1; ends with `continue with offset=N` when more remains. An image file returns its description line, and in `parts` that line and the image.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_edit",
@@ -130651,7 +130942,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The agent's `edit` tool: replace exact strings in a file; success shows the changed lines, failure names every edit not found and leaves the file unchanged. Not available in a read-only sandbox.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_write",
@@ -130711,7 +131003,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The agent's `write` tool: write a file with the given content, creating parent folders and replacing an existing file. Not available in a read-only sandbox.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -130989,7 +131282,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -131034,7 +131328,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "entries",
@@ -131065,7 +131360,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "merge",
@@ -131127,7 +131423,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -131189,7 +131486,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -131310,7 +131608,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "has_token",
@@ -131357,7 +131656,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "is_valid_token",
@@ -131404,7 +131704,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "revoke_token",
@@ -131451,7 +131752,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "register",
@@ -131515,7 +131817,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "register_capability",
@@ -131638,7 +131941,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "mask",
@@ -131701,7 +132005,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unmask_text",
@@ -131796,7 +132101,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unmask_nested",
@@ -131981,7 +132287,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resolve_reference",
@@ -132090,7 +132397,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -132292,7 +132600,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "security.masker.unmask_nested for a host whose policy has its own sanitizer",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -132396,7 +132705,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_domain",
@@ -132475,7 +132785,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "find_forged_secret",
@@ -132544,7 +132855,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -132728,7 +133040,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -132834,7 +133147,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "add_search_path",
@@ -132879,7 +133193,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete",
@@ -132926,7 +133241,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -133015,7 +133331,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list",
@@ -133062,7 +133379,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search",
@@ -133137,7 +133455,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompt_text",
@@ -133201,7 +133520,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "activation_text",
@@ -133321,7 +133641,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "activate",
@@ -133381,7 +133702,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "active_skills",
@@ -133417,7 +133739,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "deactivate",
@@ -133467,7 +133790,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "files",
@@ -133533,7 +133857,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "read_reference",
@@ -133606,7 +133931,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "parse_markdown",
@@ -133651,7 +133977,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -133729,7 +134056,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "activation_transition",
@@ -133819,7 +134147,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "attach_prompt",
@@ -133879,7 +134208,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "agent_tools",
@@ -133931,7 +134261,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "bind_tool",
@@ -133993,7 +134324,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -134157,8 +134489,7 @@
      "plain": true,
      "default": "",
      "positional": true,
-     "render": "required",
-     "empty_unset": true
+     "render": "required"
     },
     {
      "key": null,
@@ -134596,7 +134927,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "parse_headers",
@@ -134643,7 +134975,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "child",
@@ -134704,7 +135037,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "format",
@@ -134752,7 +135086,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "trajectory",
@@ -134829,7 +135164,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "A finished run as a trajectory, built from its result: tool results as the model saw them, no times, and a compaction's summary in place of the turns it removed.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -134994,7 +135330,8 @@
      "cancellable": true,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -135033,7 +135370,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -135253,7 +135591,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "decide_step",
@@ -135353,7 +135692,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "retry_policy",
@@ -135441,7 +135781,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "approve",
@@ -135482,7 +135823,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "reject",
@@ -135539,7 +135881,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "steps",
@@ -135576,7 +135919,8 @@
        "member": "workflow_id",
        "required": true
       }
-     ]
+     ],
+     "held": []
     },
     {
      "name": "run_step",
@@ -135739,7 +136083,8 @@
        "member": "workflow_id",
        "required": true
       }
-     ]
+     ],
+     "held": []
     },
     {
      "name": "run_graph",
@@ -135859,7 +136204,8 @@
        "member": "workflow_id",
        "required": true
       }
-     ]
+     ],
+     "held": []
     }
    ],
    "internal_methods": [
@@ -136047,7 +136393,8 @@
        "member": "workflow_id",
        "required": true
       }
-     ]
+     ],
+     "held": []
     },
     {
      "name": "reconcile_claim",
@@ -136168,7 +136515,8 @@
        "member": "workflow_id",
        "required": true
       }
-     ]
+     ],
+     "held": []
     }
    ],
    "excluded": {
@@ -136322,7 +136670,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "get",
@@ -136372,7 +136721,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "list",
@@ -136409,7 +136759,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "update",
@@ -136473,7 +136824,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "complete",
@@ -136537,7 +136889,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "fail",
@@ -136601,7 +136954,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "cancel",
@@ -136651,7 +137005,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "reconcile",
@@ -136726,7 +137081,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "claim",
@@ -136786,7 +137142,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "renew",
@@ -136873,7 +137230,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "release_claim",
@@ -136947,7 +137305,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "complete_claimed",
@@ -137034,7 +137393,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "fail_claimed",
@@ -137121,7 +137481,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "cancel_claimed",
@@ -137195,7 +137556,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "update_claimed",
@@ -137282,7 +137644,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "callback_result",
@@ -137371,7 +137734,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tool_action",
@@ -137449,7 +137813,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -137571,7 +137936,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "num_docs",
@@ -137604,7 +137970,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "search",
@@ -137671,7 +138038,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "tokenize",
@@ -137721,7 +138089,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -137838,7 +138207,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -137983,7 +138353,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -138181,7 +138552,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "validate_request",
@@ -138302,7 +138674,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "plan_route",
@@ -138392,7 +138765,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "response_plan",
@@ -138562,7 +138936,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stream_plan",
@@ -138608,7 +138983,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "stream_record",
@@ -138728,7 +139104,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "sse_frame",
@@ -138804,7 +139181,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Use either comment alone or event_type with data. Rust rejects mixed payloads.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "json_body",
@@ -138850,7 +139228,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "notify_webhook",
@@ -139062,7 +139441,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "configure_webhooks",
@@ -139108,7 +139488,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -139517,7 +139898,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "gemini",
@@ -139900,7 +140282,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "openai_chat",
@@ -140283,7 +140666,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "openai_responses",
@@ -140666,7 +141050,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "openai_compatible",
@@ -141049,7 +141434,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resolve",
@@ -141444,7 +141830,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -141594,7 +141981,8 @@
        "member": "default_key",
        "required": false
       }
-     ]
+     ],
+     "held": []
     }
    ],
    "excluded": {},
@@ -141720,7 +142108,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -141794,7 +142183,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -141971,7 +142361,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "reconcile",
@@ -142058,7 +142449,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "flush",
@@ -142085,7 +142477,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -142209,7 +142602,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set",
@@ -142279,7 +142673,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "publish",
@@ -142354,7 +142749,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "defer",
@@ -142416,7 +142812,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "finish",
@@ -142492,7 +142889,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "copy",
@@ -142525,7 +142923,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -142660,7 +143059,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "normalize_task",
@@ -142722,7 +143122,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "check_recursion",
@@ -142825,7 +143226,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prepare_task",
@@ -142946,7 +143348,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "format_report",
@@ -143021,7 +143424,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "virtualization_plan",
@@ -143082,7 +143486,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "virtualized_reference",
@@ -143157,7 +143562,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {
@@ -143276,7 +143682,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "A tool definition as an OpenAI function tool.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "excluded": {},
@@ -143358,7 +143765,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "prompt_parts",
@@ -143405,7 +143813,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Start a turn with content parts and return its event stream, as session.prompt.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "cancel",
@@ -143432,7 +143841,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Cancel the running turn: it ends with stop reason cancelled. Nothing happens when no turn runs.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "answer_permission",
@@ -143487,7 +143897,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Answer a permission request: the paused turn resumes in the same stream. Fails with item_not_found when the request does not exist or was already answered, and with unknown_permission_option for an option it does not offer.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_mode",
@@ -143536,7 +143947,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Change the session's mode; it acts on the running turn too.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_config",
@@ -143598,7 +144010,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Set a config option; the next turn uses it. Fails with unknown_option or invalid_option_value.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "config",
@@ -143635,7 +144048,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The session's config options with their current values.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "jobs",
@@ -143672,7 +144086,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The background jobs of the session this process knows.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "end_job",
@@ -143717,7 +144132,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "End a background job (a signal to its process group) and wait for it to exit. Fails with job_not_found.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "events",
@@ -143761,7 +144177,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Open an event stream over the session's log: events after `after_sequence` from the store, then live events, until the session closes.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "enqueue",
@@ -143840,7 +144257,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Send a message whether or not a turn runs. Without a running turn, and when the queue is not held, it starts a turn at once; otherwise it waits. The message is stored before the call returns. At most 32 messages wait (more: invalid_request). Fails with invalid_argument for an empty or too large message, and with conflict when message_id is known with other content.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "queue",
@@ -143871,7 +144289,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The messages that wait, in the order they will be delivered.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "update_queued",
@@ -143963,7 +144382,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Change a message that waits; a member left out stays as it is. Answers the message as it is now. Fails with item_not_found when it no longer waits.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete_queued",
@@ -144004,7 +144424,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Remove a message that waits. Fails with item_not_found when it no longer waits.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "resume_queue",
@@ -144035,7 +144456,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Let a held queue go on: without a running turn, the first waiting message starts one.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "answer_question",
@@ -144129,7 +144551,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Answer a question of the agent (a question_requested event): the paused turn goes on. Give `selected`, `text` or both, or `declined`. Fails with item_not_found when the question does not exist or was already answered, and with invalid_argument when the answer does not fit it.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "answer_plan",
@@ -144221,7 +144644,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Answer a plan the agent presented (a plan_presented event). approved: the same turn carries it out in `mode`. changes_requested: the agent reads `text` and presents a new plan. rejected: the turn ends and the mode stays plan. Fails with item_not_found when the plan does not exist or was already answered, and with invalid_argument when `mode` or `text` is missing.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "rules",
@@ -144258,7 +144682,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The permission rules that hold in the session, in the order they are checked: those of its answers, of the project and of the settings files.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "delete_rule",
@@ -144299,7 +144724,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Remove a rule of the session or of the project; a project rule is then gone for every session. Fails with item_not_found for an unknown rule and with invalid_request for a rule of a settings file, which is changed in that file.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "trust",
@@ -144336,7 +144762,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Whether the settings file of each workspace folder is trusted, and what it asks for.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_trust",
@@ -144408,7 +144835,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Trust or decline the settings file of a workspace folder; a trusted one starts its MCP servers and hooks and applies its rules from the next turn. The decision holds for this content, in every session. Fails with item_not_found for an unknown folder and with conflict when the content is no longer the one `content_hash` names. Answers the folder's new state.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "register_folder",
@@ -144453,7 +144881,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Lets this session use the folder at `path` as an extra workspace folder from the next turn; nothing on disk is created or changed. A folder that is there already, or lies inside another one, changes nothing. Fails with invalid_argument for a relative or missing path, a path that is no folder, the root of a drive, or more than 16 folders.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "unregister_folder",
@@ -144498,7 +144927,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Stops this session from using the extra workspace folder at `path` from the next turn; nothing on disk is deleted or changed, and the folder's recorded changes can still be restored. Fails with item_not_found for a folder the session does not have and with invalid_argument for cwd.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "checkpoints",
@@ -144529,7 +144959,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The points the session can go back to, newest first.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "preview_checkpoint",
@@ -144607,7 +145038,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "What restore_checkpoint would do; nothing changes. It answers for a restore without include_command_changes: a file that changed while a command ran is uncertain unless paths names it. Fails with item_not_found for an unknown checkpoint, with invalid_argument for paths that do not fit, and with unavailable when files are asked for and none were recorded.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "restore_checkpoint",
@@ -144699,7 +145131,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Bring files, the conversation or both back to a checkpoint. Only files the session changed are touched, and one that someone else changed since is left as it is and named in the answer. Commits, branches and anything outside the workspace folders are not undone. Hooks and permission rules do not see a restore. The restore can be undone: restore undo_checkpoint_id. Fails with turn_running while a turn runs, and otherwise as preview_checkpoint.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "clear_checkpoint_files",
@@ -144745,7 +145178,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Delete the file copies of checkpoints to free disk space; their files can then no longer be restored. The conversation and the checkpoints stay. Fails with item_not_found for an unknown checkpoint, with turn_running while a turn runs, and with invalid_request while a restore is incomplete.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "changes",
@@ -144805,7 +145239,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The files the session changed, each with one diff over all its changes when asked for. A renamed file is one deleted and one added file. Fails with item_not_found for an unknown checkpoint.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "set_title",
@@ -144852,7 +145287,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "Set the session's title; it is not changed automatically after that. Fails with invalid_argument for an empty title or one of more than 200 characters.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "info",
@@ -144883,7 +145319,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The session's current state: what a client shows, and the open requests it can answer after a reconnect. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "history",
@@ -144943,7 +145380,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "A page of the session's past events, for reading backwards: the newest `limit` events before `before`, in ascending order. Retried pieces of a reply and turns hidden by a restore are left out. The next page is before=first_sequence. The session has to be open; the HTTP and ACP servers answer for a stored one as well.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "fork",
@@ -144987,7 +145425,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Start a new session with this one's conversation, mode, options, folders and rules, and open it. The files on disk are not touched: both sessions work in the same folders. A running turn, waiting messages, background jobs and file copies do not go along. Fails with item_not_found for an unknown checkpoint.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "compact",
@@ -145034,7 +145473,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Replace the conversation the model sees by a summary now, whatever its size; the call returns when that is done, and cancel stops it. An earlier checkpoint still restores the whole conversation. Fails with turn_running while a turn runs, with unavailable when there is nothing to compact (details.reason nothing_to_compact), and with model_failure or auth_required when the summary fails; nothing changes then.",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "job_output",
@@ -145109,7 +145549,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "Read the output of a background job of the session, while it runs or after it ended. Fails with job_not_found for an unknown job and with unavailable when the job has no log (details.reason no_log).",
-     "carried": []
+     "carried": [],
+     "held": []
     },
     {
      "name": "trajectory",
@@ -145157,7 +145598,8 @@
      "cancellable": false,
      "short_form": true,
      "doc": "The session's stored events so far as a trajectory: one step per prompt and per model reply, with its tool calls, results and subagents.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -145219,7 +145661,8 @@
      "cancellable": false,
      "short_form": false,
      "doc": "The bound address of a session HTTP server.",
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -145289,7 +145732,8 @@
      "supplied": [
       "after"
      ],
-     "carried": []
+     "carried": [],
+     "held": []
     }
    ],
    "internal_methods": [],
@@ -147488,7 +147932,7 @@
     "codes": [
      "model_failure"
     ],
-    "doc": "agent.run: the model backend failed. details: kind, message, retry_after_seconds.",
+    "doc": "agent.run and model.generate: the model backend failed, a request that ran out its timeout included. details: kind, message, retry_after_seconds.",
     "details": {
      "kind": {
       "type": "string"
@@ -148908,7 +149352,7 @@
   "debug_text": {
    "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
    "rules": [
-    "A secret member (`x-ish-secret` in the core's schemas, `secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+    "A secret member (`x-ish-secret` in the core's schemas, `secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; in a member that is a list of the SDK's name-value pairs (`NameValue`), each pair as its name, with <redacted> for the value (no other member shows a name, whatever its items hold).",
     "A URL that may carry a credential (the `url` of an MCP client or server, `mcp_servers`, `webhook_url`) is a secret member: the SDK parses no URL, so the whole text is the placeholder. `base_url`, the `url` of a remote agent, an OTLP `endpoint` and an MCP server's `command` and `args` are shown: put credentials in the key, header and env members.",
     "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's.",
     "`build.py` refuses a member of a public type that reaches a secret member, or that is any-JSON in a request, when the core's schema does not mark it and `reviewed_members` (a reason: the members it covers) does not name it."
@@ -149832,7 +150276,7 @@
     "The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
     "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
     "The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
-    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there, and no later start removes it."
+    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there; the loaded library removes it once it was last written more than a day before the machine started."
    ],
    "not_found": "when neither step yields a file the lookup fails with library_not_found {path: the platform file name}; the system loader is always handed the absolute path of the file found, never a bare file name it would search for (in the current folder too, on Windows and macOS)",
    "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads, and with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, so the library's dependencies are searched for in its folder, the application's folder and the system folders only, never in the current folder or on PATH",

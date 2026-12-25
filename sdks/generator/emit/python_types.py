@@ -39,47 +39,26 @@ def plain_key(key: str) -> bool:
 
 # The debug text of a value with secret members (runtime.json debug_text): names, never values.
 REDACTED = '''import dataclasses as _dataclasses
-import functools as _functools
 
 
-@_functools.singledispatch
-def _redacted(value: object) -> object:
-    return "@@REDACTED@@"
+def _redacted(value: object, pairs: bool) -> object:
+    """A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant`). Only a member that is a list of name-value pairs
+    (`pairs`) shows their names."""
+    from . import _kernel, _ops
+
+    try:
+        return _kernel.native_union_answer("DebugText" if pairs else "DebugValues", value)["shown"]
+    except Exception:  # debug text never fails: a value that cannot be sent is hidden whole
+        return _ops.DEBUG_PLACEHOLDER
 
 
-@_redacted.register(type(None))
-def _redacted_unset(value: None) -> None:
-    return value
-
-
-@_redacted.register
-def _redacted_text(value: str) -> str:
-    return value and "@@REDACTED@@"
-
-
-@_redacted.register
-def _redacted_names(value: dict) -> dict:
-    return {key: "@@REDACTED@@" for key in value}
-
-
-@_redacted.register(list)
-@_redacted.register(tuple)
-def _redacted_items(value: list) -> list:
-    return [_redacted_item(item) for item in value]
-
-
-def _redacted_item(item: object) -> object:
-    # a name-value pair shows its name; any other object (a provider entry) shows its keys
-    return {"name": item.get("name"), "value": "@@REDACTED@@"} if isinstance(item, dict) and "value" in item else _redacted(item)
-
-
-def _redacted_member(value: object, name: str, secret: tuple[str, ...]) -> str:
+def _redacted_member(value: object, name: str, secret: tuple[str, ...], pairs: tuple[str, ...]) -> str:
     item = getattr(value, name)
-    return f"{name}={(_redacted(item) if name in secret else item)!r}"
+    return f"{name}={(_redacted(item, name in pairs) if name in secret else item)!r}"
 
 
-def _redacted_repr(value: object, secret: tuple[str, ...]) -> str:
-    members = ", ".join(_redacted_member(value, field.name, secret) for field in _dataclasses.fields(value))
+def _redacted_repr(value: object, secret: tuple[str, ...], pairs: tuple[str, ...] = ()) -> str:
+    members = ", ".join(_redacted_member(value, field.name, secret, pairs) for field in _dataclasses.fields(value))
     return f"{type(value).__qualname__}({members})"
 
 
@@ -160,7 +139,7 @@ class TypesMixin:
         out = ["# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom enum import Enum\n"
                "from typing import TYPE_CHECKING, Any, Callable, ClassVar, Literal, Required, TypedDict\n\n"
                f"if TYPE_CHECKING:\n    from ._kernel import Cancellation\n    from .facades import {self.facade_names()}\n    from .values import {self.value_names()}\n\n"
-               + ("" if internal else REDACTED.replace("@@REDACTED@@", self.d["runtime"]["debug_text"]["placeholder"]) + OPEN + "\n\n\n")
+               + ("" if internal else REDACTED + OPEN + "\n\n\n")
                + ("from .types import *  # noqa: F403\nfrom .types import _Open, _redacted_repr  # noqa: F401\n\n\n" if internal else "\n")]
         kinds = {"enum": [], "union": [], "struct": []}
         for name in sorted(self.T):
@@ -326,7 +305,8 @@ class TypesMixin:
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
         secret = tuple(ident(f["name"]) for f in ordered if f.get("secret"))
         if secret:
-            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
+            pairs = tuple(ident(f["name"]) for f in ordered if f.get("pairs"))
+            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
         sent = tuple(ident(f["name"]) for f in ordered if f.get("null_sent"))

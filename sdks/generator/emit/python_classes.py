@@ -95,7 +95,10 @@ class ClassesMixin:
         # A required any-JSON member (`null_sent`) is always sent: None goes as JSON null (runtime.json json_codec).
         sent = tuple(x["key"] for x in [*m["options"]["members"], *(p for p in m["params"] if p["kind"] == "member")] if x.get("null_sent"))
         own_rows = f"request_rows([{', '.join(own)}]{f', sent={sent!r}' if sent else ''})"
-        literal = f"layered({own_rows}, request_rows([{', '.join(fixed_rows)}]))" if fixed_rows else own_rows
+        # The members the class holds under an option of the call (`held`) lie beneath the call's.
+        held = [f'({json.dumps(x["key"])}, self._members.get({json.dumps(x["member"])}))' for x in m["held"]]
+        base = f"request_rows([{', '.join(held)}])" if held else "None"
+        literal = f"layered({base}, {own_rows}, request_rows([{', '.join(fixed_rows)}]))" if held or fixed_rows else own_rows
         # Every key of the shape is written for every call: the kernel reads `shape[key]` and supplies nothing.
         parts = [f"request=lambda: {literal}", f"allowed={tuple(m['options']['names'])!r}", f"cancellable={bool(m['cancellable'])}"]
         return "".join(", " + p for p in parts)
@@ -340,7 +343,8 @@ class ClassesMixin:
             out.append("    is_async: ClassVar[bool] = True\n")
         secret = tuple(ident(m["name"]) for m in (c["members"] if not extends else []) if m.get("secret"))
         if secret:
-            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
+            pairs = tuple(ident(m["name"]) for m in c["members"] if m.get("pairs") and not extends)
+            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")
         if agent:
             out.append(self.agent_methods(c))
         return "".join(out)

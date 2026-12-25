@@ -336,6 +336,20 @@ class ClassesMixin:
             items.append((n, {"kind": "member", **mem}))
         return decl, fwd, items
 
+    def put_items(self, body: str, m: dict, items) -> list[str]:
+        """The statements setting each member parameter and option of a method in the request `body`."""
+        lines = []
+        for var, p in items:
+            if p["kind"] != "member":
+                continue
+            if p.get("required") and not p.get("host") and (p.get("_param") or any(var == camel(q["name"]) for q in m["params"])):
+                lines.append(self.set_param(body, p, var))
+                continue
+            value = self.value_expr({**p, 'required': False}, var)
+            put = f"PutIn({body}, {lit(p['wire_parent'])}, " if p.get("wire_parent") else f"Put({body}, "
+            lines.append(f"        Core.{put}{lit(p['key'])}, {value});\n")
+        return lines
+
     def body_cs(self, cname: str, c: dict, m: dict, items, static: bool, names: dict[str, str]) -> str:
         """The statements filling `body`, the request of the method."""
         request = m["request"]
@@ -345,33 +359,37 @@ class ClassesMixin:
             pinned.append(f"        pinned_[{lit(call['handle_field'])}] = Handle();\n")
         for key, value in call.get("fixed", {}).items():
             pinned.append(f"        pinned_[{lit(key)}] = {self.fixed_literal(request, key, value)};\n")
-        given = {p.get("key") for _, p in items if p.get("key")}
-        for cm in c.get("members", []):
-            if (cm.get("carried") or call["kind"] == "self_request") and not cm.get("host") and not static and cm["key"] not in given and self.has_key(request, cm["key"]) and cm["key"] != call.get("handle_field"):
-                pinned.append(f"        Core.Put(pinned_, {lit(cm['key'])}, {self.value_expr({**cm, 'required': False}, names[cm['name']])});\n")
+        members = {x["name"]: x for x in c.get("members", [])}
+
+        def puts(var: str, entries: list) -> list[str]:
+            return [f"        Core.Put({var}, {lit(e['key'])}, {self.value_expr({**members[e['member']], 'required': False}, names[e['member']])});\n" for e in entries]
+
+        pinned += [] if static else puts("pinned_", m.get("carried", []))
         lines = ["        var body_ = new Dictionary<string, object?>();\n"]
-        for var, p in items:
-            if p["kind"] != "member":
-                continue
-            if p.get("required") and not p.get("host") and (p.get("_param") or any(var == camel(q["name"]) for q in m["params"])):
-                lines.append(self.set_param("body_", p, var))
-            else:
-                lines.append(f"        Core.Put(body_, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
-        if pinned:
+        lines += self.put_items("body_", m, items)
+        # The members the class holds under an option of the call (`held`) lie beneath the call's.
+        held = puts("held_", m["held"])
+        if pinned or held:
             # the members the call fixes lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-            lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + "        body_ = Core.Layered(body_, pinned_);\n")
+            base = "held_" if held else "null"
+            if held:
+                lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
+            lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + f"        body_ = Core.Layered({base}, body_, pinned_);\n")
         return "".join(lines)
 
-    def method_cs(self, cname: str, c: dict, m: dict, names: dict[str, str], static_class: bool) -> str:
-        n = pascal(m["name"])
+    def head_cs(self, m: dict, static_class: bool) -> tuple:
+        """What the signature of a method is written from, in both its forms (an operation call and a run entry)."""
         static = m["static"] or static_class
-        call = m["call"]
-        kind = call["kind"]
         resp = m["response"]
         decl, fwd, items = self.signature(m)
         rt, extract = self.result_info(m, resp)
         has_cancel = any(p["kind"] == "cancellation" for p in m["options"]["host"])
-        mod = "public static" if static else "public"
+        return pascal(m["name"]), static, resp, decl, fwd, items, rt, extract, has_cancel, "public static" if static else "public"
+
+    def method_cs(self, cname: str, c: dict, m: dict, names: dict[str, str], static_class: bool) -> str:
+        n, static, resp, decl, fwd, items, rt, extract, has_cancel, mod = self.head_cs(m, static_class)
+        call = m["call"]
+        kind = call["kind"]
         simple = kind in ("operation", "self_request")
         if simple:
             prelude = self.body_cs(cname, c, m, items, static, names)
@@ -496,13 +514,7 @@ class ClassesMixin:
         return text, f"{n}Prepare({', '.join(fargs)})"
 
     def method_entry_cs(self, cname: str, c: dict, m: dict, names: dict[str, str], static_class: bool) -> str:
-        n = pascal(m["name"])
-        static = m["static"] or static_class
-        resp = m["response"]
-        decl, fwd, items = self.signature(m)
-        rt, extract = self.result_info(m, resp)
-        has_cancel = any(p["kind"] == "cancellation" for p in m["options"]["host"])
-        mod = "public static" if static else "public"
+        n, static, resp, decl, fwd, items, rt, extract, has_cancel, mod = self.head_cs(m, static_class)
         prepare, call = self.prepare_cs(cname, c, m, items, static, names)
         rs = self.resp_ty(resp)
         cancel = "cancellation" if has_cancel else "null"
@@ -992,13 +1004,7 @@ class AgentMixin:
         decl, fwd, items = self.signature(m)
         n = pascal(m["name"])
         lines = ["        var body = new Dictionary<string, object?>();\n"]
-        for var, p in items:
-            if p.get("required") and any(var == camel(q["name"]) for q in m["params"]):
-                lines.append(self.set_param("body", p, var))
-            elif p.get("wire_parent"):
-                lines.append(f"        Core.PutIn(body, {lit(p['wire_parent'])}, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
-            else:
-                lines.append(f"        Core.Put(body, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
+        lines += self.put_items("body", m, items)
         rt, extract = self.result_info(m, m["response"])
         sent = f"Core.Call<{self.qn(m['response'])}>({lit(call['op'])}, body)"
         if rt is None:

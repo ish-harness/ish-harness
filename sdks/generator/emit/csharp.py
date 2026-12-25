@@ -271,7 +271,7 @@ class Emitter(ClassesMixin, AgentMixin):
         for f in t["fields"]:
             if f.get("render") != "filled":
                 name = member(f["name"], n)
-                value = f"global::Ish.Harness.Redacted.Text({name})" if f.get("secret") else name
+                value = f"global::Ish.Harness.Redacted.Text({name}, \"{'DebugText' if f.get('pairs') else 'DebugValues'}\")" if f.get("secret") else name
                 rows.append(f"{name} = {{({value})}}")
         return (f"    /// <summary>The members by name; a secret member shows its names and never a value.</summary>\n"
                 f'    public override string ToString() => $"{n} {{{{ {", ".join(rows)} }}}}";\n\n')

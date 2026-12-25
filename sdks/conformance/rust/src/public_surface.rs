@@ -3,12 +3,13 @@
 use crate::host::InvokeError;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentStreamAdvanceRequest, EvalCase, EvalRunPrepareRequest, EvalRunReleaseRequest,
-    HostModelRequest, ModelResponse, StreamEvent, ToolCall,
+    AgentRequestLayerResponse, AgentStreamAdvanceRequest, ChatMessage, ContentPart, EvalCase,
+    EvalRunPrepareRequest, EvalRunReleaseRequest, HostModelRequest, ModelGenerateRequest,
+    ModelResponse, StreamEvent, TextPart, ToolCall, WorkflowGraphRunRequest,
 };
 use ish_harness::{
-    Agent, Cancellation, Evaluation, Fleet, FleetOptions, ModelChunks, Persistence,
-    PersistenceOptions, Subagent, Tool,
+    Agent, Cancellation, Evaluation, Fleet, FleetOptions, Graph, GraphOptions, Model, ModelChunks,
+    Persistence, PersistenceOptions, Subagent, Tool, Workflow, WorkflowOptions,
 };
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -21,6 +22,9 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
         "fleet_store_warnings" => fleet_store_warnings()?,
         "run_claim" => run_claim()?,
         "pulls" => pulls()?,
+        "cancelled_calls" => cancelled_calls()?,
+        "model_settings" => model_settings()?,
+        "debug_text_pairs" => debug_text_pairs(),
         "configuration_calls_nothing" => configuration_calls_nothing()?,
         probe => panic!("no probe {probe}"),
     })
@@ -28,6 +32,97 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
 
 fn environment(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
+}
+
+fn debug_text_pairs() -> Value {
+    let mut answer = AgentRequestLayerResponse::default();
+    answer.request = json!([{"name": "conformance-name", "value": "conformance-value"}]);
+    let text = format!("{answer:?}");
+    json!({"placeholder": text.contains("<redacted>"), "name": text.contains("conformance-name"), "value": text.contains("conformance-value")})
+}
+
+fn code_of(result: Result<(), Error>) -> Option<String> {
+    result
+        .err()
+        .and_then(|error| error.code().map(str::to_string))
+}
+
+fn model_settings() -> Result<Value, Error> {
+    let system = |text: &str| {
+        let part = TextPart::new().r#type("text").text(text);
+        [ChatMessage::new()
+            .role("system")
+            .content([ContentPart::from(part)])]
+    };
+    let name = "openai_chat:gpt-4.1";
+    let tool = json!({"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}});
+    let model = Model::new(name)
+        .messages(system("from the constructor"))
+        .tools([tool]);
+    model.generate("first")?;
+    let request = ModelGenerateRequest::new().messages(system("from the call"));
+    model.generate_with("second", request)?;
+    // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    let started = std::time::Instant::now();
+    let failed = code_of(
+        Model::new(name)
+            .timeout(0.5)
+            .generate("ish-hang-until-cancelled")
+            .map(drop),
+    );
+    let timeout = if started.elapsed() < Duration::from_secs(15) {
+        json!(failed)
+    } else {
+        json!("late")
+    };
+    let config = json!({"provider": "openai_chat", "name": "gpt-4.1"});
+    let refused = code_of(
+        Model::new(name)
+            .model_config(config)
+            .generate("third")
+            .map(drop),
+    );
+    Ok(json!({"timeout": timeout, "model_config": refused}))
+}
+
+fn cancelled_calls() -> Result<Value, Error> {
+    let stop_model = Cancellation::new();
+    let timer = {
+        let stop_model = stop_model.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            stop_model.cancel();
+        })
+    };
+    let request = ModelGenerateRequest::new().cancellation(stop_model);
+    let model = code_of(
+        Model::new("openai_chat:gpt-4.1")
+            .generate_with("ish-hang-until-cancelled", request)
+            .map(drop),
+    );
+    timer.join().ok();
+
+    let stop_run = Cancellation::new();
+    let graph = Graph::new(GraphOptions::new().entry("stop"))?;
+    let stop = stop_run.clone();
+    graph.add_node(
+        "stop",
+        move |_state: Map<String, Value>, _: Cancellation| {
+            stop.cancel();
+            Ok::<Value, Error>(json!({}))
+        },
+    )?;
+    graph.add_node("after", |_state: Map<String, Value>, _: Cancellation| {
+        Ok::<Value, Error>(json!({}))
+    })?;
+    graph.add_edge("stop", "after")?;
+    graph.add_edge("after", "END")?;
+    let runner = Workflow::new("cancelled-calls", WorkflowOptions::new())?;
+    let request = WorkflowGraphRunRequest::new().cancellation(stop_run);
+    let workflow = code_of(runner.run_graph_with(&graph, json!({}), request).map(drop));
+    runner.close()?;
+    graph.close()?;
+    Ok(json!({"model": model, "workflow": workflow}))
 }
 
 fn refused_with_a_wait() -> Result<Value, Error> {

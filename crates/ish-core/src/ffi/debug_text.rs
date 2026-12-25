@@ -1,0 +1,93 @@
+//! What the debug text of an SDK value shows of a secret member: its names, never a value (the `DebugText` answer of
+//! `ish_ffi_union_variant`). Each SDK prints this in its own form and holds no rule of its own.
+
+use serde_json::{json, Value};
+
+/// What is shown instead of a value.
+const PLACEHOLDER: &str = "<redacted>";
+
+/// The deepest nesting of lists that is shown member by member; a value nested deeper is hidden whole.
+const DEPTH: usize = 64;
+
+/// A secret member as debug text shows it: an unset member or an empty text as it is; a text (or a number) as the placeholder;
+/// an object as its keys, each with the placeholder; a list as its items by this rule. With `pairs`, an item that is a
+/// name-value pair shows its name, with the placeholder for the value.
+pub(super) fn shown(value: &Value, pairs: bool) -> Value {
+    if depth(value) > DEPTH {
+        return json!(PLACEHOLDER);
+    }
+    match value {
+        Value::Array(items) if pairs => items.iter().map(shown_pair).collect::<Vec<_>>().into(),
+        _ => hidden(value),
+    }
+}
+
+fn depth(value: &Value) -> usize {
+    value
+        .as_array()
+        .map_or(0, |items| 1 + items.iter().map(depth).max().unwrap_or(0))
+}
+
+fn hidden(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => members
+            .keys()
+            .map(|key| (key.clone(), json!(PLACEHOLDER)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Value::Array(items) => items.iter().map(hidden).collect::<Vec<_>>().into(),
+        Value::Null => Value::Null,
+        Value::String(text) if text.is_empty() => value.clone(),
+        _ => json!(PLACEHOLDER),
+    }
+}
+
+fn shown_pair(item: &Value) -> Value {
+    // a name-value pair shows its name; any other object (a provider entry) shows its keys
+    match item {
+        Value::Object(pair) if pair.contains_key("value") => {
+            json!({"name": pair.get("name"), "value": PLACEHOLDER})
+        }
+        _ => hidden(item),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown;
+    use serde_json::json;
+
+    #[test]
+    fn debug_text_shows_names_and_never_a_value() {
+        for (value, expected) in [
+            (json!(null), json!(null)),
+            (json!(""), json!("")),
+            (json!("key"), json!("<redacted>")),
+            (json!(7), json!("<redacted>")),
+            (
+                json!({"b": "x", "a": {"c": 1}}),
+                json!({"b": "<redacted>", "a": "<redacted>"}),
+            ),
+            (
+                json!([{"name": "h", "value": "x"}, {"api_key": "x", "model": "m"}, "x", null]),
+                json!([{"name": "h", "value": "<redacted>"}, {"api_key": "<redacted>", "model": "<redacted>"}, "<redacted>", null]),
+            ),
+        ] {
+            assert_eq!(shown(&value, true), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_callers_object_names_nothing_and_deep_nesting_is_hidden_whole() {
+        let value = json!([{"name": "x", "value": "y"}]);
+        assert_eq!(
+            shown(&value, false),
+            json!([{"name": "<redacted>", "value": "<redacted>"}])
+        );
+        let mut deep = json!("x");
+        for _ in 0..100 {
+            deep = json!([deep]);
+        }
+        assert_eq!(shown(&deep, true), json!("<redacted>"));
+    }
+}

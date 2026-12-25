@@ -274,7 +274,7 @@
     },
     "model_failure": {
       "type": "ModelFailure",
-      "description": "agent.run: the model backend failed. details: kind, message, retry_after_seconds.",
+      "description": "agent.run and model.generate: the model backend failed, a request that ran out its timeout included. details: kind, message, retry_after_seconds.",
       "details": {
         "kind": {
           "type": "string"
