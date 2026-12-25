@@ -357,9 +357,17 @@ class ClassesMixin:
                 lines.append(self.set_param("body_", p, var))
             else:
                 lines.append(f"        Core.Put(body_, {lit(p['key'])}, {self.value_expr({**p, 'required': False}, var)});\n")
-        if pinned:
+        # The members the class holds under an option of the call (`held`) lie beneath the call's.
+        held = []
+        for entry in m["held"]:
+            cm = next(x for x in c["members"] if x["name"] == entry["member"])
+            held.append(f"        Core.Put(held_, {lit(entry['key'])}, {self.value_expr({**cm, 'required': False}, names[cm['name']])});\n")
+        if pinned or held:
             # the members the call fixes lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-            lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + "        body_ = Core.Layered(body_, pinned_);\n")
+            base = "held_" if held else "null"
+            if held:
+                lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
+            lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + f"        body_ = Core.Layered({base}, body_, pinned_);\n")
         return "".join(lines)
 
     def method_cs(self, cname: str, c: dict, m: dict, names: dict[str, str], static_class: bool) -> str:

@@ -18,6 +18,7 @@ internal static class PublicSurface
             "run_claim" => RunClaim(),
             "pulls" => Pulls().GetAwaiter().GetResult(),
             "cancelled_calls" => CancelledCalls(),
+            "model_settings" => ModelSettings(),
             "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
@@ -42,6 +43,31 @@ internal static class PublicSurface
             return Js.Obj(("code", error.Code), ("retry_after_seconds", error.Details?.RetryAfterSeconds));
         }
         return Js.Obj(("code", null));
+    }
+
+    private static JsonNode ModelSettings()
+    {
+        static string? CodeOf(Action call)
+        {
+            try
+            {
+                call();
+            }
+            catch (IshException error)
+            {
+                return error.Code;
+            }
+            return null;
+        }
+        static ChatMessage[] System(string text) => [new ChatMessage { Role = "system", Content = [new TextPart { Type = "text", Text = text }] }];
+        const string name = "openai_chat:gpt-4.1";
+        var tool = new { name = "lookup", description = "Look up a word", parameters = new { type = "object" } };
+        var model = new Model(name, messages: System("from the constructor"), tools: [tool]);
+        model.Generate("first");
+        model.Generate("second", messages: System("from the call"));
+        var timeout = CodeOf(() => new Model(name, timeout: 0.5).Generate("ish-hang-until-cancelled"));
+        var refused = CodeOf(() => new Model(name, modelConfig: new { provider = "openai_chat", name = "gpt-4.1" }).Generate("third"));
+        return Js.Obj(("timeout", timeout), ("model_config", refused));
     }
 
     private static JsonNode CancelledCalls()

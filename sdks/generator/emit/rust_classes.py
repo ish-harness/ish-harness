@@ -378,13 +378,17 @@ class ClassesMixin:
             return ("        let (agent, host) = self.session_parts()?;\n"
                     f"        payload[{json.dumps(call['members_key'])}] = agent;\n"
                     f"        payload[{json.dumps(call['host_key'])}] = Json::String(host);\n"), "payload"
-        if not rows and not fixed:
+        # The members the class holds under an option of the call (`held`) lie beneath the call's.
+        held = "".join(self.row_expr({**next(x for x in c["members"] if x["name"] == e["member"]), "key": e["key"]}, f"self.{ident(e['member'])}") for e in m["held"])
+        if not rows and not fixed and not held:
             return "", "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
         if rows:
             # the class's carried members lay over the request as they are (the description's `carried`): Rust's layering lets the later layer win
             pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{''.join(rows)}        ])?;\n"
-        return pre, "crate::runtime::layered(payload, Json::Null, fixed)?"
+        if held:
+            pre += f"        let held = crate::runtime::fixed_with(serde_json::json!({{}}), [\n{held}        ])?;\n"
+        return pre, f"crate::runtime::layered(payload, {'held' if held else 'Json::Null'}, fixed)?"
 
     @staticmethod
     def sends_agent(c: dict, m: dict) -> bool:

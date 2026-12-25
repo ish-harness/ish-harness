@@ -30,6 +30,7 @@ final class PublicSurface {
       case "run_claim" -> runClaim();
       case "pulls" -> pulls();
       case "cancelled_calls" -> cancelledCalls();
+      case "model_settings" -> modelSettings();
       case "configuration_calls_nothing" -> configurationCallsNothing();
       default -> throw new IllegalStateException("no probe " + probe);
     };
@@ -42,6 +43,21 @@ final class PublicSurface {
       return error.getCode();
     }
     return null;
+  }
+
+  private static List<ChatMessage> systemMessage(String text) {
+    return List.of(new ChatMessage().withRole("system").withContent(List.of(new TextPart().withType("text").withText(text))));
+  }
+
+  private static JsonNode modelSettings() {
+    String name = "openai_chat:gpt-4.1";
+    Object tool = Map.of("name", "lookup", "description", "Look up a word", "parameters", Map.of("type", "object"));
+    Model model = new Model(name).withMessages(systemMessage("from the constructor")).withTools(List.of(tool));
+    model.generate("first");
+    model.generate("second", new ModelGenerateRequest().withMessages(systemMessage("from the call")));
+    String timeout = codeOf(() -> new Model(name).withTimeout(0.5).generate("ish-hang-until-cancelled"));
+    String refused = codeOf(() -> new Model(name).withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4.1")).generate("third"));
+    return Host.F.objectNode().put("timeout", timeout).put("model_config", refused);
   }
 
   private static JsonNode cancelledCalls() {

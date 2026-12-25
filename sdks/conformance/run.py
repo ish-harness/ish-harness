@@ -2117,6 +2117,10 @@ def run_one(sdk, case):
                     "required_member_missing_results", "host_primitive_without_descriptor_results", "json_schema_members_results"):
             if key in expected and actual.get(key) != expected[key]:
                 raise AssertionError(f"{key} differed: {actual.get(key)!r}")
+        # What reached the provider, for the cases that state it whole.
+        for key in ("request_messages", "request_tools"):
+            if key in expected and actual[key] != expected[key]:
+                raise AssertionError(f"{key} differed: {actual[key]!r}")
         if "host_subagent_results" in expected and actual.get("host_subagent_results") != expected["host_subagent_results"]:
             raise AssertionError(f"host subagent callback behavior differed: {actual.get('host_subagent_results')!r}")
         if "second_request_tool_message" in expected:

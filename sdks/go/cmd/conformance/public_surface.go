@@ -26,10 +26,37 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return pulls()
 	case "cancelled_calls":
 		return cancelledCalls()
+	case "model_settings":
+		return modelSettings()
 	case "configuration_calls_nothing":
 		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
+}
+
+func modelSettings() (map[string]any, error) {
+	codeOf := func(err error) any {
+		var failure interface{ Code() *string }
+		if errors.As(err, &failure) {
+			return failure.Code()
+		}
+		return nil
+	}
+	system := func(text string) []types.ChatMessage {
+		return []types.ChatMessage{{Role: "system", Content: &[]types.ContentPart{types.TextPart{Type: "text", Text: text}}}}
+	}
+	const name = "openai_chat:gpt-4.1"
+	tool := map[string]any{"name": "lookup", "description": "Look up a word", "parameters": map[string]any{"type": "object"}}
+	model := ish.Model{Model: name, Messages: system("from the constructor"), Tools: []any{tool}}
+	if _, err := model.Generate("first"); err != nil {
+		return nil, err
+	}
+	if _, err := model.GenerateWith("second", types.ModelGenerateRequest{Messages: system("from the call")}); err != nil {
+		return nil, err
+	}
+	_, timeout := ish.Model{Model: name, Timeout: new(0.5)}.Generate("ish-hang-until-cancelled")
+	_, refused := ish.Model{Model: name, ModelConfig: map[string]any{"provider": "openai_chat", "name": "gpt-4.1"}}.Generate("third")
+	return map[string]any{"timeout": codeOf(timeout), "model_config": codeOf(refused)}, nil
 }
 
 func cancelledCalls() (map[string]any, error) {

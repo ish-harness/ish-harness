@@ -474,6 +474,9 @@ def build() -> dict:
                             continue
                         carried.append({"key": f["key"], "member": cm[f["key"]], "required": bool(f["required"] and not f["nullable"])})
                 me["carried"] = carried
+                # Held members: a call option the class also holds (Model.messages, ...). The class's value is sent, under the call's own.
+                options = me["options"]["members"] if me["call"]["kind"] == "self_request" and c["name"] != "Agent" else []
+                me["held"] = [{"key": o["key"], "member": cm[o["key"]]} for o in options if o["key"] in cm]
 
     # SDK-filled members: handle-derived members (`handle`, `handles`, `registered_handlers`, `*_handle`) that no public call, option or
     # class member exposes are filled by the SDK from the class that holds the handle / the host functions it registered. They are never

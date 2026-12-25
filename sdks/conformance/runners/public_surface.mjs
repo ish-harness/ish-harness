@@ -70,6 +70,18 @@ async function pulls() {
   return { cancelled, texts: events.map((event) => event.data), content };
 }
 
+async function model_settings() {
+  const system = (text) => [{ role: "system", content: [{ type: "text", text }] }];
+  const name = "openai_chat:gpt-4.1";
+  const model = new ish.Model(name, { messages: system("from the constructor"), tools: [{"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}}] });
+  await model.generateAsync("first");
+  await model.generateAsync("second", { messages: system("from the call") });
+  return {
+    timeout: await codeOf(new ish.Model(name, { timeout: 0.5 }).generateAsync("ish-hang-until-cancelled")),
+    model_config: await codeOf(new ish.Model(name, { model_config: { provider: "openai_chat", name: "gpt-4.1" } }).generateAsync("third")),
+  };
+}
+
 async function cancelled_calls() {
   const codeOf = (call) => call.then(() => null, (error) => error.code);
   const stopModel = new ish.Cancellation();
@@ -111,6 +123,6 @@ function configuration_calls_nothing() {
   return { tools, models, called: beforeTheRun, called_by_a_run: called };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, cancelled_calls, configuration_calls_nothing };
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, model_settings, cancelled_calls, configuration_calls_nothing };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

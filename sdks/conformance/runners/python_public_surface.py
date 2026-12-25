@@ -84,6 +84,25 @@ def _pulls(_case: dict) -> dict:
     return asyncio.run(main())
 
 
+def _model_settings(_case: dict) -> dict:
+    def system(text: str) -> list[types.ChatMessage]:
+        return [{"role": "system", "content": [{"type": "text", "text": text}]}]
+
+    def code_of(model: Model, prompt: str) -> str | None:
+        try:
+            model.generate(prompt)
+        except IshError as error:
+            return error.code
+        return None
+
+    name = "openai_chat:gpt-4.1"
+    model = Model(name, messages=system("from the constructor"), tools=[{"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}}])
+    model.generate("first")
+    model.generate("second", messages=system("from the call"))
+    return {"timeout": code_of(Model(name, timeout=0.5), "ish-hang-until-cancelled"),
+            "model_config": code_of(Model(name, model_config={"provider": "openai_chat", "name": "gpt-4.1"}), "third")}
+
+
 def _cancelled_calls(_case: dict) -> dict:
     def code_of(call: Any) -> str | None:
         try:
@@ -141,6 +160,7 @@ PROBES: dict[str, Callable[[dict], dict]] = {
     "run_claim": _run_claim,
     "pulls": _pulls,
     "cancelled_calls": _cancelled_calls,
+    "model_settings": _model_settings,
     "configuration_calls_nothing": _configuration_calls_nothing,
 }
 

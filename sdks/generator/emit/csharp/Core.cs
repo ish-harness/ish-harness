@@ -48,9 +48,9 @@ internal static partial class Core
         Codec.Decode<LayerReply>(Runtime.NativeCall("agent.request.layer", Codec.Encode(new Dictionary<string, object?> { ["layers"] = layers }))).Request;
 
     /// <summary>The request of a call with the members the call fixes (its own handle, constants, carried members) laid over it by Rust (`agent.request.layer`).</summary>
-    internal static Dictionary<string, object?> Layered(Dictionary<string, object?> request, Dictionary<string, object?> fixedMembers)
+    internal static Dictionary<string, object?> Layered(Dictionary<string, object?>? held, Dictionary<string, object?> request, Dictionary<string, object?> fixedMembers)
     {
-        var merged = Layer(null, request, fixedMembers);
+        var merged = Layer(held, request, fixedMembers);
         var members = new Dictionary<string, object?>();
         foreach (var member in merged.EnumerateObject()) members[member.Name] = member.Value.Clone();
         return members;

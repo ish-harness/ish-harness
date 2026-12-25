@@ -39645,6 +39645,29 @@
       }
     },
     {
+      "id": "a_model_sends_the_settings_of_its_constructor_in_every_sdk",
+      "kind": "public_surface",
+      "probe": "model_settings",
+      "level": "sdk",
+      "temperature": null,
+      "environment": {
+        "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
+        "OPENAI_API_KEY": "conformance-test-key"
+      },
+      "description": "messages and tools set on a Model go with each generate call, a call's own messages lie over them, timeout ends a call the provider does not answer, and model_config beside model is refused by Rust.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 2,
+        "public_surface_results": {
+          "timeout": "model_failure",
+          "model_config": "invalid_argument"
+        },
+        "request_messages": [],
+        "request_tools": []
+      }
+    },
+    {
       "id": "a_cancelled_model_call_and_workflow_run_fail_with_stream_cancelled",
       "kind": "public_surface",
       "probe": "cancelled_calls",

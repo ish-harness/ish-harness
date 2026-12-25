@@ -3,9 +3,9 @@
 use crate::host::InvokeError;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentStreamAdvanceRequest, EvalCase, EvalRunPrepareRequest, EvalRunReleaseRequest,
-    HostModelRequest, ModelGenerateRequest, ModelResponse, StreamEvent, ToolCall,
-    WorkflowGraphRunRequest,
+    AgentStreamAdvanceRequest, ChatMessage, ContentPart, EvalCase, EvalRunPrepareRequest,
+    EvalRunReleaseRequest, HostModelRequest, ModelGenerateRequest, ModelResponse, StreamEvent,
+    TextPart, ToolCall, WorkflowGraphRunRequest,
 };
 use ish_harness::{
     Agent, Cancellation, Evaluation, Fleet, FleetOptions, Graph, GraphOptions, Model, ModelChunks,
@@ -23,6 +23,7 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
         "run_claim" => run_claim()?,
         "pulls" => pulls()?,
         "cancelled_calls" => cancelled_calls()?,
+        "model_settings" => model_settings()?,
         "configuration_calls_nothing" => configuration_calls_nothing()?,
         probe => panic!("no probe {probe}"),
     })
@@ -30,6 +31,37 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
 
 fn environment(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
+}
+
+fn model_settings() -> Result<Value, Error> {
+    let system = |text: &str| {
+        let part = TextPart::new().r#type("text").text(text);
+        [ChatMessage::new()
+            .role("system")
+            .content([ContentPart::from(part)])]
+    };
+    let name = "openai_chat:gpt-4.1";
+    let tool = json!({"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}});
+    let model = Model::new(name)
+        .messages(system("from the constructor"))
+        .tools([tool]);
+    model.generate("first")?;
+    let request = ModelGenerateRequest::new().messages(system("from the call"));
+    model.generate_with("second", request)?;
+    let timeout = code_of(
+        Model::new(name)
+            .timeout(0.5)
+            .generate("ish-hang-until-cancelled")
+            .map(drop),
+    );
+    let config = json!({"provider": "openai_chat", "name": "gpt-4.1"});
+    let refused = code_of(
+        Model::new(name)
+            .model_config(config)
+            .generate("third")
+            .map(drop),
+    );
+    Ok(json!({"timeout": timeout, "model_config": refused}))
 }
 
 fn cancelled_calls() -> Result<Value, Error> {

@@ -7,6 +7,7 @@ Handles are built when they are constructed, with one construction rule per lang
 ### Breaking changes
 
 - Python: an option a method does not declare raises `IshError` with code `state_unexpected` (was `TypeError`), as in TypeScript; an `is_async` attribute on a function no longer changes how it is served (use `async def`, `AsyncTool` or `AsyncSubagent`).
+- Rust, Python, C#: `Model.generate` sends the `model_config`, `messages`, `tools` and `timeout` given to the constructor, as Go, Java and TypeScript do; they were ignored. An option of the call replaces the constructor's.
 - A text or a member name that spells an SDK's internal mark for a non-finite number is sent as it is (TypeScript, Go, C# and Rust rewrote it, which broke the request).
 - Rust decides what the debug text of a secret member shows, so it is the same in all six SDKs.
 - The members of an object in JSON text keep the order in which they were written; 0.2.0 sorted them by name.

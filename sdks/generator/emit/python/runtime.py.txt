@@ -1112,9 +1112,9 @@ class HandleCell:
             return None
 
 
-def layered(request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
+def layered(base: Any, request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:
     """Layers a request over its base and constants via Rust's `agent.request.layer` (one call; a layer nobody fills is null)."""
-    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [None, request, fixed]}))["request"]
+    return native_call(_ops.AGENT_REQUEST_LAYER, encode({"layers": [base, request, fixed]}))["request"]
 
 
 def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:
