@@ -215,7 +215,7 @@ impl SqliteWalLogger {
         if let Some(connector) = self.storage_connector() {
             if let Some(mut existing) = connector.get("snapshots", snapshot_id).map_err(super::connector_backend::sql_error)? {
                 let claim = connector.get("approval_resume_claims", snapshot_id).map_err(super::connector_backend::sql_error)?;
-                if claim.as_ref().and_then(|row| row.get("status")).and_then(serde_json::Value::as_str).is_some_and(|status| matches!(status,"running"|"uncertain"|"retry_authorized")) { return Err(rusqlite::Error::QueryReturnedNoRows); }
+                if claim.as_ref().and_then(|row| row.get("status")).and_then(serde_json::Value::as_str).is_some_and(|status| matches!(status,"running"|"uncertain"|"retry_authorized"|"approve"|"reject")) { return Err(rusqlite::Error::QueryReturnedNoRows); }
                 let revision = existing.get("revision").and_then(serde_json::Value::as_u64).unwrap_or(1);
                 let next_revision = super::connector_backend::next_revision(revision).map_err(super::connector_backend::sql_error)?;
                 existing["payload_json"] = serde_json::json!(payload_json); existing["updated_at"] = serde_json::json!(updated_at); existing["revision"] = serde_json::json!(next_revision);
@@ -228,7 +228,7 @@ impl SqliteWalLogger {
             .expect("connector path handled before SQLite access")
             .lock();
         let changed = conn.execute(
-            "INSERT INTO snapshots (snapshot_id, payload_json, updated_at, revision) VALUES (?1, ?2, ?3, 1) ON CONFLICT(snapshot_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at, revision = snapshots.revision + 1 WHERE snapshots.revision < 9223372036854775807 AND NOT EXISTS (SELECT 1 FROM approval_resume_claims WHERE snapshot_id = excluded.snapshot_id AND status IN ('running', 'uncertain', 'retry_authorized'))",
+            "INSERT INTO snapshots (snapshot_id, payload_json, updated_at, revision) VALUES (?1, ?2, ?3, 1) ON CONFLICT(snapshot_id) DO UPDATE SET payload_json = excluded.payload_json, updated_at = excluded.updated_at, revision = snapshots.revision + 1 WHERE snapshots.revision < 9223372036854775807 AND NOT EXISTS (SELECT 1 FROM approval_resume_claims WHERE snapshot_id = excluded.snapshot_id AND status IN ('running', 'uncertain', 'retry_authorized', 'approve', 'reject'))",
             params![snapshot_id, payload_json, updated_at],
         )?;
         if changed != 1 {
@@ -497,8 +497,10 @@ impl SqliteWalLogger {
         .optional()
     }
 
-    /// Claim a persisted approval snapshot exactly once. A claim is never
-    /// silently expired: after a crash, explicit reconciliation is required.
+    /// Claim a persisted approval snapshot exactly once. A reviewer's `approve`
+    /// and a reconciliation's `retry_authorized` permit the claim; a `reject`
+    /// does not. A claim is never silently expired: after a crash, explicit
+    /// reconciliation is required.
     pub fn claim_approval_resume(
         &self,
         snapshot_id: &str,
@@ -534,7 +536,7 @@ impl SqliteWalLogger {
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(1);
             match claim.get("status").and_then(serde_json::Value::as_str) {
-                Some("retry_authorized") => {
+                Some("retry_authorized" | "approve") => {
                     let next_claim_revision =
                         super::connector_backend::next_revision(claim_revision)
                             .map_err(super::connector_backend::sql_error)?;
@@ -582,9 +584,9 @@ impl SqliteWalLogger {
                     params![snapshot_id, expected_revision, claim_token, updated_at],
                 )? == 1
             }
-            Some("retry_authorized") => {
+            Some("retry_authorized" | "approve") => {
                 tx.execute(
-                    "UPDATE approval_resume_claims SET snapshot_revision = ?1, claim_token = ?2, status = 'running', updated_at = ?3 WHERE snapshot_id = ?4 AND status = 'retry_authorized'",
+                    "UPDATE approval_resume_claims SET snapshot_revision = ?1, claim_token = ?2, status = 'running', updated_at = ?3 WHERE snapshot_id = ?4 AND status IN ('retry_authorized', 'approve')",
                     params![expected_revision, claim_token, updated_at, snapshot_id],
                 )? == 1
             }

@@ -4423,6 +4423,12 @@ fn database_routes(
                 Some("completed") => {
                     return Err(Refused::Conflict("The approved run was already resumed"))
                 }
+                // An approval would let it run again before what it did is known.
+                Some("uncertain") => {
+                    return Err(Refused::Conflict(
+                        "The resumed run must be reconciled before it is decided again",
+                    ))
+                }
                 _ => {}
             }
             let now = chrono::Utc::now().timestamp();

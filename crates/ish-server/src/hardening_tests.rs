@@ -3519,10 +3519,10 @@ impl ReviewServer {
 }
 
 #[tokio::test]
-async fn an_approval_does_not_replace_a_running_or_completed_resume_claim() {
+async fn an_approval_does_not_replace_a_claim_of_a_resume() {
     let review = ReviewServer::start();
     review.sql("INSERT INTO approval_resume_claims(snapshot_id,snapshot_revision,claim_token,status,updated_at) VALUES('approval-a',1,'owner','running',1000)");
-    for claimed in ["running", "completed"] {
+    for claimed in ["running", "completed", "uncertain"] {
         review.sql(&format!(
             "UPDATE approval_resume_claims SET status='{claimed}'"
         ));
