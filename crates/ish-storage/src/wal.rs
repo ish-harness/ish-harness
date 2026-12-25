@@ -734,10 +734,12 @@ impl SqliteWalLogger {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", settings.synchronous())?;
         conn.pragma_update(None, "busy_timeout", settings.busy_timeout_ms())?;
-        conn.execute_batch(INIT_SCHEMA)?;
-        snapshots::ensure_snapshot_revision(&mut conn)?;
-        snapshots::ensure_approval_resume_claim_revision(&mut conn)?;
-        tracing::ensure_session_message_parts(&mut conn)?;
+        crate::upgrade::upgrade(&mut conn, |conn| {
+            conn.execute_batch(INIT_SCHEMA)?;
+            snapshots::ensure_snapshot_revision(conn)?;
+            snapshots::ensure_approval_resume_claim_revision(conn)?;
+            tracing::ensure_session_message_parts(conn)
+        })?;
         Ok(Self {
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
             wal_mode: mode,
@@ -793,11 +795,11 @@ impl SqliteWalLogger {
         capacity: usize,
         policy: OverflowPolicy,
     ) -> Result<Self, rusqlite::Error> {
-        let mut conn = Connection::open_in_memory()?;
+        let conn = Connection::open_in_memory()?;
         conn.execute_batch(INIT_SCHEMA)?;
-        snapshots::ensure_snapshot_revision(&mut conn)?;
-        snapshots::ensure_approval_resume_claim_revision(&mut conn)?;
-        tracing::ensure_session_message_parts(&mut conn)?;
+        snapshots::ensure_snapshot_revision(&conn)?;
+        snapshots::ensure_approval_resume_claim_revision(&conn)?;
+        tracing::ensure_session_message_parts(&conn)?;
         Ok(Self {
             backend: WalBackend::Sqlite(Arc::new(Mutex::new(conn))),
             wal_mode: WalMode::Memory,
@@ -3524,6 +3526,18 @@ mod runner_checkpoint_store_tests {
         // Opening again finds nothing left to migrate.
         let reopened = SqliteWalLogger::new(&path).unwrap();
         assert_eq!(reopened.get_session_messages("s").unwrap(), rows);
+        // the database as 0.2.0 left it is beside it, and reopening did not write it again
+        let copy =
+            rusqlite::Connection::open(directory.path().join("old.sqlite.before-0.2.1")).unwrap();
+        let text: String = copy
+            .query_row(
+                "SELECT content FROM session_messages WHERE content IS NOT NULL ORDER BY rowid",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(text, "hello \"quoted\"");
+        assert!(!directory.path().join("old.sqlite.before-0.2.1.2").exists());
     }
 
     /// 0.2.0 inserts messages without naming the columns. On a new store and on a converted one that

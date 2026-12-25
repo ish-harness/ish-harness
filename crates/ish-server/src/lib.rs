@@ -4836,8 +4836,9 @@ pub(crate) fn start_control_plane_resolved(
         database_path.clone(),
         settings.clone(),
     ));
+    let store = Arc::new(store);
     let host = ish_engine::session::SessionHost::new(ish_engine::session::SessionHostConfig {
-        store: Arc::new(store),
+        store: store.clone(),
         factory: factory.clone(),
         jobs: Arc::new(ish_engine::session::NoJobs),
     });
@@ -4883,8 +4884,35 @@ pub(crate) fn start_control_plane_resolved(
     drop(conn);
 
     // Load persisted tenant quotas from SQLite WAL
+    // The tables of this release, with a copy of a database that an earlier release wrote made
+    // first; then its sessions.
+    let Some(mut conn) = get_db_conn(&state) else {
+        return Err(ControlPlaneError::Startup(
+            "Unable to create or open the configured SQLite database".into(),
+        ));
+    };
+    ish_storage::upgrade::upgrade(&mut conn, |conn| {
+        init_sqlite_audit_table(conn);
+        Ok(())
+    })
+    .map_err(|error| ControlPlaneError::Startup(format!("The control database: {error}")))?;
+    drop(conn);
+    let imported = store
+        .import_control_database(
+            &state.db_path,
+            &ish_engine::session::SessionFactory::agent_info(&*state.session_factory).0,
+        )
+        .map_err(|error| {
+            ControlPlaneError::Startup(format!("Import of the sessions of 0.2.0: {error}"))
+        })?;
+    warnings.extend(
+        imported
+            .not_imported
+            .into_iter()
+            .map(|what| Warning::new("session_not_imported", what)),
+    );
+
     if let Some(conn) = get_db_conn(&state) {
-        init_sqlite_audit_table(&conn);
         if let Ok(mut stmt) = conn.prepare("SELECT tenant, req_per_min FROM tenant_quotas") {
             let rows = stmt.query_map([], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))

@@ -779,10 +779,9 @@ impl SqliteWalLogger {
     }
 }
 
-pub(super) fn ensure_snapshot_revision(conn: &mut Connection) -> Result<(), rusqlite::Error> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+pub(super) fn ensure_snapshot_revision(conn: &Connection) -> Result<(), rusqlite::Error> {
     let has_revision = {
-        let mut statement = tx.prepare("PRAGMA table_info(snapshots)")?;
+        let mut statement = conn.prepare("PRAGMA table_info(snapshots)")?;
         let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
         columns
             .collect::<Result<Vec<_>, _>>()?
@@ -790,21 +789,19 @@ pub(super) fn ensure_snapshot_revision(conn: &mut Connection) -> Result<(), rusq
             .any(|c| c == "revision")
     };
     if !has_revision {
-        tx.execute(
+        conn.execute(
             "ALTER TABLE snapshots ADD COLUMN revision INTEGER NOT NULL DEFAULT 1",
             [],
         )?;
     }
-    tx.commit()?;
     Ok(())
 }
 
 pub(super) fn ensure_approval_resume_claim_revision(
-    conn: &mut Connection,
+    conn: &Connection,
 ) -> Result<(), rusqlite::Error> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let has_revision = {
-        let mut statement = tx.prepare("PRAGMA table_info(approval_resume_claims)")?;
+        let mut statement = conn.prepare("PRAGMA table_info(approval_resume_claims)")?;
         let columns = statement.query_map([], |row| row.get::<_, String>(1))?;
         columns
             .collect::<Result<Vec<_>, _>>()?
@@ -812,11 +809,10 @@ pub(super) fn ensure_approval_resume_claim_revision(
             .any(|column| column == "snapshot_revision")
     };
     if !has_revision {
-        tx.execute(
+        conn.execute(
             "ALTER TABLE approval_resume_claims ADD COLUMN snapshot_revision INTEGER NOT NULL DEFAULT 1",
             [],
         )?;
     }
-    tx.commit()?;
     Ok(())
 }

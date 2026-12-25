@@ -335,12 +335,59 @@ pub(crate) mod saved_specs {
         existed: bool,
     ) -> rusqlite::Result<Option<String>> {
         conn.pragma_update(None, "secure_delete", "ON")?;
+        if existed {
+            if let Some(warning) = keep_copy_of_values(conn)? {
+                return Ok(Some(warning));
+            }
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs());
         let vacuum = || patient(conn, |conn| conn.execute_batch("VACUUM"));
         Ok(erase(conn, existed, now, &vacuum)
             .unwrap_or_else(|error| Some(not_erased(&error.to_string()))))
+    }
+
+    /// Before values are taken out of a database that holds some, keep an untouched copy of it
+    /// ([`ish_storage::upgrade`]); no copy is an error, and nothing is taken out. A database that
+    /// another process holds is left as it is, with the warning returned.
+    fn keep_copy_of_values(conn: &rusqlite::Connection) -> rusqlite::Result<Option<String>> {
+        let holds = |conn: &rusqlite::Connection| -> rusqlite::Result<bool> {
+            let mut rows = conn.prepare(
+                "SELECT state_json FROM ui_sessions WHERE instr(state_json, '\"value\"') > 0 OR instr(state_json, '\"url\"') > 0",
+            )?;
+            let mut rows = rows.query([])?;
+            while let Some(row) = rows.next()? {
+                let state = serde_json::from_str::<Value>(&row.get::<_, String>(0)?);
+                if state.is_ok_and(|mut state| take_values(&mut state)) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        if !holds(conn)? {
+            return Ok(None);
+        }
+        // nothing is written under the lock: it keeps other processes from taking values out
+        // while the copy is made
+        let tx = match patient(conn, immediate) {
+            Ok(tx) => tx,
+            Err(error) if is_busy(&error) => return Ok(Some(not_erased("it is in use"))),
+            Err(error) => return Err(error),
+        };
+        if holds(&tx)? {
+            ish_storage::upgrade::keep_copy(&tx).map_err(|error| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(format!(
+                        "cannot keep a copy of the session database before taking the values of \
+                         MCP servers out of it, so it was not changed: {error}"
+                    )),
+                )
+            })?;
+        }
+        tx.commit()?;
+        Ok(None)
     }
 
     /// Run `step`, waiting for another process's lock off the async worker.

@@ -3,7 +3,7 @@ use super::{
     TraceRow, WalMode, MAX_LIST_LIMIT,
 };
 use ish_data_plane::types::MessagePart;
-use rusqlite::{params, Connection, TransactionBehavior};
+use rusqlite::{params, Connection};
 
 /// The stored form of a message's parts: their JSON array.
 pub(super) fn parts_json(parts: &[MessagePart]) -> Result<String, rusqlite::Error> {
@@ -16,17 +16,16 @@ pub(super) fn parts_json(parts: &[MessagePart]) -> Result<String, rusqlite::Erro
 /// numbered in the order they load in. The table is rebuilt with one column more than 0.2.0's, whose insert
 /// names no columns: a 0.2.0 process still using the store gets an error instead of writing its values into
 /// the wrong columns.
-pub(super) fn ensure_session_message_parts(conn: &mut Connection) -> Result<(), rusqlite::Error> {
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let old: bool = tx.query_row(
+pub(super) fn ensure_session_message_parts(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let old: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_info('session_messages') WHERE name = 'content')",
         [],
         |row| row.get(0),
     )?;
     if old {
-        tx.execute_batch("ALTER TABLE session_messages RENAME TO session_messages_0_2_0")?;
-        tx.execute_batch(super::INIT_SCHEMA)?;
-        tx.execute_batch(
+        conn.execute_batch("ALTER TABLE session_messages RENAME TO session_messages_0_2_0")?;
+        conn.execute_batch(super::INIT_SCHEMA)?;
+        conn.execute_batch(
             "INSERT INTO session_messages (session_id, role, content_json, tool_calls_json, tool_call_id, name, created_at)
                  SELECT session_id, role,
                         CASE WHEN content IS NULL THEN '[]' ELSE json_array(json_object('type', 'text', 'text', content)) END,
@@ -35,7 +34,7 @@ pub(super) fn ensure_session_message_parts(conn: &mut Connection) -> Result<(), 
              DROP TABLE session_messages_0_2_0;",
         )?;
     }
-    tx.commit()
+    Ok(())
 }
 
 fn normalize_trace_statuses(mut traces: Vec<TraceRow>) -> Vec<TraceRow> {

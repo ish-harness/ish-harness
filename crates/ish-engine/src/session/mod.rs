@@ -21,6 +21,9 @@ mod fork;
 pub mod gate;
 mod history;
 mod hook_runs;
+mod import;
+#[cfg(test)]
+mod import_tests;
 mod in_force;
 mod info;
 mod job_output;
@@ -58,6 +61,7 @@ pub mod user_hooks;
 pub use apart::programs_here;
 pub use call::{call, call_host};
 pub(crate) use call::{call_from, reads_record};
+pub use import::ImportReport;
 pub use ish_caps::mcp::AddressGuard;
 pub use jobs::{JobEnd, JobHost, JobNotice, JobsEnded, NoJobs};
 pub use preview::SessionPreview;

@@ -207,26 +207,21 @@ The summary lists every change. Section 2 shows the construction call of each la
   store has answered, so a late answer cannot bring back a key that was removed.
 - **`readOnlyHint` is believed only for MCP servers the host configured** (the SDK's and ACP's sessions). The tools of a server that a client of
   the HTTP API put in `mcp_servers` (`POST /api/sessions` and `.../load`) all count as tools that change things: they are asked about in `ask`
-  mode and are not offered in `readonly` mode, whatever the server says about them. Before, any server's hint was believed. A session saved by
-  0.2.0 counts as a client's until it is loaded with `mcp_servers` by the host.
+  mode and are not offered in `readonly` mode, whatever the server says about them. Before, any server's hint was believed. A session imported
+  from 0.2.0 has no such servers.
 - **A session's "always" decision about an MCP tool is about that tool of that server.** It is kept under the server (name, transport, command
   and arguments or URL) and the tool's own name, not under the offered `mcp__<server>__<tool>` name, so after a load with other servers a
-  different server's tool of the same name does not inherit it. Decisions about MCP tools saved by 0.2.0 no longer apply: the user is asked once
-  more. Decisions about other tools stay.
+  different server's tool of the same name does not inherit it. 0.2.0 saved no such decisions.
 - **The values of a session MCP server's environment variables and headers are not saved.** The session database keeps their names only. A
   server `url` is saved without its user information and query (`?ish-not-saved` stands in their place), and such a session is loaded with its
   `mcp_servers` like one with `env` or `headers`. Put credentials in `env` and `headers`: the path of a `url` and a server's `args` are saved as
   given. Start the first 0.2.1 process while no other process uses the database. Load a
   saved session whose servers have `env` or `headers` with its `mcp_servers` (`Agent.load_session(id, mcp_servers=...)`, ACP `session/load`,
   `POST /api/sessions/{id}/load`); without them the load fails with `invalid_request` and a message that names each server and the variables and
-  headers it needs. Before, the values were saved in plain text and such a load started the servers with them. A value in a row saved by 0.2.0
-  is not used. The first time 0.2.1 opens a session database that 0.2.0 wrote, it erases those values from the files: every session row is
-  written again without them, the database file is written anew and its write-ahead log is emptied, and from then on replaced and deleted
-  content is overwritten with zeros (`secure_delete`). Writing the file anew takes time that grows with the
-  database, needs free disk space of about twice its size, and holds the database's write lock while it runs; it needs no other process to be
-  using the database. When it cannot run, the database opens all the same and a later open tries again (after a failure other than a busy
-  database, such as a full disk, a day later). Stop every 0.2.0 process that uses the database first: one that keeps running can write values
-  again, and they are not erased a second time.
+  headers it needs. 0.2.0 saved no sessions of this kind. Only a session database written by a build of 0.2.1 before its release can hold such values: before they are
+  erased, an untouched copy of the database is kept beside it (`sessions.db.before-0.2.1`, never written again; without it nothing is erased and the database does not
+  open). The values are then erased from the database's files and are not used. **The copy still holds them**: once you have checked that you have the credentials
+  elsewhere and the upgrade is good, remove the copy yourself.
 - **Warnings of the `bash` tool:** `supervisor_fallback` (no job supervisor could be started: the call's processes are tracked by process
   group only), `cleanup_incomplete` (a process could not be ended), `output_incomplete` (some output could not be written or read),
   `cgroup_unavailable` (Linux: the shell could not be placed in the call's cgroup, so its processes are tracked without it) and
@@ -315,7 +310,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 | A value of an MCP server's `env` or `headers` in an error of its client | Repeated | `[value of <NAME>]` |
 | `structuredContent` of an MCP tool result that has other content | Dropped | Follows the content as JSON text, unless a text part repeats it |
 | "Always" decision about an MCP tool after a load with other servers | Applied to any tool of that name | Applies to that server's tool only |
-| Values of a session MCP server's `env` and `headers` | Saved in the session database | Not saved; given again on load; erased from a 0.2.0 database at its first open |
+| Values of a session MCP server's `env` and `headers` | Saved in the session database | Not saved; given again on load (0.2.0 saved no server definitions) |
 | Agent's own functions in a session, `serve_acp` or `serve_http` | Not offered by `AcpServer`'s sessions | Served as in `run` |
 | Tool that is not ish's own, named like a tool that reads | Read-only in a session by its name | Read-only only when declared so |
 | `persistence_hooks` in a session | — | Refused with `invalid_argument` (was `invalid_request` in earlier builds of 0.2.1) |
@@ -412,7 +407,8 @@ The summary lists every change. Section 2 shows the construction call of each la
   `Sandbox.execute`: ish cannot take the network from such a sandbox. Leave `network` out, or make the container without one (the default).
 - **Rust:** `Agent::sandbox` and `LocalSandbox::agent_tools` give the same built-in tools as every SDK (`bash`, `read`, `edit`, `write`, `grep`, `glob`, `ls`, `delete`) instead of the 0.2.0 names.
 
-- **Stores of 0.2.0 are converted when 0.2.1 opens them**, and 0.2.0 cannot use them afterwards: upgrade every instance that shares a store together. Stored session messages
+- **Stores of 0.2.0 are converted when 0.2.1 opens them**, and 0.2.0 cannot use them afterwards: upgrade every instance that shares a store together. A copy of the store as it was is kept beside it first
+  (see "Upgrading from 0.2.0"). Stored session messages
   keep text, images and reasoning. In Rust, `save_session_message`, `RunnerSessionMessage.content` and `SessionMessageRow` hold `MessagePart` values.
 - **A database path must name a regular file**: a folder, a special file or a link to a missing file is refused, so create the target of a dangling link first. ish never changes the
   mode of a file it reaches through a symbolic link: restrict such a database yourself (`chmod 600`). A store whose files ish cannot make private still opens and reports the warning
@@ -442,7 +438,7 @@ The summary lists every change. Section 2 shows the construction call of each la
   owner check goes by process id and start time, so one store shared between machines is not supported.
 - **A session never goes on past a store that refuses its events.** The turn stops and the session closes with reason `store_failed`; load it again once the store accepts writes. A turn that
   hits an internal error ends with `turn_end`, stop reason `error`.
-- **A loaded session takes the agent definition's option values**, except the options the client set with `set_config`. A session saved by 0.2.0 takes the definition's values: set them again if needed.
+- **A loaded session takes the agent definition's option values**, except the options the client set with `set_config`. A session imported from 0.2.0 takes the definition's values.
 - **A session prompt with an image that cannot be decoded is refused at the call** with `invalid_argument` (`details.kind` `invalid_image`, `details.index`): no turn starts, nothing is stored
   and no model is called.
 - **A server session names at most 16 MCP servers** (400 with `details.max_mcp_servers`): split larger sets.
@@ -497,7 +493,7 @@ The summary lists every change. Section 2 shows the construction call of each la
   refused when the session is started or loaded: `invalid_argument`, over ACP `invalid_params`. A relative `cwd` starts at the root.
 - **A session whose folder is gone is loaded with another `cwd`.** `load_session(id, cwd=...)` (over HTTP the member `cwd` of `POST /api/sessions/{id}/load`, over ACP the `cwd` every `session/load` names) is checked as the one of
   `start_session` and saved with the session; a refused load changes nothing. A session that is live moves too: its next turns work there, its MCP servers start again there, and the other handles to it see the move.
-  Without `cwd` the saved folder is used. A session saved by 0.2.0 with a `cwd` that was never checked is loaded the same way.
+  Without `cwd` the saved folder is used. A session imported from 0.2.0 has none: it works in the folder of the host that loads it.
 - **A stored choice that no longer holds:** when a session is loaded and an option no longer takes the value the client chose, such as a model that is no longer configured, the option has its
   default again and a `config_changed` event says so; over ACP the answer of `session/load` also has the value now in force.
 - **Trusted roots of the `ish` binary:** it trusts the system's root certificates (on Linux beside its built-in ones) and those `SSL_CERT_FILE` / `SSL_CERT_DIR` name (on Linux in place of the system's), so calls work behind a proxy with
