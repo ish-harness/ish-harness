@@ -4,7 +4,8 @@
 //! write that Rust's own threads make into a closed pipe ends the whole process. Only the write is kept from it: the
 //! program's handler and what a child process inherits stay as they are. macOS raises the signal for the process, so
 //! the pipe itself is told not to; Linux raises it for the writing thread, which holds it back for the write and takes
-//! one the write raised off before it is let through again.
+//! one the write raised off before it is let through again. A `SIGPIPE` sent to the whole process from outside while
+//! the write runs, when no other thread can take it, is taken off with the write's own.
 
 use std::io;
 use std::pin::Pin;

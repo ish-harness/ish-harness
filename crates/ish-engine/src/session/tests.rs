@@ -2404,6 +2404,48 @@ async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
     assert_eq!(stored.jobs[0].state, "exited");
 }
 
+/// A job host lists a long command cut, and the cut may go through a secret: one the session knows, or one
+/// only its form would show, which the cut left unfinished.
+#[tokio::test]
+async fn a_cut_job_command_is_stored_without_the_start_of_a_secret() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session
+        .redactor()
+        .learn(["made-up-value-0123456789".to_string()]);
+    let cut = [
+        ("--key made-up-val", "--key [redacted]"),
+        ("--key sk-madeUp012", "--key [redacted]"),
+        (
+            "Authorization: Bearer madeUp012",
+            "Authorization: [redacted]",
+        ),
+        ("--key ghp_madeUp012", "--key [redacted]"),
+        ("--key AKIAMADEUP012", "--key [redacted]"),
+        (r#"--token="madeUp012"#, r#"--token="[redacted]"#),
+        ("-----BEGIN PRIVATE KEY-----\\nbWFkZVVw", "[redacted]"),
+        ("--verbose --colour", "--verbose --colour"),
+    ];
+    for (index, (command, _)) in cut.iter().enumerate() {
+        let job = JobInfo {
+            job_id: format!("j{index}"),
+            pid: 1,
+            command: format!("serve {command}…"),
+            started_at: 1,
+            state: "running".into(),
+            exit_code: None,
+            tracking: None,
+            log_path: None,
+        };
+        session.record_job_start(job, None, None, Vec::new());
+    }
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.jobs.len(), cut.len());
+    for (job, (_, masked)) in stored.jobs.iter().zip(cut) {
+        assert_eq!(job.command, format!("serve {masked}…"));
+    }
+}
+
 #[tokio::test]
 async fn a_call_is_failed_when_its_tool_fails_not_when_its_output_reads_like_an_error() {
     struct FailingTool;

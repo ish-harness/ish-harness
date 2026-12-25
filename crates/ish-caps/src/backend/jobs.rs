@@ -82,6 +82,32 @@ pub(super) async fn end_call(
         .collect())
 }
 
+/// Which of the calls `ids` have a live process in `place`; `None` when it gives no answer. One that is stopped or
+/// gone runs none, and nothing is started by asking.
+pub(super) async fn running_calls(
+    place: &dyn SandboxBackend,
+    ids: &[String],
+) -> Option<Vec<String>> {
+    match place.up().await {
+        Ok(true) => {}
+        Ok(false) => return Some(Vec::new()),
+        Err(_) => return None,
+    }
+    let question = short_id();
+    match place.execute(command(script::alive(&question, ids))).await {
+        Ok(done) => script::answer(&question, &done.output).map(|answer| {
+            (answer.lines.iter())
+                .filter_map(|line| line.strip_prefix("alive "))
+                .filter_map(|line| line.split_once(' '))
+                .filter(|(_, pids)| !pids.trim().is_empty())
+                .map(|(id, _)| id.to_string())
+                .collect()
+        }),
+        Err(BackendError::Gone(_)) => Some(Vec::new()),
+        Err(_) => None,
+    }
+}
+
 fn numbers(text: &str) -> Vec<u32> {
     text.split_whitespace()
         .filter_map(|n| n.parse().ok())
@@ -266,42 +292,9 @@ impl SeparateJobs {
             }
         }
         for (place, ids) in asked {
-            match place.up().await {
-                Ok(true) => {}
-                Ok(false) => {
-                    ids.iter().for_each(|id| self.ended(id, None));
-                    continue;
-                }
-                Err(_) => {
-                    self.silent(&ids, tokio::time::Instant::now());
-                    continue;
-                }
-            }
-            let question = short_id();
-            let answered = place
-                .execute(command(script::alive(&question, &ids)))
-                .await
-                .map(|done| done.output);
-            let running: Vec<String> = match &answered {
-                Ok(output) => match script::answer(&question, output) {
-                    Some(answer) => answer
-                        .lines
-                        .iter()
-                        .filter_map(|line| line.strip_prefix("alive "))
-                        .filter_map(|line| line.split_once(' '))
-                        .filter(|(_, pids)| !pids.trim().is_empty())
-                        .map(|(id, _)| id.to_string())
-                        .collect(),
-                    None => {
-                        self.silent(&ids, tokio::time::Instant::now());
-                        continue;
-                    }
-                },
-                Err(BackendError::Gone(_)) => Vec::new(),
-                Err(_) => {
-                    self.silent(&ids, tokio::time::Instant::now());
-                    continue;
-                }
+            let Some(running) = running_calls(place.as_ref(), &ids).await else {
+                self.silent(&ids, tokio::time::Instant::now());
+                continue;
             };
             self.answered(&ids);
             self.found(&ids, &running);
