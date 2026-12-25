@@ -104,10 +104,10 @@ class CallsMixin:
             + "final class Routes {\n  private Routes() {}\n\n"
             "  /** The route of a function over a JSON arguments object (a tool, subagent, graph node, side effect, engine, fallback or status lookup). */\n"
             "  static Session.Route function(BiFunction<ObjectNode, Cancellation, Object> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(id, () -> Session.plain(id, function.apply(Wire.asObjectNode(arguments), cancel)), false);\n  }\n\n"
+            "    return function == null ? null : (name, arguments, cancel, id) -> Session.work(id, () -> Session.plain(id, function.apply(Wire.asObjectNode(arguments), cancel)), false);\n  }\n\n"
             "  /** The route of an asynchronous function over a JSON arguments object. */\n"
             "  static Session.Route asyncFunction(BiFunction<ObjectNode, Cancellation, CompletableFuture<Object>> function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(id, () -> function.apply(Wire.asObjectNode(arguments), cancel).thenApply(Wire::fromPlain), true);\n  }\n\n"
+            "    return function == null ? null : (name, arguments, cancel, id) -> Session.work(id, () -> function.apply(Wire.asObjectNode(arguments), cancel).thenApply(Wire::fromPlain), true);\n  }\n\n"
             "  /** The route of a tool, blocking or asynchronous. */\n  static Session.Route tool(Tool tool) {\n"
             "    return tool.isAsync() ? asyncFunction(tool.asyncFunction()) : function(tool.getFunction());\n  }\n\n"
             "  /** The route of a subagent, blocking or asynchronous. */\n  static Session.Route subagent(Subagent subagent) {\n"
@@ -242,7 +242,7 @@ class CallsMixin:
                 item = m["item"]
                 route = "Routes::tool" if item == "Tool" else "Routes::subagent"
                 callback = lit(m["callback"]) if m["kind"] == "subagents" else "null"
-                rows.append(f"      new Member({name}, {callback}, 0, true, host -> host.{n}(), host -> listFacts({name}, {lit(m['fact'])}, host.{n}(), {item}::getName, {item}::wire), host -> host.{n}().stream().map({route}).toList())")
+                rows.append(f"      new Member({name}, {callback}, 0, true, host -> host.{n}(), host -> listFacts({name}, {lit(m['fact'])}, host.{n}(), {item}::getName, {item}::wire, {route}), host -> host.{n}().stream().map({route}).toList())")
             elif m["kind"] == "functions_by_name":
                 rows.append(f"      new Member({name}, {lit(m['callback'])}, 0, false, host -> host.{n}(), host -> hookFacts({name}, {lit(m['fact_field'])}, host.{n}()),\n"
                             f"          host -> List.of(Routes.selected(routesOf(host.{n}(), Routes::function), {lit(m['select'])}, \"host_persistence\")))")
@@ -260,10 +260,10 @@ class CallsMixin:
                 "  private record Member(String name, String callback, int mask, boolean list, Function<Host, Object> value, Function<Host, ObjectNode> facts, Function<Host, List<Session.Route>> routes) {}\n\n"
                 "  private static final List<Member> MEMBERS = List.of(\n" + ",\n".join(rows) + ");\n\n"
                 "  private Agents() {}\n\n"
-                "  private static <T> ObjectNode listFacts(String member, String kind, List<T> items, Function<T, String> name, Function<T, JsonNode> descriptor) {\n"
+                "  private static <T> ObjectNode listFacts(String member, String kind, List<T> items, Function<T, String> name, Function<T, JsonNode> descriptor, Function<T, Session.Route> route) {\n"
                 "    ObjectNode facts = Wire.object();\n    facts.put(\"member\", member);\n    ArrayNode primitives = facts.putArray(\"primitives\");\n"
                 "    items.forEach(item -> {\n      ObjectNode primitive = primitives.addObject();\n      primitive.put(\"kind\", kind);\n      primitive.put(\"name\", name.apply(item));\n"
-                "      primitive.put(\"has_executor\", true);\n      primitive.set(\"descriptor\", descriptor.apply(item));\n    });\n    return facts;\n  }\n\n"
+                "      primitive.put(\"has_executor\", route.apply(item) != null);\n      primitive.set(\"descriptor\", descriptor.apply(item));\n    });\n    return facts;\n  }\n\n"
                 "  private static <F> Map<String, Session.Route> routesOf(Map<String, F> functions, Function<F, Session.Route> route) {\n"
                 "    Map<String, Session.Route> routes = new HashMap<>();\n    functions.forEach((name, function) -> routes.put(name, route.apply(function)));\n    return routes;\n  }\n\n"
                 "  private static ObjectNode hookFacts(String member, String fact, Map<String, ?> hooks) {\n"
@@ -381,7 +381,7 @@ class CallsMixin:
                 continue
             var, item = ident(mem["name"]), h["item"]
             route = "Routes.tool(item)" if h["kind"] == "tools" else "Routes.subagent(item)"
-            lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        routes.put(item.getName(), {route});\n        names.add(item.getName());\n      }}\n    }}\n")
+            lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        if ({route} != null) {{\n          routes.put(item.getName(), {route});\n          names.add(item.getName());\n        }}\n      }}\n    }}\n")
         lines.append(f"    body.set({lit(handlers['names_field'])}, Wire.listOf(Wire::str).apply(names));\n")
         lines.append(f"    Session session = new Session(routes, null, true, List.of({lit(creator['close_notice'])}));\n"
                      f"    JsonNode data = Calls.open({lit(creator['session']['entry'])}, body, session);\n    created = data;\n"

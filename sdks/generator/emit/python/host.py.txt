@@ -17,7 +17,7 @@ def declared_routes(host: dict[str, Any], shape: dict[str, Any]) -> list[tuple[s
 def registered_tool_routes(owner: Any, given: list[Any], op: str, kind: str) -> list[tuple[str, Route]]:
     """The tools of an MCP server call, registered on the server first (Rust keeps the catalog); a tool is served under the handler name Rust
     answers, and the server keeps the function of the registration Rust says was added (the later registrations of that name are served by it)."""
-    answers = [(native_call(op, encode({"handle": owner._handle(), "kind": kind, "descriptor": value_wire(item), "has_handler": True})), item) for item in given]
+    answers = [(native_call(op, encode({"handle": owner._handle(), "kind": kind, "descriptor": value_wire(item), "has_handler": item.function is not None})), item) for item in given]
     keep_added(owner, answers)
     return [(answer["handler"], owner._functions[answer["handler"]]) for answer, _ in answers]
 
@@ -34,7 +34,7 @@ def tool_routes(owner: Any, host: dict[str, Any], shape: dict[str, Any]) -> list
 
 
 def tool_entries(owner: Any, given: list[Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:
-    return [(item.name, item_route(item)) for item in given] if shape["registers"] is None else registered_tool_routes(owner, given, *shape["registers"])
+    return [(item.name, item_route(item)) for item in given if item.function is not None] if shape["registers"] is None else registered_tool_routes(owner, given, *shape["registers"])
 
 
 def stored_owner(owner: Any, params: dict[str, Any], shape: dict[str, Any]) -> Any:
@@ -129,11 +129,11 @@ def entry_request(members: dict[str, Any], items: str, nested: dict[str, list[st
 
 
 def served_names(served: list[Any]) -> list[str]:
-    return [item.name for item in served]
+    return [item.name for item in served if item.function is not None]
 
 
 def served_routes(served: list[Any]) -> dict[str, Route]:
-    return {item.name: item_route(item) for item in served}
+    return {item.name: item_route(item) for item in served if item.function is not None}
 
 
 def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, nested: dict[str, list[str]]) -> None:

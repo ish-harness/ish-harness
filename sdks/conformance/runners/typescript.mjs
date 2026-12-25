@@ -4498,6 +4498,24 @@ async function simple_api_results(kind, test_case) {
         closed_early: pick(closed_early),
       };
     }
+    case "function_less_host_values": {
+      const seen = [];
+      const minify = new ish.Tool("minify", "Minify.", "city: string", undefined, { operation: "schema.minify", base_payload: { schema: { type: "object", title: "T" } } });
+      new ish.Agent({ tools: [minify], model_handler: (request) => { seen.push(clone(request)); return seen.length === 1 ? { tool_calls: [{ id: "call_1", name: "minify", arguments: { city: "x" } }] } : { content: "ok" }; } }).run(prompt);
+      const bare = new ish.Tool("bare", "Bare.", "city: string", undefined);
+      const server = new ish.McpServer({ server_name: "s", server_version: "1" });
+      const refused = (action) => { try { action(); } catch (error) { return { code: error.code, message: error.message }; } return { code: null, message: null }; };
+      const answer = () => ({ content: "ok" });
+      const out = {
+        operation_result: arr(at(seen[1], "messages")).find((message) => at(message, "role") === "tool").content,
+        tool: refused(() => new ish.Agent({ tools: [bare], model_handler: answer }).run(prompt)),
+        workflow: refused(() => new ish.Agent({ workflows: [bare], model_handler: answer }).run(prompt)),
+        subagent: refused(() => new ish.Agent({ subagents: [new ish.Subagent("helper", "Helps.", undefined)], model_handler: answer }).run(prompt)),
+        mcp_server: refused(() => server.handle({ jsonrpc: "2.0", id: 1, method: "tools/list" }, [bare])),
+      };
+      server.close();
+      return out;
+    }
     case "sandbox_call_of_a_host_tool": {
       const secret = "correct-horse-battery";
       const sandbox = new ish.Sandbox({ root_dir: storage });
@@ -4930,7 +4948,7 @@ async function public_runs(test_case) {
   return results;
 }
 
-const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "function_answers_later", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool"]);
+const SIMPLE_API_KINDS = new Set(["wasi_module_bytes", "no_client", "agent_run_forms", "agent_run_options", "agent_run_host_overrides", "fleet_registered_order", "fleet_drains_to_completed", "agent_stream_definition", "async_tool_blocking_run", "function_answers_later", "agent_borrows_context", "agent_skill_paths", "facade_required_positional", "facade_bare_result", "mailbox_path", "store_warnings", "public_surface", "side_effect_idempotency", "workflow_run_graph", "stream_result_early", "optional_function_option", "first_use_error", "filled_members", "sandbox_call_of_a_host_tool", "function_less_host_values"]);
 
 async function run_case() {
   var case_json = process.env.ISH_CONFORMANCE_CASE_FILE

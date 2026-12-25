@@ -356,11 +356,11 @@ class ClassesMixin(AgentMixin):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the server keeps the handler of the registration Rust says was added).
                 reg = p["registers"]
                 prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
-                            f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: true }}, undefined) as {{ handler: string; added: boolean }};\n"
+                            f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: tool.function != null }}, undefined) as {{ handler: string; added: boolean }};\n"
                             f"      registered.push(registeredHandler(this.served, entry, () => tool[HANDLER]()));\n    }}\n")
                 entries.append("...registered")
             elif p["kind"] == "tools":
-                entries.append(f"...{src}.map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
+                entries.append(f"...{src}.filter((tool) => tool.function != null).map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
             elif p["kind"] == "function" and p.get("stored"):
                 stores.append((p, src))
             elif p["kind"] == "function":
@@ -444,7 +444,7 @@ class ClassesMixin(AgentMixin):
         names_field = h["names_field"]
         body = self.creator_request(c, False)
         if host:
-            table = f"    const handlers = Object.fromEntries(this.m.{prop(host['name'])}.map((item): [string, ToolHandler] => [item.name, item[HANDLER]()])) as Handlers;\n"
+            table = f"    const handlers = Object.fromEntries(this.m.{prop(host['name'])}.filter((item) => item.function != null).map((item): [string, ToolHandler] => [item.name, item[HANDLER]()])) as Handlers;\n"
         else:  # named functions, each under its own name
             table = "    const handlers: Handlers = {};\n"
             for m in (m for m in c["members"] if m.get("host")):
@@ -662,4 +662,4 @@ class ClassesMixin(AgentMixin):
                 + f"    return descriptor;\n  }}\n\n"
                 f"  /** The handler that serves the function: asynchronous when the function is. */\n  [HANDLER](): {pascal(kind)}Handler {{\n"
                 f"    const fn = this.{prop(fn['name'])};\n"
-                f"    return this.is_async ? {pascal(kind)}Handler.asynchronous({self.adapter(fn['host']['signature'], 'fn', True)}) : {pascal(kind)}Handler.blocking({self.adapter(fn['host']['signature'], 'fn')});\n  }}\n\n")
+                f"    return fn == null ? (undefined as never) : this.is_async ? {pascal(kind)}Handler.asynchronous({self.adapter(fn['host']['signature'], 'fn', True)}) : {pascal(kind)}Handler.blocking({self.adapter(fn['host']['signature'], 'fn')});\n  }}\n\n")

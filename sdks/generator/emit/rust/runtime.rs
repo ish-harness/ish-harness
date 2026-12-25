@@ -450,7 +450,7 @@ pub(crate) fn register_tool(
     nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
     registration: &Json,
     op: &str,
-    handler: crate::handlers::ToolHandler,
+    handler: Option<crate::handlers::ToolHandler>,
     served: (&mut Vec<String>, &mut std::collections::HashMap<String, Route>),
 ) -> Result<(), Error> {
     let answer = native_call(op, &encode(registration)?)?;
@@ -458,7 +458,7 @@ pub(crate) fn register_tool(
     let name = answer.get("handler").and_then(Json::as_str).ok_or_else(malformed)?.to_string();
     let added = answer.get("added").and_then(Json::as_bool).ok_or_else(malformed)?;
     served.0.push(name.clone());
-    if added {
+    if let (Some(handler), true) = (handler, added) {
         keep_node(nodes, name.clone(), handler);
     }
     if let Some(kept) = stored(nodes).remove(&name) {

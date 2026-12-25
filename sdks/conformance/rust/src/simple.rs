@@ -13,9 +13,10 @@ use ish_harness::types::{
 use ish_harness::{
     Agent, AgentStream, AsyncTool, BlobTable, BlobTableOptions, Cancellation, Context,
     ContextOptions, DataPolicy, DataPolicyOptions, DocumentIndex, DocumentIndexOptions, Graph,
-    GraphOptions, Mailbox, MailboxOptions, ModelChunks, ObjectTable, ObjectTableOptions,
-    Persistence, PersistenceOptions, Sandbox, SandboxOptions, SecretMasker, SecretMaskerOptions,
-    Security, SideEffect, Skills, Tool, Trace, Workflow, WorkflowOptions,
+    GraphOptions, Mailbox, MailboxOptions, McpServer, McpServerOptions, ModelChunks, ObjectTable,
+    ObjectTableOptions, Persistence, PersistenceOptions, Sandbox, SandboxOptions, SecretMasker,
+    SecretMaskerOptions, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow,
+    WorkflowOptions,
 };
 use parking_lot::Mutex;
 use serde_json::{json, Map, Value};
@@ -331,6 +332,7 @@ pub fn kind_results(case: &Value) -> Option<(String, Value)> {
         "workflow_run_graph" => workflow_run_graph,
         "optional_function_option" => optional_function_option,
         "sandbox_call_of_a_host_tool" => sandbox_call_of_a_host_tool,
+        "function_less_host_values" => function_less_host_values,
         "first_use_error" => first_use_error,
         _ => return None,
     };
@@ -950,6 +952,42 @@ fn sandbox_call_of_a_host_tool(case: &Value) -> Result<Value, InvokeError> {
         "secret_stored": stored.contains(secret),
         "masked_lines": stored.matches(&masked).count(),
     }))
+}
+
+fn function_less_host_values(case: &Value) -> Result<Value, InvokeError> {
+    let prompt = prompt_of(case);
+    let model = Scripted::new(Some("minify".into()));
+    let minify = Tool::default()
+        .name("minify")
+        .description("Minify.")
+        .parameters("city: string")
+        .operation("schema.minify")
+        .base_payload(json!({"schema": {"type": "object", "title": "T"}}));
+    Agent::new()
+        .tools([minify])
+        .model_handler(model.function())
+        .run(&prompt)?;
+    let bare = Tool::default()
+        .name("bare")
+        .description("Bare.")
+        .parameters("city: string");
+    let server = McpServer::new(McpServerOptions::new().server_name("s").server_version("1"))?;
+    let answer = || Agent::new().model_handler(Scripted::new(None).function());
+    let refused = |outcome: Result<(), Error>| match outcome {
+        Err(error) => json!({"code": error.code(), "message": error.message()}),
+        Ok(()) => json!({"code": null, "message": null}),
+    };
+    let helper = Subagent::default().name("helper").description("Helps.");
+    let messages = model.messages();
+    let out = json!({
+        "operation_result": messages[1].as_array().and_then(|all| all.iter().find(|m| m["role"] == "tool")).map(|m| &m["content"]),
+        "tool": refused(answer().tools([bare.clone()]).run(&prompt).map(drop)),
+        "workflow": refused(answer().workflows([bare.clone()]).run(&prompt).map(drop)),
+        "subagent": refused(answer().subagents([helper]).run(&prompt).map(drop)),
+        "mcp_server": refused(server.handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), [bare]).map(drop)),
+    });
+    server.close()?;
+    Ok(out)
 }
 
 fn optional_function_option(case: &Value) -> Result<Value, InvokeError> {

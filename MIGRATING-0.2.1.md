@@ -44,6 +44,11 @@ The summary lists every change. Section 2 shows the construction call of each la
   `stop_reason` is one of `end_turn`, `empty_final`, `max_turns`, `length_error`, `refusal`, `cancelled`; `background_jobs` lists the job id, pid, command, started_at, state and exit code of the jobs a run left.
   `ApprovalRequiredDetails.history` is `list<ChatMessage>`.
 - **A cancelled agent run returns a result** with `stop_reason` `cancelled` instead of raising (`Agent.run`, `Agent.stream`, `AgentSession.prompt`); `stream_cancelled` stays for every other cancellable operation. New error codes: `context_overflow`, `job_not_found`.
+- **A tool without a function.** A `Tool` built with no function (`None`, `undefined`, `null`, `nil`, or a builder that sets none) is the same in every SDK: a `Tool` with an `operation` and no function is run by
+  Rust (in Python, TypeScript, Java and C# it was reported as a host function, so the operation was not run). Rust refuses a tool or workflow with
+  neither a function nor an operation before the model is asked (`no callback registered for tool 'x'`), a `Subagent` without a function, and a
+  tool without a function given to `McpServer`. `HttpServer`, `Fleet` and `A2aRouter` serve no name that has no
+  function.
 - **Tool calls in a history must be answered.** A cancelled run's `history` now holds a result for every tool call (a synthetic "The call was cancelled before it finished ..." for a call that did not). A call that only reads always gets that text; a call that may change something is waited for up to 10 seconds, and what it answers in that time is kept. A `history` passed to a run
   whose calls and results do not pair up is refused before the first request with `invalid_argument` (`details.kind` `invalid_history`); in 0.2.0 the provider refused it.
 - **A session asks before an app's operation tool unless it is declared `read_only`.** Its name (`fetch`, `read`) does not count, and in `readonly` mode an undeclared one is not offered.
