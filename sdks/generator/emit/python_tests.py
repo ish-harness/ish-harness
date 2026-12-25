@@ -203,11 +203,11 @@ def errors_test(d: dict) -> str:
             "CASES = [\n" + "".join(rows) + "]\n\n\n"
             '@pytest.mark.parametrize(("error", "member", "sample"), CASES)\n'
             "def test_a_list_detail_decodes_to_a_list_and_encodes_back(error, member, sample):\n"
-            "    from ish._kernel import decode\n\n"
+            "    from ish._kernel import decode, encode, parse\n\n"
             "    error_class = getattr(errors, f\"{error}Error\")\n"
             "    details = decode(getattr(errors, f\"{error}Details\"), {member: sample})\n"
             "    value = getattr(details, member)\n"
-            "    assert value == sample\n"
+            "    assert parse(encode(value)) == sample\n"
             "    assert error_class(\"x\", details)._raw_details == {member: sample}\n")
 
 
