@@ -1122,15 +1122,12 @@ export class StreamPump {
     return ++this.calls;
   }
 
-  /** One operation of the stream, answered by its own final notice (matched by its call number). */
+  /** One operation of the stream, answered by its own final notice (matched by its call number); the answer is not yet decoded. */
   take(operation: string, request: object, cancellation?: Cancellation): unknown {
     const call = this.spawnCall(operation, request, cancellation);
     for (;;) {
       const item = this.next();
-      if (ended(item, call)) {
-        const [, answered] = typesOf(operation);
-        return decodeShape(openEnvelope(item.args as string, this.call.session), answered);
-      }
+      if (ended(item, call)) return openEnvelope(item.args as string, this.call.session);
       this.serve(item);
     }
   }
@@ -1165,15 +1162,16 @@ export class Pulls {
     return { stream: this.stream(), after: this.after };
   }
 
-  /** Hands the event of an answer out; undefined at the end. */
+  /** Hands the event of an answer out; undefined at the end. The answer counts as handed out before it is decoded, so an event that
+   * cannot be decoded fails its pull once and is not asked for again. */
   hand(answer: unknown): unknown {
-    const { event, sequence } = answer as { event?: unknown; sequence?: number | null };
-    this.after = sequence;
+    this.after = (answer as { sequence?: number | null }).sequence;
+    const { event } = decodeShape(answer, typesOf(this.operation)[1]) as { event?: unknown };
     return event ?? undefined;
   }
 
   next(cancellation?: Cancellation): unknown {
-    return this.hand(callOp(this.operation, this.request(), cancellation));
+    return this.hand(core().call(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation));
   }
 
   /** `next` once the pulls made before it are over (at once when none is open: the caller may block the thread next); a pull whose cancellation
@@ -1192,7 +1190,7 @@ export class Pulls {
     let asked, answer;
     do {
       asked = this.after;
-      answer = await callOpAsync(this.operation, this.request(), cancellation);
+      answer = await core().callAsync(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation);
     } while (asked !== this.after);
     return this.hand(answer);
   }
