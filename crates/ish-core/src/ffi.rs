@@ -5316,7 +5316,12 @@ fn run_agent(
     // The agent definition is checked once, here (aliases, host members, model, tool parameters); the string members become
     // handles the run owns and releases when it ends.
     let mut prepared = agent_definition::prepare_agent_request(args)?;
-    let _resources = agent_definition::RunResources::acquire(&mut prepared)?;
+    // What the run waits for before its first model call (an MCP server that connects or lists its tools, the files of
+    // a separate sandbox) ends with the run's token too.
+    let preparing = cancellation.clone().or_else(call_cancellation);
+    let _resources = with_call_cancellation(preparing.clone(), || {
+        agent_definition::RunResources::acquire(&mut prepared)
+    })?;
     let args = &prepared;
     if let Some(value) = args
         .get("approved_actions")
@@ -5339,7 +5344,8 @@ fn run_agent(
     };
     validate_runner_execution_options(args.get("worker_id").unwrap_or(&Value::Null), timeout)?;
     let host_warnings = host_warnings(args)?;
-    let planned_run = plan_agent_run(&normalize_agent_request(args)?, reg)?;
+    let request = normalize_agent_request(args)?;
+    let planned_run = with_call_cancellation(preparing, || plan_agent_run(&request, reg))?;
     let args = &planned_run.request;
     // The output-folder reader's name reaches the sandbox tools before they are built.
     let named_reader = name_output_reader(args, reg);
@@ -10220,6 +10226,104 @@ mod host_subagent_run_tests {
         let result = invoke("agent.stream.result", json!({"stream": stream}));
         assert_eq!(result["data"]["stop_reason"], "cancelled", "{result}");
         invoke("handle.close", json!({"handle": stream}));
+    }
+
+    /// An MCP server over HTTP that answers the handshake when `initializes` is set and nothing else: it says which request
+    /// it is holding, and holds it until the test ends.
+    fn silent_mcp_server(initializes: bool) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        let (held_tx, held_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for connection in listener.incoming() {
+                let Ok(mut connection) = connection else {
+                    return;
+                };
+                let mut request = Vec::new();
+                let body = loop {
+                    let mut chunk = [0_u8; 4096];
+                    let read = connection.read(&mut chunk).unwrap_or(0);
+                    if read == 0 {
+                        break None;
+                    }
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request);
+                    let body = text.split_once("\r\n\r\n").map(|(_, body)| body);
+                    if let Some(value) =
+                        body.and_then(|body| serde_json::from_str::<Value>(body).ok())
+                    {
+                        break Some(value);
+                    }
+                };
+                let Some(body) = body else { continue };
+                let method = body["method"].as_str().unwrap_or("").to_owned();
+                let answer = match method.as_str() {
+                    "server/discover" if initializes => Some((
+                        "200 OK",
+                        json!({"jsonrpc": "2.0", "id": body["id"],
+                               "error": {"code": -32601, "message": "method not found"}})
+                        .to_string(),
+                    )),
+                    "initialize" if initializes => Some((
+                        "200 OK",
+                        json!({"jsonrpc": "2.0", "id": body["id"], "result": {
+                            "protocolVersion": "2025-03-26", "capabilities": {"tools": {}},
+                            "serverInfo": {"name": "silent", "version": "1"}}})
+                        .to_string(),
+                    )),
+                    "notifications/initialized" => Some(("202 Accepted", String::new())),
+                    _ => None,
+                };
+                let Some((status, text)) = answer else {
+                    let _ = held_tx.send(method);
+                    held.push(connection);
+                    continue;
+                };
+                let _ = write!(
+                    connection,
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                );
+            }
+        });
+        (url, held_rx)
+    }
+
+    #[test]
+    fn a_cancelled_run_does_not_wait_for_an_mcp_server_that_does_not_answer() {
+        for (initializes, held) in [(false, "server/discover"), (true, "tools/list")] {
+            let (url, holding) = silent_mcp_server(initializes);
+            let request = json!({"user_prompt": "go", "mcp_servers": [url],
+                                 "model_config": {"model": "openai:gpt-4o-mini", "api_key": "test", "base_url": "http://127.0.0.1:1"}});
+            let request = CString::new(request.to_string()).unwrap();
+            let token = c_api::ish_ffi_cancellation_token_new();
+            let shared = token as usize;
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            let runner = std::thread::spawn(move || {
+                // SAFETY: the request and the token outlive the call, which the test joins before it frees the token.
+                let answer = unsafe {
+                    let response = c_api::ish_ffi_agent_run_cancelable(
+                        request.as_ptr(),
+                        shared as *const IshCancellationToken,
+                    );
+                    let text = CStr::from_ptr(response).to_string_lossy().into_owned();
+                    c_api::ish_ffi_free(response);
+                    text
+                };
+                let _ = done_tx.send(answer);
+            });
+            let asked = holding.recv_timeout(Duration::from_secs(10));
+            assert_eq!(asked.as_deref(), Ok(held), "{:?}", done_rx.try_recv());
+            unsafe { c_api::ish_ffi_cancellation_token_cancel(token) };
+            let answer = done_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("the cancelled run still waits for `{held}`"));
+            runner.join().unwrap();
+            unsafe { c_api::ish_ffi_cancellation_token_free(token) };
+            assert!(answer.contains("stream_cancelled"), "{held}: {answer}");
+        }
     }
 
     #[test]
