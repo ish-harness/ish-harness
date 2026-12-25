@@ -45,6 +45,9 @@ impl Call {
 /// Told what happens to jobs; `false` when it wants to hear no more.
 type Sink = Arc<dyn Fn(JobEvent) -> bool + Send + Sync>;
 
+/// A call to end: its id, where it may run and the number of its process there.
+type Wanted = (String, Vec<Arc<dyn SandboxBackend>>, u32);
+
 #[derive(Default)]
 struct Shared {
     calls: Mutex<Vec<Call>>,
@@ -456,7 +459,7 @@ impl SeparateJobs {
 
     /// Ends the running jobs `pick` selects; the processes that survived, by their number in their sandbox.
     async fn end_where(&self, pick: impl Fn(&JobInfo) -> bool) -> Vec<u32> {
-        let wanted: Vec<(String, Vec<Arc<dyn SandboxBackend>>, u32)> = self
+        let wanted: Vec<Wanted> = self
             .shared
             .calls
             .lock()

@@ -181,7 +181,9 @@ says which key a run uses and names every stored key, also one of another provid
 
 The key is kept in the macOS Keychain or the Windows Credential Manager, elsewhere in `credentials.json` in ish code's
 folder (`--config-dir`, else the `ish` folder of your data folder). `ISH_CREDENTIAL_STORE=file` uses the file on every
-system. The file holds the keys as plain text, not encrypted. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
+system.
+
+The file holds the keys as plain text, not encrypted. Only you can read it: mode 0600 on Linux and macOS (one that others can read or own is refused), an access list
 that names you alone on Windows. A command that runs as your user without a sandbox can read it too. A Keychain or
 Credential Manager that is locked or refuses is an error, not a reason to use the file.
 

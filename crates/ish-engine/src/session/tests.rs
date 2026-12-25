@@ -2820,14 +2820,13 @@ async fn no_way_into_a_session_stores_a_given_secret() {
     look("refusal", session.set_mode(SECRET).unwrap_err().message);
     let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
     let state = host.store().load_state(session.id()).unwrap().unwrap();
+    // the history is not part of the state's own JSON
+    let history = json!(state.history.iter().map(|m| &**m).collect::<Vec<_>>()).to_string();
     let state = json!(state);
     look("events", json!(events).to_string());
     look("stored events", json!(stored).to_string());
-    assert!(
-        state["history"].to_string().contains("The key is "),
-        "{state}"
-    );
-    look("history", state["history"].to_string());
+    assert!(history.contains("The key is "), "{history}");
+    look("history", history);
     look("title", state["title"].to_string());
     look("state", state.to_string());
     logger.flush().unwrap();
