@@ -1739,6 +1739,60 @@ test("agent.stream.result: a pumped stream decodes the answer as a direct one do
   }
 });
 
+test("consuming a stream of stream() asynchronously leaves the event loop free", { timeout: TEST_TIMEOUT_MS }, async () => {
+  // The model server answers on this event loop, so an asynchronous pull that blocked the thread would never end. In a child process:
+  // a blocked thread cannot run the test's own timeout.
+  const { spawnSync } = await import("node:child_process");
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", ASYNC_CONSUMPTION_CHILD], { encoding: "utf8", timeout: 60_000 });
+  assert.ok(child.status === 0 && child.stdout.includes("async consumption child ok"), `signal ${child.signal} ${child.stdout}${child.stderr}`);
+});
+
+const ASYNC_CONSUMPTION_CHILD = `
+import { createServer } from "node:http";
+import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
+const served = async (answers) => {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      if (!answers) return;
+      const text = { choices: [{ index: 0, delta: { role: "assistant", content: "done" } }] };
+      const end = { choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } };
+      response.writeHead(200, { "Content-Type": "text/event-stream", Connection: "close" });
+      response.end("data: " + JSON.stringify(text) + "\\n\\ndata: " + JSON.stringify(end) + "\\n\\ndata: [DONE]\\n\\n");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.unref();
+  const model_config = { provider: "openai_chat", name: "m", base_url: "http://127.0.0.1:" + server.address().port + "/v1", api_key: "k", retry_attempts: 0 };
+  return new ish.Agent({ model_config });
+};
+const agent = await served(true);
+const loop = agent.stream("x");
+let events = 0;
+for await (const _event of loop) events += 1;
+if (events === 0) throw new Error("no events");
+const pulled = agent.stream("x");
+while ((await pulled.nextAsync()) !== undefined);
+if ((await pulled.resultAsync()).content !== "done") throw new Error("the result of the run");
+const early = agent.stream("x");
+await early.resultAsync().then(
+  () => { throw new Error("a result before the end"); },
+  (error) => { if (error.code !== "stream_not_finished") throw error; },
+);
+await early.closeAsync();
+const cancellation = new ish.Cancellation();
+const waiting = (await served(false)).stream("x", { cancellation });
+setTimeout(() => cancellation.cancel(), 50);
+for await (const _event of waiting);
+const stopped = await waiting.resultAsync();
+if (stopped.stop_reason !== "cancelled") throw new Error("the run ended for " + stopped.stop_reason);
+const closed = (await served(false)).stream("x");
+const pulling = closed.nextAsync().then(() => "settled", () => "settled");
+setTimeout(() => closed.close(), 50);
+if ((await pulling) !== "settled") throw new Error("the pull of a closed stream");
+console.log("async consumption child ok");
+`;
+
 test("a persistence over a storage function sends the members of its request", { timeout: TEST_TIMEOUT_MS }, () => {
   const native = core();
   const sent = [];
