@@ -488,3 +488,14 @@ func TestATextIsSentAsItIsWhateverItLooksLike(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOpenThatAnswersWithoutAHandleIsRefused(t *testing.T) {
+	for _, answer := range []string{`{"ok":true,"data":{}}`, `{"ok":true,"data":{"handle":""}}`, `{"ok":true,"data":null}`} {
+		session := core.NewSession(nil, nil, nil, false, nil)
+		_, err := core.OpenOn[any](func(string, uintptr, uint32) (string, bool) { return answer, true }, map[string]any{}, session)
+		var typed interface{ Code() *string }
+		if !errors.As(err, &typed) || typed.Code() == nil || *typed.Code() != "no_handle" {
+			t.Fatalf("%s: %v", answer, err)
+		}
+	}
+}

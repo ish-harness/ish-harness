@@ -376,9 +376,7 @@ class ClassesMixin:
             fixed.append(f"{json.dumps(key)}: {json.dumps(value)}")
         if self.sends_agent(c, m):
             # as in every SDK: the composed agent and the handle of its functions set under their keys, the request's own fields beside them
-            return ("        let (agent, host) = self.session_parts()?;\n"
-                    f"        payload[{json.dumps(call['members_key'])}] = agent;\n"
-                    f"        payload[{json.dumps(call['host_key'])}] = Json::String(host);\n"), "payload"
+            return f"        self.session_parts(&mut payload, {json.dumps(call['members_key'])}, {json.dumps(call['host_key'])})?;\n", "payload"
         if not rows and not fixed and not held:
             return "", "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"

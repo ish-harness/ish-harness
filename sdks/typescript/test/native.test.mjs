@@ -1805,3 +1805,17 @@ test("a persistence over a storage function sends the members of its request", {
   }
   assert.deepEqual(sent, [{ capacity: 8 }]);
 });
+
+test("an open that answers without a handle is refused and retains nothing", { timeout: TEST_TIMEOUT_MS }, () => {
+  const sdk = core();
+  const before = sdk.host.sessions.size;
+  for (const data of [{}, { handle: "" }, { handle: null }, null]) {
+    sdk.native.ish_test_open = () => JSON.stringify({ ok: true, data });
+    try {
+      assert.throws(() => sdk.openRetained("ish_test_open", "{}", new Session(sdk, new Map(), undefined, [])), (error) => error.code === "no_handle");
+    } finally {
+      delete sdk.native.ish_test_open;
+    }
+    assert.equal(sdk.host.sessions.size, before);
+  }
+});

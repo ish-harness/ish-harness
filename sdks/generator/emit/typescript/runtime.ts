@@ -911,7 +911,9 @@ export class Core {
     try {
       // Routed first: a request made while the open still runs queues for the thread that serves the session.
       this.host.route(session);
-      return openEnvelope(this.native[open]!(payload, this.host.notify, session.id, 0), session);
+      const data = openEnvelope(this.native[open]!(payload, this.host.notify, session.id, 0), session) as { handle?: string } | null;
+      handleOf(data?.handle); // an answer without a handle retains nothing
+      return data;
     } catch (error) {
       this.host.unroute(session);
       this.host.sessions.delete(session.id);
@@ -1530,7 +1532,5 @@ export function filled(response: unknown, field: string): string | undefined {
   return (hiddenOf(response)[field] ?? (response as JsonObject)[field]) as string | undefined;
 }
 
-export function handleOf(handle: string | null | undefined): string {
-  return handle ?? (() => { throw hostError("no_handle"); })();
-}
+export const handleOf = (handle: string | null | undefined): string => handle || (() => { throw hostError("no_handle"); })();
 

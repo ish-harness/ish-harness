@@ -129,7 +129,7 @@ public final class Wire {
   private static JsonNode parseEnvelope(String answer) {
     try {
       JsonNode envelope = MAPPER.readTree(answer);
-      return Optional.ofNullable(envelope).filter(node -> !node.isMissingNode()).orElseThrow(() -> HostErrors.raise("envelope_malformed", Map.of(), null));
+      return Optional.ofNullable(envelope).filter(node -> node.path("ok").isBoolean()).orElseThrow(() -> HostErrors.raise("envelope_malformed", Map.of(), null));
     } catch (JacksonException error) {
       throw HostErrors.raise("envelope_malformed", Map.of(), error);
     }
@@ -347,10 +347,7 @@ public final class Wire {
 
   /** The handle a creating call answered. */
   public static String handleOf(String answered) {
-    if (answered == null) {
-      throw HostErrors.raise("no_handle", Map.of(), null);
-    }
-    return answered;
+    return Optional.ofNullable(answered).filter(handle -> !handle.isEmpty()).orElseThrow(() -> HostErrors.raise("no_handle", Map.of(), null));
   }
 
   public static Optional<JsonNode> field(JsonNode node, String key) {

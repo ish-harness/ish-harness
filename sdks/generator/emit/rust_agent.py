@@ -184,11 +184,13 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
 
     /// The agent composed as a run composes it, without per-run options and prompt, and the handle of its functions, which Rust keeps for the
     /// sessions of the one call that names them until its closed notice.
-    fn session_parts(&self) -> Result<(Json, String), Error> {{
+    fn session_parts(&self, payload: &mut Json, agent: &str, host: &str) -> Result<(), Error> {{
         let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
+        payload[agent] = composed;
+        encode(payload)?; // a request that cannot be sent is refused before anything is opened for it
         let session = Session::new(routes, None, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
-        let opened = open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?;
-        Ok((composed, handle_in(&opened)?.into()))
+        payload[host] = handle_in(&open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?)?.into();
+        Ok(())
     }}
 
     pub(crate) fn run_impl(&self, prompt: Option<String>, request: AgentRunRequest, cancel: Option<&Cancellation>, allow_async: bool) -> Result<AgentRunResponse, Error> {{

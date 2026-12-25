@@ -216,18 +216,11 @@ def _open(path: str, check: Callable[[Any], None]) -> Any:
     return opened
 
 
-class NativeLibrary:
-    """The native library of this process, opened from `path` (the lookup's answer); `check` is Rust's ABI check of the opened library."""
-
-    def __init__(self, path: str, check: Callable[[Any], None]) -> None:
-        self.opened = _open(path, check)
-
-
 def load_native(check: Callable[[Any], None]) -> Any:
     """Loads the native library once per process: ISH_NATIVE_LIBRARY, else the bundled copy."""
     with _PROCESS.lock:
         if _PROCESS.library is None:
-            _PROCESS.library = NativeLibrary(locate(os.environ.get(ENV)), check).opened
+            _PROCESS.library = _open(locate(os.environ.get(ENV)), check)
         return _PROCESS.library
 '''
 
@@ -276,8 +269,9 @@ def _normalized(text: str | None, library: Any) -> Any:
     finally:
         library.ish_ffi_free(pointer)
     try:
-        return json.loads(answer, parse_constant=int)  # NaN, Infinity and -Infinity are not JSON: int() refuses each with a ValueError
-    except ValueError as error:
+        envelope = json.loads(answer, parse_constant=int)  # NaN, Infinity and -Infinity are not JSON: int() refuses each with a ValueError
+        return {{bool: envelope}}[type(envelope["ok"])]  # not an object with a boolean "ok": a KeyError or a TypeError
+    except (ValueError, KeyError, TypeError) as error:
         raise _loader_host_error("envelope_malformed", {{}}, error) from error
 
 

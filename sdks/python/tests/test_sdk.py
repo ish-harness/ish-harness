@@ -2,6 +2,7 @@
 
 import _thread
 import asyncio
+import ctypes
 import gc
 import json
 import math
@@ -9,6 +10,7 @@ import sys
 import threading
 import time
 import weakref
+from types import SimpleNamespace
 
 import pytest
 
@@ -936,6 +938,7 @@ def test_a_stream_read_to_its_end_is_not_closed_by_the_loop():
 
 PULL_FAULT_CHILD = """
 import asyncio
+import ctypes
 from ish import Agent, types
 from ish.errors import IshError
 
@@ -2273,3 +2276,25 @@ def test_a_persistence_over_a_storage_function_sends_the_members_of_its_request(
     persistence._handle()
     persistence.close()
     assert sent == [{"capacity": 8}]
+
+
+def test_an_open_that_answers_without_a_handle_is_refused_and_retains_nothing(monkeypatch):
+    monkeypatch.setattr(_kernel.native_library(), "any_entry", lambda *_: None, raising=False)
+    for data in ({}, {"handle": ""}, {"handle": None}):
+        monkeypatch.setattr(_kernel, "open_envelope", lambda *_, data=data: data)
+        session = _kernel.Session({}, None, None)
+        released, release = [], session.release
+        session.release = lambda: released.append(True) or release()
+        with pytest.raises(IshError) as caught:
+            _kernel.open_retained("any_entry", "{}", session)
+        assert caught.value.code == "no_handle"
+        assert released == [True]
+
+
+@pytest.mark.parametrize("answer", ["[1]", "null", "{}", '{"ok": 1}', '{"ok": "yes"}'])
+def test_a_normalized_answer_that_is_no_envelope_is_the_catalogues_malformed_envelope(answer):
+    held = ctypes.create_string_buffer(answer.encode())
+    library = SimpleNamespace(ish_ffi_envelope_normalize=lambda _: ctypes.addressof(held), ish_ffi_free=lambda _: None)
+    with pytest.raises(IshError) as caught:
+        _kernel._open_envelope("{}", library)
+    assert caught.value.code == "envelope_malformed"

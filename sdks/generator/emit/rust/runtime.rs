@@ -643,7 +643,7 @@ pub(crate) fn decode_envelope(text: Option<String>) -> Result<Json, Error> {
 
 /// The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's `no_handle`.
 pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
-    handle.ok_or_else(|| host_error("no_handle", None, None))
+    handle.filter(|handle| !handle.is_empty()).ok_or_else(|| host_error("no_handle", None, None))
 }
 
 /// The typed error of a failure envelope.
@@ -1098,7 +1098,7 @@ pub(crate) fn open_retained(
     let payload = cstring(payload)?;
     let user_data = session.user_data();
     let answer = unsafe { take(open(payload.as_ptr(), Some(notify), user_data, timeout_ms)) };
-    let result = decode_envelope(answer);
+    let result = decode_envelope(answer).and_then(|data| handle_in(&data).map(|_| data)); // an answer without a handle retains nothing
     if result.is_err() {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
     }
