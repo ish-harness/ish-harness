@@ -4,6 +4,7 @@ package tests
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -460,5 +461,30 @@ func TestExtraIsSentAsGivenAndRustRefusesACollision(t *testing.T) {
 	_, err := ish.Evaluation.CaseIDWith("hello", types.EvalCaseIdRequest{ID: "a", Extra: map[string]any{"id": "b"}})
 	if err == nil || codeOf(t, err) != "invalid_argument" {
 		t.Fatalf("a colliding extra member must be refused by Rust: %v", err)
+	}
+}
+
+// A text or a member name is sent as it is, whatever it looks like, and a non-finite number beside it is still Rust's to refuse.
+func TestATextIsSentAsItIsWhateverItLooksLike(t *testing.T) {
+	load(t)
+	context, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer context.Close()
+	for _, text := range []string{"\x00ish:NaN\x00", "\x00ish:+Inf\x00", "\x00ish:-Inf\x00", "\x00ish:invalid\x00", "1e+9001", `"1e+9002" \ 1e+9003`} {
+		want := map[string]any{text: []any{text}}
+		if _, err := context.Set(text, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := context.Get(text)
+		if err != nil || got == nil || fmt.Sprint(got.Value) != fmt.Sprint(want) {
+			t.Fatalf("%q = %#v, %v", text, got, err)
+		}
+		for _, number := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			if _, err := context.Set(text, map[string]any{text: []any{text, number}}); err == nil || codeOf(t, err) != "invalid_argument" {
+				t.Fatalf("set %v = %v", number, err)
+			}
+		}
 	}
 }

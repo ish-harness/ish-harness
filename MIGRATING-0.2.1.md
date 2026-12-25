@@ -253,6 +253,9 @@ The summary lists every change. Section 2 shows the construction call of each la
   has the public field `retry_after_seconds: Option<f64>`: code that builds it or matches every field must name it, or use `..`.
 - **Debug text hides more.** Members that hold a credential, or an object that can hold one, are shown by their names with `<redacted>`: also model configurations, subagents, MCP servers and their `url`, `webhook_url`, and the
   agent inside a session or run request. `base_url`, a remote agent's `url`, an OTLP `endpoint` and an MCP server's `command` and `args` are still shown, so keep credentials out of them. What is sent does not change.
+- **An option a method does not declare** (`agent.run("x", bogus=True)`) raises `IshError` with code `state_unexpected` in Python (was `TypeError`), as in TypeScript.
+- **Only the declaration makes a function asynchronous** in Python: `async def`, `AsyncTool` or `AsyncSubagent`. An `is_async` attribute set on a function is ignored.
+- **Text is sent as it is.** In TypeScript, Go, C# and Rust, a text or a member name such as `"\0ish:NaN\0"` was rewritten on the way to Rust; it no longer is.
 - **TypeScript worker threads:** a worker may end at any time, also by `terminate()` and with a call under way: what the call still asks of its functions fails, and the process goes on.
 - **TypeScript: `new ModelConfig({...})` keeps the members given.** In 0.2.0 it ignored them and built an empty configuration. A value that is no plain object and an unknown member are `invalid_argument`
   (`extra` holds a member the SDK does not know); `ModelConfig.fromName` returns a `ModelConfig`. A plain object literal still works.

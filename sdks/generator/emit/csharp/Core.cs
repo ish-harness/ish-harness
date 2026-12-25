@@ -100,15 +100,13 @@ internal static class Redacted
 {
     private const string Placeholder = %%placeholder%%;
 
-    /// <summary>A value that cannot be shown member by member (no JSON form: NaN, a cycle, too deep) is the placeholder; debug text never throws.</summary>
+    /// <summary>Rust's answer (`ish_ffi_union_variant("DebugText", ..)`) in C#'s form. Debug text never throws: a value that cannot be sent
+    /// is hidden whole.</summary>
     internal static string Text(object? value)
     {
         try
         {
-            // a NaN or an infinity has a written form here, so a value holding one still shows its names
-            return value is IEnumerable<global::Ish.Harness.Types.NameValue> pairs
-                ? $"[{string.Join(", ", pairs.Select(pair => $"{{name = {pair?.Name}, value = {Placeholder}}}"))}]"
-                : Show(JsonSerializer.SerializeToElement(value, Shown));
+            return value is null ? "" : Show(Runtime.DebugText(value));
         }
         catch (Exception)
         {
@@ -116,18 +114,12 @@ internal static class Redacted
         }
     }
 
-    private static readonly JsonSerializerOptions Shown = new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
-
     private static string Show(JsonElement value) => value.ValueKind switch
     {
-        JsonValueKind.Object => Names(value),
+        JsonValueKind.Object => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = {Show(member.Value)}"))}}}",
         JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Show))}]",
-        _ => Scalar(value.ToString()),
+        _ => value.ToString(),
     };
-
-    private static string Scalar(string text) => text.Length == 0 ? text : Placeholder;
-
-    private static string Names(JsonElement value) => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = {Placeholder}"))}}}";
 }
 
 /// <summary>The turn of one pull: over when `Mine` completes, which is never before the pulls made before it are over.</summary>

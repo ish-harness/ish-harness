@@ -77,54 +77,18 @@ public final class Wire {
     }
   }
 
-  /** A secret member as debug text shows it (runtime.json debug_text): names, never values. */
+  /** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`). Debug text never throws: a value that
+   * cannot be sent (it refers to itself, holds a date) is hidden whole. */
   public static Object redacted(Object value) {
-    return switch (value) {
-      case null -> null;
-      case String text -> redactedText(text);
-      default -> redactedSet(value);
-    };
-  }
-
-  private static String redactedText(String text) {
-    return text.isEmpty() ? text : PLACEHOLDER;
-  }
-
-  private static Object redactedSet(Object value) {
-    return switch (value) {
-      case Map<?, ?> map -> names(map.keySet().iterator());
-      case ObjectNode object -> names(object.fieldNames());
-      default -> redactedList(value);
-    };
-  }
-
-  private static Object redactedList(Object value) {
-    return value instanceof List<?> list ? list.stream().map(Wire::redactedItem).toList() : PLACEHOLDER;
-  }
-
-  private static Object redactedItem(Object item) {
-    // a name-value pair hides its value in its own text
-    return item instanceof io.github.ishharness.types.NameValue ? item : entry(item);
-  }
-
-  // a typed entry (a provider) is shown as the object it is on the wire: its member names
-  private static Object entry(Object item) {
-    return item instanceof String || item instanceof Map<?, ?> ? redacted(item) : writtenEntry(item);
-  }
-
-  // an entry that cannot be written (it refers to itself, holds a date) is the placeholder: debug text never throws
-  private static Object writtenEntry(Object item) {
+    if (value == null) {
+      return null;
+    }
     try {
-      return redacted(tree(item));
+      JsonNode shown = readEnvelope(Kernel.load().unionVariant("DebugText", text(tree(value)))).path("shown");
+      return MAPPER.treeToValue(shown, Object.class);
     } catch (IOException | RuntimeException error) {
       return PLACEHOLDER;
     }
-  }
-
-  private static Map<Object, Object> names(Iterator<?> keys) {
-    Map<Object, Object> shown = new LinkedHashMap<>();
-    keys.forEachRemaining(key -> shown.put(key, PLACEHOLDER));
-    return shown;
   }
 
   public static String text(JsonNode node) {

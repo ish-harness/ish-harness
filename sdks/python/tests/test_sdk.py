@@ -192,8 +192,9 @@ def test_a_per_run_host_model_replaces_the_agents_and_an_unknown_option_is_refus
 
     agent = Agent(model_handler=host_model([1]))
     assert agent.run("x", model_handler=other).content == "other"
-    with pytest.raises(TypeError):
+    with pytest.raises(IshError, match="not_a_member") as caught:
         agent.run("x", not_a_member=1)
+    assert caught.value.code == "state_unexpected"
 
 
 def test_a_failing_host_tool_reports_its_own_message():
@@ -859,12 +860,15 @@ def test_a_code_outside_the_catalogue_is_the_catalogues_malformed_envelope():
 
 def test_a_keyword_a_method_does_not_declare_is_refused():
     endpoint = ish.A2aRouter()
-    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
-        endpoint.register_endpoint("x", bogus=1)  # type: ignore[call-arg]
-    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
-        asyncio.run(endpoint.register_endpoint_async("x", bogus=1))  # type: ignore[call-arg]
-    with pytest.raises(TypeError, match="unexpected keyword argument 'bogus'"):
-        Agent().run("hi", bogus=1)  # type: ignore[call-arg]
+    calls = (
+        lambda: endpoint.register_endpoint("x", bogus=1),  # type: ignore[call-arg]
+        lambda: asyncio.run(endpoint.register_endpoint_async("x", bogus=1)),  # type: ignore[call-arg]
+        lambda: Agent().run("hi", bogus=1),  # type: ignore[call-arg]
+    )
+    for call in calls:
+        with pytest.raises(IshError, match="bogus") as caught:
+            call()
+        assert caught.value.code == "state_unexpected"
 
 
 # ---- the language's own cleanup, cancel and iterator hooks: each calls one core operation ----------------------------------------------
@@ -2224,3 +2228,25 @@ def test_a_request_that_cannot_be_sent_opens_nothing_for_it(monkeypatch):
     assert opened == []
     Agent().start_session().close()
     assert len(opened) == 1
+
+
+def test_an_attribute_of_a_function_does_not_change_how_it_is_served():
+    def handler(request, chunks):
+        return types.ModelResponse(content="done")
+
+    handler.is_async = True  # only the declaration (`async def`, AsyncTool, AsyncSubagent) makes a function asynchronous
+    assert ish.Agent(model_handler=handler).run("x").content == "done"
+
+
+MARKS = ("\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "1e+9001", '"1e+9002" \\ 1e+9003')
+
+
+def test_a_text_is_sent_as_it_is_whatever_it_looks_like():
+    context = ish.Context()
+    for text in MARKS:
+        context.set(text, {text: [text]})
+        assert context.get(text).value == {text: [text]}
+        with pytest.raises(IshError) as caught:
+            context.set(text, {text: [text, float("nan")]})
+        assert caught.value.code == "invalid_argument"
+    context.close()

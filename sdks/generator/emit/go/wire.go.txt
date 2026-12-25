@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"unicode"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
@@ -43,16 +44,9 @@ func Ptr[T any](value T) *T { return &value }
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
-var NonFinite = []struct{ mark, token string }{
-	{`"\u0000ish:NaN\u0000"`, "NaN"},
-	{`"\u0000ish:+Inf\u0000"`, "Infinity"},
-	{`"\u0000ish:-Inf\u0000"`, "-Infinity"},
-	{`\u0000ish:invalid\u0000`, `\ud800`},
-}
-
-// invalidTextMark stands for the bytes of a string that are not UTF-8 until the JSON is written: encoding/json would write U+FFFD for them, so they
-// are marked and written as a lone surrogate escape, which Rust refuses with its own invalid_argument.
-const InvalidTextMark = "\x00ish:invalid\x00"
+// invalidText is written for a string that is not UTF-8: encoding/json would write U+FFFD for its bytes, so it is written as a lone surrogate
+// escape, which Rust refuses with its own invalid_argument.
+var invalidText = json.RawMessage(`"\ud800"`)
 
 func EncodePlain(value any) ([]byte, error) {
 	var buffer bytes.Buffer
@@ -69,7 +63,7 @@ func Encode(value any) (string, error) {
 	if err != nil {
 		return "", &Failure{Code: "encode_failed", Cause: err}
 	}
-	return RestoreNonFinite(string(out)), nil
+	return bareTokens(string(out))
 }
 
 func EncodeMarked(value any) ([]byte, error) {
@@ -79,11 +73,21 @@ func EncodeMarked(value any) ([]byte, error) {
 	return EncodePlain(Marked(reflect.ValueOf(value)))
 }
 
-func RestoreNonFinite(text string) string {
-	for _, entry := range NonFinite {
-		text = strings.ReplaceAll(text, entry.mark, entry.token)
+// bareTokens is text with the literals of non-finite floats written as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one
+// is not sent.
+func bareTokens(text string) (string, error) {
+	if !strings.Contains(text, "e+900") {
+		return text, nil
 	}
-	return text
+	data, err := UnionAnswer(nil, "BareTokens", []byte(text))
+	if err != nil {
+		return "", err
+	}
+	var reply struct {
+		Text string `json:"text"`
+	}
+	err = json.Unmarshal(data, &reply)
+	return reply.Text, err
 }
 
 var MarshalerType = reflect.TypeFor[json.Marshaler]()
@@ -284,7 +288,10 @@ func MarkedText(value reflect.Value, _ within) any {
 	if value.Type() == NumberType {
 		return value.Interface()
 	}
-	return strings.ToValidUTF8(value.String(), InvalidTextMark)
+	if !utf8.ValidString(value.String()) {
+		return invalidText
+	}
+	return value.String()
 }
 
 func MarkedIndirect(value reflect.Value, w within) any {
@@ -311,7 +318,10 @@ func markedEntries(value reflect.Value, w within) any {
 		if err != nil {
 			return refused{err}
 		}
-		out[strings.ToValidUTF8(name, InvalidTextMark)] = w.mark(iterator.Value())
+		if !utf8.ValidString(name) {
+			return invalidText // the whole object: a member name cannot be written as anything else
+		}
+		out[name] = w.mark(iterator.Value())
 	}
 	return out
 }
@@ -781,14 +791,15 @@ func OmittedZero(options string, member reflect.Value) bool {
 	return strings.Contains(options, "omitzero") && member.IsZero()
 }
 
+// MarkedFloat holds a non-finite float as a number literal no float is written as (beyond every float), which Rust writes as the bare token (bareTokens).
 func MarkedFloat(value float64) any {
 	switch {
 	case math.IsNaN(value):
-		return "\x00ish:NaN\x00"
+		return json.Number("1e+9001")
 	case math.IsInf(value, 1):
-		return "\x00ish:+Inf\x00"
+		return json.Number("1e+9002")
 	case math.IsInf(value, -1):
-		return "\x00ish:-Inf\x00"
+		return json.Number("1e+9003")
 	}
 	return JsonFloat(value)
 }

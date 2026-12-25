@@ -276,8 +276,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
             extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
-        reflected = '\t"reflect"\n' if public else ""
-        out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n{reflected}\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
+        out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
             if self.is_public(name) != public:
                 continue
@@ -289,7 +288,6 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
-            out.append("func init() { core.PairType = reflect.TypeFor[NameValue]() }\n\n")
             out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"

@@ -30,80 +30,17 @@ func init() {
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
-// Redacted is a secret member as debug text shows it (runtime.json debug_text): a copy that keeps the names and no value.
+// Redacted is a secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`), read back into the member's
+// own type (a member of a type the answer's text does not fit stays zero). Debug text never fails: a value that cannot be sent shows as zero.
 func Redacted[T any](value T) T {
-	var out T
-	redact(reflect.ValueOf(&out).Elem(), reflect.ValueOf(&value).Elem())
-	return out
-}
-
-func redact(to, from reflect.Value) {
-	if from.IsZero() {
-		return
+	var reply struct {
+		Shown T `json:"shown"`
 	}
-	if show, ok := redactions()[from.Kind()]; ok {
-		show(to, from)
+	if text, err := Encode(value); err == nil {
+		data, _ := wire.UnionAnswer(nil, "DebugText", []byte(text))
+		_ = json.Unmarshal(data, &reply) // a number or a boolean cannot hold the placeholder: it stays zero
 	}
-}
-
-// redactions is how each kind of value is shown; any other kind stays zero.
-func redactions() map[reflect.Kind]func(to, from reflect.Value) {
-	return map[reflect.Kind]func(to, from reflect.Value){
-		reflect.String: func(to, _ reflect.Value) { to.SetString("%%REDACTED%%") },
-		reflect.Pointer: func(to, from reflect.Value) {
-			to.Set(reflect.New(from.Type().Elem()))
-			redact(to.Elem(), from.Elem())
-		},
-		reflect.Map: func(to, from reflect.Value) {
-			to.Set(reflect.MakeMapWithSize(from.Type(), from.Len()))
-			for _, key := range from.MapKeys() {
-				to.SetMapIndex(key, redactedEntry(from.MapIndex(key)))
-			}
-		},
-		reflect.Slice: func(to, from reflect.Value) {
-			to.Set(reflect.MakeSlice(from.Type(), from.Len(), from.Len()))
-			for i := range from.Len() {
-				redact(to.Index(i), from.Index(i))
-			}
-		},
-		reflect.Interface: func(to, from reflect.Value) {
-			if from.Elem().Kind() != reflect.Map {
-				to.Set(reflect.ValueOf("%%REDACTED%%"))
-				return
-			}
-			shown := reflect.New(from.Elem().Type()).Elem()
-			redact(shown, from.Elem())
-			to.Set(shown)
-		},
-		reflect.Struct: redactStruct,
-	}
-}
-
-// PairType is types.NameValue, set by the package types, which imports this one.
-var PairType reflect.Type
-
-// redactStruct keeps a name-value pair as it is (its own debug text hides its value) and shows any other struct member by
-// member, so a provider entry names its members and shows no value of them.
-func redactStruct(to, from reflect.Value) {
-	if from.Type() == PairType {
-		to.Set(from)
-		return
-	}
-	for i := range from.NumField() {
-		if from.Type().Field(i).IsExported() {
-			redact(to.Field(i), from.Field(i))
-		}
-	}
-}
-
-// redactedEntry is the value shown under one key of a secret map.
-func redactedEntry(from reflect.Value) reflect.Value {
-	if from.Kind() == reflect.Interface {
-		return reflect.ValueOf("%%REDACTED%%")
-	}
-	out := reflect.New(from.Type()).Elem()
-	redact(out, from)
-	return out
+	return reply.Shown
 }
 
 // Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one
@@ -896,7 +833,7 @@ func (m *ModelChunks) Send(text string) error {
 func FailureReport(err error) (text string) {
 	defer func() {
 		if recover() != nil {
-			report, _ := EncodeMarked(map[string]any{"type": "HostError", "message": fmt.Sprintf("%T", err)})
+			report, _ := wire.EncodePlain(map[string]any{"type": "HostError", "message": fmt.Sprintf("%T", err)})
 			text = string(report)
 		}
 	}()
@@ -909,7 +846,7 @@ func FailureReport(err error) (text string) {
 		report, _ = typed.MarshalJSON()
 	}
 	if report == nil {
-		report, _ = EncodeMarked(map[string]any{"type": "HostError", "message": err.Error()})
+		report, _ = wire.EncodePlain(map[string]any{"type": "HostError", "message": err.Error()})
 	}
 	return string(report)
 }

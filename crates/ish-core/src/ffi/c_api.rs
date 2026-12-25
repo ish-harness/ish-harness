@@ -219,8 +219,8 @@ fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
 /// is not a timeout: the host waits again until the call ends.
 const INTERRUPT_CHECK_MS: u64 = 50;
 
-/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`) or of a host question Rust
-/// answers (`InterruptCheck`, whatever the value), or None for another union name.
+/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`), shows (`DebugText`) or
+/// writes (`BareTokens`), or of a host question Rust answers (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
@@ -237,6 +237,14 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
             |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
         )),
+        // The text is read as a host's answer is (a non-finite number is allowed): debug text shows its names all the same.
+        "DebugText" => Some(Ok(match super::parse_host_json(raw) {
+            Ok(value) => json!({"variant": "DebugText", "shown": super::debug_text::shown(&value)}),
+            Err(_) => json!({"variant": "DebugText", "shown": "<redacted>"}),
+        })),
+        "BareTokens" => Some(Ok(
+            json!({"variant": "BareTokens", "text": super::non_finite::bare_tokens(raw)}),
+        )),
         "InterruptCheck" => Some(Ok(
             json!({"variant": "Every", "milliseconds": INTERRUPT_CHECK_MS}),
         )),
@@ -244,10 +252,33 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     }
 }
 
+/// `CallOptions`: the options a host's call was given (`given`, names) against the ones the method declares (`allowed`): the
+/// success envelope, or the host failure `state_unexpected` that names the first option the method does not declare.
+fn call_options(raw: &str) -> Result<Value, String> {
+    let call = super::parse_request_json(raw)?;
+    let names = |member: &str| {
+        call.get(member)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+    };
+    match names("given").find(|given| !names("allowed").any(|allowed| allowed == *given)) {
+        Some(unknown) => super::host_failure::checked_host_code_envelope(
+            "state_unexpected",
+            json!({"subject": format!("option {unknown}"), "state": "unknown"}),
+        ),
+        None => Ok(json!({"ok": true, "data": {"variant": "CallOptions"}})),
+    }
+}
+
 /// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
 /// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float), `JsonNumbers` (an array of number literals, with the kind of
 /// each as `kinds`) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`). `InterruptCheck` answers how often a host's
-/// blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`).
+/// blocking wait wakes for its runtime's interrupts (`Every`, with `milliseconds`). `DebugText` answers what debug text shows
+/// of a secret member, as `shown`. `BareTokens` answers, as
+/// `text`, the JSON text given with the literals that stand for non-finite numbers written as `NaN`, `Infinity` and `-Infinity`.
+/// `CallOptions` refuses (`state_unexpected`) an option a method does not declare.
 /// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
 ///
 /// # Safety
@@ -262,6 +293,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "CallOptions" {
+            return answer_text(call_options(&raw).unwrap_or_else(error_envelope));
+        }
         if let Some(answered) = host_value_answer(&name, &raw) {
             let answer = match answered {
                 Ok(data) => json!({"ok": true, "data": data}),

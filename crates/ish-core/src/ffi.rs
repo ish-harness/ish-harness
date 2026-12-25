@@ -558,6 +558,7 @@ mod configuration;
 mod conformance_moved_tests;
 mod context_memory;
 mod control_plane;
+mod debug_text;
 mod envelope;
 mod eval;
 mod events;
@@ -579,6 +580,7 @@ mod max_connections_tests;
 mod mcp;
 #[cfg(feature = "node-api")]
 mod node_api;
+mod non_finite;
 mod notifier;
 mod overrides;
 mod own_tools;

@@ -25760,6 +25760,198 @@
       }
     },
     {
+      "id": "text_that_spells_an_internal_mark_is_sent_as_it_is",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A text or a member name is never rewritten on the way to Rust, whatever it looks like.",
+      "operation_sequence": [
+        {
+          "key": "pad",
+          "operation": "scratchpad.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "set0",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:NaN\u0000",
+            "value": {
+              "\u0000ish:NaN\u0000": [
+                "\u0000ish:NaN\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get0",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:NaN\u0000"
+          },
+          "fields": [
+            "entry.key",
+            "entry.value"
+          ]
+        },
+        {
+          "key": "set1",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:+Inf\u0000",
+            "value": {
+              "\u0000ish:+Inf\u0000": [
+                "\u0000ish:+Inf\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get1",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:+Inf\u0000"
+          },
+          "fields": [
+            "entry.key",
+            "entry.value"
+          ]
+        },
+        {
+          "key": "set2",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:-Inf\u0000",
+            "value": {
+              "\u0000ish:-Inf\u0000": [
+                "\u0000ish:-Inf\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get2",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:-Inf\u0000"
+          },
+          "fields": [
+            "entry.key",
+            "entry.value"
+          ]
+        },
+        {
+          "key": "set3",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:invalid\u0000",
+            "value": {
+              "\u0000ish:invalid\u0000": [
+                "\u0000ish:invalid\u0000"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get3",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "\u0000ish:invalid\u0000"
+          },
+          "fields": [
+            "entry.key",
+            "entry.value"
+          ]
+        },
+        {
+          "key": "set4",
+          "operation": "scratchpad.set",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "1e+9001",
+            "value": {
+              "1e+9001": [
+                "1e+9001"
+              ]
+            }
+          },
+          "record": false
+        },
+        {
+          "key": "get4",
+          "operation": "scratchpad.get",
+          "payload": {
+            "handle": "$ref:pad.handle",
+            "key": "1e+9001"
+          },
+          "fields": [
+            "entry.key",
+            "entry.value"
+          ]
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "get0": {
+            "entry.key": "\u0000ish:NaN\u0000",
+            "entry.value": {
+              "\u0000ish:NaN\u0000": [
+                "\u0000ish:NaN\u0000"
+              ]
+            }
+          },
+          "get1": {
+            "entry.key": "\u0000ish:+Inf\u0000",
+            "entry.value": {
+              "\u0000ish:+Inf\u0000": [
+                "\u0000ish:+Inf\u0000"
+              ]
+            }
+          },
+          "get2": {
+            "entry.key": "\u0000ish:-Inf\u0000",
+            "entry.value": {
+              "\u0000ish:-Inf\u0000": [
+                "\u0000ish:-Inf\u0000"
+              ]
+            }
+          },
+          "get3": {
+            "entry.key": "\u0000ish:invalid\u0000",
+            "entry.value": {
+              "\u0000ish:invalid\u0000": [
+                "\u0000ish:invalid\u0000"
+              ]
+            }
+          },
+          "get4": {
+            "entry.key": "1e+9001",
+            "entry.value": {
+              "1e+9001": [
+                "1e+9001"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
       "id": "extra_that_is_not_an_object_is_invalid_argument",
       "kind": "basic",
       "level": "sdk",

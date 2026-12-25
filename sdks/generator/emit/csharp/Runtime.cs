@@ -51,10 +51,14 @@ internal sealed class TextConverter : JsonConverter<string>
         writer.WriteRawValue("\"" + string.Concat(value.Select(EscapedText)) + "\"", true);
     }
 
-    /// <summary>A member name cannot be written raw, so a name that is not valid Unicode is written as the shared mark, which becomes a lone
-    /// surrogate escape (Codec.NonFinite): Rust refuses it, as it refuses such a text.</summary>
-    public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options) =>
-        writer.WritePropertyName(string.Concat(value.EnumerateRunes()) == value ? value : "\0ish:invalid\0");
+    /// <summary>A member name cannot be written raw: a text with one that is not Unicode is sent as a lone surrogate escape, which Rust refuses.</summary>
+    [ThreadStatic] internal static bool InvalidName;
+
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
+    {
+        InvalidName |= string.Concat(value.EnumerateRunes()) != value;
+        writer.WritePropertyName(value);
+    }
 }
 
 /// <summary>A date in a request: only JSON values are sent (runtime.json json_codec), so writing one fails the call with encode_failed, as in every
@@ -469,7 +473,9 @@ internal static class Codec
     {
         try
         {
-            return NonFinite.Aggregate(Written(value), (text, row) => text.Replace(row.Mark, row.Token, StringComparison.Ordinal));
+            TextConverter.InvalidName = false;
+            var text = Written(value);
+            return TextConverter.InvalidName ? "\"\\ud800\"" : text;
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {
@@ -483,16 +489,6 @@ internal static class Codec
         using (var writer = new Utf8JsonWriter(buffer, WriterLimit)) JsonSerializer.Serialize(writer, value, value.GetType(), Writing);
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
-
-    /// <summary>The marker texts every SDK shares, and what each is written as: a non-finite number held in an untyped value (a JsonElement cannot hold
-    /// one) becomes the bare token NaN, Infinity or -Infinity, and a member name that is not valid Unicode a lone surrogate escape; Rust refuses both.</summary>
-    private static readonly (string Mark, string Token)[] NonFinite =
-    {
-        ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
-        ("\"\\u0000ish:+Inf\\u0000\"", "Infinity"),
-        ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
-        ("\\u0000ish:invalid\\u0000", "\\ud800"),
-    };
 
     /// <summary>The open enum `T` of a text (null stays null).</summary>
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
@@ -610,6 +606,12 @@ internal sealed record UnionVariantReply
     public string? Variant { get; set; }
 }
 
+/// <summary>The answer of `ish_ffi_union_variant("DebugText", ..)`: what debug text shows.</summary>
+internal sealed record DebugTextReply
+{
+    [JsonPropertyName("shown")] public JsonElement Shown { get; set; }
+}
+
 /// <summary>The answer of `ish_ffi_union_variant("WaitTimeout", ..)`: the milliseconds a wait lasts.</summary>
 internal sealed record WaitTimeoutReply
 {
@@ -689,6 +691,9 @@ internal static class Runtime
     /// <summary>Asks the Rust core which variant of union `unionName` the JSON `value` is.</summary>
     internal static string UnionVariant(string unionName, JsonElement value) =>
         Codec.Decode<UnionVariantReply>(OpenEnvelope(Library.UnionVariant(unionName, Codec.Encode(value)))).Variant ?? HostErrors.Raise<string>("decode_failed", null);
+
+    internal static JsonElement DebugText(object value) =>
+        Codec.Decode<DebugTextReply>(OpenEnvelope(Library.UnionVariant("DebugText", Codec.Encode(value)))).Shown;
 
     /// <summary>The milliseconds a wait for `timeout` seconds lasts, as Rust decides (an invalid timeout is its invalid_argument error).</summary>
     internal static long WaitMilliseconds(double? timeout) =>

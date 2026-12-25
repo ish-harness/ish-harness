@@ -89,3 +89,15 @@ test("the extra of a send type goes to Rust as given, in the request, for Rust t
   const sent = readFileSync(trace, "utf8").split("\n").filter((line) => line.startsWith("agent.run\t")).map((line) => JSON.parse(line.slice("agent.run\t".length)));
   assert.deepEqual(sent[0].speculative_draft_model, { name: "draft", extra: { zz_future: 1 } });
 });
+
+test("a text is sent as it is, whatever it looks like", () => {
+  const context = new ish.Context();
+  for (const text of ["\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "1e+9001", '"1e+9002" \\ 1e+9003']) {
+    context.set(text, { [text]: [text] });
+    assert.deepEqual(context.get(text).value, { [text]: [text] });
+    for (const number of [NaN, Infinity, -Infinity]) {
+      assert.throws(() => context.set(text, { [text]: [text, number] }), (error) => error.code === "invalid_argument");
+    }
+  }
+  context.close();
+});

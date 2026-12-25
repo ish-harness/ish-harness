@@ -169,21 +169,12 @@ impl Cancellation {
     }
 }
 
-const NON_FINITE: [(&str, &str); 3] = [
-    ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
-    ("\"\\u0000ish:+Inf\\u0000\"", "Infinity"),
-    ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
-];
-
-/// A non-finite number is sent as the bare token JSON cannot hold (NaN, Infinity): Rust decides it is not a number.
+/// A non-finite number is sent as the bare token JSON cannot hold (NaN, Infinity): Rust decides it is not a number. Until the text
+/// is written it is a number literal no float is written as (beyond every float), which Rust writes as the token (`encode`).
 fn marked<S: serde::Serializer>(value: f64, serializer: S) -> Result<S::Ok, S::Error> {
-    let marks = [
-        (value.is_nan(), "\u{0}ish:NaN\u{0}"),
-        (value == f64::INFINITY, "\u{0}ish:+Inf\u{0}"),
-        (value == f64::NEG_INFINITY, "\u{0}ish:-Inf\u{0}"),
-    ];
-    match marks.iter().find(|(hit, _)| *hit) {
-        Some((_, mark)) => serializer.serialize_str(mark),
+    let marks = [(value.is_nan(), "1e+9001"), (value == f64::INFINITY, "1e+9002"), (value == f64::NEG_INFINITY, "1e+9003")];
+    match marks.iter().find(|(hit, _)| *hit).and_then(|(_, literal)| literal.parse::<serde_json::Number>().ok()) {
+        Some(number) => serde::Serialize::serialize(&number, serializer),
         None => serializer.serialize_f64(value),
     }
 }
@@ -243,32 +234,18 @@ pub(crate) struct Redacted<'a, T>(pub &'a T);
 
 impl<T: Serialize> std::fmt::Debug for Redacted<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Debug::fmt(&redacted(&serde_json::to_value(self.0).unwrap_or(Json::Null)), f)
+        match redacted(self.0) {
+            Ok(shown) => std::fmt::Debug::fmt(&shown, f),
+            Err(_) => f.write_str("%%REDACTED%%"),
+        }
     }
 }
 
-fn redacted(value: &Json) -> Json {
-    match value {
-        Json::Object(members) => members.keys().map(|key| (key.clone(), Json::from("%%REDACTED%%"))).collect::<serde_json::Map<_, _>>().into(),
-        Json::Array(items) => items.iter().map(redacted_item).collect::<Vec<_>>().into(),
-        _ => redacted_scalar(value),
-    }
-}
-
-fn redacted_scalar(value: &Json) -> Json {
-    match value {
-        Json::Null => Json::Null,
-        Json::String(text) if text.is_empty() => value.clone(),
-        _ => Json::from("%%REDACTED%%"),
-    }
-}
-
-fn redacted_item(item: &Json) -> Json {
-    // a name-value pair shows its name; any other object (a provider entry) shows its keys
-    match item {
-        Json::Object(pair) if pair.contains_key("value") => serde_json::json!({"name": pair.get("name"), "value": "%%REDACTED%%"}),
-        _ => redacted(item),
-    }
+/// What debug text shows of a secret member: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`).
+fn redacted<T: Serialize>(value: &T) -> Result<Json, Error> {
+    let (union, text) = (cstring("DebugText")?, cstring(&encode(value)?)?);
+    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })?;
+    Ok(data.get("shown").cloned().unwrap_or(Json::Null))
 }
 
 /// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
@@ -330,13 +307,13 @@ pub(crate) mod serde_opt_vec_f64 {
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
     let mut written = Vec::new();
     write_bounded(value, &mut written)?;
-    let mut text = String::from_utf8(written).map_err(encode_failed)?;
-    for (mark, token) in NON_FINITE {
-        if text.contains(mark) {
-            text = text.replace(mark, token);
-        }
+    let text = String::from_utf8(written).map_err(encode_failed)?;
+    if !text.contains("e+900") {
+        return Ok(text);
     }
-    Ok(text)
+    let (union, raw) = (cstring("BareTokens")?, cstring(&text)?);
+    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), raw.as_ptr())) })?;
+    Ok(data.get("text").and_then(Json::as_str).map_or(text, str::to_string))
 }
 
 /// Puts an option value the host holds into a request layer when it holds one.
