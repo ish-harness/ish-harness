@@ -215,7 +215,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
   const layers = rawLayers(host);
   const composed = composeAgent(callOp("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
   const opened = callOp("agent.stream.open", {{}}) as AgentStreamOpenResponse;
-  return streamOf(handleOf(opened.stream), composed, {lit(stream_entry)}, cancellation);
+  return streamOf(handleOf(opened.stream), composed, {lit(stream_entry)}, cancellation, true);
 }}
 
 """
@@ -256,7 +256,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
                     f"    return decodeShape(core_.runBlocking(makeCall(core_, {lit(entry)}, composed.request, composed.routes, undefined, composed.mask, false), options?.cancellation), [\"s\", \"AgentRunResponse\"]) as AgentRunResponse;\n")
         entry = ra["run"]["entry"] if "stream" not in ra else ra["stream"]["entry"]
         opened = f"    const opened = {aw}callOp{suffix}(\"agent.stream.open\", {{}}) as AgentStreamOpenResponse;\n"
-        return (compose + opened + f"    return streamOf{suffix}(handleOf(opened.stream), composed, {lit(entry)}, options?.cancellation);\n")
+        return (compose + opened + f"    return streamOf(handleOf(opened.stream), composed, {lit(entry)}, options?.cancellation, {str(not is_async).lower()});\n")
 
     def compose_lines(self, prompt: str, options: str, is_async: bool) -> str:
         """The statements that build `composed`: the agent's request (`agent.request.layer`) composed by Rust from the host facts."""
@@ -341,19 +341,13 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     }}
   }}
 
-  private finishAsync(): undefined {{
-    this.ended = true;
-    this.call?.session.retire();
-    return undefined;
-  }}
-
   private pullPumped(pumped: StreamPump, cancellation?: Cancellation): unknown {{
     return this.pulls.hand(pumped.take("agent.stream.advance", this.pulls.request(), cancellation)) ?? this.finishPumped(pumped);
   }}
 
   private pull(cancellation?: Cancellation): unknown {{
     this.cell.id();
-    return this.pumped !== undefined ? this.pullPumped(this.pumped, cancellation) : (this.pulls.next(cancellation) ?? this.finishAsync());
+    return this.pumped !== undefined ? this.pullPumped(this.pumped, cancellation) : (this.pulls.next(cancellation) ?? this.finish());
   }}
 
   private async pullAsync(cancellation?: Cancellation): Promise<unknown> {{
@@ -435,7 +429,9 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   /** The response of the run; Rust fails with `stream_not_finished` before the end of the stream (`agent.stream.result`). */
   result(): AgentRunResponse {{
-    return this.pumped !== undefined ? this.resultPumped(this.pumped) : this.resultDirect();
+    if (this.pumped !== undefined) return this.resultPumped(this.pumped);
+    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
+    return response;
   }}
 
   private resultPumped(pumped: StreamPump): AgentRunResponse {{
@@ -448,11 +444,6 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     const answered = await pumped.takeAsync("agent.stream.result", {{ stream: this.cell.id() }});
     await this.finishPumpedAsync(pumped);
     return decodeShape(answered, ["s", "AgentStreamResultResponse"]) as AgentRunResponse;
-  }}
-
-  private resultDirect(): AgentRunResponse {{
-    const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
-    return response;
   }}
 
   /** The asynchronous counterpart of `result`. */
@@ -501,30 +492,16 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 }}
 
-/** A stream over the composed run: the run entry spawns immediately on open and Rust holds the model call until the first pull. */
-function streamOf(id: string, composed: {{ request: JsonObject; routes: Handlers; mask: number }}, entry: string, cancellation: Cancellation | undefined): AgentStream {{
+/** A stream over the composed run, spawned on open. `blocking` (`stream()`): on a pump, Rust holding the model call until the first pull;
+ * otherwise (`streamAsync`) on the event loop, so callbacks run there. */
+function streamOf(id: string, composed: {{ request: JsonObject; routes: Handlers; mask: number }}, entry: string, cancellation: Cancellation | undefined, blocking: boolean): AgentStream {{
   const cell = HandleCell.of("", id, "stream");
   try {{
     const core_ = core();
     const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
     const token = tokenIdOf(cancellation);
     call.session.callToken = token;
-    return construct<AgentStream>(AgentStream, cell, call, new StreamPump(core_, call, token), undefined);
-  }} catch (error) {{
-    releaseOpened(cell);
-    throw error;
-  }}
-}}
-
-/** The asynchronous stream: spawns the run on open so callbacks run on the event loop. */
-function streamOfAsync(id: string, composed: {{ request: JsonObject; routes: Handlers; mask: number }}, entry: string, cancellation: Cancellation | undefined): AgentStream {{
-  const cell = HandleCell.of("", id, "stream");
-  try {{
-    const core_ = core();
-    const call = makeCall(core_, entry, withMember(composed.request, "stream_handle", id), composed.routes, undefined, composed.mask, true);
-    const token = tokenIdOf(cancellation);
-    call.session.callToken = token;
-    return construct<AgentStream>(AgentStream, cell, call, undefined, spawn(core_, call, token));
+    return construct<AgentStream>(AgentStream, cell, call, blocking ? new StreamPump(core_, call, token) : undefined, blocking ? undefined : spawn(core_, call, token));
   }} catch (error) {{
     releaseOpened(cell);
     throw error;
