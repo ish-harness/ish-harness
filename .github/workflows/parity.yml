@@ -30,27 +30,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  sdk-conformance:
-    # release-all.yml looks this job up by name in the run of the commit it releases: keep the names in step.
-    name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
+  conformance-parts:
+    # The gates before the cases, and the cases in parts that run at the same time (run.py --part). Nothing is judged here
+    # as a whole: the job named "Cross-SDK mock-LLM contracts" of the platform joins what these write and fails unless every
+    # part ran every one of its SDK and case pairs once. macOS has three parts, not four: an account runs few macOS jobs at once.
+    name: Conformance ${{ matrix.work }} (${{ matrix.platform }})
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x86_64
-            os: ubuntu-latest
-            library: target/release/libish_core.so
-          - platform: linux-aarch64
-            os: ubuntu-24.04-arm
-            library: target/release/libish_core.so
+        platform: [linux-x86_64, linux-aarch64, macos-arm64, windows-x86_64]
+        work: [gates, "1", "2", "3", "4"]
+        exclude:
           - platform: macos-arm64
-            os: macos-15
-            library: target/release/libish_core.dylib
-          - platform: windows-x86_64
-            os: windows-latest
-            library: target/release/ish_core.dll
+            work: "4"
+        include:
+          - {platform: linux-x86_64, os: ubuntu-latest, library: target/release/libish_core.so, parts: 4}
+          - {platform: linux-aarch64, os: ubuntu-24.04-arm, library: target/release/libish_core.so, parts: 4}
+          - {platform: macos-arm64, os: macos-15, library: target/release/libish_core.dylib, parts: 3}
+          - {platform: windows-x86_64, os: windows-latest, library: target/release/ish_core.dll, parts: 4}
     runs-on: ${{ matrix.os }}
     env:
       SCCACHE_GHA_ENABLED: "true"
@@ -61,92 +60,122 @@ jobs:
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      - uses: ./.github/actions/parity-setup
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          # A toolchain installed by version has neither by default; the generator formats the Rust SDK with rustfmt.
-          components: rustfmt, clippy
-          targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: sdks/python/uv.lock
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: sdks/typescript/package-lock.json
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        with:
-          dotnet-version: "10.0.x"
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
-        with:
-          go-version: "1.26"
-          cache: false
-      - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
-        run: python sdks/generator/generate.py
-      # Zulu when Temurin cannot be downloaded (its API goes offline at times): the same Java version either way.
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        id: temurin
-        continue-on-error: true
-        with:
-          distribution: temurin
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
-        if: steps.temurin.outcome == 'failure'
-        with:
-          distribution: zulu
-          java-version: "25"
-          cache: maven
-          cache-dependency-path: sdks/java/pom.xml
-      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
-        if: runner.os == 'Windows'
-        with:
-          msystem: MINGW64
-          install: mingw-w64-x86_64-gcc
-      - name: Add MinGW to PATH
-        if: runner.os == 'Windows'
+          platform: ${{ matrix.platform }}
+      - name: Record every response Rust returns in the parity run
+        if: matrix.platform == 'linux-x86_64'
         shell: bash
-        run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
-      - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
-        if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Build the shared Rust runtime
-        run: cargo build -p ish-core --release --locked
-      - name: Install Python SDK and test dependencies
-        run: uv sync --locked --extra dev
-        working-directory: sdks/python
-      - name: Install and build TypeScript SDK
-        # bash: PowerShell, Windows' default, would pass over a failure of any command but the last.
+        run: |
+          mkdir -p "$RUNNER_TEMP/conformance-out"
+          echo "ISH_ABI_RESPONSE_TRACE_FILE=$RUNNER_TEMP/conformance-out/abi-responses-${{ matrix.work }}.txt" >> "$GITHUB_ENV"
+      - name: Note when the parity run starts (the inventory files must be newer)
+        if: matrix.work == 'gates' && matrix.platform == 'linux-x86_64'
+        run: touch "$RUNNER_TEMP/parity-run-started"
+      - name: Run the gates that come before the cases
+        if: matrix.work == 'gates'
+        shell: bash
+        run: python sdks/conformance/run.py --sdk all --require-surface-complete --gates-only "$RUNNER_TEMP/conformance-out/gates"
+      - name: Run one part of the cross-SDK mock-LLM contracts
+        if: matrix.work != 'gates'
+        shell: bash
+        run: python sdks/conformance/run.py --sdk all --part ${{ matrix.work }}/${{ matrix.parts }} --results "$RUNNER_TEMP/conformance-out/part-${{ matrix.work }}.json"
+      - name: No test used the user's data folder of ish
+        run: python scripts/own_home.py
+      - name: Generated Go, C# and Java SDKs are up to date
+        if: matrix.work == 'gates'
+        run: python sdks/generator/check_generated.py
+      - name: The committed Rust public API inventory is the one this tree gives
+        # The parity run regenerated the files from rustdoc. rust_public_api_inventory.py --check compares the committed files with each
+        # other only, so it cannot see a declaration that was added or removed since they were written.
+        id: rust-inventory
+        if: ${{ !cancelled() && matrix.work == 'gates' && matrix.platform == 'linux-x86_64' }}
+        run: python sdks/conformance/rust_public_api_inventory.py --compare-committed "$RUNNER_TEMP/parity-run-started"
+      - name: Hand out the regenerated Rust public API inventory
+        # rustdoc's answer depends on the system: who works on another one commits these files.
+        if: ${{ !cancelled() && steps.rust-inventory.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-rust-public-api-inventory
+          path: |
+            sdks/conformance/rust-public-api-surface.json
+            sdks/conformance/rust-public-api-map.json
+            sdks/conformance/capabilities.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Report Rust compiler cache statistics
+        run: sccache --show-stats
+      - name: Hand the results to the job that judges them
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ish-conformance-work-${{ matrix.platform }}-${{ matrix.work }}
+          path: ${{ runner.temp }}/conformance-out
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  sdk-conformance:
+    # release-all.yml looks this job up by name in the run of the commit it releases: keep the names in step.
+    name: Cross-SDK mock-LLM contracts (${{ matrix.platform }})
+    needs: conformance-parts
+    # also after a failed part, to report every failure; the last step then fails the job
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            library: target/release/libish_core.so
+            parts: 4
+          - platform: linux-aarch64
+            os: ubuntu-24.04-arm
+            library: target/release/libish_core.so
+            parts: 4
+          - platform: macos-arm64
+            os: macos-15
+            library: target/release/libish_core.dylib
+            parts: 3
+          - platform: windows-x86_64
+            os: windows-latest
+            library: target/release/ish_core.dll
+            parts: 4
+    runs-on: ${{ matrix.os }}
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      CARGO_INCREMENTAL: "0"
+      ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
+      ISH_NATIVE_LIBRARY: ${{ github.workspace }}/${{ matrix.library }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/parity-setup
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          platform: ${{ matrix.platform }}
+      - name: Take what the gates and the parts of this platform wrote
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: ish-conformance-work-${{ matrix.platform }}-*
+          path: ${{ runner.temp }}/conformance-in
+          merge-multiple: true
+      - name: Join the parts and require every cross-SDK mock-LLM contract of all of them
         shell: bash
         run: |
           set -euo pipefail
-          npm ci
-          npm run build
-          npm run build:native
-        working-directory: sdks/typescript
-      - name: Record every response Rust returns in the parity run
-        if: matrix.platform == 'linux-x86_64'
-        run: echo "ISH_ABI_RESPONSE_TRACE_FILE=$RUNNER_TEMP/abi-responses.txt" >> "$GITHUB_ENV"
-      - name: Note when the parity run starts (the inventory files must be newer)
-        if: matrix.platform == 'linux-x86_64'
-        run: touch "$RUNNER_TEMP/parity-run-started"
-      - name: Run all cross-SDK mock-LLM contracts
-        run: python sdks/conformance/run.py --sdk all --require-surface-complete
+          files=()
+          for part in $(seq 1 ${{ matrix.parts }}); do files+=("$RUNNER_TEMP/conformance-in/part-$part.json"); done
+          python sdks/conformance/run.py --sdk all --require-surface-complete \
+            --merge "${files[@]}" --expect-parts ${{ matrix.parts }} --gates-from "$RUNNER_TEMP/conformance-in/gates"
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
       - name: No test used the user's data folder of ish
         run: python scripts/own_home.py
-      - name: Stop recording responses (the sweeps' failed and poisoned answers are none of Rust's)
-        if: matrix.platform == 'linux-x86_64'
-        run: echo "ISH_ABI_RESPONSE_TRACE_FILE=/dev/null" >> "$GITHUB_ENV"
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)
         if: github.event_name != 'schedule' && !inputs.full_sweep
         run: python sdks/conformance/check_wrapper_fault_injection.py "${{ runner.temp }}/operation-trace.json" --limit 40
@@ -177,30 +206,17 @@ jobs:
           path: ${{ runner.temp }}/mutation_vacuous.json
           if-no-files-found: warn
           retention-days: 30
-      - name: Generated Go, C# and Java SDKs are up to date
-        run: python sdks/generator/check_generated.py
       - name: Check every operation's responses in the parity run against its closed response schema
         # The full suite reaches every operation, so one without a successful response fails here.
         if: matrix.platform == 'linux-x86_64'
-        run: python sdks/conformance/check_response_schemas.py "$RUNNER_TEMP/abi-responses.txt" --require-all
-      - name: The committed Rust public API inventory is the one this tree gives
-        # The parity run regenerated the files from rustdoc. rust_public_api_inventory.py --check compares the committed files with each
-        # other only, so it cannot see a declaration that was added or removed since they were written.
-        id: rust-inventory
-        if: ${{ !cancelled() && matrix.platform == 'linux-x86_64' }}
-        run: python sdks/conformance/rust_public_api_inventory.py --compare-committed "$RUNNER_TEMP/parity-run-started"
-      - name: Hand out the regenerated Rust public API inventory
-        # rustdoc's answer depends on the system: who works on another one commits these files.
-        if: ${{ !cancelled() && steps.rust-inventory.outcome == 'failure' }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        with:
-          name: ish-rust-public-api-inventory
-          path: |
-            sdks/conformance/rust-public-api-surface.json
-            sdks/conformance/rust-public-api-map.json
-            sdks/conformance/capabilities.json
-          if-no-files-found: error
-          retention-days: 30
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/conformance-in"
+          files=(abi-responses-gates.txt)
+          for part in $(seq 1 ${{ matrix.parts }}); do files+=("abi-responses-$part.txt"); done
+          cat "${files[@]}" > "$RUNNER_TEMP/abi-responses.txt"
+          python "$GITHUB_WORKSPACE/sdks/conformance/check_response_schemas.py" "$RUNNER_TEMP/abi-responses.txt" --require-all
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
       - name: Retain cross-SDK conformance report
@@ -211,6 +227,11 @@ jobs:
           path: sdks/conformance/last-results.json
           if-no-files-found: warn
           retention-days: 30
+      - name: Every part and gate job succeeded
+        if: always() && needs.conformance-parts.result != 'success'
+        run: |
+          echo "a gate or a part did not succeed: ${{ needs.conformance-parts.result }}"
+          exit 1
 
   compare-sdk-platforms:
     name: Compare conformance across supported platforms
