@@ -123,9 +123,8 @@ def nested_requests(members: dict[str, Any], nested: dict[str, list[str]]) -> di
 
 def entry_request(members: dict[str, Any], items: str, nested: dict[str, list[str]]) -> dict[str, Any]:
     """The members of the open request: the options at the top, a member with a wire parent inside that object."""
-    request = wire_members({name: value for name, value in members.items() if name != items and name not in nested}, {})  # disjoint: nested-parents
-    request.update(nested_requests(members, nested))  # disjoint: nested-parents
-    return request
+    top = {name: value for name, value in members.items() if name != items and name not in nested}  # disjoint: nested-parents
+    return wire_members(top, {}) | nested_requests(members, nested)  # disjoint: nested-parents
 
 
 def served_names(served: list[Any]) -> list[str]:
@@ -136,9 +135,7 @@ def served_routes(served: list[Any]) -> dict[str, Route]:
     return {item.name: item_route(item) for item in served if item.function is not None}
 
 
-def open_entry(
-    owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, nested: dict[str, list[str]], request_type: str
-) -> None:
+def open_entry(owner: Object, entry: str, members: dict[str, Any], response: Any, items: str, wire: str, closed: str, nested: dict[str, list[str]], request_type: str) -> None:
     """The creator of Fleet and HttpServer: the members' functions are served until Rust's closed notice; the request names them under `wire`; a member with a wire parent is sent inside that object."""
     served = members[items]
     request = shaped_as(request_type, entry_request(members, items, nested))
@@ -148,9 +145,7 @@ def open_entry(
     owner._own(created_handle(data), created)
 
 
-def open_functions(
-    owner: Object, entry: str, members: dict[str, Any], response: Any, functions: dict[str, str], wire: str, closed: str, request_type: str
-) -> None:
+def open_functions(owner: Object, entry: str, members: dict[str, Any], response: Any, functions: dict[str, str], wire: str, closed: str, request_type: str) -> None:
     """The creator of a class of named functions (SandboxBackend): each given one is served under its own name until Rust's closed notice; the
     request names them under `wire`."""
     plain = dict(members)

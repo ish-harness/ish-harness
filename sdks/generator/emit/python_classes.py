@@ -236,10 +236,8 @@ class ClassesMixin:
         renames = {m["name"]: m["key"] for m in c.get("members", []) if m.get("key") and m["name"] != m["key"]}
         if kind == "operation":
             functions = tuple(m["name"] for m in c.get("members", []) if m.get("host") and m["host"]["kind"] == "function")
-            alt = "{" + ", ".join(
-                f"{a['when_member']!r}: {{'entry': {a['completion_entry']!r}, 'response': types.{a['response']}, 'closed': {a['close_notice']!r}, "
-                f"'request': {a['request']!r}, 'members': {tuple(f['name'] for f in self.d['types'][a['request']]['fields'])!r}}}"
-                for a in creator.get("alternatives", [])) + "}"
+            alt = "{" + ", ".join(f"{a['when_member']!r}: {{'entry': {a['completion_entry']!r}, 'response': types.{a['response']}, 'closed': {a['close_notice']!r}, "
+                                  f"'request': {a['request']!r}, 'members': {tuple(f['name'] for f in self.d['types'][a['request']]['fields'])!r}}}" for a in creator.get("alternatives", [])) + "}"
             only = [m["name"] for m in c.get("members", []) if m.get("carried_only")]
             sent = f"{{name: value for name, value in self._members.items() if name not in {tuple(only)!r}}}  # disjoint: held-members\n        " if only else "self._members"
             return (f"\n    def _open(self) -> None:\n        open_operation(self, {json.dumps(creator['op'])}, {sent}, types.{creator['response']}, "
@@ -335,11 +333,10 @@ class ClassesMixin:
                 # Every Agent member and every other option of a run (history, approved_actions, ...: not Agent members) goes to Rust under its wire key.
                 members_by_name = {ident(m["name"]) for m in members if not m.get("host") and m.get("key")}
                 keys = [(ident(m["name"]), m["key"]) for m in members if not m.get("host") and m.get("key")]
-                keys += [(ident(o["name"]), o["key"]) for o in next(x for x in c["methods"] if x["name"] == "run")["options"]["members"]
-                         if not o.get("host") and ident(o["name"]) not in members_by_name]
+                run_options = next(x for x in c["methods"] if x["name"] == "run")["options"]["members"]
+                keys += [(ident(o["name"]), o["key"]) for o in run_options if not o.get("host") and ident(o["name"]) not in members_by_name]
                 out.append(f"    _OPTIONS: ClassVar[tuple[tuple[str, str], ...]] = ({', '.join(f'({json.dumps(n)}, {json.dumps(k)})' for n, k in keys)},)\n")
                 # The per-run overrides a run accepts: every Agent member (host members too: tools, subagents, handlers) and every run-only option, as in the other SDKs.
-                run_options = next(x for x in c["methods"] if x["name"] == "run")["options"]["members"]
                 names = list(dict.fromkeys([ident(m["name"]) for m in members] + [ident(o["name"]) for o in run_options]))
                 out.append(f"    _OVERRIDES: ClassVar[tuple[str, ...]] = ({', '.join(json.dumps(n) for n in names)},)\n")
             if not agent:

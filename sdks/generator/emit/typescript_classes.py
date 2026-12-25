@@ -498,32 +498,29 @@ class ClassesMixin(AgentMixin):
         if cr["kind"] == "entry":
             return self.entry_create(c)
         out = []
-        for is_async in (False,):
-            aw = ""
-            suffix = ""
-            alts = cr.get("alternatives") or []
-            body = self.creator_request(c, is_async)
-            for alt in alts:
-                fns = {m["host"]["signature"]: m for m in c["members"] if m.get("host") and m["host"].get("alternative") == alt["when_member"]}
-                main = fns[alt["when_member"]]
-                head = f"    if (this.m.{prop(main['name'])} !== undefined) {{\n"
-                handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", is_async)
-                head += f"      const storage = {handler};\n"
-                head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
-                sent = {f["name"] for f in self.d["types"][alt["request"]]["fields"]}
-                other = ", ".join(lit(m["key"]) for m in c["members"] if not m.get("host") and m["key"] not in sent)
-                head += f"      for (const key of [{other}]) delete request[key];\n"
-                head += f"      const opened = retain({lit(alt['completion_entry'])}, request, session) as unknown as {alt['response']};\n"
-                close = next((m for sig, m in fns.items() if sig != alt["when_member"]), None)
-                if close:
-                    ch = self.wrap_function({"signature": close["host"]["signature"]}, f"this.m.{prop(close['name'])}!", is_async)
-                    head += (f"      const onClosed = session.onClosed;\n      session.onClosed = () => {{\n        onClosed?.();\n"
-                             f"        if (this.m.{prop(close['name'])} !== undefined) fireAndForget(core(), {ch});\n      }};\n")
-                head += f"      return handleOf(filled(opened, {lit(alt['handle_response_field'])}));\n    }}\n"
-                body += head
-            resp = cr["response"]
-            body += f"    const response = {aw}callOp{suffix}({lit(cr['op'])}, request) as {resp};\n    this.created = response;\n    return handleOf(filled(response, {lit(cr.get('handle_response_field') or 'handle')}));\n"
-            out.append(f"  private create(): string {{\n{body}  }}\n\n")
+        alts = cr.get("alternatives") or []
+        body = self.creator_request(c, False)
+        for alt in alts:
+            fns = {m["host"]["signature"]: m for m in c["members"] if m.get("host") and m["host"].get("alternative") == alt["when_member"]}
+            main = fns[alt["when_member"]]
+            head = f"    if (this.m.{prop(main['name'])} !== undefined) {{\n"
+            handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", False)
+            head += f"      const storage = {handler};\n"
+            head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
+            sent = {f["name"] for f in self.d["types"][alt["request"]]["fields"]}
+            other = ", ".join(lit(m["key"]) for m in c["members"] if not m.get("host") and m["key"] not in sent)
+            head += f"      for (const key of [{other}]) delete request[key];\n"
+            head += f"      const opened = retain({lit(alt['completion_entry'])}, request, session) as unknown as {alt['response']};\n"
+            close = next((m for sig, m in fns.items() if sig != alt["when_member"]), None)
+            if close:
+                ch = self.wrap_function({"signature": close["host"]["signature"]}, f"this.m.{prop(close['name'])}!", False)
+                head += (f"      const onClosed = session.onClosed;\n      session.onClosed = () => {{\n        onClosed?.();\n"
+                         f"        if (this.m.{prop(close['name'])} !== undefined) fireAndForget(core(), {ch});\n      }};\n")
+            head += f"      return handleOf(filled(opened, {lit(alt['handle_response_field'])}));\n    }}\n"
+            body += head
+        resp = cr["response"]
+        body += f"    const response = callOp({lit(cr['op'])}, request) as {resp};\n    this.created = response;\n    return handleOf(filled(response, {lit(cr.get('handle_response_field') or 'handle')}));\n"
+        out.append(f"  private create(): string {{\n{body}  }}\n\n")
         return "".join(out)
 
     def handle_class_ts(self, c: dict) -> str:

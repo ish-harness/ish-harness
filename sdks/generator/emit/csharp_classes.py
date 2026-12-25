@@ -535,10 +535,9 @@ class ClassesMixin:
     def alternative_cs(self, name: str, c: dict, names: dict[str, str], a: dict) -> str:
         """The creator chosen by one member (`Persistence(storage=...)`): a retained session opens the storage connector."""
         when = next(m for m in c["members"] if m["name"] == a["when_member"])
-        fns = [m for m in c["members"] if m.get("host") and m["host"].get("alternative") == a["when_member"]]
         storage = names[when["name"]]
-        close = next((names[m["name"]] for m in fns if m["name"] != when["name"]), None)
-        close_m = next((m for m in fns if m["name"] != when["name"]), None)
+        close_m = next((m for m in c["members"] if m.get("host") and m["host"].get("alternative") == a["when_member"] and m["name"] != when["name"]), None)
+        close = close_m and names[close_m["name"]]
         storage_h = self.handler_expr(when["host"]["signature"], storage + "!", False)
         resp = a["response"]
         hf = next(f for f in self.T[resp]["fields"] if f["key"] == a.get("handle_response_field", "handle"))
