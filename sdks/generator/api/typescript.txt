@@ -7849,11 +7849,11 @@ index: Tool.[DESCRIPTOR](): JsonObject
 index: Tool.[HANDLER](): ToolHandler
 index: Tool.arguments_field?: string
 index: Tool.base_payload?: unknown
-index: Tool.constructor(name: string, description: string, parameters: string, function_: (arguments_: JsonObject, cancellation: Cancellation) => unknown, options?: ToolOptions)
+index: Tool.constructor(name: string, description: string, parameters: string, function_?: (arguments_: JsonObject, cancellation: Cancellation) => unknown, options?: ToolOptions)
 index: Tool.description: string
 index: Tool.entity_type?: string
 index: Tool.exposed_to_model?: boolean
-index: Tool.function: (arguments_: JsonObject, cancellation: Cancellation) => unknown
+index: Tool.function?: (arguments_: JsonObject, cancellation: Cancellation) => unknown
 index: Tool.input_schema?: unknown
 index: Tool.max_result_chars?: number | bigint
 index: Tool.mutates?: boolean

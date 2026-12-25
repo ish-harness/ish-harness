@@ -134497,9 +134497,9 @@
      "type": {
       "k": "json"
      },
-     "required": true,
+     "required": false,
      "nullable": false,
-     "doc": "The function that runs the call.",
+     "doc": "The function that runs the call. It may be left out where `operation` names what Rust runs instead.",
      "plain": false,
      "positional": true,
      "host": {

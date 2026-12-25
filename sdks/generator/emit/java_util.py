@@ -103,13 +103,14 @@ def shown_parts(comps: list, secret: frozenset[str]) -> str:
 
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], positional: list[str] | None = None, indent: str = "  ",
                  value_semantics: bool = True, setter_return: str | None = None, enums: frozenset[str] = frozenset(), nonnull: frozenset[str] = frozenset(), aside: bool = False, answered: dict[str, str] | None = None,
-                 handle_tail: str | None = None, options_type: str | None = None, secret: frozenset[str] = frozenset(), unread: frozenset[str] = frozenset()) -> str:
+                 handle_tail: str | None = None, options_type: str | None = None, secret: frozenset[str] = frozenset(), unread: frozenset[str] = frozenset(), omissible: str | None = None) -> str:
     """The members and construction of a generated class: private members (null: not set, and not sent) and
     - a public constructor taking the `positional` members (a class whose required members are positional, rule 4), or the no-argument one;
     - `withX(value)` for every other member: it sets the member on the same object and returns it (Java has no named arguments);
     - `getX()` for every member (null when not set; for a member in `answered`, the Java expression of the creator's answer it reads instead), but not for one in `unread`;
     - for a class that makes a handle (`handle_tail` is the Java code that runs last in the constructor and makes it): the constructor takes the positional members
       and, when the class has optional members, one `options_type` value holding them; the class has no `withX` setters (the options class has them);
+    - a second public constructor without `omissible`, the last positional member when the class may do without it;
     - equals, hashCode and toString over the members when `value_semantics` (a plain data value; a class that owns a handle compares by identity).
     `comps` holds (type, name, doc, empty): `empty` is the Java expression a collection member starts as (or "null"/None)."""
     positional = positional or []
@@ -141,6 +142,10 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], posit
         head = ", ".join(f"{prim.get(by_name[n][0], by_name[n][0])} {n}" for n in positional)
         sets = "".join(f"{indent}  this.{n} = {n};\n" for n in positional)
         out += doc_block(f"A {name} with its required members.", [(n, by_name[n][1]) for n in positional]) + f"{indent}public {name}({head}) {{\n{sets}{indent}}}\n\n"
+        if omissible:
+            less = [n for n in positional if n != omissible]
+            out += (doc_block(f"A {name} without the {omissible}.", [(n, by_name[n][1]) for n in less])
+                    + f"{indent}public {name}({', '.join(f'{by_name[n][0]} {n}' for n in less)}) {{\n{indent}  this({', '.join([*less, 'null'])});\n{indent}}}\n\n")
     else:
         out += doc_block(f"A {name} with no member set: an unset member is not sent, and Rust refuses a request that lacks a required one.", []) + f"{indent}public {name}() {{\n{indent}}}\n\n"
     for t, n, d, e in comps:

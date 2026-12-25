@@ -4,6 +4,7 @@ import sys
 import re
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,6 +46,28 @@ def findings(**changes):
 
 
 class SignatureParityTests(unittest.TestCase):
+    def test_a_function_that_may_be_left_out_has_each_languages_form(self):
+        function = "function: Callable"
+        forms = {
+            "python": ["ish.values: def Thing.__init__(self, name: str, function: Callable | None=None) -> None"],
+            "typescript": ["index: Thing.constructor(name: string, function_?: (arguments_: JsonObject) => unknown)"],
+            "csharp": ["Thing.g/Thing: public Thing(string name, Func<JsonObject, object>? function = default)"],
+            "java": ["Thing: public Thing(String name)", "Thing: public Thing(String name, Function<ObjectNode, Object> function)"],
+            "rust": ["fn ish.Thing::new(name: impl Into<String>, function: impl Fn(Map<String, Json>) -> Result<R, Error>) -> Thing", "impl ish.Thing: Default"],
+        }
+
+        def constructed(**changed):
+            with tempfile.TemporaryDirectory() as directory, unittest.mock.patch.dict(gate.OMISSIBLE, {"thing": "function"}):
+                for sdk, lines in LOCKS.items():
+                    (Path(directory) / f"{sdk}.txt").write_text("\n".join([*(lines[:1] if sdk in forms else lines), *{**forms, **changed}.get(sdk, [])]) + "\n", encoding="utf-8")
+                return [r for r in gate.run(Path(directory)).rows if r["feature"] == "Thing.new (ctor)"]
+
+        self.assertEqual(constructed(), [], function)
+        for sdk, lines in {"python": ["ish.values: def Thing.__init__(self, name: str, function: Callable) -> None"], "java": forms["java"][1:],
+                           "rust": forms["rust"][:1]}.items():
+            rows = constructed(**{sdk: lines})
+            self.assertTrue(any(row["sdks"] == [sdk] and "leaving 'function' out" in row["detail"] for row in rows), (sdk, rows))
+
     def test_identical_signatures_in_five_languages_have_no_finding(self):
         self.assertEqual(findings(), [])
 

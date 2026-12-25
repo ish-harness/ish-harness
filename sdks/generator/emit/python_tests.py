@@ -54,7 +54,7 @@ def construct(d: dict, c: dict, depth: int = 0) -> str:
     if depth > 4:
         raise SystemExit(f"python tests: {c['name']}: construction nests too deep")
     base = d["classes"][c["extends"]] if c.get("extends") else c
-    args = [sample_expr(d, m, depth) for m in base.get("members", []) if m.get("positional") and m["required"]]
+    args = [sample_expr(d, m, depth) for m in base.get("members", []) if m.get("positional") and (m["required"] or c.get("extends") and m.get("host"))]
     return f"ish.{c['name']}({', '.join(args)})"
 
 

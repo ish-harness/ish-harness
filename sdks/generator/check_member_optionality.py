@@ -591,6 +591,10 @@ def check_positional(api: dict) -> dict[str, list[tuple]]:
                     out[sdk].append((f"{cname}.{me['name']}", "handle", "filled by the class", f"parameter {own}"))
             # constructors: positional members, in order (then the options value, which the scan of each language leaves out)
             pos = [m["name"] for m in cls["members"] if m.get("positional")]
+            if sdk in ("csharp", "java"):
+                # a function the class may do without is a defaulted parameter in C# and left out of the shorter Java constructor: neither is
+                # in what these two scans read (the signature-parity gate holds that the function is still taken)
+                pos = [m["name"] for m in cls["members"] if m.get("positional") and (m.get("required") or not m.get("host"))]
             if pos and cls.get("constructible", True) and (sdk != "go" or _eager_handle(cls)):  # a Go value class is a struct literal; a handle is `NewType(required..., opts)`
                 if sdk == "csharp" or sdk == "java":
                     got = table.get((cname, snake(cname)))
