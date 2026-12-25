@@ -643,7 +643,7 @@ impl SqliteMailbox {
             .map_err(prepared)?
             .into_iter()
             .collect();
-        let conn = Connection::open(path)?;
+        let mut conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
             None,
@@ -679,11 +679,16 @@ impl SqliteMailbox {
                 [],
             )?;
         }
-        let current_bytes = conn.query_row(
+        // The count is read and registered under the database's write lock, so no other handle of
+        // the mailbox sends or removes in between.
+        let counting = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current_bytes = counting.query_row(
             "SELECT COALESCE(SUM(size_bytes),0) FROM ish_mailbox_messages",
             [],
             |row| row.get::<_, i64>(0),
         )? as usize;
+        #[cfg(test)]
+        after_count();
         // Only now does the file exist on every platform: outside Unix SQLite creates it, so before that the
         // first handle would be counted under another spelling than the next ones.
         let quota_key = durable_mailbox_quota_key(path).map_err(prepared)?;
@@ -695,6 +700,7 @@ impl SqliteMailbox {
             quota.max_tenant_backlog_bytes,
             true,
         ));
+        counting.commit()?;
         Ok(Self {
             quota,
             conn: Arc::new(parking_lot::Mutex::new(conn)),
@@ -955,18 +961,28 @@ fn record_delivery_gap(gaps: &mut Vec<DeliveryGapEvent>, gap: DeliveryGapEvent) 
     gaps.push(gap);
 }
 
-/// What a test makes happen between the removal of a message and the recount that follows.
+/// What a test makes happen in the middle of a mailbox operation.
 #[cfg(test)]
-type AfterRemoval = Box<dyn FnOnce()>;
+type Between = Box<dyn FnOnce()>;
 
 #[cfg(test)]
 thread_local! {
-    static AFTER_REMOVAL: std::cell::RefCell<Option<AfterRemoval>> = const { std::cell::RefCell::new(None) };
+    /// Between the removal of a message and the recount that follows.
+    static AFTER_REMOVAL: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
+    /// Between an opening's count of the queued bytes and its registration.
+    static AFTER_COUNT: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(test)]
 fn after_removal() {
     if let Some(run) = AFTER_REMOVAL.take() {
+        run();
+    }
+}
+
+#[cfg(test)]
+fn after_count() {
+    if let Some(run) = AFTER_COUNT.take() {
         run();
     }
 }
@@ -1307,6 +1323,43 @@ mod mailbox_tests {
         let claim = second.claim(30.0).unwrap().unwrap();
         assert!(second.ack(claim.message.seq, &claim.lease_token).unwrap());
         first.send("a", "12345").unwrap();
+    }
+
+    #[test]
+    fn a_send_during_another_handles_opening_stays_counted() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("mailbox.sqlite");
+        let quota = FlowControlQuota {
+            max_tenant_backlog_bytes: 10,
+            ..FlowControlQuota::default()
+        };
+        let tenant = format!("opening-{}", path.display());
+        let open = |file: &std::path::Path| {
+            SqliteMailbox::open_for_tenant(file, quota.clone(), tenant.clone()).unwrap()
+        };
+        let sender = std::rc::Rc::new(open(&path));
+        let neighbour = open(&directory.path().join("neighbour.sqlite"));
+        sender.send("topic", "12345").unwrap();
+        // A send that cannot run yet is refused at once rather than waited for.
+        sender
+            .conn
+            .lock()
+            .busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let sent = std::rc::Rc::new(std::cell::Cell::new(false));
+        let (during, done) = (sender.clone(), sent.clone());
+        AFTER_COUNT.set(Some(Box::new(move || {
+            done.set(during.send("topic", "123").is_ok());
+        })));
+        let _opened = open(&path);
+        if !sent.get() {
+            sender.send("topic", "123").unwrap();
+        }
+        assert_eq!(sender.current_bytes().unwrap(), 8);
+        assert!(matches!(
+            neighbour.send("topic", "123"),
+            Err(BackpressureError::TenantBacklogExceeded { .. })
+        ));
     }
 
     #[test]
