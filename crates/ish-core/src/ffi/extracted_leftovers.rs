@@ -117,7 +117,7 @@ extern "system" {
         address: *const u16,
         module: *mut *mut std::ffi::c_void,
     ) -> i32;
-    fn GetModuleFileNameW(module: *mut u8, name: *mut u16, size: u32) -> u32;
+    fn GetModuleFileNameW(module: *mut std::ffi::c_void, name: *mut u16, size: u32) -> u32;
     fn GetTickCount64() -> u64;
 }
 
