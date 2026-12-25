@@ -1749,6 +1749,8 @@ test("consuming a stream of stream() asynchronously leaves the event loop free",
 
 const ASYNC_CONSUMPTION_CHILD = `
 import { createServer } from "node:http";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import * as ish from ${JSON.stringify(new URL("../dist/index.js", import.meta.url).href)};
 const served = async (answers) => {
   const server = createServer((request, response) => {
@@ -1786,10 +1788,17 @@ setTimeout(() => cancellation.cancel(), 50);
 for await (const _event of waiting);
 const stopped = await waiting.resultAsync();
 if (stopped.stop_reason !== "cancelled") throw new Error("the run ended for " + stopped.stop_reason);
-const closed = (await served(false)).stream("x");
-const pulling = closed.nextAsync().then(() => "settled", () => "settled");
-setTimeout(() => closed.close(), 50);
-if ((await pulling) !== "settled") throw new Error("the pull of a closed stream");
+// A pull that waits while its stream is closed settles. The pending pull is collected with the pump when nothing but the closed stream held
+// it (a collection after close() shows that), and the run's final notice may or may not come before the pump is released: so often.
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc");
+const silent = await served(false);
+for (let attempt = 0; attempt < 30; attempt += 1) {
+  const closed = silent.stream("x");
+  const pulling = closed.nextAsync().then(() => "settled", () => "settled");
+  setTimeout(() => { closed.close(); if (attempt % 2 === 0) setImmediate(collect); }, 20);
+  if ((await pulling) !== "settled") throw new Error("the pull of a closed stream");
+}
 console.log("async consumption child ok");
 `;
 
