@@ -510,6 +510,9 @@ class ClassesMixin(AgentMixin):
                 handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", is_async)
                 head += f"      const storage = {handler};\n"
                 head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
+                sent = {f["name"] for f in self.d["types"][alt["request"]]["fields"]}
+                other = ", ".join(lit(m["key"]) for m in c["members"] if not m.get("host") and m["key"] not in sent)
+                head += f"      for (const key of [{other}]) delete request[key];\n"
                 head += f"      const opened = retain({lit(alt['completion_entry'])}, request, session) as unknown as {alt['response']};\n"
                 close = next((m for sig, m in fns.items() if sig != alt["when_member"]), None)
                 if close:

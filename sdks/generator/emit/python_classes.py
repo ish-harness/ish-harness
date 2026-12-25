@@ -236,9 +236,10 @@ class ClassesMixin:
         renames = {m["name"]: m["key"] for m in c.get("members", []) if m.get("key") and m["name"] != m["key"]}
         if kind == "operation":
             functions = tuple(m["name"] for m in c.get("members", []) if m.get("host") and m["host"]["kind"] == "function")
-            alternatives = {a["when_member"]: {"entry": a["completion_entry"], "response": "types." + a["response"], "closed": a["close_notice"]}
-                            for a in creator.get("alternatives", [])}
-            alt = "{" + ", ".join(f"{k!r}: {{'entry': {v['entry']!r}, 'response': {v['response']}, 'closed': {v['closed']!r}}}" for k, v in alternatives.items()) + "}"
+            alt = "{" + ", ".join(
+                f"{a['when_member']!r}: {{'entry': {a['completion_entry']!r}, 'response': types.{a['response']}, 'closed': {a['close_notice']!r}, "
+                f"'request': {a['request']!r}, 'members': {tuple(f['name'] for f in self.d['types'][a['request']]['fields'])!r}}}"
+                for a in creator.get("alternatives", [])) + "}"
             only = [m["name"] for m in c.get("members", []) if m.get("carried_only")]
             sent = f"{{name: value for name, value in self._members.items() if name not in {tuple(only)!r}}}  # disjoint: held-members\n        " if only else "self._members"
             return (f"\n    def _open(self) -> None:\n        open_operation(self, {json.dumps(creator['op'])}, {sent}, types.{creator['response']}, "
@@ -249,11 +250,11 @@ class ClassesMixin:
             functions = {m["name"]: m["host"]["signature"] for m in c["members"] if m.get("host") and m["host"].get("route")}
             if functions:
                 return (f"\n    def _open(self) -> None:\n        open_functions(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
-                        f"{functions!r}, {json.dumps(creator['names_member'])}, {json.dumps(creator['close_notice'])})\n")
+                        f"{functions!r}, {json.dumps(creator['names_member'])}, {json.dumps(creator['close_notice'])}, {json.dumps(creator['request'])})\n")
             item = next(x for x in c["members"] if x.get("host") and x["host"]["kind"] in ("tools", "subagents"))
             nested = {m["name"]: [m["wire_parent"], m["key"]] for m in c["members"] if m.get("wire_parent") and not m.get("host")}
             return (f"\n    def _open(self) -> None:\n        open_entry(self, {json.dumps(creator['completion_entry'])}, self._members, types.{creator['response']}, "
-                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {nested!r})\n")
+                    f"{json.dumps(item['name'])}, {json.dumps(item['host']['wire'])}, {json.dumps(creator['close_notice'])}, {nested!r}, {json.dumps(creator['request'])})\n")
         raise SystemExit(f"python emitter: {c['name']}: creator kind {kind!r} is not rendered yet")
 
     def class_py(self, c: dict) -> str:

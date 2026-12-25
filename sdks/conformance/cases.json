@@ -23903,7 +23903,7 @@
       "kind": "fleet_registered_order",
       "level": "sdk",
       "temperature": null,
-      "description": "A Fleet over the subagents `zeta`, `alpha` and `mid` (in this order, not alphabetical) registers them with Rust in the caller's order, in every SDK: after one more subagent (`extra`) is registered through `async_fleet.register_subagent`, Rust's answer lists the subagents as `zeta`, `alpha`, `mid`, `extra`.",
+      "description": "A Fleet over the subagents `zeta`, `alpha` and `mid` (in this order, not alphabetical) registers them with Rust in the caller's order, in every SDK: after one more subagent (`extra`) is registered through `async_fleet.register_subagent`, Rust's answer lists the subagents as `zeta`, `alpha`, `mid`, `extra`. Its `db_path` and `sqlite_synchronous` are given as the empty string, which every SDK leaves out of the request (Rust refuses either one).",
       "user_prompt": "hello",
       "expected": {
         "request_temperature": null,
