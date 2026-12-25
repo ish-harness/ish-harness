@@ -8,6 +8,7 @@ index.errors: AmbiguityError.constructor(message: string, details: AmbiguityDeta
 index.errors: AmbiguityError.get type(): string
 index.errors: AmbiguityError.readonly details: AmbiguityDetails
 index.errors: ApprovalRequiredDetails.action?: ToolInvocation
+index.errors: ApprovalRequiredDetails.approvals?: ApprovalRequest[]
 index.errors: ApprovalRequiredDetails.history?: ChatMessage[]
 index.errors: ApprovalRequiredDetails.inherited_source_data?: { [key: string]: unknown; }
 index.errors: ApprovalRequiredDetails.kind?: string
@@ -417,7 +418,7 @@ index.errors: export declare class UnimplementedError extends IshError
 index.errors: export declare class UnknownOptionError extends IshError
 index.errors: export declare class UnknownPermissionOptionError extends IshError
 index.errors: export type AmbiguityDetails = { /** The `kind` details member. */ kind?: string; /** The `resolution` details member. */ resolution?: string; /** The `reference` details member. */ reference?: string; /** The `sources` details member. */ sources?: unknown[]; /** The `error_class` details member. */ error_class?: string; /** The `message` details member. */ message?: string; }
-index.errors: export type ApprovalRequiredDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `snapshot_id` details member. */ snapshot_id?: string; /** The `action` details member. */ action?: ToolInvocation; /** The `history` details member. */ history?: ChatMessage[]; /** The `source_data` details member. */ source_data?: { [key: string]: unknown; }; /** The `inherited_source_data` details member. */ inherited_source_data?: { [key: string]: unknown; }; /** The `spent` details member. */ spent?: RunSpent; /** The `step_name` details member. */ step_name?: string; /** The `state` details member. */ state?: unknown; }
+index.errors: export type ApprovalRequiredDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `snapshot_id` details member. */ snapshot_id?: string; /** The `action` details member. */ action?: ToolInvocation; /** The `history` details member. */ history?: ChatMessage[]; /** The `source_data` details member. */ source_data?: { [key: string]: unknown; }; /** The `inherited_source_data` details member. */ inherited_source_data?: { [key: string]: unknown; }; /** The `spent` details member. */ spent?: RunSpent; /** The `step_name` details member. */ step_name?: string; /** The `approvals` details member. */ approvals?: ApprovalRequest[]; /** The `state` details member. */ state?: unknown; }
 index.errors: export type AuthRequiredDetails = { /** The `variables` details member. */ variables?: unknown[]; /** The `auth_methods` details member. */ auth_methods?: unknown[]; /** The `stop_reason` details member. */ stop_reason?: string; /** The `event` details member. */ event?: { [key: string]: unknown; }; /** The `ext` details member. */ ext?: unknown[]; }
 index.errors: export type BudgetExceededDetails = { /** The `kind` details member. */ kind?: string; /** The `reason` details member. */ reason?: string; /** The `total_tokens` details member. */ total_tokens?: number | bigint; /** The `total_cost_usd` details member. */ total_cost_usd?: number; }
 index.errors: export type CancelledDetails = { /** The `kind` details member. */ kind?: string; /** The `access` details member. */ access?: string; }
@@ -5083,6 +5084,7 @@ index.types: WorkflowGraphRunRequest.raise_on_pending_approval?: boolean
 index.types: WorkflowGraphRunRequest.state_overrides?: unknown
 index.types: WorkflowGraphRunRequest.workflow_id: string
 index.types: WorkflowGraphRunResponse.approval?: ApprovalRequest
+index.types: WorkflowGraphRunResponse.approvals?: ApprovalRequest[]
 index.types: WorkflowGraphRunResponse.executed_steps: number | bigint
 index.types: WorkflowGraphRunResponse.node_id?: string
 index.types: WorkflowGraphRunResponse.snapshot_id?: string

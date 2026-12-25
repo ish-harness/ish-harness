@@ -1156,6 +1156,7 @@ Errors.g/AmbiguityError: public new AmbiguityDetails? Details
 Errors.g/AmbiguityError: public override string Type
 Errors.g/ApprovalRequiredDetails: public IReadOnlyDictionary<string, JsonElement>? InheritedSourceData { get; set; }
 Errors.g/ApprovalRequiredDetails: public IReadOnlyDictionary<string, JsonElement>? SourceData { get; set; }
+Errors.g/ApprovalRequiredDetails: public IReadOnlyList<Ish.Harness.Types.ApprovalRequest>? Approvals { get; set; }
 Errors.g/ApprovalRequiredDetails: public IReadOnlyList<Ish.Harness.Types.ChatMessage>? History { get; set; }
 Errors.g/ApprovalRequiredDetails: public Ish.Harness.Types.RunSpent? Spent { get; set; }
 Errors.g/ApprovalRequiredDetails: public Ish.Harness.Types.ToolInvocation? Action { get; set; }
@@ -7745,6 +7746,7 @@ Types.g/WorkflowGraphRunRequest: public bool? RaiseOnPendingApproval { get; set;
 Types.g/WorkflowGraphRunRequest: public object InitialState { get; set; } = default!
 Types.g/WorkflowGraphRunRequest: public object? StateOverrides { get; set; }
 Types.g/WorkflowGraphRunRequest: public string WorkflowId { get; set; } = default!
+Types.g/WorkflowGraphRunResponse: public IReadOnlyList<Ish.Harness.Types.ApprovalRequest>? Approvals { get; set; }
 Types.g/WorkflowGraphRunResponse: public Ish.Harness.Types.ApprovalRequest? Approval { get; set; }
 Types.g/WorkflowGraphRunResponse: public Ish.Harness.Types.GraphRunStatus Status { get; set; } = default!
 Types.g/WorkflowGraphRunResponse: public long ExecutedSteps { get; set; }

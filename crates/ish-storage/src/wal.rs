@@ -4142,6 +4142,54 @@ mod connector_parity_tests {
     }
 
     #[test]
+    fn a_reviewed_pause_is_claimed_once_if_approved_and_is_not_saved_over() {
+        let connector = Arc::new(InMemoryStorageConnector::new());
+        let over_connector = SqliteWalLogger::from_connector(
+            connector.clone(),
+            WalMode::Memory,
+            16,
+            OverflowPolicy::Reject,
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("reviewed.sqlite");
+        let over_sqlite = SqliteWalLogger::new(&path).unwrap();
+        for (logger, sqlite) in [(&over_sqlite, true), (&over_connector, false)] {
+            for (decision, claimable) in [("approve", true), ("reject", false)] {
+                logger.save_snapshot(decision, "reviewed", 1.0).unwrap();
+                if sqlite {
+                    rusqlite::Connection::open(&path)
+                        .unwrap()
+                        .execute(
+                            "INSERT INTO approval_resume_claims(snapshot_id,snapshot_revision,claim_token,status,updated_at) VALUES(?1,1,'review',?1,1.0)",
+                            [decision],
+                        )
+                        .unwrap();
+                } else {
+                    connector
+                        .put(
+                            "approval_resume_claims",
+                            decision,
+                            json!({"snapshot_id":decision,"status":decision,"revision":1}),
+                        )
+                        .unwrap();
+                }
+                assert!(
+                    logger.save_snapshot(decision, "another", 2.0).is_err(),
+                    "{decision}, sqlite {sqlite}"
+                );
+                assert_eq!(logger.get_snapshot(decision).unwrap().unwrap(), "reviewed");
+                let claim = |token| {
+                    logger
+                        .claim_approval_resume(decision, 1, token, 3.0)
+                        .unwrap()
+                };
+                assert_eq!(claim("first"), claimable, "{decision}, sqlite {sqlite}");
+                assert!(!claim("second"), "{decision}, sqlite {sqlite}");
+            }
+        }
+    }
+
+    #[test]
     fn claimed_snapshot_retry_finishes_interrupted_claim_advance() {
         let connector = Arc::new(InMemoryStorageConnector::new());
         let logger = SqliteWalLogger::from_connector(

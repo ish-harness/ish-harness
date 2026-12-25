@@ -1103,13 +1103,16 @@ impl CoreRunner {
         Ok(())
     }
 
-    async fn log_tool_failure(&self, trace_id: &str, name: &str) {
+    /// One span of its own for a tool call that failed.
+    pub(crate) async fn log_tool_failure(&self, trace_id: &str, name: &str) {
         if let Some(wal) = self.config.wal_logger.as_ref() {
             let wal = wal.clone();
             let trace_id = trace_id.to_string();
             let name = name.to_string();
             let _ = run_sqlite_blocking("log tool failure", move || {
-                wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
+                let span_id = format!("{:016x}", uuid::Uuid::new_v4().as_u128() as u64);
+                let output = r#"{"status":"error"}"#;
+                wal.log_span(&span_id, &trace_id, &name, "tool", Some(output), 0.0)
                     .map_err(|error| error.to_string())
             })
             .await;

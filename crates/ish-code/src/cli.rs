@@ -503,10 +503,15 @@ async fn serve_mcp_on(
                 continue;
             }
         };
-        let Some(id) = req.get("id").filter(|id| !id.is_null()).cloned() else {
+        let Some(id) = req.get("id").cloned() else {
             // A notification (`notifications/initialized`, `notifications/cancelled`, ...).
             continue;
         };
+        if id.is_null() {
+            let error = rpc_error(&id, -32600, "a request's id must not be null");
+            write_rpc(&mut output, &error)?;
+            continue;
+        }
         let method = req.get("method").and_then(Value::as_str).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
         let response = match method {
@@ -1085,6 +1090,7 @@ mod tests {
             json!({"jsonrpc":"2.0","id":5,"method":"nope"}),
             json!({"jsonrpc":"2.0","method":"nope/notification"}),
             json!({"jsonrpc":"2.0","id":6,"method":"ping"}),
+            json!({"jsonrpc":"2.0","id":null,"method":"ping"}),
         ];
         let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
         let mut output = Vec::new();
@@ -1099,8 +1105,13 @@ mod tests {
         let ids: Vec<Value> = replies.iter().map(|r| r["id"].clone()).collect();
         assert_eq!(
             ids,
-            vec![json!(1), json!(2), json!(3), json!(4), json!(5), json!(6)]
+            [1, 2, 3, 4, 5, 6]
+                .map(|id| json!(id))
+                .into_iter()
+                .chain([Value::Null])
+                .collect::<Vec<_>>()
         );
+        assert_eq!(replies[6]["error"]["code"], -32600);
         assert_eq!(replies[0]["error"]["code"], -32602);
         assert_eq!(replies[1]["error"]["code"], -32602);
         assert_eq!(replies[2]["result"]["isError"], true);
