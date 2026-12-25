@@ -32,7 +32,6 @@ cap-std = "4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 ish-data-plane = { version = "0.2.1", path = "../ish-data-plane" }
 ish-models = { version = "0.2.1", path = "../ish-models", default-features = false }
-ish-storage = { version = "0.2.1", path = "../ish-storage" }
 libc.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
@@ -85,6 +84,10 @@ required-features = ["test-hooks"]
 [[test]]
 name = "confined_commands"
 required-features = ["test-hooks"]
+
+# The owner-only folders of Unix; Windows has its own in `private.rs`.
+[target.'cfg(not(windows))'.dependencies]
+ish-storage = { version = "0.2.1", path = "../ish-storage" }
 
 [dev-dependencies]
 # The crate itself with its test hooks, for the integration tests.

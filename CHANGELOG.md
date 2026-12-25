@@ -126,6 +126,15 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ish code --sandbox container` and `container_network`, with `--sandbox-image` (`ISH_SANDBOX_IMAGE`): the commands and file tools of every command of `ish code` run in a container that has the workspace and nothing else of the machine. A container that does not start ends the command with `sandbox_unavailable`. `sandbox` and `sandbox_image` in the user's settings file do the same for `ish code` and `serve-acp`.
 - `AgentBuilder::build` of `ish-engine` refuses a second sandbox.
 - ish starts no program of its own (`git`, `docker`, `podman`, `ps`, the shell) that a session's command can have put on `PATH`, such as `.venv/bin/git` in the workspace: entries that are relative or lie where commands write are passed over, and a program found nowhere else is not started, with the reason. The same holds for an MCP server named by a plain name while commands are confined or in a container; its absolute path starts it. ish's `git` calls start no pager and fetch over no protocol, whatever the repository configures.
+- Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
+  a command) changed while it was being edited, and writes nothing.
+- The user's settings file is used only when nobody but the user and the system's administrator can change it, since it can start programs. On Unix it may be written by
+  its group only when that is the user's private group (named after the user, their primary group, with nobody else in it) and no access list adds others; on macOS an
+  access list that lets others write is refused too. On Windows its owner and access list are checked. Where this cannot be told, the file is refused.
+- Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
+  be put in one does not start.
+- A login or logout that the system's credential store did not answer stays pending: a later change of the same key waits for it and fails, saying so, until the
+  store has answered, so a late answer cannot bring back a key that was removed.
 - In a container or an application's sandbox `write` and `edit` replace a file as a whole and keep its mode and owner, so
   a full disk or a call that is cut short leaves the old one; where that cannot be done (a link, a file mounted by itself,
   a folder that is not writable) the file is written in place and the result says so. `edit` refuses a file that
