@@ -360,35 +360,34 @@ function decodeAttachExtra(out: JsonObject, extra: JsonObject, shape: StructShap
 /** The hook `util.inspect` (and so `console.log`) asks for a value's text. */
 export const INSPECT: unique symbol = Symbol.for("nodejs.util.inspect.custom") as never;
 
-/** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`). Debug text never fails: a value that
- * cannot be sent is hidden whole. */
-function redacted(value: unknown): unknown {
+/** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant`). Only a member that is a list of name-value pairs shows
+ * their names. Debug text never fails: a value that cannot be sent is hidden whole. */
+function redacted(value: unknown, pairs: boolean): unknown {
   if (value === undefined || value === null) return value;
   try {
-    return (openEnvelope(loadNative().ish_ffi_union_variant("DebugText", encode(value)) as string | null) as { shown: unknown }).shown;
+    return (openEnvelope(loadNative().ish_ffi_union_variant(pairs ? "DebugText" : "DebugValues", encode(value)) as string | null) as { shown: unknown }).shown;
   } catch {
     return "@@REDACTED@@";
   }
 }
 
 /** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
-export function shown(value: object, secret: readonly string[], dropped: readonly string[]): object {
+export function shown(value: object, secret: readonly string[], dropped: readonly string[], pairs: readonly string[] = []): object {
   const members = Object.entries(value)
     .filter(([key]) => !dropped.includes(key))
-    .map(([key, item]) => [key, shownMember(key, item, secret)]);
+    .map(([key, item]) => [key, shownMember(key, item, secret, pairs)]);
   const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
   Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
   return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
 }
 
-function shownMember(key: string, item: unknown, secret: readonly string[]): unknown {
-  if (key === "m") return shown(item as object, secret, []);
-  return secret.includes(key) ? redacted(item) : item;
+function shownMember(key: string, item: unknown, secret: readonly string[], pairs: readonly string[]): unknown {
+  if (key === "m") return shown(item as object, secret, [], pairs);
+  return secret.includes(key) ? redacted(item, pairs.includes(key)) : item;
 }
 
-/** Gives a decoded value its redacted `util.inspect` text; the hook is not enumerable, so it is never serialised or compared. */
-function attachShown(out: JsonObject, secret: string[] | undefined): JsonObject {
-  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, []), enumerable: false, configurable: true });
+function attachShown(out: JsonObject, { secret, pairs }: StructShape): JsonObject {
+  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, [], pairs), enumerable: false, configurable: true });
   return out;
 }
 
@@ -398,7 +397,7 @@ function decodeStruct(value: unknown, name: string): JsonObject {
   const out: JsonObject = {};
   const extra: JsonObject = {};
   for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
-  return attachShown(decodeAttachExtra(out, extra, shape), shape.secret);
+  return attachShown(decodeAttachExtra(out, extra, shape), shape);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -1477,10 +1476,10 @@ export function checkMembers(type: string, kind: string, members: unknown): void
 
 /** What `util.inspect` shows of a value type's instances: a secret member by its names only. The hook is on the prototype and not a member of the
  * type, so a plain object of the members is still a value of it. */
-export function hideSecrets(type: { prototype: object }, secret: readonly string[]): void {
+export function hideSecrets(type: { prototype: object }, secret: readonly string[], pairs?: readonly string[]): void {
   Object.defineProperty(type.prototype, INSPECT, {
     value(this: object): object {
-      return shown(this, secret, []);
+      return shown(this, secret, [], pairs);
     },
   });
 }

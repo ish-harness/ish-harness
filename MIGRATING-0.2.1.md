@@ -58,6 +58,7 @@ The summary lists every change. Section 2 shows the construction call of each la
 - **Events**: `tool_start` has no `history`; `usage` is also sent for summary calls and billed attempts that failed; `tool_end` no longer carries `full_result` (the whole stored output); read the file `raw_output_path` names.
 - **Subagents**: a subagent that stops at its turn limit, at the length limit or with an empty reply is a failed `task` call (its empty or partial text was returned as a normal result).
 - **A missing API key is `auth_required`** (`AuthRequired`, `details.variables` names the environment variables) in `agent.run` (it was `model_failure`), in `model.generate` (it was `unclassified_error`) and in session turns.
+- **A provider failure of `model.generate` is `model_failure`**, as in `agent.run`, with `kind`, `message` and `retry_after_seconds` in its details; a call that ran out its `timeout` is one of these. In 0.2.0 it was `unclassified_error`.
 - **Session messages after a compaction**: a `session_id` run goes on from the summary; the stored transcript keeps every message. The summary message has `name` `ish_compaction`: a host store must keep `name`.
 - **`Sandbox.grep`**: the request member `query` is `pattern`.
 - **`AcpServer` is removed**; `Agent.serve_acp()` runs the ACP server on stdin/stdout, `Agent.serve_http(options)` serves the session API over HTTP, and `Agent.start_session` / `Agent.load_session` return

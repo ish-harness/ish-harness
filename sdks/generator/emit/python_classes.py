@@ -343,7 +343,8 @@ class ClassesMixin:
             out.append("    is_async: ClassVar[bool] = True\n")
         secret = tuple(ident(m["name"]) for m in (c["members"] if not extends else []) if m.get("secret"))
         if secret:
-            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
+            pairs = tuple(ident(m["name"]) for m in c["members"] if m.get("pairs") and not extends)
+            out.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")
         if agent:
             out.append(self.agent_methods(c))
         return "".join(out)

@@ -68,7 +68,7 @@ internal static class PublicSurface
         // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
         var started = System.Diagnostics.Stopwatch.StartNew();
         var failed = CodeOf(() => new Model(name, timeout: 0.5).Generate("ish-hang-until-cancelled"));
-        var timeout = failed is not null && started.Elapsed < TimeSpan.FromSeconds(15);
+        var timeout = started.Elapsed < TimeSpan.FromSeconds(15) ? failed : "late";
         var refused = CodeOf(() => new Model(name, modelConfig: new { provider = "openai_chat", name = "gpt-4.1" }).Generate("third"));
         return Js.Obj(("timeout", timeout), ("model_config", refused));
     }

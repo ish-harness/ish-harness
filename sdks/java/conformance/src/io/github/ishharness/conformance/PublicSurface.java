@@ -58,7 +58,7 @@ final class PublicSurface {
     // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
     long started = System.nanoTime();
     String failed = codeOf(() -> new Model(name).withTimeout(0.5).generate("ish-hang-until-cancelled"));
-    boolean timeout = failed != null && System.nanoTime() - started < TimeUnit.SECONDS.toNanos(15);
+    String timeout = System.nanoTime() - started < TimeUnit.SECONDS.toNanos(15) ? failed : "late";
     String refused = codeOf(() -> new Model(name).withModelConfig(Map.of("provider", "openai_chat", "name", "gpt-4.1")).generate("third"));
     return Host.F.objectNode().put("timeout", timeout).put("model_config", refused);
   }

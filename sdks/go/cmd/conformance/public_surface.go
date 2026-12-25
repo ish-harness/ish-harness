@@ -57,7 +57,10 @@ func modelSettings() (map[string]any, error) {
 	// the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
 	started := time.Now()
 	_, failed := ish.Model{Model: name, Timeout: new(0.5)}.Generate("ish-hang-until-cancelled")
-	timeout := failed != nil && time.Since(started) < 15*time.Second
+	timeout := codeOf(failed)
+	if time.Since(started) >= 15*time.Second {
+		timeout = "late"
+	}
 	_, refused := ish.Model{Model: name, ModelConfig: map[string]any{"provider": "openai_chat", "name": "gpt-4.1"}}.Generate("third")
 	return map[string]any{"timeout": timeout, "model_config": codeOf(refused)}, nil
 }

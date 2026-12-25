@@ -234,16 +234,29 @@ pub(crate) struct Redacted<'a, T>(pub &'a T);
 
 impl<T: Serialize> std::fmt::Debug for Redacted<'_, T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match redacted(self.0) {
-            Ok(shown) => std::fmt::Debug::fmt(&shown, f),
-            Err(_) => f.write_str("%%REDACTED%%"),
-        }
+        show(f, "DebugValues", self.0)
     }
 }
 
-/// What debug text shows of a secret member: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`).
-fn redacted<T: Serialize>(value: &T) -> Result<Json, Error> {
-    let (union, text) = (cstring("DebugText")?, cstring(&encode(value)?)?);
+/// A secret member that is a list of name-value pairs (api.json `pairs`): each shows its name.
+pub(crate) struct RedactedPairs<'a, T>(pub &'a T);
+
+impl<T: Serialize> std::fmt::Debug for RedactedPairs<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        show(f, "DebugText", self.0)
+    }
+}
+
+fn show<T: Serialize>(f: &mut std::fmt::Formatter<'_>, union: &str, value: &T) -> std::fmt::Result {
+    match redacted(union, value) {
+        Ok(shown) => std::fmt::Debug::fmt(&shown, f),
+        Err(_) => f.write_str("%%REDACTED%%"),
+    }
+}
+
+/// What debug text shows of a secret member: Rust's answer (`ish_ffi_union_variant(union, ..)`).
+fn redacted<T: Serialize>(union: &str, value: &T) -> Result<Json, Error> {
+    let (union, text) = (cstring(union)?, cstring(&encode(value)?)?);
     let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })?;
     Ok(data.get("shown").cloned().unwrap_or(Json::Null))
 }

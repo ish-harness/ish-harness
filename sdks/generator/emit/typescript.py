@@ -156,10 +156,11 @@ class Emitter(ClassesMixin):
         if t.get("string_shorthand"):
             n, member = t["name"], t["string_shorthand"]
             secret = [f.get("key") or f["name"] for f in t["fields"] if f.get("secret")]
+            pairs = [f.get("key") or f["name"] for f in t["fields"] if f.get("pairs")]
             lines.append(f"export class {n} {{\n  /** The value of the members given. Rust refuses a value that is no object of members, and a member it does not know (`extra` holds one). */\n"
                          f"  constructor(members?: {n}) {{\n    checkMembers({lit(n)}, {lit(snake_words(n))}, members);\n    return Object.create(new.target.prototype, Object.getOwnPropertyDescriptors(Object(members)));\n  }}\n\n"
                          f"  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)});\n\n")
+                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)}{f', {json.dumps(pairs)}' if pairs else ''});\n\n")
         return "".join(lines)
 
     # ---- errors ----
@@ -335,8 +336,9 @@ export const operations = new Operations();
                 sent = [f["key"] for f in t["fields"] if f.get("null_sent")]
                 unset = [f["key"] for f in t["fields"] if f.get("empty_unset")]
                 secret = [f["key"] for f in t["fields"] if f.get("secret")]
+                pairs = [f["key"] for f in t["fields"] if f.get("pairs")]
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}' if secret else ''} }},\n")
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}' if secret else ''}{f', pairs: {json.dumps(pairs)}' if pairs else ''} }},\n")
             elif t["kind"] == "union":
                 fields: dict = {}
                 sent = []
@@ -364,7 +366,7 @@ export const operations = new Operations();
                 "export type Ref = 0 | \"s\" | \"i\" | \"n\" | \"b\" | \"e\" | \"y\" | [\"s\" | \"u\", string] | [\"l\" | \"m\", Ref];\n"
                 "// `sent`: the required any-JSON members, always sent (null as JSON null); every other typed member that is null is left out.\n"
                 "// `unset`: the plain text members, not set while they hold the empty string, which is never sent.\n"
-                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[]; secret?: string[] }\n\n"
+                "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[]; secret?: string[]; pairs?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
                 "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
                 "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"

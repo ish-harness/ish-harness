@@ -589,6 +589,12 @@ def build() -> dict:
     for n, t in M.types.items():
         t["public"] = n not in hidden_types
     check_secret_reach(M.types, classes, runtime["debug_text"])
+    # `pairs`: a secret member that is a list of the SDK's name-value pairs. Only such a member's debug text shows names of pairs.
+    name_values = {"k": "list", "of": {"k": "type", "name": "NameValue"}}
+    for members in [t.get("fields", []) for t in M.types.values()] + [c.get("members", []) for c in classes.values()]:
+        for f in members:
+            if f.get("secret") and f["type"] == name_values:
+                f["pairs"] = True
     runtime["debug_text"]["secret_members"] = secret_members(M.types, classes)
 
     public_classes = [n for n, c in classes.items() if not c["internal"]]

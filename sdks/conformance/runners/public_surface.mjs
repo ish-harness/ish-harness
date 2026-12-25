@@ -82,7 +82,7 @@ async function model_settings() {
   const failed = await codeOf(new ish.Model(name, { timeout: 0.5 }).generateAsync("ish-hang-until-cancelled"));
   return {
     // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
-    timeout: failed !== null && Date.now() - started < 15000,
+    timeout: Date.now() - started < 15000 ? failed : "late",
     model_config: await codeOf(new ish.Model(name, { model_config: { provider: "openai_chat", name: "gpt-4.1" } }).generateAsync("third")),
   };
 }

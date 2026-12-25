@@ -56,10 +56,17 @@ fn model_settings() -> Result<Value, Error> {
     model.generate_with("second", request)?;
     // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
     let started = std::time::Instant::now();
-    let failed = Model::new(name)
-        .timeout(0.5)
-        .generate("ish-hang-until-cancelled");
-    let timeout = failed.is_err() && started.elapsed() < Duration::from_secs(15);
+    let failed = code_of(
+        Model::new(name)
+            .timeout(0.5)
+            .generate("ish-hang-until-cancelled")
+            .map(drop),
+    );
+    let timeout = if started.elapsed() < Duration::from_secs(15) {
+        json!(failed)
+    } else {
+        json!("late")
+    };
     let config = json!({"provider": "openai_chat", "name": "gpt-4.1"});
     let refused = code_of(
         Model::new(name)

@@ -10,7 +10,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Python: an option a method does not declare raises `IshError` with code `state_unexpected` (was `TypeError`), as in TypeScript; an `is_async` attribute on a function no longer changes how it is served (use `async def`, `AsyncTool` or `AsyncSubagent`).
 - Rust, Python, C#: `Model.generate` sends the `model_config`, `messages`, `tools` and `timeout` given to the constructor, as Go, Java and TypeScript do; they were ignored. An option of the call replaces the constructor's.
 - A text or a member name that spells an SDK's internal mark for a non-finite number is sent as it is (TypeScript, Go, C# and Rust rewrote it, which broke the request).
-- Rust decides what the debug text of a secret member shows, so it is the same in all six SDKs.
+- Rust decides what the debug text of a secret member shows, so it is the same in all six SDKs. Only a member that is a list of name-value pairs (`NameValue`) shows the names of its pairs.
 - The members of an object in JSON text keep the order in which they were written; 0.2.0 sorted them by name.
 - Every handle a caller constructs runs its Rust creator in the constructor and raises there. `close()` is idempotent; a call on a closed handle fails with `handle_closed`.
 - Construction takes required members positionally, then one options value: `ish.NewType(..., ish.TypeOptions{})` in Go, `Type::new(..., TypeOptions)` in Rust, `new Type(..., TypeOptions)` in Java. Java handles lose their `.with<Member>` setters.
@@ -196,6 +196,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Each GitHub release carries the `ish` binary for Linux (static, x86_64 and aarch64), macOS 11 or newer (Apple silicon and Intel) and Windows (x86_64 and ARM64); `scripts/install_ish.sh` installs it on Linux and macOS after checking its sha256. The macOS and Windows binaries are not signed unless the release notes say so, and the file listing marks the unsigned ones.
 - Cancelling an agent run now also ends the wait for an MCP server of `mcp_servers` that does not connect or list its tools; before, the run waited out the server's timeout.
 - A cancellation passed to `Model.generate` ends the call with `stream_cancelled` while the provider has not answered; before, the call waited for the provider.
+- A failed `Model.generate` has the code an agent run gives the same failure, `model_failure` with `kind`, `message` and `retry_after_seconds` in its details, also when its `timeout` ran out; before, the code was `unclassified_error`.
 - A command's output is no longer cut silently on a busy machine: the call waits for all the shell wrote, or fails with or warns `output_incomplete`. Loading a session while it runs no longer reads on as the log grows.
 
 ### Release and CI

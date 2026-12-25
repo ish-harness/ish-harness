@@ -532,15 +532,8 @@ pub(super) fn sha256_bytes(args: &Value) -> Result<Option<Value>, String> {
     })))
 }
 
-/// A failed `model.generate`: a missing credential has the code and details an agent run gives it.
+/// A failed `model.generate` has the code and details an agent run gives the same failure
+/// (`model_failure`, a request that ran out its `timeout` included; `auth_required` without a key).
 pub(super) fn model_call_error(error: crate::models::ModelError) -> String {
-    let missing = matches!(
-        error.cause(),
-        crate::models::ModelError::MissingCredential { .. }
-    );
-    if missing {
-        super::typed_runner_error_text(&error.into())
-    } else {
-        String::from(error)
-    }
+    super::typed_runner_error_text(&error.into())
 }

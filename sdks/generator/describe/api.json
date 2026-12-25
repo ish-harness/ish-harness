@@ -67532,7 +67532,8 @@
      "doc": "Environment variables of the started program (stdio).",
      "secret": true,
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "pairs": true
     },
     {
      "key": "url",
@@ -67563,7 +67564,8 @@
      "doc": "HTTP headers sent to the server (http).",
      "secret": true,
      "plain": true,
-     "render": "plain"
+     "render": "plain",
+     "pairs": true
     },
     {
      "key": "timeout",
@@ -147930,7 +147932,7 @@
     "codes": [
      "model_failure"
     ],
-    "doc": "agent.run: the model backend failed. details: kind, message, retry_after_seconds.",
+    "doc": "agent.run and model.generate: the model backend failed, a request that ran out its timeout included. details: kind, message, retry_after_seconds.",
     "details": {
      "kind": {
       "type": "string"
@@ -149350,7 +149352,7 @@
   "debug_text": {
    "description": "What the debug text of a generated value (repr, ToString, toString, %v, util.inspect, Debug) shows. Serialization is not affected.",
    "rules": [
-    "A secret member (`x-ish-secret` in the core's schemas, `secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; a name-value pair as its name, with <redacted> for the value.",
+    "A secret member (`x-ish-secret` in the core's schemas, `secret` in api.json) is shown by its names only: an unset member or an empty string as it is; a text as <redacted>; a map or a JSON object as its keys, each with <redacted>; a list as its items by this rule; in a member that is a list of the SDK's name-value pairs (`NameValue`), each pair as its name, with <redacted> for the value (no other member shows a name, whatever its items hold).",
     "A URL that may carry a credential (the `url` of an MCP client or server, `mcp_servers`, `webhook_url`) is a secret member: the SDK parses no URL, so the whole text is the placeholder. `base_url`, the `url` of a remote agent, an OTLP `endpoint` and an MCP server's `command` and `args` are shown: put credentials in the key, header and env members.",
     "A plain dict, object or literal the caller wrote for a request (Python TypedDict, TypeScript interface) is the language's own value and has no debug text of the SDK's.",
     "`build.py` refuses a member of a public type that reaches a secret member, or that is any-JSON in a request, when the core's schema does not mark it and `reviewed_members` (a reason: the members it covers) does not name it."

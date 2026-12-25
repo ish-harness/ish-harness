@@ -39654,13 +39654,13 @@
         "OPENAI_BASE_URL": "$ISH_CONFORMANCE_MOCK_URL",
         "OPENAI_API_KEY": "conformance-test-key"
       },
-      "description": "messages and tools set on a Model go with each generate call, a call's own messages lie over them, timeout ends a call the provider does not answer, and model_config beside model is refused by Rust.",
+      "description": "messages and tools set on a Model go with each generate call, a call's own messages lie over them, timeout ends a call the provider does not answer with model_failure, and model_config beside model is refused by Rust.",
       "expected": {
         "request_temperature": null,
         "content": "ok",
         "model_calls": 3,
         "public_surface_results": {
-          "timeout": true,
+          "timeout": "model_failure",
           "model_config": "invalid_argument"
         },
         "request_messages": [

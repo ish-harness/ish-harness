@@ -41,23 +41,24 @@ def plain_key(key: str) -> bool:
 REDACTED = '''import dataclasses as _dataclasses
 
 
-def _redacted(value: object) -> object:
-    """A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`)."""
+def _redacted(value: object, pairs: bool) -> object:
+    """A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant`). Only a member that is a list of name-value pairs
+    (`pairs`) shows their names."""
     from . import _kernel, _ops
 
     try:
-        return _kernel.native_union_answer("DebugText", value)["shown"]
+        return _kernel.native_union_answer("DebugText" if pairs else "DebugValues", value)["shown"]
     except Exception:  # debug text never fails: a value that cannot be sent is hidden whole
         return _ops.DEBUG_PLACEHOLDER
 
 
-def _redacted_member(value: object, name: str, secret: tuple[str, ...]) -> str:
+def _redacted_member(value: object, name: str, secret: tuple[str, ...], pairs: tuple[str, ...]) -> str:
     item = getattr(value, name)
-    return f"{name}={(_redacted(item) if name in secret else item)!r}"
+    return f"{name}={(_redacted(item, name in pairs) if name in secret else item)!r}"
 
 
-def _redacted_repr(value: object, secret: tuple[str, ...]) -> str:
-    members = ", ".join(_redacted_member(value, field.name, secret) for field in _dataclasses.fields(value))
+def _redacted_repr(value: object, secret: tuple[str, ...], pairs: tuple[str, ...] = ()) -> str:
+    members = ", ".join(_redacted_member(value, field.name, secret, pairs) for field in _dataclasses.fields(value))
     return f"{type(value).__qualname__}({members})"
 
 
@@ -304,7 +305,8 @@ class TypesMixin:
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
         secret = tuple(ident(f["name"]) for f in ordered if f.get("secret"))
         if secret:
-            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r})\n")
+            pairs = tuple(ident(f["name"]) for f in ordered if f.get("pairs"))
+            lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")
         if filled:
             lines.append(f"    #: Members the SDK reads and fills itself (handles): never shown, never kept in `extra`.\n    _filled: ClassVar[tuple[str, ...]] = {tuple(filled)!r}\n")
         sent = tuple(ident(f["name"]) for f in ordered if f.get("null_sent"))
