@@ -743,3 +743,20 @@ async fn a_stop_reason_in_an_error_is_cleaned_and_bounded() {
     assert!(!error.contains("sk-echo"), "{}", &error[..200]);
     assert!(error.len() < 4 * 1024 + 256, "{}", error.len());
 }
+
+/// Gemini may return thought parts before the answer: they are not part of it.
+#[tokio::test]
+async fn a_gemini_decision_skips_thought_parts() {
+    let server = StubServer::start(vec![Reply::json(
+        200,
+        &json!({"candidates":[{"content":{"parts":[
+            {"thought":true,"text":"Ticket 418 is open, so the answer is true."},
+            {"text":"{\"is_open\":true}"}
+        ]}}]}),
+    )])
+    .await;
+    let result = decide_from_args_async(&args("gemini", "gemini-2.5-flash", &server))
+        .await
+        .unwrap();
+    assert_eq!(result["answers"][0]["answer"], json!(true));
+}

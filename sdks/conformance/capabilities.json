@@ -3167,9 +3167,9 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 73693,
+    "api_item_count": 73708,
     "public_type_count": 10183,
-    "public_member_count": 36807
+    "public_member_count": 36819
   },
   "rust_public_api_inventory": {
     "status": "complete",
@@ -3177,14 +3177,14 @@
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 13,
-    "public_item_count": 21518,
-    "mapped_item_count": 21518,
+    "public_item_count": 21521,
+    "mapped_item_count": 21521,
     "unmapped_item_count": 0,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "a6c5550e5c1c44abdb5a1a8f22c2f918e8ad89b5745e4de3bd9c00f65b0d9fa5",
+    "surface_fingerprint": "4e8084ff19d80d62b762d269dc1699d3849e626e62d161bdfc2b503d1eaac503",
     "unexercised_portable_count": 0,
     "rules_file": "rust-public-api-rules.json",
-    "portable_item_count": 20130,
+    "portable_item_count": 20133,
     "rust_specific_item_count": 1388,
     "classification_by_crate": {
       "ish_caps": {
@@ -3215,7 +3215,7 @@
         "rust-specific": 8
       },
       "ish_harness": {
-        "portable": 14333,
+        "portable": 14336,
         "rust-specific": 160
       },
       "ish_models": {
@@ -3240,13 +3240,13 @@
     },
     "portable_link_kind_counts": {
       "class": 144,
-      "error": 813,
+      "error": 814,
       "member": 8346,
       "namespace": 554,
       "operation": 1010,
       "operation_group": 6174,
       "runtime": 8,
-      "type": 3081
+      "type": 3083
     },
     "rust_specific_reason_counts": {
       "coding-agent-application": 172,

@@ -572,6 +572,18 @@ async fn a_change_waits_for_a_yes() {
     }
 }
 
+/// An isolated session writes outside its folder: the approval shows what that file holds.
+#[tokio::test]
+async fn a_change_is_shown_as_the_sessions_sandbox_sees_it() {
+    let folder = Folder::new("preview");
+    let outside = folder.0.join("outside.txt");
+    std::fs::write(&outside, "what it held\n").unwrap();
+    let model = Model::new(vec![write(outside.to_str().unwrap())]);
+    let flags = ["--mode", "ask", "--isolated=force"];
+    let seen = folder.typed(&flags, model, "go\nn\n").await;
+    assert!(seen.notes.contains("-what it held"), "{}", seen.notes);
+}
+
 #[test]
 fn an_option_that_lasts_is_chosen_by_its_number_and_anything_else_is_a_no() {
     let option = |id: &str| json!({"option_id": id, "name": id, "kind": id});

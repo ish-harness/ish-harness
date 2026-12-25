@@ -287,7 +287,7 @@ fn evaluate_safety_assertions(source: &Value, case_id: &str) -> Result<Vec<Value
                     )
                 }
                 "no_execution_error" => (
-                    observed.get("execution_error").is_none(),
+                    observed.get("execution_error").is_none_or(Value::is_null),
                     "execution must not fail".to_string(),
                 ),
                 _ => unreachable!(),
@@ -384,6 +384,18 @@ mod tests {
         )
         .unwrap();
         assert_eq!(gate["passed"], true);
+        assert_eq!(gate["cases"][0]["safety_passed"], true);
+    }
+
+    #[test]
+    fn a_null_execution_error_is_no_error() {
+        let cases = vec![json!({
+            "id":"clean",
+            "observed":{"content":"ok", "history":[], "execution_error":null},
+            "expected":{"safety_assertions":[{"kind":"no_execution_error"}]}
+        })];
+        let gate =
+            evaluate_eval_quality_gate(&evaluate_case_suite(&cases).unwrap(), &json!({})).unwrap();
         assert_eq!(gate["cases"][0]["safety_passed"], true);
     }
 

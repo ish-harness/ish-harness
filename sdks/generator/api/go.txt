@@ -715,6 +715,7 @@ field errors.AmbiguityDetails.Resolution *string `json:"resolution,omitzero"`
 field errors.AmbiguityDetails.Sources []any `json:"sources,omitzero"`
 field errors.AmbiguityError.Details *AmbiguityDetails
 field errors.ApprovalRequiredDetails.Action *types.ToolInvocation `json:"action,omitzero"`
+field errors.ApprovalRequiredDetails.Approvals *[]types.ApprovalRequest `json:"approvals,omitzero"`
 field errors.ApprovalRequiredDetails.History *[]types.ChatMessage `json:"history,omitzero"`
 field errors.ApprovalRequiredDetails.InheritedSourceData map[string]any `json:"inherited_source_data,omitzero"`
 field errors.ApprovalRequiredDetails.Kind *string `json:"kind,omitzero"`
@@ -5366,6 +5367,7 @@ field types.WorkflowGraphRunRequest.RaiseOnPendingApproval *bool `json:"raise_on
 field types.WorkflowGraphRunRequest.StateOverrides any `json:"state_overrides,omitzero"`
 field types.WorkflowGraphRunRequest.WorkflowID string `json:"workflow_id"`
 field types.WorkflowGraphRunResponse.Approval *ApprovalRequest `json:"approval,omitzero"`
+field types.WorkflowGraphRunResponse.Approvals *[]ApprovalRequest `json:"approvals,omitzero"`
 field types.WorkflowGraphRunResponse.ExecutedSteps int `json:"executed_steps"`
 field types.WorkflowGraphRunResponse.NodeID *string `json:"node_id,omitzero"`
 field types.WorkflowGraphRunResponse.SnapshotID *string `json:"snapshot_id,omitzero"`

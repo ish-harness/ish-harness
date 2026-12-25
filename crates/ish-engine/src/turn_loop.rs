@@ -3245,16 +3245,7 @@ impl CoreRunner {
                                     .await
                                     .map_err(CoreRunnerError::LifecycleHook)?;
                             }
-                            if let Some(ref wal) = self.config.wal_logger {
-                                let wal = wal.clone();
-                                let trace_id = trace_id.clone();
-                                let name = tc.name.clone();
-                                let _ = run_sqlite_blocking("log tool failure", move || {
-                                    wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
-                                        .map_err(|error| error.to_string())
-                                })
-                                .await;
-                            }
+                            self.log_tool_failure(&trace_id, &tc.name).await;
                             format!("Error executing tool '{}': {}", tc.name, err)
                         }
                         Err(ToolCallError::RecoverableObservation(observation)) => {
@@ -3273,16 +3264,7 @@ impl CoreRunner {
                                     .await
                                     .map_err(CoreRunnerError::LifecycleHook)?;
                             }
-                            if let Some(ref wal) = self.config.wal_logger {
-                                let wal = wal.clone();
-                                let trace_id = trace_id.clone();
-                                let name = tc.name.clone();
-                                let _ = run_sqlite_blocking("log tool failure", move || {
-                                    wal.log_span(&trace_id, "tool", &name, "error", None, 0.0)
-                                        .map_err(|error| error.to_string())
-                                })
-                                .await;
-                            }
+                            self.log_tool_failure(&trace_id, &tc.name).await;
                             observation
                         }
                     }
@@ -6450,6 +6432,82 @@ mod usage_accounting_tests {
             let error = typed_error(&runner(&script, 12_000, window_config()), None).await;
             assert_eq!(error, CoreRunnerError::ModelFailure(failure));
             assert_eq!(error.abi_error_details().0, Some(code));
+        }
+    }
+
+    /// A read-only tool whose calls fail in a way the run goes on from.
+    struct FailsRecoverably {
+        observation: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::ToolBackend for FailsRecoverably {
+        fn name(&self) -> &str {
+            "read"
+        }
+        fn description(&self) -> &str {
+            "fails"
+        }
+        fn schema_json(&self) -> Option<serde_json::Value> {
+            Some(serde_json::json!({"type":"object","properties":{}}))
+        }
+        fn read_only(&self) -> bool {
+            true
+        }
+        fn parallel_safe(&self) -> bool {
+            true
+        }
+        async fn call(&self, _arguments: serde_json::Value) -> Result<String, String> {
+            Err("broken".into())
+        }
+        async fn call_classified(
+            &self,
+            _arguments: serde_json::Value,
+        ) -> Result<String, ToolCallError> {
+            Err(if self.observation {
+                ToolCallError::RecoverableObservation("broken".into())
+            } else {
+                ToolCallError::Recoverable("broken".into())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn every_failed_tool_call_leaves_its_own_span_in_the_trace() {
+        for observation in [false, true] {
+            for calls in [1, 3] {
+                let logger = crate::persistence::SqliteWalLogger::in_memory().unwrap();
+                let script = Arc::new(Script::new(vec![
+                    Ok(response(None, five_reads()[..calls].to_vec(), 1, 1, 0)),
+                    Ok(response(Some("done"), Vec::new(), 1, 1, 0)),
+                ]));
+                let core = CoreRunner::with_config(
+                    script,
+                    vec![Arc::new(FailsRecoverably { observation })],
+                    20,
+                    crate::barrier::ArtifactBarrierConfig::default(),
+                    crate::RunnerConfig {
+                        wal_logger: Some(logger.clone()),
+                        ..dollar_rates()
+                    },
+                );
+                let result = core
+                    .run_with_history("trace".into(), None, "go".into(), None)
+                    .await
+                    .unwrap();
+                assert_eq!(result.content, "done");
+                let failures = logger
+                    .list_spans("trace")
+                    .unwrap()
+                    .into_iter()
+                    .filter(|(_, _, name, entity_type, output, _)| {
+                        name.as_deref() == Some("read")
+                            && entity_type == "tool"
+                            && output.as_deref() == Some(r#"{"status":"error"}"#)
+                    })
+                    .count();
+                assert_eq!(failures, calls, "observation {observation}");
+            }
         }
     }
 

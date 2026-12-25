@@ -152,6 +152,16 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
         self.assertEqual(len(found[0]), 1)
 
 
+    def test_the_readme_check_has_every_toolchain_it_builds_with(self):
+        rust = job(CI, "rust")
+        before = rust[:rust.index("python3 sdks/conformance/check_readme_quickstarts.py")]
+        for action, version in (("go", 'go-version: "1.26"'), ("python", 'python-version: "3.12"'), ("node", 'node-version: "22"'),
+                                ("dotnet", 'dotnet-version: "10.0.x"'), ("java", 'java-version: "25"')):
+            with self.subTest(action):
+                self.assertRegex(before, rf"uses: actions/setup-{action}@")
+                self.assertIn(version, before)
+        self.assertIn("uses: dtolnay/rust-toolchain@", before)
+
     def test_the_judge_reads_a_trace_of_the_gates_job_also_when_the_gates_called_nothing(self):
         record = PARITY.split("name: Record every response Rust returns in the parity run")[1].split("\n      - ")[0]
         self.assertIn('if [ "${{ matrix.work }}" = gates ]; then : > "$trace"; fi', record)

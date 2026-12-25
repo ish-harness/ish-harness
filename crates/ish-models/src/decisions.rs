@@ -525,11 +525,19 @@ impl DecisionsClient {
             .sum::<u64>();
 
         let answers = (|| -> Result<Vec<DecisionAnswer>, String> {
+            // Thought parts may come before the answer, and the answer may be split over parts.
             let output_text = resp_val
-                .pointer("/candidates/0/content/parts/0/text")
-                .and_then(Value::as_str)
-                .ok_or("Gemini generateContent returned no structured text")?;
-            let output: Value = serde_json::from_str(output_text)
+                .pointer("/candidates/0/content/parts")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|part| part.get("thought").and_then(Value::as_bool) != Some(true))
+                .filter_map(|part| part.get("text").and_then(Value::as_str))
+                .collect::<String>();
+            if output_text.is_empty() {
+                return Err("Gemini generateContent returned no structured text".into());
+            }
+            let output: Value = serde_json::from_str(&output_text)
                 .map_err(|e| format!("Gemini returned invalid structured JSON: {e}"))?;
             typed_answers(questions, &output, "Gemini")
         })()

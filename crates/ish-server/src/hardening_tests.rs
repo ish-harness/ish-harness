@@ -3426,3 +3426,219 @@ async fn an_idle_close_drops_what_the_factory_keeps_for_the_session() {
     assert!(session.close_if_idle(Duration::ZERO).await);
     assert_eq!(factory.kept_sessions(), 0);
 }
+
+/// A server over a database that holds one approval snapshot and one unresolved side effect.
+struct ReviewServer {
+    root: PathBuf,
+    database: PathBuf,
+    server: ServerHandle,
+}
+
+const REVIEW_ADMIN: &str = "review-test-admin-key-at-least-32-characters";
+
+impl ReviewServer {
+    fn start() -> Self {
+        let root = std::env::temp_dir().join(format!("ish-review-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let database = root.join("control.sqlite3");
+        drop(ish_storage::wal::SqliteWalLogger::new(&database).unwrap());
+        let server = spawn_studio_server_with_admin_key(
+            "127.0.0.1",
+            0,
+            database.to_str().unwrap(),
+            root.to_str().unwrap(),
+            REVIEW_ADMIN,
+        )
+        .unwrap();
+        let this = Self {
+            root,
+            database,
+            server,
+        };
+        this.sql(
+            "INSERT INTO snapshots(snapshot_id,payload_json,updated_at,revision) VALUES('approval-a','{}',1000,1);
+             INSERT INTO side_effect_intents(intent_id,idempotency_key,tool_name,capability_tier,status,created_at,updated_at) VALUES('intent-a','idem-a','send','neither','uncertain',1000,1000);",
+        );
+        this
+    }
+
+    fn sql(&self, batch: &str) {
+        Connection::open(&self.database)
+            .unwrap()
+            .execute_batch(batch)
+            .unwrap();
+    }
+
+    fn text(&self, query: &str) -> String {
+        Connection::open(&self.database)
+            .unwrap()
+            .query_row(query, [], |row| row.get(0))
+            .unwrap()
+    }
+
+    fn audited(&self, event_type: &str) -> i64 {
+        Connection::open(&self.database)
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM audit_merkle_chain WHERE event_type=?1",
+                [event_type],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    async fn post(&self, path: &str, body: Value) -> u16 {
+        reqwest::Client::new()
+            .post(format!("http://127.0.0.1:{}{path}", self.server.port))
+            .bearer_auth(REVIEW_ADMIN)
+            .json(&body)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    async fn approve(&self, id: &str) -> u16 {
+        self.post(
+            &format!("/api/approvals/{id}/resolve"),
+            json!({"decision":"approve"}),
+        )
+        .await
+    }
+
+    async fn reconcile(&self, id: &str) -> u16 {
+        self.post(&format!("/api/side-effects/{id}/reconcile"), json!({}))
+            .await
+    }
+
+    async fn revoke(&self, hash: &str) -> u16 {
+        reqwest::Client::new()
+            .delete(format!(
+                "http://127.0.0.1:{}/api/auth/keys/{hash}",
+                self.server.port
+            ))
+            .bearer_auth(REVIEW_ADMIN)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16()
+    }
+
+    async fn roll_back(&self, skill: &str, revision: &str) -> u16 {
+        self.post(
+            &format!("/api/skills/{skill}/rollback"),
+            json!({"revision_id":revision}),
+        )
+        .await
+    }
+
+    fn stop(mut self) {
+        self.server.stop();
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[tokio::test]
+async fn an_approval_does_not_replace_a_claim_of_a_resume() {
+    let review = ReviewServer::start();
+    review.sql("INSERT INTO approval_resume_claims(snapshot_id,snapshot_revision,claim_token,status,updated_at) VALUES('approval-a',1,'owner','running',1000)");
+    for claimed in ["running", "completed", "uncertain"] {
+        review.sql(&format!(
+            "UPDATE approval_resume_claims SET status='{claimed}'"
+        ));
+        assert_eq!(review.approve("approval-a").await, 409, "{claimed}");
+        assert_eq!(
+            review.text("SELECT status FROM approval_resume_claims"),
+            claimed
+        );
+        assert_eq!(review.text("SELECT payload_json FROM snapshots"), "{}");
+    }
+    assert_eq!(review.audited("APPROVAL_RESOLVED"), 0);
+    review.stop();
+}
+
+#[tokio::test]
+async fn a_review_that_changes_nothing_leaves_no_audit_record() {
+    let review = ReviewServer::start();
+    assert_eq!(review.approve("absent").await, 404);
+    assert_eq!(review.reconcile("absent").await, 409);
+    assert_eq!(review.audited("APPROVAL_RESOLVED"), 0);
+    assert_eq!(review.audited("SIDE_EFFECT_RECONCILED"), 0);
+
+    assert_eq!(review.approve("approval-a").await, 200);
+    assert_eq!(review.reconcile("intent-a").await, 200);
+    assert_eq!(review.reconcile("intent-a").await, 409);
+    assert_eq!(review.audited("APPROVAL_RESOLVED"), 1);
+    assert_eq!(review.audited("SIDE_EFFECT_RECONCILED"), 1);
+    review.stop();
+}
+
+#[tokio::test]
+async fn a_database_error_is_not_reported_as_missing_or_conflicting() {
+    let review = ReviewServer::start();
+    review.sql(
+        "CREATE TRIGGER no_review BEFORE UPDATE ON snapshots BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER no_reconcile BEFORE UPDATE ON side_effect_intents BEGIN SELECT RAISE(ABORT,'refused'); END;
+         INSERT INTO issued_api_keys(key_hash,tenant,role,name,created_at) VALUES('aaaaaaaaaaaaaaaa','acme','auditor','k',1000);
+         CREATE TRIGGER no_revoke BEFORE DELETE ON issued_api_keys BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    );
+    assert_eq!(review.approve("approval-a").await, 500);
+    assert_eq!(review.reconcile("intent-a").await, 500);
+    let revoke = reqwest::Client::new()
+        .delete(format!(
+            "http://127.0.0.1:{}/api/auth/keys/aaaaaaaaaaaaaaaa",
+            review.server.port
+        ))
+        .bearer_auth(REVIEW_ADMIN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(revoke.status().as_u16(), 500);
+    assert_eq!(review.audited("APPROVAL_RESOLVED"), 0);
+    assert_eq!(review.audited("SIDE_EFFECT_RECONCILED"), 0);
+    review.stop();
+}
+
+#[tokio::test]
+async fn a_review_whose_audit_record_cannot_be_written_is_not_made() {
+    let review = ReviewServer::start();
+    review.sql("CREATE TRIGGER no_audit BEFORE INSERT ON audit_merkle_chain BEGIN SELECT RAISE(ABORT,'refused'); END");
+    assert_eq!(review.approve("approval-a").await, 500);
+    assert_eq!(review.reconcile("intent-a").await, 500);
+    assert_eq!(review.text("SELECT payload_json FROM snapshots"), "{}");
+    assert_eq!(
+        review.text("SELECT status FROM side_effect_intents"),
+        "uncertain"
+    );
+    review.stop();
+}
+
+#[tokio::test]
+async fn a_revocation_or_rollback_that_fails_leaves_no_audit_record() {
+    let review = ReviewServer::start();
+    // The rollback's revision exists; neither its change nor the revocation can be made.
+    review.sql(
+        "INSERT INTO studio_skills(id,name,version,description,prompt) VALUES('s','n','2','d','now');
+         INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES('r','s','n','1','d','before',1000);
+         INSERT INTO issued_api_keys(key_hash,tenant,role,name,created_at) VALUES('aaaaaaaaaaaaaaaa','acme','auditor','k',1000);
+         CREATE TRIGGER no_revoke BEFORE DELETE ON issued_api_keys BEGIN SELECT RAISE(ABORT,'refused'); END;
+         CREATE TRIGGER no_insert BEFORE INSERT ON studio_skills BEGIN SELECT RAISE(ABORT,'refused'); END;",
+    );
+    assert_eq!(review.revoke("aaaaaaaaaaaaaaaa").await, 500);
+    assert_eq!(review.roll_back("s", "r").await, 500);
+    assert_eq!(review.text("SELECT prompt FROM studio_skills"), "now");
+    assert_eq!(review.revoke("bbbbbbbbbbbbbbbb").await, 404);
+    assert_eq!(review.roll_back("s", "absent").await, 404);
+    assert_eq!(review.audited("API_KEY_REVOKED"), 0);
+    assert_eq!(review.audited("SKILL_ROLLED_BACK"), 0);
+
+    review.sql("DROP TRIGGER no_revoke; DROP TRIGGER no_insert;");
+    assert_eq!(review.revoke("aaaaaaaaaaaaaaaa").await, 200);
+    assert_eq!(review.roll_back("s", "r").await, 200);
+    assert_eq!(review.text("SELECT prompt FROM studio_skills"), "before");
+    assert_eq!(review.audited("API_KEY_REVOKED"), 1);
+    assert_eq!(review.audited("SKILL_ROLLED_BACK"), 1);
+    review.stop();
+}

@@ -947,7 +947,11 @@ fn dispatch_operation(
                 let context_lines = optional_usize(args, "context_lines", 2)?;
                 let max_matches = optional_usize(args, "max_matches", 20)?;
                 Ok(
-                    json!({"matches": context.grep(key, pattern, context_lines, max_matches).map_err(|e| e.to_string())?}),
+                    json!({"matches": context.grep(key, pattern, context_lines, max_matches).map_err(|error| match error {
+                        // the pattern's own error, as `regex` words it
+                        crate::context::ContextError::Regex(message) => message,
+                        other => context_read_error(key, other),
+                    })?}),
                 )
             }
             "context.sections" => {

@@ -919,17 +919,22 @@ fn pending_approval_outcome(
         .get("snapshot_id")
         .cloned()
         .unwrap_or_else(|| data["snapshot_id"].clone());
-    Err(super::coded_error_with_details(
-        "approval_required",
-        ish_data_plane::host_error::approval_required_text(&reason),
-        json!({
+    let mut details = json!({
             "kind": "approval_required",
             "reason": reason,
             "snapshot_id": snapshot_id,
             "action": approval.get("action").cloned().unwrap_or_else(|| json!({})),
             "step_name": step_name,
             "state": data["state"].clone(),
-        }),
+    });
+    // A graph run can pause on several steps at once.
+    if let Some(approvals) = data.get("approvals") {
+        details["approvals"] = approvals.clone();
+    }
+    Err(super::coded_error_with_details(
+        "approval_required",
+        ish_data_plane::host_error::approval_required_text(&reason),
+        details,
     ))
 }
 

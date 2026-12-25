@@ -1550,6 +1550,7 @@ field ish.errors.AmbiguityDetails.resolution: String
 field ish.errors.AmbiguityDetails.sources: Vec<Json>
 field ish.errors.AmbiguityError.details: AmbiguityDetails
 field ish.errors.ApprovalRequiredDetails.action: Option<ToolInvocation>
+field ish.errors.ApprovalRequiredDetails.approvals: Vec<ApprovalRequest>
 field ish.errors.ApprovalRequiredDetails.history: Vec<ChatMessage>
 field ish.errors.ApprovalRequiredDetails.inherited_source_data: BTreeMap<String, Json>
 field ish.errors.ApprovalRequiredDetails.kind: String
@@ -5769,6 +5770,7 @@ field ish.types.WorkflowGraphRunRequest.raise_on_pending_approval: Option<bool>
 field ish.types.WorkflowGraphRunRequest.state_overrides: Json
 field ish.types.WorkflowGraphRunRequest.workflow_id: String
 field ish.types.WorkflowGraphRunResponse.approval: Option<ApprovalRequest>
+field ish.types.WorkflowGraphRunResponse.approvals: Option<Vec<ApprovalRequest>>
 field ish.types.WorkflowGraphRunResponse.executed_steps: i64
 field ish.types.WorkflowGraphRunResponse.node_id: Option<String>
 field ish.types.WorkflowGraphRunResponse.snapshot_id: Option<String>
@@ -12524,6 +12526,7 @@ fn ish.types.WorkflowGraphRunRequest::raise_on_pending_approval(mut self, value:
 fn ish.types.WorkflowGraphRunRequest::state_overrides(mut self, value: impl Into<Json>) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunRequest::workflow_id(mut self, value: impl Into<String>) -> types.WorkflowGraphRunRequest
 fn ish.types.WorkflowGraphRunResponse::approval(mut self, value: impl Into<ApprovalRequest>) -> types.WorkflowGraphRunResponse
+fn ish.types.WorkflowGraphRunResponse::approvals(mut self, value: impl IntoIterator<Item = impl Into<ApprovalRequest>>) -> types.WorkflowGraphRunResponse
 fn ish.types.WorkflowGraphRunResponse::executed_steps(mut self, value: impl Into<i64>) -> types.WorkflowGraphRunResponse
 fn ish.types.WorkflowGraphRunResponse::new() -> types.WorkflowGraphRunResponse
 fn ish.types.WorkflowGraphRunResponse::node_id(mut self, value: impl Into<String>) -> types.WorkflowGraphRunResponse

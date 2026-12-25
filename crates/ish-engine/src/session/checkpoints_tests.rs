@@ -1076,6 +1076,17 @@ async fn finished(bench: &Bench) {
     panic!("a delete is not finished");
 }
 
+/// Waits until no host has claimed session `id`.
+async fn released(bench: &Bench, id: &str) {
+    for _ in 0..1_000 {
+        if bench.host.store().holder(id).unwrap().is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the session is still claimed");
+}
+
 /// The lines the store reported that name session `id`.
 fn reported(id: &str) -> Vec<String> {
     let lines = REPORTED.lock();
@@ -1135,6 +1146,8 @@ async fn a_delete_no_host_can_finish_says_what_it_waits_for() {
         assert!(said[0].contains(part), "{part}: {said:?}");
     }
     assert_eq!(bench.copies(), 1);
+    // the line comes before the host gives the session back, and till then no other host takes it up
+    released(&bench, &id).await;
     std::fs::remove_file(bench.root.join("sub")).unwrap();
     let bench = bench.restart().await;
     finished(&bench).await;

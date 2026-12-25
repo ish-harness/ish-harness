@@ -99,6 +99,13 @@ pub struct CodingAgent {
     launcher: Arc<ish_caps::jobs::SupervisorLauncher>,
 }
 
+impl CodingAgent {
+    /// The workspace on this machine, as the agent's own tools see it.
+    pub(crate) fn sandbox(&self) -> &Arc<ish_caps::LocalSandbox> {
+        &self.sandbox
+    }
+}
+
 impl Deref for CodingAgent {
     type Target = Agent;
     fn deref(&self) -> &Self::Target {

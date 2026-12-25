@@ -1506,6 +1506,83 @@ mod durable_recovery_tests {
         );
     }
 
+    struct Echo;
+
+    #[async_trait]
+    impl StepHandler for Echo {
+        async fn execute(&self, handler: &str, input: Value) -> Result<Value, String> {
+            Ok(match input.get("item") {
+                Some(item) if handler == "each" => item.clone(),
+                _ => Value::String(handler.to_string()),
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn every_pending_branch_and_item_is_listed_and_completed_items_are_kept() {
+        let logger = SqliteWalLogger::in_memory().unwrap();
+        let spec = serde_json::json!({
+            "entry": "start",
+            "nodes": [
+                {"id": "start", "handler": "start", "output_key": "start"},
+                {"id": "one", "handler": "one", "output_key": "one", "requires_approval": true},
+                {"id": "many", "kind": "map_fan_out", "handler": "each", "items_path": "items",
+                 "output_key": "many", "requires_approval": true},
+                {"id": "join", "handler": "join", "output_key": "join", "join": true}
+            ],
+            "edges": {"one": ["join"], "many": ["join"], "join": ["END"]},
+            "parallel_edges": {"start": ["one", "many"]}
+        })
+        .to_string();
+        let run = || async {
+            let outcome = Workflow::run_spec_json(
+                &logger,
+                "wf",
+                serde_json::json!({"items": [10, 11, 12]}),
+                &spec,
+                &Echo,
+            )
+            .await
+            .unwrap();
+            serde_json::to_value(outcome).unwrap()
+        };
+        let approvals = |outcome: &Value| {
+            outcome["approvals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|approval| {
+                    (
+                        approval["action"]["name"].as_str().unwrap().to_string(),
+                        approval["snapshot_id"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let first = run().await;
+        let pending = approvals(&first);
+        let nodes: Vec<&str> = pending.iter().map(|(node, _)| node.as_str()).collect();
+        assert_eq!(nodes, ["one", "many", "many", "many"]);
+        assert_eq!(first["approval"], first["approvals"][0]);
+        assert_eq!(first["snapshot_id"], pending[0].1.as_str());
+
+        // The branch and the first and last item.
+        for at in [0, 1, 3] {
+            approve_durable_step(&logger, &pending[at].1).unwrap();
+        }
+        let second = run().await;
+        assert_eq!(second["state"]["one"], "one");
+        assert_eq!(second["state"]["many"], serde_json::json!([10, null, 12]));
+        let pending = approvals(&second);
+        assert_eq!(pending.len(), 1);
+
+        approve_durable_step(&logger, &pending[0].1).unwrap();
+        let last = run().await;
+        assert_eq!(last["status"], "completed");
+        assert_eq!(last["state"]["many"], serde_json::json!([10, 11, 12]));
+    }
+
     #[test]
     fn pending_workflow_approval_can_be_rejected_with_feedback() {
         let logger = SqliteWalLogger::in_memory().unwrap();
