@@ -14,6 +14,7 @@ use ish_data_plane::tool_arguments::{
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallError, ToolOutput, ToolWarning};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 /// Which built-in tools an agent mounts. `bash`, `read`, `edit` and `write` are the `coding` set;
 /// the rest are the toggles (`tool_toggles.ls`, `.eval_code`, `.delete`, `.grep`, `.glob`).
@@ -441,7 +442,11 @@ impl CodingTool {
     }
 
     /// Runs the tool: the result text and the record of its full-output file, when it has one.
-    async fn run(&self, arguments: Value) -> Result<(String, Option<ToolOutputRecord>), String> {
+    async fn run(
+        &self,
+        arguments: Value,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<(String, Option<ToolOutputRecord>), String> {
         let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)?;
         if self.name_str() == "bash" {
             let (sandbox, arguments) = self.reaching(arguments, CWD_NAMES);
@@ -465,17 +470,14 @@ impl CodingTool {
                 .await
                 .map(|(text, record)| (text, Some(record)));
         }
-        // The file work runs on a blocking thread, which dropping this future cannot stop: the
-        // call gets its own interrupt flag, raised when the future is dropped (the run was
-        // cancelled), and the file tools check it at safe points and return promptly.
-        let (sandbox, arguments, _raise_on_drop) = self.call_sandbox(arguments);
+        let (sandbox, arguments, raise) = self.call_sandbox(arguments);
         let added = (sandbox.root_dir != self.sandbox.root_dir).then(|| sandbox.root_dir.clone());
         let tool = CodingTool {
             sandbox,
             descriptor: self.descriptor.clone(),
             added,
         };
-        tokio::task::spawn_blocking(move || {
+        let work = move || {
             if tool.descriptor["operation"].as_str() == Some("sandbox.read") {
                 if let Some(path) = argument_path(&arguments) {
                     if let Some((text, _, _)) = tool.sandbox.tool_read_image(&path)? {
@@ -484,9 +486,10 @@ impl CodingTool {
                 }
             }
             tool.sync_call(&arguments)
-        })
-        .await
-        .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
+        };
+        blocking(&raise, cancellation, work)
+            .await
+            .map_err(|e| format!("Sandbox tool worker failed: {e}"))?
     }
 
     /// The tool's parameters as they are now: `bash` has two more where a command may ask to run outside its session's
@@ -739,22 +742,17 @@ impl ToolBackend for CodingTool {
         arguments: Value,
         context: ish_data_plane::tool_backend::ToolCallContext<'_>,
     ) -> Result<ToolOutput, ToolCallError> {
-        let work = self.call_parts_uncancelled(arguments);
-        match context.cancellation {
-            // Cancelling the run drops the work, which raises the call's interrupt flag.
-            Some(token) => tokio::select! {
-                biased;
-                _ = token.cancelled() => Err(ToolCallError::from_legacy(
-                    crate::file_tools::CANCELLED_MESSAGE.to_string(),
-                )),
-                result = work => result,
-            },
-            None => work.await,
-        }
+        self.call_parts_until(arguments, context.cancellation).await
+    }
+
+    /// A cancel drops a `bash` call, which its job supervisor then ends. File work is on a thread a dropped call would
+    /// leave at work in the folder after the run is over, so the run waits for the call instead.
+    fn cancellation_interrupts_in_flight(&self) -> bool {
+        self.name_str() == "bash"
     }
 
     async fn call(&self, arguments: Value) -> Result<String, String> {
-        self.run(arguments).await.map(|(text, _)| text)
+        self.run(arguments, None).await.map(|(text, _)| text)
     }
 
     /// `read`, `write`, `edit` (the file) and `bash` (its `cwd`) resolve the path with the
@@ -799,15 +797,20 @@ impl ToolBackend for CodingTool {
 }
 
 impl CodingTool {
-    async fn call_parts_uncancelled(&self, arguments: Value) -> Result<ToolOutput, ToolCallError> {
+    async fn call_parts_until(
+        &self,
+        arguments: Value,
+        cancellation: Option<&CancellationToken>,
+    ) -> Result<ToolOutput, ToolCallError> {
         use ish_data_plane::types::MessagePart;
         let arguments = own_tool_arguments(self.name_str(), &self.parameters(), arguments)
             .map_err(ToolCallError::from_legacy)?;
         if self.descriptor["operation"].as_str() == Some("sandbox.read") {
             if let Some(path) = argument_path(&arguments) {
-                let (sandbox, reached, _raise_on_drop) = self.call_sandbox(json!({ "path": path }));
+                let (sandbox, reached, raise) = self.call_sandbox(json!({ "path": path }));
                 let path = argument_path(&reached).unwrap_or(path);
-                let image = tokio::task::spawn_blocking(move || sandbox.tool_read_image(&path))
+                let read = move || sandbox.tool_read_image(&path);
+                let image = blocking(&raise, cancellation, read)
                     .await
                     .map_err(|e| ToolCallError::from_legacy(e.to_string()))?
                     .map_err(ToolCallError::from_legacy)?;
@@ -820,7 +823,7 @@ impl CodingTool {
             }
         }
         let (text, record) = self
-            .run(arguments)
+            .run(arguments, cancellation)
             .await
             .map_err(ToolCallError::from_legacy)?;
         let mut output = ToolOutput::text(text);
@@ -839,6 +842,24 @@ impl CodingTool {
     }
 }
 
+/// Runs file work on a blocking thread. The file tools check the call's interrupt flag at safe points: a cancel
+/// raises it, as dropping this future does, and the thread is still waited for.
+async fn blocking<T: Send + 'static>(
+    raise: &RaiseOnDrop,
+    cancellation: Option<&CancellationToken>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError> {
+    let mut worker = tokio::task::spawn_blocking(work);
+    if let Some(token) = cancellation {
+        tokio::select! {
+            biased;
+            () = token.cancelled() => raise.0.interrupt(),
+            done = &mut worker => return done,
+        }
+    }
+    worker.await
+}
+
 /// Raises a call's interrupt flag when dropped.
 struct RaiseOnDrop(Interrupt);
 
@@ -851,6 +872,25 @@ impl Drop for RaiseOnDrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run that was cancelled is not over while a file call's thread is still at work in the folder.
+    #[tokio::test]
+    async fn a_cancelled_file_call_waits_for_its_thread() {
+        let raise = RaiseOnDrop(Interrupt::default());
+        let token = CancellationToken::new();
+        let (interrupt, cancel) = (raise.0.clone(), token.clone());
+        let work = move || {
+            cancel.cancel();
+            while !interrupt.is_interrupted() {
+                std::thread::yield_now();
+            }
+            "ended"
+        };
+        assert_eq!(
+            blocking(&raise, Some(&token), work).await.unwrap(),
+            "ended"
+        );
+    }
 
     fn names(tools: &[Value]) -> Vec<&str> {
         tools.iter().map(|t| t["name"].as_str().unwrap()).collect()
