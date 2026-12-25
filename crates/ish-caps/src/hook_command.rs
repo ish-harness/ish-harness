@@ -370,19 +370,18 @@ mod tests {
 
     #[test]
     fn a_hook_gets_neither_provider_keys_nor_declared_secrets() {
-        let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-        std::env::set_var("ISH_HOOK_TEST_SECRET", "a-declared-secret-value");
-        // An allowed name that carries the secret's value.
-        std::env::set_var("XDG_ISH_HOOK_TEST", "x a-declared-secret-value");
-        std::env::set_var("XDG_ISH_HOOK_PLAIN", "plain");
-        let env = hook_environment(&[], &["ISH_HOOK_TEST_SECRET".into()]);
-        for name in [
-            "ISH_HOOK_TEST_SECRET",
-            "XDG_ISH_HOOK_TEST",
-            "XDG_ISH_HOOK_PLAIN",
-        ] {
-            std::env::remove_var(name);
-        }
+        // Added to a copy of this process's environment: setting them would race the tests that run beside this one.
+        let mut process = crate::shell::process_environment();
+        process.extend(
+            [
+                ("ISH_HOOK_TEST_SECRET", "a-declared-secret-value"),
+                // An allowed name that carries the secret's value.
+                ("XDG_ISH_HOOK_TEST", "x a-declared-secret-value"),
+                ("XDG_ISH_HOOK_PLAIN", "plain"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
+        let env = hook_environment_from(&process, &[], &["ISH_HOOK_TEST_SECRET".into()]);
         assert!(!env.values().any(|v| v.contains("a-declared-secret-value")));
         assert_eq!(
             env.get("XDG_ISH_HOOK_PLAIN").map(String::as_str),
@@ -390,6 +389,4 @@ mod tests {
         );
         assert!(env.contains_key("PATH"));
     }
-
-    static ENV: Mutex<()> = Mutex::new(());
 }
