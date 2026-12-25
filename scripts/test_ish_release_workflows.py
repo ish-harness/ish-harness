@@ -100,6 +100,52 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
             self.assertIn(f"'Cross-SDK mock-LLM contracts ({platform})'", prepare)
         self.assertIn("'Compare conformance across supported platforms'", prepare)
 
+    def test_a_release_commit_main_has_moved_past_is_not_skipped(self):
+        guard = job(RELEASE, "guard")
+        self.assertNotIn("github.event.workflow_run.head_sha == github.sha", guard)
+        self.assertIn("MAIN_SHA: ${{ github.sha }}\n        run: python3 scripts/release_guard.py\n", guard)
+
+    def test_maven_remembers_its_deployment_between_attempts(self):
+        maven = job(RELEASE, "publish-maven")
+        steps = ["pattern: ish-maven-deployment", "publish_maven_central.py decide", "publish_maven_central.py upload",
+                 "name: ish-maven-deployment", "publish_maven_central.py wait"]
+        self.assertEqual(sorted(steps, key=maven.index), steps)
+        self.assertNotIn("curl ", maven)
+
+    def test_the_go_tags_hold_only_the_allowlist_and_are_verified_by_content(self):
+        tag = job(RELEASE, "publish-go-tag")
+        self.assertIn("scripts/stage_go_release.py --manifest", tag)
+        self.assertNotIn("git add", tag)
+        self.assertIn("go_trees: ${{ steps.tags.outputs.go_trees }}", tag)
+        self.assertIn('--go-trees "$GO_TREES"', job(RELEASE, "verify-registries"))
+
+    def test_the_github_release_is_published_by_the_tested_script(self):
+        published = job(RELEASE, "publish-release")
+        self.assertIn("scripts/publish_github_release.py --release dist/release --prepared dist/prepared", published)
+        self.assertIn("ref: ${{ needs.prepare.outputs.source_sha }}", published)
+
+    def test_ci_checks_the_wheel_built_from_the_sdist(self):
+        self.assertIn('python scripts/check_sdist_wheel.py "$RUNNER_TEMP"/sdist-wheel/*.whl', job(CI, "native-wheels"))
+
+    def test_conformance_runs_every_part_of_every_platform_and_judges_them_together(self):
+        parts, judge = job(PARITY, "conformance-parts"), job(PARITY, "sdk-conformance")
+        work = re.findall(r'"(\d+)"', re.search(r"(?m)^        work: \[gates, (.*)\]$", parts).group(1))
+        excluded = re.findall(r'(?m)^          - platform: (\S+)\n            work: "(\d+)"$', parts)
+        counts = dict(re.findall(r"(?m)^          - \{platform: ([\w-]+), .*parts: (\d+)\}$", parts))
+        self.assertEqual(dict(re.findall(r"(?m)^          - platform: (\S+)\n(?:            \w+: .*\n)*?            parts: (\d+)$", judge)), counts)
+        self.assertEqual(sorted(counts), sorted(re.findall(r"[\w-]+", re.search(r"(?m)^        platform: \[(.*)\]$", parts).group(1))))
+        self.assertEqual(len(counts), 4)
+        for platform, count in counts.items():
+            with self.subTest(platform):
+                ran = [part for part in work if (platform, part) not in excluded]
+                self.assertEqual(ran, [str(part) for part in range(1, int(count) + 1)])
+        self.assertIn("--part ${{ matrix.work }}/${{ matrix.parts }} ", parts)
+        self.assertIn("for part in $(seq 1 ${{ matrix.parts }}); do files+=", judge)
+        self.assertIn('--merge "${files[@]}" --expect-parts ${{ matrix.parts }} --gates-from', judge)
+        self.assertIn("    needs: conformance-parts\n", judge)
+        self.assertIn("if: always() && needs.conformance-parts.result != 'success'", judge)
+        self.assertNotIn("continue-on-error", parts + judge)
+
     def test_every_workflow_sets_the_same_toolchain_once(self):
         found = [re.findall(r'(?m)^  RUST_TOOLCHAIN: "([^"]+)"$', text) for text in (CI, PARITY, BUILD, RELEASE)]
         self.assertEqual(found, [found[0]] * 4)

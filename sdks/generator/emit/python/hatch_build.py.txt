@@ -20,6 +20,6 @@ def platform_tag() -> str:
 class NativeLibraryHook(BuildHookInterface):
     def initialize(self, version, build_data):
         native = Path(self.root) / "src" / "ish" / "native"
-        if any(native.glob(f"*/{name}") for name in LIBRARIES):
+        if any(any(native.glob(f"*/{name}")) for name in LIBRARIES):
             build_data["pure_python"] = False
             build_data["tag"] = f"py3-none-{platform_tag()}"

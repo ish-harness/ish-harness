@@ -18,8 +18,8 @@ What is compared, per registry:
   Maven Central  the sha1 of the jar, sources jar, javadoc jar and POM (the .sha1 files Central serves)
 
 `wait` runs after every publish job succeeded and before the version tag and the GitHub release: it polls until every registry
-serves every file with the prepared bytes and the Go module tags exist (their content is compared by the tag job), and fails at
-once on a difference. Registries index a new version with a delay (Maven Central's mirror can take tens of minutes); a timeout
+serves every file with the prepared bytes and every Go module tag holds the module generated from the approved source (its commit's
+parent is that source and its module tree is the one the tag job generated), and fails at once on a difference. Registries index a new version with a delay (Maven Central's mirror can take tens of minutes); a timeout
 fails the job and a re-run checks again.
 """
 
@@ -163,11 +163,41 @@ def crates(manifest: dict, _prepared: Path, get: Fetch, source_sha: str, names: 
     return state
 
 
-def go_tags(manifest: dict, _prepared: Path, _get: Fetch, _source_sha: str) -> State:
-    tags = [f"refs/tags/{module}/v{manifest['version']}" for module in GO_MODULES]
-    listed = subprocess.run(["git", "ls-remote", "origin", *tags], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+def git(*arguments: str) -> str:
+    done = subprocess.run(["git", *arguments], cwd=ROOT, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(f"git {arguments[0]}: {done.stderr.strip()}")
+    return done.stdout
+
+
+def go_trees(commit: str) -> dict[str, str]:
+    """The tree of every Go module directory in `commit`."""
+    return {module: git("rev-parse", f"{commit}:{module}").strip() for module in GO_MODULES}
+
+
+def go_tags(manifest: dict, _prepared: Path, _get: Fetch, source_sha: str) -> State:
+    """Every module tag must exist, sit on a commit whose only parent is the approved source, and hold the module tree the tag
+    job generated from it (manifest["go_trees"])."""
+    version, expected = manifest["version"], manifest["go_trees"]
+    state = State()
+    listed = git("ls-remote", "origin", *(f"refs/tags/{module}/v{version}" for module in GO_MODULES))
     refs = {line.split("\t")[1] for line in listed.splitlines() if "\t" in line}
-    return State(missing=[tag for tag in tags if tag not in refs])
+    for module in GO_MODULES:
+        ref = f"refs/tags/{module}/v{version}"
+        if ref not in refs:
+            state.missing.append(ref)
+            continue
+        git("fetch", "--quiet", "--no-tags", "origin", ref)
+        commit = git("rev-parse", "FETCH_HEAD^{commit}").strip()
+        # The parents as the commit object records them: a shallow clone would hide them from rev-parse.
+        header = git("cat-file", "commit", commit).split("\n\n")[0].splitlines()
+        parents = [line.split()[1] for line in header if line.startswith("parent ")]
+        if parents != [source_sha]:
+            state.different.append(f"{ref} is on {commit}, whose parent is {parents}, not the approved source {source_sha}")
+        tree = git("rev-parse", f"{commit}:{module}").strip()
+        if tree != expected.get(module):
+            state.different.append(f"{ref} holds the module tree {tree}, not the generated {expected.get(module)}")
+    return state
 
 
 CHECKS = {"crates": crates, "pypi": pypi, "nuget": nuget, "maven": maven, "npm": npm, "go": go_tags}
@@ -228,6 +258,8 @@ def wait(args: argparse.Namespace, manifest: dict) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
+    trees = commands.add_parser("go-trees", help="print the module trees of a Go release commit, as JSON")
+    trees.add_argument("--commit", required=True)
     for command in ("check", "wait"):
         sub = commands.add_parser(command)
         if command == "check":
@@ -239,8 +271,16 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--manifest", type=Path, required=True)
         sub.add_argument("--prepared", type=Path, required=True)
         sub.add_argument("--source-sha", required=True)
+        sub.add_argument("--go-trees", type=json.loads, help="the output of `go-trees` for the generated Go release commit")
     args = parser.parse_args(argv)
+    if args.command == "go-trees":
+        print(json.dumps(go_trees(args.commit), separators=(",", ":")))
+        return 0
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    if args.command == "wait" or args.registry == "go":
+        if not args.go_trees:
+            parser.error("--go-trees is required to verify the Go module tags")
+        manifest["go_trees"] = args.go_trees
     return check_one(args, manifest) if args.command == "check" else wait(args, manifest)
 
 
