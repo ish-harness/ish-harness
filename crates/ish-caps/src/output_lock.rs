@@ -14,7 +14,9 @@
 //! (Stored MCP results have a folder of their own, a session's kept as long: `mcp::model_output`.)
 
 use crate::private::Held;
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::fs::File;
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
