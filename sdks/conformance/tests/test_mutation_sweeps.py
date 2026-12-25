@@ -370,3 +370,22 @@ def test_unit_limit_sample_follows_the_seed(monkeypatch, tmp_path):
     assert len(first) == 3
     assert tried(["--seed", "1"]) == first
     assert tried(["--seed", "2"]) != first
+
+
+def test_update_writes_no_survivors_after_a_unit_failed_without_mutation(monkeypatch, tmp_path):
+    survivors = tmp_path / "mutation_survivors.json"
+    written = json.dumps({"schema_version": 1, "survivors": {"python": {"a.op": {}}}})
+    survivors.write_text(written)
+    monkeypatch.setattr(units_sweep, "SURVIVORS", survivors)
+    monkeypatch.setattr(hooked_library, "build", lambda: tmp_path / "library")
+    monkeypatch.setattr(units_sweep, "units", lambda sdk: [("one", ["one"], tmp_path), ("two", ["two"], tmp_path)])
+
+    def run_unit(sdk, command, cwd, extra):
+        if command == ["two"]:
+            return 1, 0.1, [], "broken"
+        return (1 if extra else 0), 0.1, ["a.op"], ""
+
+    monkeypatch.setattr(units_sweep, "run_unit", run_unit)
+    code, output = main(units_sweep, ["--update", "--sdk", "python"])
+    assert code == 1, output
+    assert survivors.read_text() == written

@@ -230,6 +230,24 @@ impl TenantQuotaLease {
         Ok(())
     }
 
+    /// Put a count back after a change that was not committed. It was already held, so no limit
+    /// refuses it.
+    fn restore_usage(&self, bytes: usize, max_backlog_bytes: usize) {
+        self.registry
+            .tenants
+            .lock()
+            .entry(self.tenant_id.clone())
+            .or_default()
+            .mailboxes
+            .insert(
+                self.mailbox_key.clone(),
+                TenantMailboxUsage {
+                    bytes,
+                    max_backlog_bytes,
+                },
+            );
+    }
+
     #[cfg(test)]
     fn usage(&self) -> usize {
         self.registry
@@ -647,6 +665,11 @@ impl SqliteMailbox {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
             None,
+            "busy_timeout",
+            crate::wal::WalSqliteSettings::default().busy_timeout_ms(),
+        )?;
+        conn.pragma_update(
+            None,
             "synchronous",
             synchronous.unwrap_or(DEFAULT_MAILBOX_SQLITE_SYNCHRONOUS),
         )?;
@@ -756,32 +779,41 @@ impl SqliteMailbox {
         let projected_bytes = previous_bytes.saturating_add(size);
         self.quota_lease
             .set_usage(projected_bytes, self.quota.max_tenant_backlog_bytes)?;
-        if let Err(error) = tx.commit() {
-            self.recount_usage(&mut conn);
-            return Err(BackpressureError::DurablePersistenceRequired(
-                error.to_string(),
-            ));
-        }
+        self.commit_counted(tx, previous_bytes)
+            .map_err(|error| BackpressureError::DurablePersistenceRequired(error.to_string()))?;
         Ok(seq)
     }
 
-    /// Set this mailbox's share of its tenant's backlog to what the database holds. The count is
-    /// read and set under the database's write lock, so no other handle of the mailbox sends or
-    /// removes in between. When it cannot be taken, the old count, which is no lower, stays.
-    fn recount_usage(&self, conn: &mut Connection) {
-        let Ok(tx) = conn.transaction_with_behavior(TransactionBehavior::Immediate) else {
-            return;
-        };
-        let Ok(bytes) = tx.query_row(
+    /// Commit `tx`, which changed the queued bytes from `previous` to what the tenant's count
+    /// already says. A commit that fails puts `previous` back while the write lock is still held.
+    fn commit_counted(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        previous: usize,
+    ) -> Result<(), rusqlite::Error> {
+        tx.execute_batch("COMMIT").inspect_err(|_| {
+            self.quota_lease
+                .restore_usage(previous, self.quota.max_tenant_backlog_bytes);
+        })
+    }
+
+    /// Count the removal of `size` bytes that `tx` made, then commit it. The count is taken from
+    /// the database under the write lock, so no other handle of the mailbox sends in between.
+    fn commit_removal(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        size: usize,
+    ) -> Result<(), rusqlite::Error> {
+        let remaining = tx.query_row(
             "SELECT COALESCE(SUM(size_bytes), 0) FROM ish_mailbox_messages",
             [],
             |row| row.get::<_, i64>(0),
-        ) else {
-            return;
-        };
+        )? as usize;
+        // A count that only goes down is never refused.
         let _ = self
             .quota_lease
-            .set_usage(bytes as usize, self.quota.max_tenant_backlog_bytes);
+            .set_usage(remaining, self.quota.max_tenant_backlog_bytes);
+        self.commit_counted(tx, remaining.saturating_add(size))
     }
 
     pub fn pop(&self) -> Result<Option<QueuedMessage>, rusqlite::Error> {
@@ -793,10 +825,9 @@ impl SqliteMailbox {
         ).optional()?;
         if let Some((seq, topic, payload, size, timestamp)) = row {
             tx.execute("DELETE FROM ish_mailbox_messages WHERE seq=?1", [seq])?;
-            tx.commit()?;
+            self.commit_removal(tx, size as usize)?;
             #[cfg(test)]
             after_removal();
-            self.recount_usage(&mut conn);
             Ok(Some(QueuedMessage {
                 seq: seq as u64,
                 class: MessageClass::DurableMailboxMessages,
@@ -876,18 +907,17 @@ impl SqliteMailbox {
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
-        if size.is_none() {
+        let Some(size) = size else {
             tx.commit()?;
             return Ok(false);
-        }
+        };
         tx.execute(
             "DELETE FROM ish_mailbox_messages WHERE seq=?1 AND claim_token=?2 AND lease_until>?3",
             params![seq as i64, lease_token, now],
         )?;
-        tx.commit()?;
+        self.commit_removal(tx, size as usize)?;
         #[cfg(test)]
         after_removal();
-        self.recount_usage(&mut conn);
         Ok(true)
     }
 
@@ -1360,6 +1390,78 @@ mod mailbox_tests {
             neighbour.send("topic", "123"),
             Err(BackpressureError::TenantBacklogExceeded { .. })
         ));
+    }
+
+    #[test]
+    fn a_removal_is_counted_while_another_connection_holds_the_write_lock() {
+        for acknowledge in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("mailbox.sqlite");
+            let quota = FlowControlQuota {
+                max_tenant_backlog_bytes: 10,
+                ..FlowControlQuota::default()
+            };
+            let tenant = format!("held-{acknowledge}-{}", path.display());
+            let open = |file: &std::path::Path| {
+                SqliteMailbox::open_for_tenant(file, quota.clone(), tenant.clone()).unwrap()
+            };
+            let remover = open(&path);
+            let neighbour = open(&directory.path().join("neighbour.sqlite"));
+            remover.send("topic", "12345").unwrap();
+            remover.send("topic", "12345").unwrap();
+            // Whatever would wait for the write lock is refused at once.
+            remover
+                .conn
+                .lock()
+                .busy_timeout(std::time::Duration::ZERO)
+                .unwrap();
+            // Another connection takes the write lock as soon as the removal is committed.
+            let holder = std::rc::Rc::new(Connection::open(&path).unwrap());
+            let during = holder.clone();
+            AFTER_REMOVAL.set(Some(Box::new(move || {
+                during.execute_batch("BEGIN IMMEDIATE").unwrap();
+            })));
+            if acknowledge {
+                let claimed = remover.claim(60.0).unwrap().unwrap();
+                assert!(remover
+                    .ack(claimed.message.seq, &claimed.lease_token)
+                    .unwrap());
+            } else {
+                remover.pop().unwrap().unwrap();
+            }
+            assert!(!holder.is_autocommit(), "the lock is held");
+            neighbour
+                .send("topic", "12345")
+                .expect("the removed bytes are free");
+        }
+    }
+
+    #[test]
+    fn a_change_whose_commit_fails_leaves_the_count_as_it_was() {
+        let directory = tempfile::tempdir().unwrap();
+        let mailbox = SqliteMailbox::open(
+            directory.path().join("mailbox.sqlite"),
+            FlowControlQuota::default(),
+        )
+        .unwrap();
+        mailbox.send("topic", "12345").unwrap();
+        // A deferred foreign key that is broken fails the commit, not the statement.
+        mailbox
+            .conn
+            .lock()
+            .execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 CREATE TABLE parent(id INTEGER PRIMARY KEY);
+                 CREATE TABLE child(id INTEGER REFERENCES parent DEFERRABLE INITIALLY DEFERRED);
+                 CREATE TRIGGER no_removal AFTER DELETE ON ish_mailbox_messages BEGIN INSERT INTO child VALUES (1); END;
+                 CREATE TRIGGER no_send AFTER INSERT ON ish_mailbox_messages BEGIN INSERT INTO child VALUES (1); END;",
+            )
+            .unwrap();
+        assert!(mailbox.pop().is_err());
+        assert_eq!(mailbox.quota_lease.usage(), 5);
+        assert!(mailbox.send("topic", "123").is_err());
+        assert_eq!(mailbox.quota_lease.usage(), 5);
+        assert_eq!(mailbox.current_bytes().unwrap(), 5);
     }
 
     #[test]

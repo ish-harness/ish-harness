@@ -60,12 +60,20 @@ pub fn hook_environment(
     provider_key_vars: &[String],
     secret_env_vars: &[String],
 ) -> BTreeMap<String, String> {
-    crate::shell::child_environment(
+    hook_environment_from(
         &crate::shell::process_environment(),
-        false,
         provider_key_vars,
         secret_env_vars,
     )
+}
+
+/// [`hook_environment`] of a process whose environment is `process`.
+pub fn hook_environment_from(
+    process: &BTreeMap<String, String>,
+    provider_key_vars: &[String],
+    secret_env_vars: &[String],
+) -> BTreeMap<String, String> {
+    crate::shell::child_environment(process, false, provider_key_vars, secret_env_vars)
 }
 
 /// Whether `name` is looked up on `PATH`, not a path itself.
