@@ -110,7 +110,7 @@ internal static class Coverage020
     /// <summary>A Fleet registers its subagents in the caller's order: the names Rust keeps, read after one more is registered.</summary>
     public static JsonNode FleetRegisteredOrder(JsonNode? tc)
     {
-        using var fleet = new Fleet(new[] { "zeta", "alpha", "mid" }.Select(name => new Subagent(name, $"The {name} subagent.", (_, _) => "done")).ToList());
+        using var fleet = new Fleet(new[] { "zeta", "alpha", "mid" }.Select(name => new Subagent(name, $"The {name} subagent.", (_, _) => "done")).ToList(), dbPath: "", sqliteSynchronous: "");
         var registered = Host.Invoke("async_fleet.register_subagent", Js.Obj(("handle", fleet.Handle()), ("name", "extra")));
         return Js.Obj(("subagents", Js.Clone(Js.At(registered, "subagents"))), ("registered", Js.Clone(Js.At(registered, "registered"))));
     }

@@ -4237,7 +4237,7 @@ async function simple_api_results(kind, test_case) {
     }
     case "fleet_registered_order": {
       // A Fleet registers its subagents in the caller's order: the names Rust keeps, read after one more is registered.
-      const fleet = new ish.Fleet(["zeta", "alpha", "mid"].map((name) => new ish.Subagent(name, `The ${name} subagent.`, () => "done")));
+      const fleet = new ish.Fleet(["zeta", "alpha", "mid"].map((name) => new ish.Subagent(name, `The ${name} subagent.`, () => "done")), { db_path: "", sqlite_synchronous: "" });
       try {
         const registered = invoke("async_fleet.register_subagent", { handle: fleet[HANDLE](), name: "extra" });
         return { subagents: at(registered, "subagents"), registered: at(registered, "registered") };

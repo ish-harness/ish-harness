@@ -266,7 +266,7 @@ func fleetRegisteredOrder(client *IshClient, _ map[string]any) (map[string]any, 
 		subagents = append(subagents, ish.Subagent{Name: name, Description: "The " + name + " subagent.",
 			Function: func(map[string]any, *ish.Cancellation) (any, error) { return "done", nil }})
 	}
-	fleet, err := ish.NewFleet(subagents, ish.FleetOptions{})
+	fleet, err := ish.NewFleet(subagents, ish.FleetOptions{DbPath: "", SqliteSynchronous: ""})
 	if err != nil {
 		return nil, err
 	}

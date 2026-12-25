@@ -535,10 +535,9 @@ class ClassesMixin:
     def alternative_cs(self, name: str, c: dict, names: dict[str, str], a: dict) -> str:
         """The creator chosen by one member (`Persistence(storage=...)`): a retained session opens the storage connector."""
         when = next(m for m in c["members"] if m["name"] == a["when_member"])
-        fns = [m for m in c["members"] if m.get("host") and m["host"].get("alternative") == a["when_member"]]
         storage = names[when["name"]]
-        close = next((names[m["name"]] for m in fns if m["name"] != when["name"]), None)
-        close_m = next((m for m in fns if m["name"] != when["name"]), None)
+        close_m = next((m for m in c["members"] if m.get("host") and m["host"].get("alternative") == a["when_member"] and m["name"] != when["name"]), None)
+        close = close_m and names[close_m["name"]]
         storage_h = self.handler_expr(when["host"]["signature"], storage + "!", False)
         resp = a["response"]
         hf = next(f for f in self.T[resp]["fields"] if f["key"] == a.get("handle_response_field", "handle"))
@@ -843,12 +842,14 @@ class AgentMixin:
         fwd_blocking = ", ".join([camel(m["name"]) for m in pos] + [f"function is null ? null : {blocking}", "function!", "false"] + [f"{camel(m['name'])}: {camel(m['name'])}" for m in others])
         asynchronous = self.handler_expr(sig, "function", True)
         sep = ", " if opt_decl else ""
+        # a function the class may do without: nullable, and left out by default
+        maybe, absent = ("", "") if fn["required"] else ("?", " = null")
         out = [doc(c["doc"]), f"public class {name}\n{{\n    private readonly ToolHandler? _handler;\n\n",
                f"    /// <summary>Builds a {name}: its required members positionally, the function that runs it, every other member by name.</summary>\n"
-               f"    public {name}({pos_decl}, {sync_ty} function{sep}{opt_decl})\n        : this({fwd_blocking})\n    {{\n    }}\n\n",
+               f"    public {name}({pos_decl}, {sync_ty}{maybe} function{absent}{sep}{opt_decl})\n        : this({fwd_blocking})\n    {{\n    }}\n\n",
                f"    /// <summary>Builds a {name} over a handler (the asynchronous variants).</summary>\n"
-               f"    internal {name}({pos_decl}, ToolHandler? handler, {sync_ty} function, bool isAsync{sep}{opt_decl})\n    {{\n{sets}        _handler = handler;\n        Function = function;\n        IsAsync = isAsync;\n    }}\n\n",
-               f"    /// <summary>The function that runs it, as it was given (an asynchronous kind returns the future of its result).</summary>\n    public {sync_ty} Function {{ get; }}\n\n",
+               f"    internal {name}({pos_decl}, ToolHandler? handler, {sync_ty}{maybe} function, bool isAsync{sep}{opt_decl})\n    {{\n{sets}        _handler = handler;\n        Function = function;\n        IsAsync = isAsync;\n    }}\n\n",
+               f"    /// <summary>The function that runs it, as it was given (an asynchronous kind returns the future of its result).</summary>\n    public {sync_ty}{maybe} Function {{ get; }}\n\n",
                f"    /// <summary>Whether the function is asynchronous (`AsyncTool`); an asynchronous function is refused by a blocking call.</summary>\n    public bool IsAsync {{ get; }}\n\n",
                props, self.descriptor_cs(name, c, names),
                "    internal ToolHandler? Handler() => _handler;\n}\n\n"]
@@ -1111,7 +1112,7 @@ class AgentMixin:
         }}
     }}
 
-    /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
+    /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     public IEnumerator<StreamEvent> GetEnumerator()
     {{
         // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).
@@ -1132,7 +1133,7 @@ class AgentMixin:
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
+    /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     async IAsyncEnumerator<StreamEvent> IAsyncEnumerable<StreamEvent>.GetAsyncEnumerator(CancellationToken cancellationToken)
     {{
         using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;

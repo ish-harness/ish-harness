@@ -1738,3 +1738,16 @@ test("agent.stream.result: a pumped stream decodes the answer as a direct one do
     delete native.call;
   }
 });
+
+test("a persistence over a storage function sends the members of its request", { timeout: TEST_TIMEOUT_MS }, () => {
+  const native = core();
+  const sent = [];
+  const opened = native.openRetained;
+  native.openRetained = (entry, payload, session) => (sent.push(JSON.parse(payload)), opened.call(native, entry, payload, session));
+  try {
+    new ish.Persistence({ storage: () => null, path: "x.db", sqlite_synchronous: "FULL", sqlite_busy_timeout_ms: 5, capacity: 8 }).close();
+  } finally {
+    delete native.openRetained;
+  }
+  assert.deepEqual(sent, [{ capacity: 8 }]);
+});

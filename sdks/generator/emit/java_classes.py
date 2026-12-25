@@ -118,7 +118,8 @@ class ClassesMixin(CallsMixin):
                         for s in c.get("shadowed_properties", []) for m in c["members"] if m["name"] == s["name"]}
             eager = self.eager(c)
             body.append(constructors(n, comps, positional, value_semantics=kind == "value" and not has_handle, enums=frozenset(k for k, v in self.T.items() if v["kind"] == "enum"), answered=answered,
-                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c), secret=frozenset(ident(m["name"]) for m in c["members"] if m.get("secret")),
+                                     handle_tail="    this.cell = HandleCell.of(create(), " + lit(n) + ");\n" if eager else None, options_type=self.options_name(c),
+                                     omissible=next((ident(m["name"]) for m in c["members"] if m.get("positional") and m.get("host") and not m["required"]), None), secret=frozenset(ident(m["name"]) for m in c["members"] if m.get("secret")),
                                      # The function `close` of a sandbox is told of an end; `close()` of the class releases the handle. One name, one meaning.
                                      unread=frozenset({"close"} if has_handle and c.get("close") else ())) + "\n")
         body.append(self.class_extras(c))
@@ -184,24 +185,17 @@ class ClassesMixin(CallsMixin):
             return ""
         if creator["kind"] == "entry":
             return self.create_entry(c, creator)
-        alts = creator.get("alternatives", [])
         lines = ["    ObjectNode body = wire();\n"]
         lines += [f"    body.remove({lit(m['key'])});\n" for m in c.get("members", []) if m.get("carried_only")]
         lines.append(f"    String operation = {lit(creator['op'])};\n")
-        entry_alts = []
-        for alt in alts:
-            member = ident(alt["when_member"])
-            if alt.get("entry"):
-                entry_alts.append(alt)
-                continue
-            lines.append(f"    if ({member} != null) {{\n      operation = {lit(alt['op'])};\n    }}\n")
-        for alt in entry_alts:
+        for alt in creator.get("alternatives", []):
             member = ident(alt["when_member"])
             close = next((m for m in c["members"] if m["name"] == "storage_close"), None)
             lines.append(f"    if ({member} != null) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      routes.put(\"__ish_storage\", Routes.storage({member}));\n"
                          f"      Session session = new Session(routes, null, true, List.of({lit(alt['close_notice'])}));\n"
                          + (f"      if ({ident(close['name'])} != null) {{\n        session.onClosed({ident(close['name'])});\n      }}\n" if close else "")
-                         + f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, body, session);\n      created = opened;\n"
+                         + f"      body.retain({', '.join(lit(f['name']) for f in self.d['types'][alt['request']]['fields'])});\n"
+                         f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, body, session);\n      created = opened;\n"
                          f"      return Wire.handleOf(Wire.get(opened, {lit(alt['handle_response_field'])}, Wire::asString));\n    }}\n")
         lines.append("    JsonNode data = Ish.call(operation, body);\n    created = data;\n")
         lines.append("    return Wire.handleOf(Wire.get(data, \"handle\", Wire::asString));\n")

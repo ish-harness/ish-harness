@@ -78,7 +78,7 @@ class AgentStream:
         await self.close_async()
 
     def __iter__(self) -> Iterator[StreamEvent]:
-        """The events until the end; leaving the loop before the end closes the stream (which cancels its run)."""
+        """The events until the end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on)."""
         try:
             while (event := None if self._ended else self.next()) is not None:
                 yield event
@@ -93,7 +93,7 @@ class AgentStream:
         return event
 
     def __aiter__(self) -> AsyncIterator[StreamEvent]:
-        """The events until the end; leaving the loop before the end closes the stream (which cancels its run)."""
+        """The events until the end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on)."""
         return self._events_async()
 
     async def _events_async(self) -> AsyncIterator[StreamEvent]:

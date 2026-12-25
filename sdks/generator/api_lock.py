@@ -135,9 +135,10 @@ def python_private_classes() -> dict[str, ast.ClassDef]:
     return found
 
 
-def dataclass_init(node: ast.ClassDef) -> str:
+def dataclass_init(node: ast.ClassDef, bases: list[ast.ClassDef] = []) -> str:
     """The `__init__` a `@dataclass` class gets from its fields (for the value classes: it is how they are built, so it is public API): `self`, then the fields
-    without a default, then those with one, the keyword-only ones after `*`. Empty when the class is no dataclass."""
+    without a default, then those with one, the keyword-only ones after `*`. A subclass has its `bases`' fields too, one it declares again where the
+    base has it. Empty when the class is no dataclass."""
     call = next((d for d in node.decorator_list if (isinstance(d, ast.Name) and d.id == "dataclass") or (isinstance(d, ast.Call) and ast.unparse(d.func) == "dataclass")), None)
     if call is None:
         return ""
@@ -145,7 +146,8 @@ def dataclass_init(node: ast.ClassDef) -> str:
         return ""
     all_kw = isinstance(call, ast.Call) and any(k.arg == "kw_only" and isinstance(k.value, ast.Constant) and k.value.value is True for k in call.keywords)
     plain, keyword = [], []
-    for m in node.body:
+    fields = {m.target.id: m for c in [*bases, node] for m in c.body if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
+    for m in fields.values():
         if not (isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)) or ast.unparse(m.annotation).startswith("ClassVar"):
             continue
         value, kw = m.value, all_kw
@@ -182,9 +184,18 @@ def python_api(path: Path) -> list[str]:
         returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
         return f"{mod}: {deco(node)}{head} {owner}{node.name}({ast.unparse(node.args)}){returns}"
 
+    classes = {c.name: c for c in tree.body if isinstance(c, ast.ClassDef)}
+
     def emit_class(node: ast.ClassDef) -> None:
         bases = ", ".join(ast.unparse(b) for b in [*node.bases, *node.keywords])
-        out.append(f"{mod}: {deco(node)}class {node.name}({bases})")
+        parents = [classes[b.id] for b in node.bases if isinstance(b, ast.Name) and b.id in classes]
+        held = {m.target.id for p in parents for m in p.body if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name)}
+        # A field declared again is the base's member with a narrower signature, which the subclass's `__init__` line records; the decorator
+        # that makes that `__init__` changes nothing else about the class.
+        declares = {m.target.id for m in node.body if isinstance(m, ast.AnnAssign) and isinstance(m.target, ast.Name) and not ast.unparse(m.annotation).startswith("ClassVar")}
+        narrows = bool(declares) and declares <= held
+        decorators = "" if narrows else deco(node)
+        out.append(f"{mod}: {decorators}class {node.name}({bases})")
         # A member inherited from a base the package keeps private (`_kernel.Object`: close, close_async, with / async with) is
         # public API of this class too: the lock lists it under the class, unless the class defines it itself.
         def declared(m) -> str:
@@ -198,13 +209,13 @@ def python_api(path: Path) -> list[str]:
                               and public(declared(m)) and declared(m) not in own]
                 own |= {declared(m) for m in base.body}
                 pending += [b for b in base.bases if isinstance(b, ast.Name)]
-        init = dataclass_init(node) if mod == "ish.values" else ""  # the value classes (Agent, Tool, Subagent) are built by it; data types are not
+        init = dataclass_init(node, parents) if mod == "ish.values" else ""  # the value classes (Agent, Tool, Subagent) are built by it; data types are not
         if init and "__init__" not in own:
             out.append(f"{mod}: def {node.name}.__init__({init}) -> None")
         for member in [*node.body, *inherited]:
             if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)) and public(member.name):
                 out.append(func(member, f"{node.name}."))
-            elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id):
+            elif isinstance(member, ast.AnnAssign) and isinstance(member.target, ast.Name) and public(member.target.id) and not (narrows and member.target.id in declares):
                 value = f" = {ast.unparse(member.value)}" if member.value is not None else ""
                 out.append(f"{mod}: field {node.name}.{member.target.id}: {ast.unparse(member.annotation)}{value}")
             elif isinstance(member, ast.Assign):

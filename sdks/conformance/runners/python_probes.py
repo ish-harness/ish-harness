@@ -2370,7 +2370,7 @@ def _simple_agent_run_host_overrides(test_case: dict) -> dict:
 def _simple_fleet_registered_order(test_case: dict) -> dict:
     """A Fleet registers its subagents in the caller's order: the names Rust keeps, read after one more is registered."""
     names = ["zeta", "alpha", "mid"]
-    fleet = Fleet([Subagent(name, f"The {name} subagent.", lambda args, _cancellation: "done") for name in names])
+    fleet = Fleet([Subagent(name, f"The {name} subagent.", lambda args, _cancellation: "done") for name in names], db_path="", sqlite_synchronous="")
     try:
         registered = host.call("async_fleet.register_subagent", {"handle": fleet._handle(), "name": "extra"})
         return {"subagents": registered["subagents"], "registered": registered["registered"]}

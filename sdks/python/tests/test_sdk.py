@@ -2261,3 +2261,15 @@ def test_a_text_is_sent_as_it_is_whatever_it_looks_like():
             context.set(text, {text: [text, float("nan")]})
         assert caught.value.code == "invalid_argument"
     context.close()
+
+
+def test_a_persistence_over_a_storage_function_sends_the_members_of_its_request(monkeypatch):
+    from ish import _kernel
+
+    sent = []
+    opened = _kernel.open_retained
+    monkeypatch.setattr(_kernel, "open_retained", lambda entry, payload, *rest: sent.append(json.loads(payload)) or opened(entry, payload, *rest))
+    persistence = ish.Persistence(storage=lambda request: None, path="x.db", sqlite_synchronous="FULL", sqlite_busy_timeout_ms=5, capacity=8)
+    persistence._handle()
+    persistence.close()
+    assert sent == [{"capacity": 8}]

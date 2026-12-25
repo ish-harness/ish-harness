@@ -174,7 +174,7 @@ final class Coverage020 {
   static JsonNode fleetRegisteredOrder(JsonNode tc) {
     List<Subagent> subagents = new ArrayList<>();
     for (String name : List.of("zeta", "alpha", "mid")) subagents.add(new Subagent(name, "The " + name + " subagent.", (args, cancel) -> "done"));
-    try (Fleet fleet = new Fleet(subagents, new FleetOptions())) {
+    try (Fleet fleet = new Fleet(subagents, new FleetOptions().withDbPath("").withSqliteSynchronous(""))) {
       JsonNode registered = Host.invoke("async_fleet.register_subagent",
           com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("handle", fleet.handleId()).put("name", "extra"));
       return Host.toJson(Map.of("subagents", registered.path("subagents"), "registered", registered.path("registered")));

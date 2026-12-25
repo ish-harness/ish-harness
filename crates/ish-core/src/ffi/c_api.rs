@@ -919,23 +919,37 @@ fn pending_approval_outcome(
         .get("snapshot_id")
         .cloned()
         .unwrap_or_else(|| data["snapshot_id"].clone());
-    let mut details = json!({
-            "kind": "approval_required",
-            "reason": reason,
-            "snapshot_id": snapshot_id,
-            "action": approval.get("action").cloned().unwrap_or_else(|| json!({})),
-            "step_name": step_name,
-            "state": data["state"].clone(),
-    });
-    // A graph run can pause on several steps at once.
-    if let Some(approvals) = data.get("approvals") {
-        details["approvals"] = approvals.clone();
-    }
-    Err(super::coded_error_with_details(
-        "approval_required",
-        ish_data_plane::host_error::approval_required_text(&reason),
-        details,
-    ))
+    let text = ish_data_plane::host_error::approval_required_text(&reason);
+    let action = approval.get("action").cloned().unwrap_or_else(|| json!({}));
+    let state = data["state"].clone();
+    // A graph run can pause on several steps at once and lists them all.
+    Err(match data.get("approvals") {
+        Some(approvals) => super::coded_error_with_details(
+            "approval_required",
+            text,
+            json!({
+                "kind": "approval_required",
+                "reason": reason,
+                "snapshot_id": snapshot_id,
+                "action": action,
+                "step_name": step_name,
+                "state": state,
+                "approvals": approvals,
+            }),
+        ),
+        None => super::coded_error_with_details(
+            "approval_required",
+            text,
+            json!({
+                "kind": "approval_required",
+                "reason": reason,
+                "snapshot_id": snapshot_id,
+                "action": action,
+                "step_name": step_name,
+                "state": state,
+            }),
+        ),
+    })
 }
 
 /// The JSON type of `value`, as error text names it.

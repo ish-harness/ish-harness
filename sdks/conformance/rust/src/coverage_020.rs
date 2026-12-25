@@ -319,7 +319,10 @@ pub fn fleet_registered_order(_case: &Value) -> Result<Value, InvokeError> {
             Ok("done".to_string())
         })
     });
-    let fleet = Fleet::new(subagents, FleetOptions::new())?;
+    let fleet = Fleet::new(
+        subagents,
+        FleetOptions::new().db_path("").sqlite_synchronous(""),
+    )?;
     let handle = ish_harness::conformance::handle_of_fleet(&fleet)?;
     let registered = crate::host::invoke(
         "async_fleet.register_subagent",
