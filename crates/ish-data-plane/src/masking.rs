@@ -1293,9 +1293,13 @@ mod in_place_tests {
         let masker = SecretMasker::new(vec!["abcdefgh".into(), "ghijklmn".into()]);
         let text = "x abcdefghijklmn y";
         let masked = masker.mask(text);
-        assert_eq!(masked.matches("[SECRET:").count(), 1, "{masked}");
+        // The whole run becomes one placeholder. Its tag is hex, so it may spell
+        // letters of a value: check the shape, not the letters.
+        let tag = masked
+            .strip_prefix("x [SECRET:")
+            .and_then(|rest| rest.strip_suffix("] y"));
         assert!(
-            !masked.contains("ijk") && !masked.contains("abc"),
+            tag.is_some_and(|tag| tag.len() == 6 && tag.bytes().all(|b| b.is_ascii_hexdigit())),
             "{masked}"
         );
         assert_eq!(masker.unmask_str(&masked), text);
