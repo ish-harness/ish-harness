@@ -63,7 +63,7 @@ test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host c
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { CELL, HANDLE, Session, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
+import { CELL, HANDLE, Pulls, Session, StreamPump, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
 
 setFlagsFromString("--expose-gc");
 const collect = runInNewContext("gc");
@@ -1665,3 +1665,34 @@ test("a released run claim lets the run id be prepared again", { timeout: TEST_T
   abandoned.close();
   persistence.close();
 });
+
+// Rust is stood in for: it cannot be made to answer an event its own SDK does not know.
+for (const operation of ["agent.stream.advance", "session.events.advance"]) {
+  test(`${operation}: an event that cannot be decoded counts as handed out`, { timeout: TEST_TIMEOUT_MS }, async () => {
+    const native = core();
+    const asked = [];
+    const answer = (request) => {
+      asked.push(request.after);
+      return { sequence: asked.length, event: 7 };
+    };
+    const pulls = new Pulls(operation, () => "stream");
+    const pumped = Object.assign(Object.create(StreamPump.prototype), {
+      call: {},
+      spawnCall: (_operation, request) => ((pumped.answer = answer(request)), 2),
+      next: () => ({ name: "__ish_done", call: 2, args: JSON.stringify({ ok: true, data: pumped.answer }) }),
+    });
+    const undecodable = { code: "decode_failed" };
+    try {
+      native.call = (_operation, request) => answer(request);
+      native.callAsync = async (_operation, request) => answer(request);
+      assert.throws(() => pulls.next(), undecodable);
+      await assert.rejects(pulls.nextAsync(), undecodable);
+      assert.throws(() => pulls.hand(pumped.take(operation, pulls.request())), undecodable);
+      assert.throws(() => pulls.next(), undecodable);
+    } finally {
+      delete native.call;
+      delete native.callAsync;
+    }
+    assert.deepEqual(asked, [undefined, 1, 2, 3]);
+  });
+}

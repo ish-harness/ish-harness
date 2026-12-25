@@ -11,7 +11,9 @@
 //! masking the whole text gives, wherever the pieces were cut. (One thing no stream can do: a value
 //! first seen bare and only later recognised by its form was already shown the first time.)
 
-use crate::masking::{half_masked, hits, joined, secret_patterns, spans, SecretMasker};
+use crate::masking::{
+    half_masked, hits, joined, names_a_value, secret_patterns, spans, SecretMasker,
+};
 use parking_lot::RwLock;
 use regex::Regex;
 use serde_json::Value;
@@ -176,6 +178,16 @@ impl Redactor {
         replaced(&self.known(), text).0.into_owned()
     }
 
+    /// [`Self::mask`] for a text whose end was cut off: what a secret had begun with there is hidden too, by its
+    /// form or as the start of a known value. Fewer than four bytes are not taken for one.
+    pub fn mask_cut(&self, text: &str) -> String {
+        let begun = begins(&self.known(), text);
+        match text.len() - begun < 4 {
+            true => self.mask(text),
+            false => self.mask(&text[..begun]) + REDACTED,
+        }
+    }
+
     /// Whether [`Self::mask`] would change `text`.
     pub fn finds(&self, text: &str) -> bool {
         replaced(&self.known(), text).0 != text
@@ -219,13 +231,17 @@ impl Redactor {
     /// part shows is added.
     pub fn mask_part(&self, text: &str, found: &mut Vec<String>) -> String {
         let known = self.known();
-        for hit in hits(text) {
-            if !found.iter().any(|one| one == hit) {
+        let mut there = Vec::new();
+        for (at, hit) in hits(text) {
+            if names_a_value(hit) {
+                there.push((at, at + hit.len()));
+            } else if !found.iter().any(|one| one == hit) {
                 found.push(hit.to_string());
             }
         }
         let values = known.iter().chain(found.iter());
         let mut places = spans(text, values.map(String::as_str));
+        places.extend(there);
         places.extend(half_masked(text, known.iter()));
         let mut masked = String::with_capacity(text.len());
         let mut done = 0;
@@ -286,44 +302,63 @@ impl Redactor {
 
 /// `text` masked, and the values its forms showed to be secret.
 fn replaced<'a>(known: &[String], text: &'a str) -> (Cow<'a, str>, Vec<String>) {
-    let known = Replaced::new(text, known).text;
-    let mut places: Vec<(usize, usize)> = Vec::new();
+    let (places, values) = secret_places(known, text);
+    match places.is_empty() {
+        true => (Cow::Borrowed(text), values),
+        false => (Cow::Owned(hidden(text, &places, 0)), values),
+    }
+}
+
+/// Where the secrets stand in `text`, in order, and the values its forms showed to be secret.
+fn secret_places(known: &[String], text: &str) -> (Vec<(usize, usize)>, Vec<String>) {
+    let replaced = Replaced::new(text, known);
+    let mut places: Vec<(usize, usize)> = replaced
+        .shifts
+        .iter()
+        .map(|(_, from, to)| (*from, *to))
+        .collect();
     let mut values: Vec<String> = Vec::new();
     for (pattern, group) in secret_patterns() {
-        for found in pattern.captures_iter(&known) {
+        for found in pattern.captures_iter(&replaced.text) {
             let Some(found) = found.get(*group).filter(|m| !is_masked(m.as_str())) else {
                 continue;
             };
-            places.push((found.start(), found.end()));
-            if found.len() >= MIN_KNOWN && !found.as_str().contains(REDACTED) {
-                values.push(found.as_str().to_string());
+            places.push((
+                replaced.original(found.start(), false),
+                replaced.original(found.end(), true),
+            ));
+            let value = found.as_str();
+            if value.len() >= MIN_KNOWN && !value.contains(REDACTED) && !names_a_value(value) {
+                values.push(value.to_string());
             }
         }
     }
-    if places.is_empty() {
-        return match known == text {
-            true => (Cow::Borrowed(text), values),
-            false => (Cow::Owned(known), values),
-        };
-    }
-    places.sort_unstable();
-    let mut masked = String::with_capacity(known.len());
-    let mut last = 0;
-    for (from, to) in places {
-        if from >= last {
-            masked.push_str(&known[last..from]);
-            masked.push_str(REDACTED);
-        }
-        last = last.max(to);
-    }
-    masked.push_str(&known[last..]);
     // The same value elsewhere in the text, without what showed it to be secret.
     values.sort_by_key(|value| Reverse(value.len()));
     values.dedup();
     for value in &values {
-        masked = masked.replace(value.as_str(), REDACTED);
+        let found = text.match_indices(value.as_str());
+        places.extend(found.map(|(at, value)| (at, at + value.len())));
     }
-    (Cow::Owned(masked), values)
+    places.sort_unstable();
+    (places, values)
+}
+
+/// `text` from `start` on, with each of `places` (in order) replaced. Places that overlap are one.
+fn hidden(text: &str, places: &[(usize, usize)], start: usize) -> String {
+    let mut masked = String::with_capacity(text.len() - start);
+    let mut last = start;
+    let mut end = 0;
+    for &(from, to) in places {
+        if to > start && from >= end {
+            masked.push_str(&text[last..from.max(last)]);
+            masked.push_str(REDACTED);
+        }
+        end = end.max(to);
+        last = last.max(to);
+    }
+    masked.push_str(&text[last..]);
+    masked
 }
 
 /// Whether `text` begins with what a secret was replaced with, here or by a run's own masker, or is what one was
@@ -505,18 +540,14 @@ impl StreamRedactor {
         }
     }
 
-    fn mask(&self, text: &str) -> String {
-        let (masked, values) = replaced(&self.redactor.known(), text);
-        self.redactor.learn(values);
-        masked.into_owned()
-    }
-
     /// `ready`, the settled start of what was held, masked and without what was let through early.
     fn let_go(&mut self, ready: &str) -> String {
         let early = self.early.min(ready.len());
         self.early -= early;
-        // (Masking leaves the early part as it is: no secret begins in it.)
-        self.mask(ready).split_off(early)
+        // The places are those of `ready`, as `early` is: what was let through stays as it was shown.
+        let (places, values) = secret_places(&self.redactor.known(), ready);
+        self.redactor.learn(values);
+        hidden(ready, &places, early)
     }
 
     /// Take the next piece and return what can be shown now, masked.
@@ -608,6 +639,30 @@ mod tests {
     ];
 
     /// Every text cut at every pair of places.
+    /// What a stream shows of `first`, let through early, and then of `rest`.
+    fn after_a_pause(first: &str, rest: &str) -> String {
+        let mut stream = StreamRedactor::new(&Redactor::default());
+        let mut shown = stream.push(first);
+        shown.push_str(&stream.overdue());
+        shown.push_str(&stream.push(rest));
+        shown.push_str(&stream.finish());
+        shown
+    }
+
+    #[test]
+    fn a_value_that_is_the_key_word_is_hidden_as_the_value_only() {
+        let text = r#"password = "password""#;
+        let masked = r#"password = "[redacted]""#;
+        assert_eq!(Redactor::default().mask(text), masked);
+        let in_place = Redactor::default().mask_in_place(text);
+        assert_eq!(in_place, r#"password = "********""#);
+        assert_eq!(after_a_pause("password", r#" = "password""#), masked);
+        let wide = after_a_pause("password\u{2003}=", r#" "password""#);
+        assert_eq!(wide, "password\u{2003}= \"[redacted]\"");
+        let capital = after_a_pause("Password: ", r#""Password" or so"#);
+        assert_eq!(capital, r#"Password: "[redacted]" or so"#);
+    }
+
     #[test]
     fn a_text_cut_anywhere_is_masked_as_the_whole_text_is() {
         for text in TEXTS {
