@@ -10422,7 +10422,7 @@
   "AgentStreamCloseRequest": {
    "kind": "struct",
    "name": "AgentStreamCloseRequest",
-   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent.",
+   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel an agent's run (the turn of a session's stream goes on). Idempotent.",
    "fields": [
     {
      "key": "stream",
@@ -68066,7 +68066,7 @@
   "SessionPromptRequest": {
    "kind": "struct",
    "name": "SessionPromptRequest",
-   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed.",
+   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "fields": [
     {
      "key": "handle",
@@ -68140,7 +68140,7 @@
   "SessionPromptPartsRequest": {
    "kind": "struct",
    "name": "SessionPromptPartsRequest",
-   "doc": "Start a turn with content parts and return its event stream, as session.prompt.",
+   "doc": "Start a turn with content parts and return its event stream, as session.prompt. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "fields": [
     {
      "key": "handle",
@@ -87424,7 +87424,7 @@
   "agent.stream.close": {
    "request": "AgentStreamCloseRequest",
    "response": "AgentStreamCloseResponse",
-   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent.",
+   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel an agent's run (the turn of a session's stream goes on). Idempotent.",
    "required_order": [
     "stream"
    ],
@@ -95009,7 +95009,7 @@
   "session.prompt": {
    "request": "SessionPromptRequest",
    "response": "SessionPromptResponse",
-   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed.",
+   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "required_order": [
     "text"
    ],
@@ -95028,7 +95028,7 @@
   "session.prompt_parts": {
    "request": "SessionPromptPartsRequest",
    "response": "SessionPromptPartsResponse",
-   "doc": "Start a turn with content parts and return its event stream, as session.prompt.",
+   "doc": "Start a turn with content parts and return its event stream, as session.prompt. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "required_order": [
     "parts"
    ],
@@ -96884,7 +96884,7 @@
    "op": "agent.stream.close",
    "request": "AgentStreamCloseRequest",
    "response": "AgentStreamCloseResponse",
-   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent.",
+   "doc": "Stop a stream early: discard the buffered events and the outstanding demand, and cancel an agent's run (the turn of a session's stream goes on). Idempotent.",
    "required_order": [
     "stream"
    ],
@@ -102094,7 +102094,7 @@
    "op": "session.prompt",
    "request": "SessionPromptRequest",
    "response": "SessionPromptResponse",
-   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed.",
+   "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "required_order": [
     "text"
    ],
@@ -102107,7 +102107,7 @@
    "op": "session.prompt_parts",
    "request": "SessionPromptPartsRequest",
    "response": "SessionPromptPartsResponse",
-   "doc": "Start a turn with content parts and return its event stream, as session.prompt.",
+   "doc": "Start a turn with content parts and return its event stream, as session.prompt. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
    "required_order": [
     "parts"
    ],
@@ -143764,7 +143764,7 @@
      },
      "cancellable": false,
      "short_form": false,
-     "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed.",
+     "doc": "Start a turn with a text prompt and return its event stream (an agent stream whose events carry the turn's session events: event_type is the kind and data the payload; the stream ends after turn_end, and agent.stream.result answers the turn's result). Fails with turn_running while a turn runs and with invalid_request when the session is closed. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
      "carried": [],
      "held": []
     },
@@ -143812,7 +143812,7 @@
      },
      "cancellable": false,
      "short_form": false,
-     "doc": "Start a turn with content parts and return its event stream, as session.prompt.",
+     "doc": "Start a turn with content parts and return its event stream, as session.prompt. Closing or dropping the stream does not cancel the turn; cancelling the turn (session.cancel) or closing the session does.",
      "carried": [],
      "held": []
     },

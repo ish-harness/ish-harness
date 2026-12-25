@@ -1111,7 +1111,7 @@ class AgentMixin:
         }}
     }}
 
-    /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
+    /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     public IEnumerator<StreamEvent> GetEnumerator()
     {{
         // A loop that stops before the end (a break, a return, an exception, an error from a pull) disposes the enumerator: that closes the stream (Dispose: a failure to close is not raised from the loop).
@@ -1132,7 +1132,7 @@ class AgentMixin:
 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (its run ends).</summary>
+    /// <summary>Asynchronous iteration: calls `NextAsync` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
     async IAsyncEnumerator<StreamEvent> IAsyncEnumerable<StreamEvent>.GetAsyncEnumerator(CancellationToken cancellationToken)
     {{
         using var linked = cancellationToken.CanBeCanceled ? cancellationToken.Register(() => Task.Run(Close)) : default;

@@ -52,7 +52,7 @@ AITER = """\
       Optional.of(this).filter(pulls -> !pulls.stopped && pulls.demand.get() > 0).ifPresent(pulls -> drain());
     }
 
-    /** A pull failed: the stream is closed (its run ends), then the subscriber is told. */
+    /** A pull failed: the stream is closed (an agent's run ends; a session's turn goes on), then the subscriber is told. */
     private void fail(Throwable error) {
       stopped = true;
       closeAsync().whenComplete((ignored, closing) -> subscriber.onError(error));
@@ -173,7 +173,7 @@ class CallsMixin:
                 + "  /** Stops the stream and releases it (`handle.close`). Idempotent. */\n  @Override\n  public void close() {\n    stream.close();\n  }\n\n"
                 "  /** A pull failed: the local handle is released and the pull's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
-                f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
+                f"  /** One pull of the iteration: an error from it closes the stream (an agent's run ends; a session's turn goes on) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
                 f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. Java does not tell the stream that a loop was left early: use try-with-resources or `close()` to stop it. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
@@ -203,7 +203,7 @@ class CallsMixin:
                 "    if (!stream.isClosed()) {\n      try {\n        Ish.call(\"agent.stream.close\", request());\n      } catch (RuntimeException error) {\n        releaseAfter(error);\n        throw error;\n      }\n    }\n    stream.close();\n  }\n\n"
                 "  /** Rust's close failed: the local handle is released all the same and Rust's error is the one raised. */\n  private void releaseAfter(RuntimeException error) {\n    try {\n      stream.close();\n    } catch (RuntimeException second) {\n      error.addSuppressed(second);\n    }\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return Ish.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
-                f"  /** One pull of the iteration: an error from it closes the stream (its run ends) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
+                f"  /** One pull of the iteration: an error from it closes the stream (an agent's run ends; a session's turn goes on) before it is raised, as leaving any other SDK's loop on an error does. */\n  private Optional<{evt}> pull() {{\n    try {{\n      return next();\n    }} catch (RuntimeException error) {{\n      releaseAfter(error);\n      throw error;\n    }}\n  }}\n\n"
                 f"  /** Synchronous iteration: calls `next` until the end. An error from a pull closes the stream. Java does not tell the stream that a loop was left early: use try-with-resources or `close()` to stop it. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Spliterators.iterator(new StreamLoop<>(this::pull));\n  }}\n\n"
                 + AITER.replace("EVT", evt))
 
