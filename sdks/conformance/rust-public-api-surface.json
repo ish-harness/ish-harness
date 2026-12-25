@@ -74408,9 +74408,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "759732767d738ea0bc8e9d9285721520d4489229e318d2b1d480ae9f73b760c4",
+      "id": "61fc7ab164c76ac06e834833805de5d3b9a767dc5fe3408a2865a36df95987f9",
       "kind": "constant",
-      "line": 1655,
+      "line": 1669,
       "name": "TOKEN_INVALID",
       "parent": null,
       "signature": {
@@ -74428,9 +74428,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "a84335f54c59084cd6a341922ecaa79d4bbb6ca669d0e2b300c552431ade5269",
+      "id": "18d43e800cf82d55060f034f3bebf7466efac96d812bf7a4c54afd6967f6cf2d",
       "kind": "constant",
-      "line": 1653,
+      "line": 1667,
       "name": "TOKEN_UNKNOWN",
       "parent": null,
       "signature": {
@@ -74559,9 +74559,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "4b29fdb55dfc584112f2d00769afeb8b020b1627fedea47a3d97a09c9bd85eb6",
+      "id": "2959727c5623c895b54de900c286b3668d5785c1272bcb119bd9a1cba98b1fb5",
       "kind": "function",
-      "line": 3473,
+      "line": 3487,
       "name": "ish_ffi_agent_host_open_completion",
       "parent": null,
       "signature": {
@@ -74660,9 +74660,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "255d19ca1e8dac54bae38059cc7d5546b0e7da952761904b87fde21bff5638bb",
+      "id": "90a66f8871e2fb29feddcb1777bdbf350c7d240ece5cf5233f12ebc0c99a4e85",
       "kind": "function",
-      "line": 2111,
+      "line": 2125,
       "name": "ish_ffi_agent_run_callbacks_v2",
       "parent": null,
       "signature": {
@@ -74893,9 +74893,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ef1686d16743f33c97aef3b313da53031b6c87b6057075f9e96a8846907ea65f",
+      "id": "57df376c4891e1ce929a66af519a40ec461cbb6f2cd02e807b004d556da4593b",
       "kind": "function",
-      "line": 2147,
+      "line": 2161,
       "name": "ish_ffi_agent_run_callbacks_v2_cancelable",
       "parent": null,
       "signature": {
@@ -75140,9 +75140,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7055cc12e0257b94fd66d2bbc3aa9ca661575ef0c40f3e742c58ce434a3ef157",
+      "id": "e6191e6bb87ad75496004b6ea3327d7374601483509df51e2dd44120df066615",
       "kind": "function",
-      "line": 2267,
+      "line": 2281,
       "name": "ish_ffi_agent_run_callbacks_v3",
       "parent": null,
       "signature": {
@@ -75419,9 +75419,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1842bf875c686e5596141fcd9117e043f128ef5ddebe757cd6a8c84ab2b8f08b",
+      "id": "a271f339d0ba7c3ba3f33f85497ee6cf08288021dfe3ea3f40c76703fe0a17e4",
       "kind": "function",
-      "line": 2343,
+      "line": 2357,
       "name": "ish_ffi_agent_run_callbacks_v3_cancelable",
       "parent": null,
       "signature": {
@@ -75712,9 +75712,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "eddd846efa93b1b0788fa607f9b67049d3d42e643e32edc89d20468de33a15f0",
+      "id": "94fbd84db01527b21163fe768cd1d3dcb070c81f36310d8dd9c496ab89a45c8d",
       "kind": "function",
-      "line": 2547,
+      "line": 2561,
       "name": "ish_ffi_agent_run_cancelable",
       "parent": null,
       "signature": {
@@ -75784,9 +75784,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "d50817b2c854fcac87fed50c13657e2bee1abeb33c4bfacd98590885791877fe",
+      "id": "912767c190d80fc8c08234be10017dc875d70d4af470fd459f63776fd111316f",
       "kind": "function",
-      "line": 4110,
+      "line": 4124,
       "name": "ish_ffi_agent_run_completion_v2",
       "parent": null,
       "signature": {
@@ -75905,9 +75905,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "8b54cc86036eb5c0b5aa122e6967ec9472a8e26b79778c4b1df0adc977a35554",
+      "id": "4f5f441a1b150eb4cc0a85c455cf721e698b29c2328eba0434c3c5562d643fca",
       "kind": "function",
-      "line": 2527,
+      "line": 2541,
       "name": "ish_ffi_agent_run_with_policy",
       "parent": null,
       "signature": {
@@ -76000,9 +76000,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "f0394b607dfb5be0580f780f14670907bba38ca6a4b049a00f1cec8fb676062b",
+      "id": "bbc386bb2eb3b01fb36f8db610a89ba6afed09ce00af2a5f4eee0e99eab2fcc4",
       "kind": "function",
-      "line": 2571,
+      "line": 2585,
       "name": "ish_ffi_agent_run_with_policy_cancelable",
       "parent": null,
       "signature": {
@@ -76109,9 +76109,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "84d5bd7870c670fc21a777fccc24c0d60cca942b22e64a88f930892981a2576e",
+      "id": "a3c75ad1941af83df06fe90ce1952b1d5bd0805add7aa2062053328fe040d2ca",
       "kind": "function",
-      "line": 2627,
+      "line": 2641,
       "name": "ish_ffi_agent_run_with_policy_decision",
       "parent": null,
       "signature": {
@@ -76227,9 +76227,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "d86db5671f28885ec21651ec132fbe0ef4d2433f212a5f13e1fb35cfc5c1532d",
+      "id": "26fe8d1bf7e3cb73777f2f9d27c1e9308d4010909c7d8acdacbe1a8db8b1df2b",
       "kind": "function",
-      "line": 2763,
+      "line": 2777,
       "name": "ish_ffi_agent_run_with_policy_decision_and_tools",
       "parent": null,
       "signature": {
@@ -76391,9 +76391,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "5856d016e7f504061f7d7eae550b7ad2bdcec9e2c7e56d9d3e30cbb25178382f",
+      "id": "cebe42b000d65e9cb442334ec18be4ec31eefe5f52262363d6366d7250b017d3",
       "kind": "function",
-      "line": 2800,
+      "line": 2814,
       "name": "ish_ffi_agent_run_with_policy_decision_and_tools_cancelable",
       "parent": null,
       "signature": {
@@ -76569,9 +76569,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "2a66154514c1aff3afacd8245db537553e800f90e9f2462b5da95a0e7c09bc64",
+      "id": "a11945210966175f270ae8b6903636d7af8b0dac2b560a88dbf7fec4624e6f33",
       "kind": "function",
-      "line": 2656,
+      "line": 2670,
       "name": "ish_ffi_agent_run_with_policy_decision_cancelable",
       "parent": null,
       "signature": {
@@ -76701,9 +76701,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "39d27595eaab272ed193b476fff8d3f7a5365395cf74421b59e72aed4d9bdc34",
+      "id": "cf771f82bb2921cf82b6e85241726bf184aeb870f1920d3f05e583fb3a3b14f5",
       "kind": "function",
-      "line": 2943,
+      "line": 2957,
       "name": "ish_ffi_agent_run_with_tools",
       "parent": null,
       "signature": {
@@ -76819,9 +76819,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "27d4b8e00f3fe4c2916b14d0421276f83d69b5eb01d6399fff0fe88facef8b86",
+      "id": "108b4a7969a51fd130a4449ea02a0d2a0d768b15e1f0d37898af5bfbb62fa906",
       "kind": "function",
-      "line": 2971,
+      "line": 2985,
       "name": "ish_ffi_agent_run_with_tools_cancelable",
       "parent": null,
       "signature": {
@@ -76951,9 +76951,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "fc3e4b94875fc1243c0fccf6f50168f260704d73109d327304a395c9c21dc774",
+      "id": "588abeea44338035645a25606301c7053dd0413b96b5130051819bfe7deec125",
       "kind": "function",
-      "line": 2430,
+      "line": 2444,
       "name": "ish_ffi_agent_stream",
       "parent": null,
       "signature": {
@@ -77046,9 +77046,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ff28f5d8a8e631671b4e2451a1825a062fff3857512c126c8b526d184cd069ab",
+      "id": "f0b097e2f4d6a922478def84acaba9bd553614e88802212a6f77dca2c0c18f3a",
       "kind": "function",
-      "line": 2186,
+      "line": 2200,
       "name": "ish_ffi_agent_stream_callbacks_v2",
       "parent": null,
       "signature": {
@@ -77302,9 +77302,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b0e6ecdc1712ba047d9bae2bb65a096a3e00036f7965130925477c5662c2d84b",
+      "id": "af4d99c3ae2e626c04dfc5ed449f4584d93d7cf675e3a7119370f34803d9b3fd",
       "kind": "function",
-      "line": 2223,
+      "line": 2237,
       "name": "ish_ffi_agent_stream_callbacks_v2_cancelable",
       "parent": null,
       "signature": {
@@ -77572,9 +77572,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "fdbb71da5896aa61f68e6fe569c375cfb2b437488533a5197540f375cfed6084",
+      "id": "deb1d62b8fbe526b918ddcf93b6d6751c83ce7deb6c008707e5a9b631c692dc2",
       "kind": "function",
-      "line": 2304,
+      "line": 2318,
       "name": "ish_ffi_agent_stream_callbacks_v3",
       "parent": null,
       "signature": {
@@ -77874,9 +77874,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1dbd1512fd6d51ac5766352e6629f708ac760fc3bfc76592e688936aa51562b9",
+      "id": "b0f273a69c10fa52a93be94e07f4b90acfb80894ee248b2078877690e363141d",
       "kind": "function",
-      "line": 2385,
+      "line": 2399,
       "name": "ish_ffi_agent_stream_callbacks_v3_cancelable",
       "parent": null,
       "signature": {
@@ -78190,9 +78190,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "91876a53b280411e58b8e08fd23bdbc2e947970c0082a533a9212a42ffda1460",
+      "id": "d03a3402fdb06944d16d62101b07683a06aeb1e753689a355f9f2acd906dda29",
       "kind": "function",
-      "line": 2453,
+      "line": 2467,
       "name": "ish_ffi_agent_stream_cancelable",
       "parent": null,
       "signature": {
@@ -78299,9 +78299,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7027be99eeb939d6e2ae74f5039a7f731e9d159d4517ec9c7255960c382b10be",
+      "id": "ca6c1fb8467733e2654b7ea306508488f954550a9784640490995df2ae28a968",
       "kind": "function",
-      "line": 4138,
+      "line": 4152,
       "name": "ish_ffi_agent_stream_completion_v2",
       "parent": null,
       "signature": {
@@ -78443,9 +78443,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "62c24fe8b05c4f4220da2ae2e9f249943d41a59e2df8dceab2f9f7d80a16cc70",
+      "id": "89bf5e3075e8cae0fa064e21fb616f57c3354ab53d5a123783295dd28d709c92",
       "kind": "function",
-      "line": 2603,
+      "line": 2617,
       "name": "ish_ffi_agent_stream_with_policy",
       "parent": null,
       "signature": {
@@ -78561,9 +78561,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "566f5b2619779cfd3ba79f8af9d1876f33de607cb14c3004d21de386eee29d3a",
+      "id": "322c4423ec61baa90b033e483622110c408d85c12af1630edbd67516dc48bbd2",
       "kind": "function",
-      "line": 2485,
+      "line": 2499,
       "name": "ish_ffi_agent_stream_with_policy_cancelable",
       "parent": null,
       "signature": {
@@ -78693,9 +78693,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "58e57c7f95f4bd70738a6b0e19f28be62b4a64988ca4ecba91f6714b47a97aac",
+      "id": "41f9ae008f43daeec583f6e9af73ee7db62406b8c7f32ec2e9a4b0655a12bddf",
       "kind": "function",
-      "line": 2689,
+      "line": 2703,
       "name": "ish_ffi_agent_stream_with_policy_decision",
       "parent": null,
       "signature": {
@@ -78834,9 +78834,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ef3c9e97e5072c8971ba57880e13c45e78caa086f5ebbd643e505cbfa010f02e",
+      "id": "f59e432249ebc386f2764919bc1f6a64bbbd74af96acf109d8283f71b653d68a",
       "kind": "function",
-      "line": 2840,
+      "line": 2854,
       "name": "ish_ffi_agent_stream_with_policy_decision_and_tools",
       "parent": null,
       "signature": {
@@ -79021,9 +79021,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "2436815a1c256720ad4a349a5128bc044095fe767f26c4b7198dbd11b5c23a04",
+      "id": "59c2b003f1ed09bf4df57978ae1706cbd6ceaad6e7717e4b0ed0ac4cdae9fd01",
       "kind": "function",
-      "line": 2886,
+      "line": 2900,
       "name": "ish_ffi_agent_stream_with_policy_decision_and_tools_cancelable",
       "parent": null,
       "signature": {
@@ -79222,9 +79222,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "049ef9f94b499a17b211373aeade2ee82739e766dea01fbb59416c6f9e14b4c3",
+      "id": "e0abb486c9c08e4eebca5a889501af0e4517c511a8b5efd819140aa61738fe35",
       "kind": "function",
-      "line": 2721,
+      "line": 2735,
       "name": "ish_ffi_agent_stream_with_policy_decision_cancelable",
       "parent": null,
       "signature": {
@@ -79377,9 +79377,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "8b13c4bdb1548b87203d4ae9f4d25759724785a9335dfc204e190e6710ecc3f6",
+      "id": "dabdb2d275c98a8c8dd2d5ddbb8f3e713cd9928cb4abfaa00bb1bdda5b9c673a",
       "kind": "function",
-      "line": 3004,
+      "line": 3018,
       "name": "ish_ffi_agent_stream_with_tools",
       "parent": null,
       "signature": {
@@ -79518,9 +79518,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "6c17d99ff8bad80382d40b14d62ba658b57abb5c250c6b3d49bb0975b477881f",
+      "id": "838a85084ecf0d9e177a8f5ab9c7785ad82ab9a3626323645b83fc17a501e868",
       "kind": "function",
-      "line": 3034,
+      "line": 3048,
       "name": "ish_ffi_agent_stream_with_tools_cancelable",
       "parent": null,
       "signature": {
@@ -79673,9 +79673,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "6bdbc7582512f2a2d0d804c3d1a8d5cf5681e979aeae69ba238b6c6c03249c45",
+      "id": "6491a32b6bad956f3a0aefe366e3bf8de7a5997683313ad5b13622736fce1560",
       "kind": "function",
-      "line": 3166,
+      "line": 3180,
       "name": "ish_ffi_async_jobs_open_fleet",
       "parent": null,
       "signature": {
@@ -79814,9 +79814,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "96cd0e4cad9a2387b0d2d7c3e89c9f22dd8806b2cfbdfec2db60637ae21d12c2",
+      "id": "b0b30ae9ae5be0c9bd9d3f5c226ea0519e496dbf299bcd276e3d3eb6c873f8be",
       "kind": "function",
-      "line": 3212,
+      "line": 3226,
       "name": "ish_ffi_async_jobs_open_fleet_completion",
       "parent": null,
       "signature": {
@@ -79987,9 +79987,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "993960ed229e90b1c53673b5831cc0c450b8aaa4184d3cd6c61198a0bfe0765b",
+      "id": "b044735cb49a5546cd39d3af2174f3a5d1fadaed1eec0b87c089411f88d1efd8",
       "kind": "function",
-      "line": 3859,
+      "line": 3873,
       "name": "ish_ffi_call_with_completion_handlers",
       "parent": null,
       "signature": {
@@ -80096,9 +80096,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "8788327fb174a322d0dfb53daa7fdc56f2099f40c15be2075dc1a6e71944833e",
+      "id": "bc871907fdb306905842745667048c1549385d4611c3cd8e159754f35a6ebd9d",
       "kind": "function",
-      "line": 3704,
+      "line": 3718,
       "name": "ish_ffi_call_with_handlers",
       "parent": null,
       "signature": {
@@ -80228,9 +80228,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "cb5a603ee01cb3d828f80c13fac29dccf6738c35a59ccd50e798d26f62b4e435",
+      "id": "6d85b784259719f5e064a8cec760cddda0d89ca48d128125b38ef9367ebf9295",
       "kind": "function",
-      "line": 4679,
+      "line": 4693,
       "name": "ish_ffi_callback_answers_later",
       "parent": null,
       "signature": {
@@ -80270,9 +80270,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "c0d5297a9971c268e196a96ddfd0a91c8ac71ca5a10b851481cd74a9ba8009ac",
+      "id": "fd0b2aade32e063e00e87ecd6a94b8728815c4818f6d046c436e2fae9518b14c",
       "kind": "function",
-      "line": 4769,
+      "line": 4783,
       "name": "ish_ffi_callback_cancel",
       "parent": null,
       "signature": {
@@ -80312,9 +80312,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "528e3b8420dde0e0692c1bf4f270694fa4fa15646ea45cee5a6e344825f499d4",
+      "id": "216c818edb360f0fd327bf244c80f8518141f003543b60b27f87985c637a1d14",
       "kind": "function",
-      "line": 4752,
+      "line": 4766,
       "name": "ish_ffi_callback_chunk",
       "parent": null,
       "signature": {
@@ -80368,9 +80368,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "2a12b1aa598aff3068bce736a07ba6709651294a2b66493c8be91a39f90d7ca8",
+      "id": "1c3986e18a189e2ec1968faef0d2ae50e98dce9dbda4641b453f6d20598763ab",
       "kind": "function",
-      "line": 4622,
+      "line": 4636,
       "name": "ish_ffi_callback_complete",
       "parent": null,
       "signature": {
@@ -80424,9 +80424,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "27b924fe80046b6d66036153e57fa260df43735534734cbbc941f2a5fc94b095",
+      "id": "7b9ce9e3c3e9bb943eb56dcc87556e1a9603ed87f5899b25a5de3724bb69f711",
       "kind": "function",
-      "line": 4647,
+      "line": 4661,
       "name": "ish_ffi_callback_fail",
       "parent": null,
       "signature": {
@@ -80480,9 +80480,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "db986adfef58c7ffc540e84d2273dbc43788eebf3a3b5118a8a0343a438c3440",
+      "id": "e878a29702479adfb8e236413e2701eaee84c87aadb5b4791e7e5a7ba2c0c44e",
       "kind": "function",
-      "line": 4734,
+      "line": 4748,
       "name": "ish_ffi_callback_failure_id",
       "parent": null,
       "signature": {
@@ -80515,9 +80515,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ccf11dea45a4fcff26435771d6bc33ec926949e5413775c7927a1d4a0c67fcee",
+      "id": "1b8bfcfcfd41f8d32a23d91facbce5e352e1dfed43fe12a1d13a23b5606e8ffe",
       "kind": "function",
-      "line": 4708,
+      "line": 4722,
       "name": "ish_ffi_callback_on_loop",
       "parent": null,
       "signature": {
@@ -80563,9 +80563,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "f2b83f6732b1027518fecb86d2f9c257fc4783f6cb5baff171ed3fa44455cc35",
+      "id": "1e61901b93946d1308287e0a6da47a01aaacaba5988b322372dd9fa7b24af125",
       "kind": "function",
-      "line": 4668,
+      "line": 4682,
       "name": "ish_ffi_callback_reject_async",
       "parent": null,
       "signature": {
@@ -80605,9 +80605,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "4403736126c66402ec5232aecf73e9e04209dac0d52be6cd1243cf81fb21d466",
+      "id": "35f05cfd5551243f7c66f6a940472e435aa569e3b10f44d6de211ce1419d861c",
       "kind": "function",
-      "line": 1616,
+      "line": 1630,
       "name": "ish_ffi_cancellation_token_cancel",
       "parent": null,
       "signature": {
@@ -80653,9 +80653,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "e047c436e15ff97a13ecfd041da97ceb39719fa292ead2f837500fc231b77c88",
+      "id": "030f8ffd89fef440444e2bc9b93867106486595de77dfd53ce89bdcf8b0ff20b",
       "kind": "function",
-      "line": 1686,
+      "line": 1700,
       "name": "ish_ffi_cancellation_token_cancel_id",
       "parent": null,
       "signature": {
@@ -80695,9 +80695,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "3a5d86c99a93046260d64d2039b0f21ef5a1d2a163cc9898d34e2c829fd1febc",
+      "id": "18bbcbb34f48980be7b9c57860d5b0611e71fe8e3f41089f87c1f928cf6ba75f",
       "kind": "function",
-      "line": 1672,
+      "line": 1686,
       "name": "ish_ffi_cancellation_token_create",
       "parent": null,
       "signature": {
@@ -80730,9 +80730,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "f83fede99cdd09f6a2ab5d54a4f86d87479851cde4ce7d3336da06e007469eea",
+      "id": "63a88904cc053782cbf441a4265eccdd33e85f5fe472ac42a180a5f4dca555d0",
       "kind": "function",
-      "line": 4788,
+      "line": 4802,
       "name": "ish_ffi_cancellation_token_fail",
       "parent": null,
       "signature": {
@@ -80792,9 +80792,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ffadaddc6de8200e6aa2c41affc1af8e4ba5ed694728b97a8540c571d7f23f06",
+      "id": "ff5220e7c73c5f94da3f3a2547118dab89404e676a7d1f9b05cbfef735ae1720",
       "kind": "function",
-      "line": 1721,
+      "line": 1735,
       "name": "ish_ffi_cancellation_token_fail_id",
       "parent": null,
       "signature": {
@@ -80848,9 +80848,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7749853161a6858e6d89f4e2d7749b4a417038089db2a9e1c539a5294166401a",
+      "id": "811320a57d24dd7ecd2957161ca7582410ea057b66466d2ac39493cfdf64feda",
       "kind": "function",
-      "line": 1626,
+      "line": 1640,
       "name": "ish_ffi_cancellation_token_free",
       "parent": null,
       "signature": {
@@ -80896,9 +80896,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "7a43f2b124d8c7e764b72bff74ee3cc4714941094c6dc2c38e2bf50574bcb767",
+      "id": "0ae513535cdf934f33eed7040026e8d8b36389c7002a5cceb5b87ce2d5e2caa1",
       "kind": "function",
-      "line": 4166,
+      "line": 4180,
       "name": "ish_ffi_cancellation_token_is_cancelled",
       "parent": null,
       "signature": {
@@ -80946,9 +80946,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "10e53dc7ff2fab0486a7027b52ec32cfc7589637deb781465ffccf3969a6026d",
+      "id": "f2c5c8976b206f6b33ce47ca33d19703a327b7efd7cfeeaa0e401168bddb1a7f",
       "kind": "function",
-      "line": 1701,
+      "line": 1715,
       "name": "ish_ffi_cancellation_token_is_cancelled_id",
       "parent": null,
       "signature": {
@@ -80988,9 +80988,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "2786a820af4f4e27253c03e71169949fd1857660d239942dda47dd5858b7b986",
+      "id": "b6886c1143aac19eb3e66e24fa29c331db10a0e3f6ee411f9c278151e6579fa0",
       "kind": "function",
-      "line": 1711,
+      "line": 1725,
       "name": "ish_ffi_cancellation_token_live_count",
       "parent": null,
       "signature": {
@@ -81023,9 +81023,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "094f0754ba58d47dd607a40d7c605fc65ee7f83612918a50ebf7092507b34534",
+      "id": "8cc6eb9fef1b6b191c027320b3a6c4987f86ae7bb41c66be2dc5f2e0f3e74507",
       "kind": "function",
-      "line": 1606,
+      "line": 1620,
       "name": "ish_ffi_cancellation_token_new",
       "parent": null,
       "signature": {
@@ -81066,9 +81066,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "0a346b34cd32aad4a3726facbd0733f9f175590a42a5c293010e81be28b7f90f",
+      "id": "92bde7f310943acbb7660858d6ddb87f50efc8ace15b5a27685934cb2ddf56ef",
       "kind": "function",
-      "line": 1737,
+      "line": 1751,
       "name": "ish_ffi_cancellation_token_release",
       "parent": null,
       "signature": {
@@ -81286,9 +81286,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "1556c11f6cd90a01780cb7aab3b8b42b3777aecc1dd8a4398ffa7c1c347d16e8",
+      "id": "bd1b5c0dfc5c8d4e45ff1207f68831252421270e8a645f66b7253684b30023be",
       "kind": "function",
-      "line": 3391,
+      "line": 3405,
       "name": "ish_ffi_host_callback_open",
       "parent": null,
       "signature": {
@@ -81427,9 +81427,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "4e9be845688f58979647b6b62bb7bbbcc157f1ee190a4d02e4954254f4139ac5",
+      "id": "f1aad74eeb5fd8fa311e2de874611f17069b736ef4111a7ea2984113d9f6ad27",
       "kind": "function",
-      "line": 3430,
+      "line": 3444,
       "name": "ish_ffi_host_callback_open_completion",
       "parent": null,
       "signature": {
@@ -81600,9 +81600,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "8dee18726fd6a70941cff7e6642c7ee010f12d9c8d42cd2fb7ca0c4229612cfb",
+      "id": "d6fcf68c7b807f95bf3845a3d2e67b57a019b665d48553189cc751747e829a57",
       "kind": "function",
-      "line": 4721,
+      "line": 4735,
       "name": "ish_ffi_host_quiesce",
       "parent": null,
       "signature": {
@@ -81633,9 +81633,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "36012805bbfa45880a32e8b401a564e7cc3e38fe82fe964059d20423d9d30707",
+      "id": "f811722eb4670c091a84336ee86365cb7b135112b31bea5ec78d4c6e8f9d4160",
       "kind": "function",
-      "line": 3593,
+      "line": 3607,
       "name": "ish_ffi_http_server_open",
       "parent": null,
       "signature": {
@@ -81774,9 +81774,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "95839bdc7fd9a52ad9a474c06943b058b54052b90a8b6276cfa34899cc487403",
+      "id": "c70c11ba2a0f9a961e0ac6f98d261171ae4af49475d0f1307cfb715f44bd3ca6",
       "kind": "function",
-      "line": 3637,
+      "line": 3651,
       "name": "ish_ffi_http_server_open_completion",
       "parent": null,
       "signature": {
@@ -81875,9 +81875,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "b82cd9df72b8fa3cab70b3d6b176460b25e06ef61d95e3423c4b8144c0ccc4b0",
+      "id": "3cda8b350e5436d5559a409daf8ce61f9121cc4b77a391543cc02d0abcf3aab3",
       "kind": "function",
-      "line": 1519,
+      "line": 1533,
       "name": "ish_ffi_persistence_open_connector",
       "parent": null,
       "signature": {
@@ -82016,9 +82016,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "0d93b4cfa55d05571f4475d24c05b999b4eada07e27d0ef38679d4eb256d51c3",
+      "id": "29b0b1077ee820704bc6a573292eeafbb096b7a651bac8785213e72b0c656021",
       "kind": "function",
-      "line": 4295,
+      "line": 4309,
       "name": "ish_ffi_persistence_open_connector_completion",
       "parent": null,
       "signature": {
@@ -82117,9 +82117,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "47dd8f419af548883a1ac30844c60fe29e66213c30ee62cc601bb881aff6e54a",
+      "id": "8856631ad41433a40457247f0f749e2f7be3bc2ad36616bec9fef5f0e767a526",
       "kind": "function",
-      "line": 3254,
+      "line": 3268,
       "name": "ish_ffi_sandbox_open_backend",
       "parent": null,
       "signature": {
@@ -82258,9 +82258,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "6d23f9cf47a12b421f502f4ccab92b473608dfc9818286a5dc88c1e17a463d48",
+      "id": "8bc2a8f5529d57f843f6a4bc14d04e229d70a7b37c6cf21fe48045e4017e2d5d",
       "kind": "function",
-      "line": 3289,
+      "line": 3303,
       "name": "ish_ffi_sandbox_open_backend_completion",
       "parent": null,
       "signature": {
@@ -82359,9 +82359,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "9c59fdc811422bb3957558e2fdc4b9e634243f7337812033b17cc97bf7f63428",
+      "id": "0f67d0faf8a1fde88826a494c870c0947272e5ce14cebb9e50b4b1ced7976e64",
       "kind": "function",
-      "line": 4484,
+      "line": 4498,
       "name": "ish_ffi_spawn_completion",
       "parent": null,
       "signature": {
@@ -82501,9 +82501,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "113a47a727afb916ec50154fc4fd3e35a555f628b327ea85e36b66b8fca6e068",
+      "id": "7346907ddeba02b60d72956ef98152abc2c75cc0b6619636d7c018c5aea83415",
       "kind": "function",
-      "line": 4691,
+      "line": 4705,
       "name": "ish_ffi_thread_loop",
       "parent": null,
       "signature": {
@@ -82541,9 +82541,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "191a03016d5b3eb5311b3160814777a84c23dc80667981a001260891250cb4b7",
+      "id": "ef89b603703e134b10986e8972aaf34c42286b696c46d1505d74cb989d47ef75",
       "kind": "function",
-      "line": 1124,
+      "line": 1138,
       "name": "ish_ffi_transactional_side_effect_run",
       "parent": null,
       "signature": {
@@ -82659,9 +82659,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "a926174f99321c9cf0ffd41f48763ecb0563e7050f12c91e83151b8ee5f67866",
+      "id": "aacb1bbc4e5bf496f0253e0ad67784efc0f4ba2edf50d4e625cb7b00611e2b23",
       "kind": "function",
-      "line": 4256,
+      "line": 4270,
       "name": "ish_ffi_transactional_side_effect_run_completion",
       "parent": null,
       "signature": {
@@ -82846,9 +82846,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "d836e9b6c6e9a5a3215e892a15127ad33b8ce132411c25770adcb733fcaa2ef5",
+      "id": "bfcbfd4615b127a51144f045600573c2e1756ff2aa3689c2c40427b0e9288370",
       "kind": "function",
-      "line": 996,
+      "line": 1010,
       "name": "ish_ffi_workflow_callback_step_run",
       "parent": null,
       "signature": {
@@ -82978,9 +82978,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "fc65327c60996ef9e9b07ab47330af96fa7ccd4a6329994cbb46a874f89e4b32",
+      "id": "858cc720e31cdf916c74b488637e8ae855a7f497ec09d40db818d688a84ae1be",
       "kind": "function",
-      "line": 4225,
+      "line": 4239,
       "name": "ish_ffi_workflow_callback_step_run_completion",
       "parent": null,
       "signature": {
@@ -83343,9 +83343,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "ae96f1c709352e7884639e24f73e14237df38814b660f4162ecbbfcd997683a4",
+      "id": "5af664dbceab0f73bd3d7011535618c6e89260914b4985b97ba1b403ba58ac6b",
       "kind": "function",
-      "line": 4194,
+      "line": 4208,
       "name": "ish_ffi_workflow_graph_run_completion",
       "parent": null,
       "signature": {
@@ -83590,9 +83590,9 @@
     {
       "crate": "ish_core",
       "documentation_present": true,
-      "id": "03993b8ce198f3d6588dcaa81f31d5a188ed305bb30815d964c4b99b89c59c81",
+      "id": "6266db29e553c6c37fc1a1b6cc6c6076d754e43972591a55eaea8102f21cbc8d",
       "kind": "function",
-      "line": 959,
+      "line": 973,
       "name": "ish_ffi_workflow_sequence_run_completion",
       "parent": null,
       "signature": {
@@ -252407,9 +252407,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "736e106256fc8ea1c5d25a46a0fb77c7c01fe959dd81d2890bd755e4af1aae86",
+      "id": "3adcea25aff04ec3b696700ecbce229045467346a6a984034a7bd0f8b1e1a5da",
       "kind": "constant",
-      "line": 3769,
+      "line": 3751,
       "name": "MAX_COMPACT_INSTRUCTIONS",
       "parent": null,
       "signature": {
@@ -252427,9 +252427,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "5448fc4c6d405683dcc73cfd6a4ecca272a5ca5435ea64177c08bed666f07294",
+      "id": "1f3ff918c6d272e098ea0ed5e3e1cf7d96e293d2c1bbe80e97619355090d48e1",
       "kind": "function",
-      "line": 3780,
+      "line": 3762,
       "name": "compact_on_request",
       "parent": "CoreRunner",
       "signature": {
@@ -252576,9 +252576,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "540ea7ea226f7bef6f1a7d1cc94d4cb0c63ade074a846e98a0c11f77df0ef9cc",
+      "id": "84c0f719c4f09e752d479965b8ea7e0f25e95b88f0b0b66b959cb0e4b242ab1d",
       "kind": "function",
-      "line": 4331,
+      "line": 4313,
       "name": "messages_after_persisted_session_prefix",
       "parent": null,
       "signature": {
@@ -252713,9 +252713,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "4a5c484f3a77bb39117e859a86891abb522a66e1decf8d90986ced391c9d32d7",
+      "id": "5bfe909fa6ff9a8df794a65af50f25f64b0aa626e130b608cd8a11cbe00fcfa4",
       "kind": "struct",
-      "line": 3743,
+      "line": 3725,
       "name": "CompactReport",
       "parent": null,
       "signature": {
@@ -252790,9 +252790,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "e49299371d5b8afe3fbb88b5be53aeae2827280068942ff1f1c9f02a7da54f5c",
+      "id": "e4cb6b5d58f3c382698bb2929b23aecfd7109deafb1316c2204d95f4e6b1a938",
       "kind": "struct",
-      "line": 3731,
+      "line": 3713,
       "name": "CompactRequest",
       "parent": null,
       "signature": {
@@ -252856,9 +252856,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "77a02270862c8e93cedbea3159a1b3b07803bc92e646ad5a68e8caaf14b3539f",
+      "id": "66c953928b83746de7acf02e73b3a2c29f5d2ed5e87ad32d9fcf5906f55a02b8",
       "kind": "struct_field",
-      "line": 3764,
+      "line": 3746,
       "name": "archive",
       "parent": "CompactReport",
       "signature": {
@@ -252896,9 +252896,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "8e5da784a41b21c8e04ce68b057bc6992a655e0a7a24a3324e4754889a40a5c8",
+      "id": "544b1e82fa3adcc376149353df56787f97a70643617a22c958df04fdd1cfe8b7",
       "kind": "struct_field",
-      "line": 3746,
+      "line": 3728,
       "name": "compacted",
       "parent": "CompactReport",
       "signature": {
@@ -252909,9 +252909,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "0e598796695a2e67e5eb89df5f2e5df4031ee9fd4f47d51de24aa0ce732d0d37",
+      "id": "55c9bbf00fdf45315c7e3e871fdeeae2cb86f405dc3ae16281ad3703785d5ee1",
       "kind": "struct_field",
-      "line": 3758,
+      "line": 3740,
       "name": "completion_tokens",
       "parent": "CompactReport",
       "signature": {
@@ -252922,9 +252922,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "e6bfd4b2a3d9fd1b61f088b7a2d1d2ab90d9dd41dc513f2679627c9f66805f40",
+      "id": "c0407765f0e5d572c916b2a5bc60b9473f6f78111b6b711e9fd67d47db7ae2a1",
       "kind": "struct_field",
-      "line": 3755,
+      "line": 3737,
       "name": "context_used",
       "parent": "CompactReport",
       "signature": {
@@ -252935,9 +252935,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "2030d050c5aaec5e93b34640dc82c3a81caf5a1f2405ad44797f75becb6a0769",
+      "id": "53bf58818d3210daed92e3edb566a3a801a49d6678acee9a79019c1bf0d91e0a",
       "kind": "struct_field",
-      "line": 3754,
+      "line": 3736,
       "name": "context_used_before",
       "parent": "CompactReport",
       "signature": {
@@ -252948,9 +252948,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "3ac712a6741a5f62d1230a63db7e91f4adfd9f085cd30277498b540aac036502",
+      "id": "9a2f6144730668facd379625d1c62deef999691d220cad0da28d03e7d4f2aa15",
       "kind": "struct_field",
-      "line": 3759,
+      "line": 3741,
       "name": "cost_usd",
       "parent": "CompactReport",
       "signature": {
@@ -252975,9 +252975,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "5f4cdb15e72626c9eafec6661b79b04678ab7d210cc641ad46b59db30ccbcf17",
+      "id": "9bae32563f876bc4937d0ce08b4098b12224385c49e2285c18857a2fcd70881f",
       "kind": "struct_field",
-      "line": 3761,
+      "line": 3743,
       "name": "history",
       "parent": "CompactReport",
       "signature": {
@@ -253005,9 +253005,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "666d5cc1bf12a6ee4909e8eeece0a1cbe51474a26d5311cb47613aa96ef27e6b",
+      "id": "dfcf9abc0bf9c7ff2bae02ba08233938beda0b13c729f3b36cd3926b7d78e8fe",
       "kind": "struct_field",
-      "line": 3734,
+      "line": 3716,
       "name": "history",
       "parent": "CompactRequest",
       "signature": {
@@ -253035,9 +253035,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "c2ca9aa2c3df8ca1024a42880a31e3a142aa53ba2566f27fb31bde6e9e0ff551",
+      "id": "c787ee4c795094f88f5c9b8bcdfc55cc6364d4ed4848ec28d54cc62f6596811e",
       "kind": "struct_field",
-      "line": 3736,
+      "line": 3718,
       "name": "instructions",
       "parent": "CompactRequest",
       "signature": {
@@ -253065,9 +253065,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "e718bd33c8b318717318db173f922d38483db5f78c9fb31b45c28dcfa7d17e6b",
+      "id": "cc2b4c79876b4e9acf9b683c7a626a55b1a73183c344755f151368d5c8164c65",
       "kind": "struct_field",
-      "line": 3750,
+      "line": 3732,
       "name": "kept_messages",
       "parent": "CompactReport",
       "signature": {
@@ -253078,9 +253078,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "53f3fafaaeac19271f8b12eecaa336e4a27ebd6bc6039533c97dab13d2896727",
+      "id": "a5e41b4598c1820bbc74eb4086c4feb17e958782216af11f66b5f98a4fd35eb9",
       "kind": "struct_field",
-      "line": 3748,
+      "line": 3730,
       "name": "messages_after",
       "parent": "CompactReport",
       "signature": {
@@ -253091,9 +253091,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "582dd492108213d6ba4516fc9a1007e60c8839dfef1ddc249a9201b64c2e864a",
+      "id": "f8dab1464e97656ac38f3cd7d3b500a6c049b1400e5a7b3c2871d6d39ea0de7d",
       "kind": "struct_field",
-      "line": 3747,
+      "line": 3729,
       "name": "messages_before",
       "parent": "CompactReport",
       "signature": {
@@ -253104,9 +253104,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "145d4054299fc08c6d856800beba5f3d433f8ce69f3cd6250ab8e757344ca477",
+      "id": "0736426fc23c57627e91fd9a4d6325c79e14fac36e710073550062310bf85c63",
       "kind": "struct_field",
-      "line": 3757,
+      "line": 3739,
       "name": "prompt_tokens",
       "parent": "CompactReport",
       "signature": {
@@ -253117,9 +253117,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "89fae3daf5204146340b404de4341d620bfac386e7c24c743d6ee2e0fbefafb7",
+      "id": "73b361632364f647946a5f38a52358fb63803f1d389006f21783fda6562f3f9d",
       "kind": "struct_field",
-      "line": 3749,
+      "line": 3731,
       "name": "removed_messages",
       "parent": "CompactReport",
       "signature": {
@@ -253130,9 +253130,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "8b906ed75fc1c07db33c3e87790d6c2f6b294f36100d0d7d92b9c399c0bd1c41",
+      "id": "50d75b6d5cf8e07db47d8ba990870d661155e5d8dd2c43c03045dd117c97bffd",
       "kind": "struct_field",
-      "line": 3738,
+      "line": 3720,
       "name": "reported_tokens",
       "parent": "CompactRequest",
       "signature": {
@@ -253157,9 +253157,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "fe377e55304bb56b5e49061828956ae753e96ba0d313ebeb8d9f248a87edc9fc",
+      "id": "7323c1f7d3e37a25a0a77e72faea2ba80df4ef58879ea936dc8b41651c21df86",
       "kind": "struct_field",
-      "line": 3760,
+      "line": 3742,
       "name": "summary",
       "parent": "CompactReport",
       "signature": {
@@ -253187,9 +253187,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "fc76efbeb221213b2804aa18f5ece08e530954f223f170243eea623caed27702",
+      "id": "5ce5afc629f6d5c1cb033b7e4a24206061dae514a29238198e8b263ff71669a6",
       "kind": "struct_field",
-      "line": 3751,
+      "line": 3733,
       "name": "summary_calls",
       "parent": "CompactReport",
       "signature": {
@@ -253200,9 +253200,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": true,
-      "id": "2fdf36d73ebba66aaf20953a4c4f1b0f589d6fce7287ee0520453cff68b364a8",
+      "id": "dd60d98d58439d6274e39800de35168b8d21562e836a3b21a77bebe2f34e0259",
       "kind": "struct_field",
-      "line": 3733,
+      "line": 3715,
       "name": "system_prompt",
       "parent": "CompactRequest",
       "signature": {
@@ -253230,9 +253230,9 @@
     {
       "crate": "ish_engine",
       "documentation_present": false,
-      "id": "568578abd45c7a5b6455be6728f90a4fec86642003c470f53e393e535151547e",
+      "id": "e068ffca54548e434607b69b845f832735ffb388e251670ae37aac4244e0945f",
       "kind": "struct_field",
-      "line": 3765,
+      "line": 3747,
       "name": "warnings",
       "parent": "CompactReport",
       "signature": {
@@ -1259455,9 +1259455,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "d66c411b0c5bc62aed84bd31ce224be4d83a4b6cc38c87d3bb019e50675ddf01",
+      "id": "09098493ab93ef4057146d20051646cb9398d12db0dd1bda5c90bbbcd19ec639",
       "kind": "enum",
-      "line": 4701,
+      "line": 4794,
       "name": "ControlPlaneError",
       "parent": null,
       "signature": {
@@ -1259658,9 +1259658,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "583dd6f2053e937f9d035d3c7f3b899ce1e32f7270de352c9e3c5c6dff07cf4f",
+      "id": "e256c6d156443a3e8627ca5012734d71b55a497f9663edc37440ac215e138b79",
       "kind": "function",
-      "line": 4724,
+      "line": 4817,
       "name": "abi_version",
       "parent": "CoreHost",
       "signature": {
@@ -1259945,9 +1259945,9 @@
     {
       "crate": "ish_server",
       "documentation_present": false,
-      "id": "78d79f52c33159ea3caae1aba35d99da650f58c7a533863c5f23f2cc0de5ec7a",
+      "id": "289fbaccff6cf7a498a0674de4e002bfa76bf3adeb0ea7f77d769d54aa816d5c",
       "kind": "function",
-      "line": 2574,
+      "line": 2637,
       "name": "handle_request",
       "parent": null,
       "signature": {
@@ -1260084,9 +1260084,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "3010a576634faf5950d2b8768d7fdb289db4dd118e3fb0fdf7521aea9de09986",
+      "id": "787a333f5f6874c79e22f8f4cb5032f86e4807250e6d203719847e1f03ce0177",
       "kind": "function",
-      "line": 4722,
+      "line": 4815,
       "name": "invoke",
       "parent": "CoreHost",
       "signature": {
@@ -1260190,9 +1260190,9 @@
     {
       "crate": "ish_server",
       "documentation_present": false,
-      "id": "73306dc2d598058a28f7fe5c7356073e701bcc6630681a0f7d272375794c9bfe",
+      "id": "e66ddb7a7377d348738f69d6346cbee0f98c764d7037433e4892cfdba7161a84",
       "kind": "function",
-      "line": 4679,
+      "line": 4772,
       "name": "is_alive",
       "parent": "ServerHandle",
       "signature": {
@@ -1260234,9 +1260234,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "3ee87e23a49617a07a062cd3855ad477f318d571eb5434718bc5826832beb5e3",
+      "id": "6ead12290de16a165c450ad98e5735577b35277aba29fc9a1b2348bd4f7b345b",
       "kind": "function",
-      "line": 4684,
+      "line": 4777,
       "name": "local_addr",
       "parent": "ServerHandle",
       "signature": {
@@ -1260743,9 +1260743,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "e100ba7b5f007abea2fba3cd70d4653d960bd9077d1f4842729e22cbd810c50f",
+      "id": "ec8220ced0db162b60f7a10ed7ed2075346ca6d456ebc1138823cd0e35406174",
       "kind": "function",
-      "line": 4661,
+      "line": 4754,
       "name": "shutdown",
       "parent": "ServerHandle",
       "signature": {
@@ -1260796,9 +1260796,9 @@
     {
       "crate": "ish_server",
       "documentation_present": false,
-      "id": "c414101d1ee7f498074c2fa876fef178f75f0c27cdc8ef54cc16ad4b91ace6af",
+      "id": "414e1227a327e2304921ea0a2ff9034ebea5901c2de55bc49e179da18f04ab35",
       "kind": "function",
-      "line": 5134,
+      "line": 5227,
       "name": "spawn_studio_server",
       "parent": null,
       "signature": {
@@ -1260895,9 +1260895,9 @@
     {
       "crate": "ish_server",
       "documentation_present": false,
-      "id": "22622d2e81e0efe23ea78e69b0deecc58183639fe29ea2938c80e0a94dbb632e",
+      "id": "1b45d458efbbba9d4c834d4f4c73e0d2bc3186ab4948f7d5880c98ae6e340071",
       "kind": "function",
-      "line": 5146,
+      "line": 5239,
       "name": "spawn_studio_server_with_ui_dir",
       "parent": null,
       "signature": {
@@ -1261023,9 +1261023,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "071810fb84c7da8ecbbd721a8b15465f259ea86211c9d8cfd4a2cc65da196e25",
+      "id": "bfaaf2910543f1f33ed8e275e2a9f28a7b8a78ba980bbdc83cf92b2c832a805a",
       "kind": "function",
-      "line": 4793,
+      "line": 4886,
       "name": "start_control_plane",
       "parent": null,
       "signature": {
@@ -1261120,9 +1261120,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "23f184795ac6d0c74fb6642bedca953def1e0018bc821ad713186d60a5902aac",
+      "id": "6791dd185ce03c6ee6e19be2e3616d8ca062ac91d9468b4d3cd93bf5f66d98ca",
       "kind": "function",
-      "line": 4801,
+      "line": 4894,
       "name": "start_control_plane_with_state",
       "parent": null,
       "signature": {
@@ -1261298,9 +1261298,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "62bffacb38270ae3ea2ce07ac7417df5355ee7c669db5e3a6b3768d0247c1370",
+      "id": "ae03afe43a9792be8cd18ff64d89e53e694378e9191bd941ae79a0ed46b4db94",
       "kind": "function",
-      "line": 4651,
+      "line": 4744,
       "name": "stop",
       "parent": "ServerHandle",
       "signature": {
@@ -1261340,9 +1261340,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "6dc7904eb2153c8279f4db487fe6e975818cc4ee31aa9ba7a67bfc34a00fdb14",
+      "id": "e8092f436858458f75a2e9dae5113491117fbedbac963c7ea3f465cb00437d6a",
       "kind": "function",
-      "line": 4694,
+      "line": 4787,
       "name": "uptime",
       "parent": "ServerHandle",
       "signature": {
@@ -1261387,9 +1261387,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "61621198ce5de78426c3c04bc8e91858826db725a4a7a104762ce264cd8796bb",
+      "id": "f7c94d2f5d872585c022c0b03a1d237805779445b30d51e0d991818d1213e2d8",
       "kind": "function",
-      "line": 4689,
+      "line": 4782,
       "name": "url",
       "parent": "ServerHandle",
       "signature": {
@@ -1261434,9 +1261434,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "e046539ca3ba2709bd24c7e1440e7f54cb5e5309e5ad4162a6c864cdd022ec3c",
+      "id": "ce4e745feddd5d5598d1ce7a98bfc457ce36c0c980a3d63cbc339e02b4a60593",
       "kind": "function",
-      "line": 4646,
+      "line": 4739,
       "name": "warnings",
       "parent": "ServerHandle",
       "signature": {
@@ -1261795,9 +1261795,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "01d26486552d0f6b207e50c3eb00f48e0cfff28108f4a085703ab495f532de64",
+      "id": "301433c39528fc189550e2c043f7aa7818905e818a4a4a4339b17f04a3ca0bed",
       "kind": "struct",
-      "line": 4775,
+      "line": 4868,
       "name": "ControlPlaneConfig",
       "parent": null,
       "signature": {
@@ -1262076,9 +1262076,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "95f895990ca32bd0f6aea11c9e92274e5abc261f0846e41fde177f573cf14301",
+      "id": "37701e4f416c2ff222f8f66d01635689f9b0286f50ebabb513b4779697174276",
       "kind": "struct",
-      "line": 4618,
+      "line": 4711,
       "name": "ServerHandle",
       "parent": null,
       "signature": {
@@ -1262200,9 +1262200,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "b01f03b86415760af3198bc56f8974568c853b74c29fb4f451b0d1113b740fb1",
+      "id": "1e52dfeafb0f6c4f84da38448c0560d917b1cf3d8c97b3bf4dfe97acd7a71827",
       "kind": "struct",
-      "line": 4731,
+      "line": 4824,
       "name": "StandaloneCoreHost",
       "parent": null,
       "signature": {
@@ -1262260,9 +1262260,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "c7310b2697c19248929b6ee7e28e1e0fbdc468b4d587da106a0f66ea703ae0e9",
+      "id": "7fc6adac7cf90c2ca7334e7bcc1e00774b302a224439b5845beac877078070b0",
       "kind": "struct_field",
-      "line": 4787,
+      "line": 4880,
       "name": "admin_api_key",
       "parent": "ControlPlaneConfig",
       "signature": {
@@ -1262646,9 +1262646,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "8e7952d69251fe999d6d3d57909f7941c04a61a6776a12edffb8d26a67aadbc3",
+      "id": "3c2c854b2217f09dac5a001221c45cc60e7716a4e2688ab727f46605dbfc86ff",
       "kind": "struct_field",
-      "line": 4781,
+      "line": 4874,
       "name": "database_path",
       "parent": "ControlPlaneConfig",
       "signature": {
@@ -1262822,9 +1262822,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "054511d179599f8bfb92c429b07214aaba53381e0379ce8eaf2cc94ecd94b1fd",
+      "id": "04b804cdcc80b1b390b857f1eef26c145db6e1a06ecd23152d8d2064570fa516",
       "kind": "struct_field",
-      "line": 4777,
+      "line": 4870,
       "name": "host",
       "parent": "ControlPlaneConfig",
       "signature": {
@@ -1262954,12 +1262954,12 @@
     },
     {
       "crate": "ish_server",
-      "documentation_present": true,
-      "id": "2795f0e4ac801610b12cfb9c701e54f3fe8d83711bb841da507bd935c9ab9503",
+      "documentation_present": false,
+      "id": "0067bea65a33e415c03ea5756fbd822fee3bd439c589450a641ec4b1d4e0d70f",
       "kind": "struct_field",
-      "line": 4779,
+      "line": 4712,
       "name": "port",
-      "parent": "ControlPlaneConfig",
+      "parent": "ServerHandle",
       "signature": {
         "primitive": "u16"
       },
@@ -1262967,12 +1262967,12 @@
     },
     {
       "crate": "ish_server",
-      "documentation_present": false,
-      "id": "82b811f495c3eac633022f43b16bbe8fb420fb617c7655b32ccca2cdeb412ed8",
+      "documentation_present": true,
+      "id": "7a8fb63f4d8b16a3269eac419777db65a256f20894e9689bf6d7aef5c0906ce3",
       "kind": "struct_field",
-      "line": 4619,
+      "line": 4872,
       "name": "port",
-      "parent": "ServerHandle",
+      "parent": "ControlPlaneConfig",
       "signature": {
         "primitive": "u16"
       },
@@ -1263295,9 +1263295,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "785b8bba132a5e71eff633e6542d05ebb424752e7b4b835523767691784e3d10",
+      "id": "c6d564d79edd615d2dd719a3c95925511fe1c873835741ff0f516d49346dc6c8",
       "kind": "struct_field",
-      "line": 4789,
+      "line": 4882,
       "name": "settings",
       "parent": "ControlPlaneConfig",
       "signature": {
@@ -1263500,9 +1263500,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "dd8a5c647347a8d172288aa30786a7538877cb939ee69c551427aa3cf5aab600",
+      "id": "ee55fd6a2e762c4c814851e0b5c6506d35e726c9ae0d90f8dcf80901fdf6ef18",
       "kind": "struct_field",
-      "line": 4785,
+      "line": 4878,
       "name": "ui_dir",
       "parent": "ControlPlaneConfig",
       "signature": {
@@ -1263545,22 +1263545,6 @@
     },
     {
       "crate": "ish_server",
-      "documentation_present": true,
-      "id": "4615a97d6fbfe73d94d4c4b6760aeb1d35abfdb33f52ee0e587fc8fd7f5ff05a",
-      "kind": "struct_field",
-      "line": 4783,
-      "name": "workspace",
-      "parent": "ControlPlaneConfig",
-      "signature": {
-        "resolved_path": {
-          "args": null,
-          "path": "std::path::PathBuf"
-        }
-      },
-      "source": "crates/ish-server/src/lib.rs"
-    },
-    {
-      "crate": "ish_server",
       "documentation_present": false,
       "id": "7e463239009f713079076c4bda5eeda1c705dc0764f5643166f15c0950588364",
       "kind": "struct_field",
@@ -1263578,9 +1263562,25 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "5d8b15ac23cbdd6669ead42234c720e27c57b06e52dbb3c97fbbd77aa959521a",
+      "id": "e7047229564259445c4fe054ecd7628c59bb1635c8ba87fc84ee9553ea492c80",
+      "kind": "struct_field",
+      "line": 4876,
+      "name": "workspace",
+      "parent": "ControlPlaneConfig",
+      "signature": {
+        "resolved_path": {
+          "args": null,
+          "path": "std::path::PathBuf"
+        }
+      },
+      "source": "crates/ish-server/src/lib.rs"
+    },
+    {
+      "crate": "ish_server",
+      "documentation_present": true,
+      "id": "6d97dc51de2b9990e02462a75f81d67963b389d91dba60db8031ba001270899f",
       "kind": "trait",
-      "line": 4719,
+      "line": 4812,
       "name": "CoreHost",
       "parent": null,
       "signature": {
@@ -1263687,9 +1263687,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "9d5571ed2ac1dc13dfbfd7f6876c05ea8cc7a2e967bc2bf07361f756c09829a2",
+      "id": "5f68dbc9dbdfb20f168d53c334f77e904877f3e12f15d57604ceaa8ee61d04e0",
       "kind": "variant",
-      "line": 4707,
+      "line": 4800,
       "name": "Bind",
       "parent": "ControlPlaneError",
       "signature": {
@@ -1263705,9 +1263705,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "8344830f4cee65ae7c04d08e75bbe60647d58ec8113816b78e21062cb3bcc916",
+      "id": "b81486009520653b1fadd4a5c57f3c09de99530fdf5391328e852409d0bbbafe",
       "kind": "variant",
-      "line": 4713,
+      "line": 4806,
       "name": "Core",
       "parent": "ControlPlaneError",
       "signature": {
@@ -1263737,9 +1263737,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "2c6eb9a2a389ccddc216fc36dd5427a94a62bf7676c4894a35426c1499f22d0b",
+      "id": "fa7ba671ac0ce34aa564b7555f4cad9af8531e50ce6c1e1ac37c96cf0ec4df77",
       "kind": "variant",
-      "line": 4704,
+      "line": 4797,
       "name": "InvalidArgument",
       "parent": "ControlPlaneError",
       "signature": {
@@ -1263769,9 +1263769,9 @@
     {
       "crate": "ish_server",
       "documentation_present": true,
-      "id": "34f2cad7c0db4846e63b355d188e46bef1155b67229c02460d597941003af082",
+      "id": "8756c92046f5e7bf5c4169da138f45408b701e4e60dddb71ca49443e6290c9fa",
       "kind": "variant",
-      "line": 4710,
+      "line": 4803,
       "name": "Startup",
       "parent": "ControlPlaneError",
       "signature": {
@@ -1265153,9 +1265153,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "e8ed32403a7c0e311be783b4d856bfaed928b5c0ded3715286dd38d3c67b8f1f",
+      "id": "2a6c94d60f7cec932ec2bc65545fc7d0950c03612f0a350bfc8eacda37a119b9",
       "kind": "constant",
-      "line": 1528,
+      "line": 1653,
       "name": "DEFAULT_EVENT_SUBSCRIPTION_BUFFER",
       "parent": null,
       "signature": {
@@ -1265219,9 +1265219,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "984b3f7dfeb408de432ec7aad4fe4054a45e276fc6951185882ebadfbe97ac7c",
+      "id": "f85eddb28002ce2566fba412a3025bbe122449a57ebc6dd9ec655635f0ec7f46",
       "kind": "constant",
-      "line": 587,
+      "line": 588,
       "name": "DEFAULT_MAILBOX_SQLITE_SYNCHRONOUS",
       "parent": null,
       "signature": {
@@ -1265245,9 +1265245,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3f5da2b8613c85aadb099905c34adab52045f061bce97704eaf0a07d9a0c525d",
+      "id": "f2fbc9b565c1fa43f2c12630bebb2a05dafc8e57ce0f91abeb9c855358378a25",
       "kind": "enum",
-      "line": 289,
+      "line": 290,
       "name": "BackpressureError",
       "parent": null,
       "signature": {
@@ -1265517,9 +1265517,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "552023f27be1ec216bb384c32057ee14ff725b105cf27cd36b7d9a3a5d889e62",
+      "id": "3fb8e377848e63aadb85325fee125f990277cedb66159ba1b5aaaef9b426cce4",
       "kind": "function",
-      "line": 842,
+      "line": 865,
       "name": "ack",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1265601,9 +1265601,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "72c634e66964ef77de8301ad905da074695d790f5d5048d8a9f675039e9e18cc",
+      "id": "0c47a5f96f1a5338acdc0aed128f78ce8d92677caced554172af71f8a83089c9",
       "kind": "function",
-      "line": 793,
+      "line": 816,
       "name": "claim",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1265690,9 +1265690,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "8fdf839b1208ab366a69168de23c8b1def862d4a70924ba7f60c55a27e191420",
+      "id": "860551fd10348e17378f739168c864d73fe2c82ff1d60d9170457b38fdb4baac",
       "kind": "function",
-      "line": 1723,
+      "line": 1848,
       "name": "clear_history",
       "parent": "EventBus",
       "signature": {
@@ -1265732,9 +1265732,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "55ac01396f1ad36ea475390cddfd558c24758086b54ef653bcebe7d78a521712",
+      "id": "3c471a092c43395c2bb13a113d82476289996eac9866db220d52e3c36fc0cc5b",
       "kind": "function",
-      "line": 890,
+      "line": 912,
       "name": "current_bytes",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1265798,9 +1265798,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "c52a981b1b55e85c1468cfdd289e0b3ff8b01221eddb61c01896df81d4ee28bf",
+      "id": "484f56a3dc9e0bbbe571823575a4fa5cac109d7327d804e856a235062847d80f",
       "kind": "function",
-      "line": 546,
+      "line": 547,
       "name": "current_bytes",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1265842,9 +1265842,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "10add63b43ed1e25b30c5a6aac4696eed6d6f65caa51c67898805812f76bc52c",
+      "id": "bb74938e10e54403450dd9399b61e8cd8536dc5942132f5543a49853a2ae255e",
       "kind": "function",
-      "line": 556,
+      "line": 557,
       "name": "drain_delivery_gaps",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1265953,9 +1265953,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4a999aca3fa518dde0a7d86fd936723a3055750884bb0fabdd89199d0edc14de",
+      "id": "0c766b0038fe627aad2c98143fe942e377a1301d9a4cf00d8e206afe055d3f75",
       "kind": "function",
-      "line": 1560,
+      "line": 1685,
       "name": "grammar",
       "parent": "EventBus",
       "signature": {
@@ -1266000,9 +1266000,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2e7d58b7f3a654973c70da7610f64d8634be974310049e3d223794d4710b1b23",
+      "id": "6711ab6933afd1eef2cd39b6822228ecc0203a95e59ba5dd7fddcec97bc85bdf",
       "kind": "function",
-      "line": 1719,
+      "line": 1844,
       "name": "history",
       "parent": "EventBus",
       "signature": {
@@ -1266061,9 +1266061,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "47cd6a4fbf64f712f33be6299b5d0f44c6049ead60b6bfb1a13496eb0b9d27d0",
+      "id": "fa38b94c273b738c5e9534fe1d6dce3a0425700c1deac09e195de143c764a25a",
       "kind": "function",
-      "line": 1728,
+      "line": 1853,
       "name": "inbox_since",
       "parent": "EventBus",
       "signature": {
@@ -1266140,9 +1266140,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a8a94fe77e0db9ca3c06ae61c5d84b38b29871a041b5259ddf63db5fbf69500a",
+      "id": "00a0274dc4621ccdeb06cad3b6d9b8605f387862c02ee4f278cb75d003405fcb",
       "kind": "function",
-      "line": 881,
+      "line": 903,
       "name": "is_empty",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1266206,9 +1266206,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ccefb3b1fb8a344a3016431af193a78d62237d3c9cee9c922de4a867cdb9aab2",
+      "id": "7dfe18d13a93c557b6285975a5a22cb6a3ba67d422c7a5154a50f9d69a7f810d",
       "kind": "function",
-      "line": 542,
+      "line": 543,
       "name": "is_empty",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1266250,53 +1266250,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0f35a57e91dd9cc3c82ed9dde3b8f98f4762c129a169e551d96e73f3700f69b2",
+      "id": "23bddfa89fc125969bb95153fa2a96bde21d332c69d40216ae08f73518a1566f",
       "kind": "function",
-      "line": 538,
-      "name": "len",
-      "parent": "BoundedMailbox",
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": "Rust",
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": false
-        },
-        "sig": {
-          "inputs": [
-            [
-              "self",
-              {
-                "borrowed_ref": {
-                  "is_mutable": false,
-                  "lifetime": null,
-                  "type": {
-                    "generic": "Self"
-                  }
-                }
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "primitive": "usize"
-          }
-        }
-      },
-      "source": "crates/ish-storage/src/mailbox.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "5c065d494064e3aba7a924aec26a7b54819b382d2ad7d5e496102aa53d6e27df",
-      "kind": "function",
-      "line": 872,
+      "line": 894,
       "name": "len",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1266359,10 +1266315,54 @@
     },
     {
       "crate": "ish_storage",
-      "documentation_present": true,
-      "id": "d39a766399bd18e6817589fa4fcd31844f8c40216a8c86cbfc4aeaaa0acc21d6",
+      "documentation_present": false,
+      "id": "6fcdb52425c1ee0382a62cfbc16159f75e6f1d705608d69ada4d59c9c9631d3c",
       "kind": "function",
-      "line": 1416,
+      "line": 539,
+      "name": "len",
+      "parent": "BoundedMailbox",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "self",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "generic": "Self"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "primitive": "usize"
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/mailbox.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "f5357201d3d248b7afbc6af773b9b09a0203555ae815c784c961888603cc81b5",
+      "kind": "function",
+      "line": 1541,
       "name": "match_subscribers",
       "parent": "RoutingSnapshot",
       "signature": {
@@ -1266447,9 +1266447,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "026ad568ff4fc07eedff091a690b4365e03a14f71cdb74da6ce57a1a469983f6",
+      "id": "0027b5dde2b44ff004469541c8cc86bfad37fade7ef36dc7b82e8659053c3020",
       "kind": "function",
-      "line": 1543,
+      "line": 1668,
       "name": "new",
       "parent": "EventBus",
       "signature": {
@@ -1266478,9 +1266478,50 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "28e75019c146fd73660cdd914ea2a4e2fe373f179b00a61befb01e4a7349eee0",
+      "id": "2f9d0c139a443b1a7e41b75e22f42794b9b9512fde3f249f5fce047064938a47",
       "kind": "function",
-      "line": 340,
+      "line": 1530,
+      "name": "new",
+      "parent": "RoutingSnapshot",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "grammar",
+              {
+                "resolved_path": {
+                  "args": null,
+                  "path": "TopicGrammar"
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "generic": "Self"
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/mailbox.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": false,
+      "id": "a540b6fc1b2edc985a9d2f29f8ff9fbe670a4ef8dc6381b060b7534d99724e3f",
+      "kind": "function",
+      "line": 341,
       "name": "new",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1266528,50 +1266569,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "38c58e58ae3ba2b132f4ea1d198eb2b071d00df28acff1bf8800f377cd1b77c0",
+      "id": "9f3a0e7193969bcd7e7b7fc53576fe8fe8039f01800aad857f10cb17d1f23235",
       "kind": "function",
-      "line": 1405,
-      "name": "new",
-      "parent": "RoutingSnapshot",
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": "Rust",
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": false
-        },
-        "sig": {
-          "inputs": [
-            [
-              "grammar",
-              {
-                "resolved_path": {
-                  "args": null,
-                  "path": "TopicGrammar"
-                }
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "generic": "Self"
-          }
-        }
-      },
-      "source": "crates/ish-storage/src/mailbox.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "ebadaab7f125c3191b9ba27502a29c2a25b98ac0539c249db5c4d9974c5c7a52",
-      "kind": "function",
-      "line": 348,
+      "line": 349,
       "name": "new_for_tenant",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1266686,9 +1266686,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ac71bd1730f1ed40a14dd607804f3c2f23deb5ee176f6591552d057c04723947",
+      "id": "4c51109ccfdeeef00d08aa2fb5cc51a9bc1380c0d0a7548c47cdb258f5c827ff",
       "kind": "function",
-      "line": 590,
+      "line": 591,
       "name": "open",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1266791,9 +1266791,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "7dfb2be927110cb9f170f0981d608d27ef4df036438b14cd985c35ea557f8ba6",
+      "id": "7d4d5f89cc27132f94fb8a3dc6efd18b239e0c30b9c84300eaedc54bb5442f2c",
       "kind": "function",
-      "line": 597,
+      "line": 598,
       "name": "open_for_tenant",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1266962,9 +1266962,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "d7be331d12e403dd05a98923b15874e0a955fa9d940f8b9c40d2098e43fa8427",
+      "id": "d45b835401fe139b0c86287039c59962c0b73b855bbae324d09395b98bbdd792",
       "kind": "function",
-      "line": 616,
+      "line": 617,
       "name": "open_for_tenant_with_synchronous",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1267159,9 +1267159,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "5aa5d1a400d1e572234bb1e6bee91a36eaa3788631e423318e10c6b98248aeba",
+      "id": "c714b003414ce251a5b1775ed7053e74549b7288fa74435a242f6b449a4fd1de",
       "kind": "function",
-      "line": 606,
+      "line": 607,
       "name": "open_with_synchronous",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1267391,9 +1267391,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "0b2a8c2078f0ec5f1dfaf7fe3f0a19134b70a580c120972fe37068cee1fb14c8",
+      "id": "a6d64482fecaabf6f7d07ad52d973c751d95590a2fca7240d82f5f1857e57a45",
       "kind": "function",
-      "line": 1618,
+      "line": 1743,
       "name": "plan_callbacks",
       "parent": "EventBus",
       "signature": {
@@ -1267474,9 +1267474,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2a0655cccad806f1e5c69ffcf90b61223d8ca17c5117f99eefbab9228e45add9",
+      "id": "513209fbc8cc90e73eebf5209a7a7f65657f255349e7f7f81ce40015bdc6c5e3",
       "kind": "function",
-      "line": 1738,
+      "line": 1863,
       "name": "poll_inbox",
       "parent": "EventBus",
       "signature": {
@@ -1267553,9 +1267553,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "01136572e161d92d17cb129bac40e08a222cd2f41b102963e9fc81d0202968bf",
+      "id": "551510eb5cd08c0f6b2a04038be9d7854cf2fe968cefb9232abcc7f13e2a1bcb",
       "kind": "function",
-      "line": 525,
+      "line": 526,
       "name": "pop",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1267614,9 +1267614,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "85b21aaee3443de481d3fda9a091ffb9057d51ee8be8c440fb60b26ab14d0e87",
+      "id": "7ea885a7dae1bc2abe6517d25d77fb917ac718072313f9bafd0aaa61a01b4f06",
       "kind": "function",
-      "line": 763,
+      "line": 787,
       "name": "pop",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1267697,9 +1267697,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a265513dae965481ed13048e4ca65e86d472e7172999435735b0449fb7dd1118",
+      "id": "ac63583e7fcd76d5246102cc50fedfb5db6551d83d90a0a71fcbcdda5ed974c0",
       "kind": "function",
-      "line": 1688,
+      "line": 1813,
       "name": "publish",
       "parent": "EventBus",
       "signature": {
@@ -1267765,9 +1267765,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "401e1f92a4e07e2370a0b8b78bd8b32872ad0211e9f289a39d1ddba329f38fc8",
+      "id": "c987683074c83487b976eebc5d29dd7d9b9c4f86931c55df284cbe01ab1510e8",
       "kind": "function",
-      "line": 1756,
+      "line": 1881,
       "name": "publish_batch",
       "parent": "EventBus",
       "signature": {
@@ -1267842,9 +1267842,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3a0ae4c6feec122f345477de8d703bc08130fd3980425039227eedf3c7ecd221",
+      "id": "5031aa4b3a84f343b3a0bfc26079cea2d6c257dd50dd6910aaac774cfc6c9459",
       "kind": "function",
-      "line": 1761,
+      "line": 1886,
       "name": "publish_batch_with_source",
       "parent": "EventBus",
       "signature": {
@@ -1267955,9 +1267955,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "7d74b73ba607690ffb543789448de9050badd09450e4837686bfab9e62b16de1",
+      "id": "8af94a86bf04db1ac6e2ccef03382bfaf5b0f5fced79650f7342f72d87ba97b9",
       "kind": "function",
-      "line": 1692,
+      "line": 1817,
       "name": "publish_event",
       "parent": "EventBus",
       "signature": {
@@ -1268045,9 +1268045,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "f53ff3016f0dc55d8a87e479c63554246bb75dcf1d16ab4622a0f4a8165c25f1",
+      "id": "1e544a19223505a0eef8e9e977109f73f13b5d1febea96fb3fa976ea8950cf08",
       "kind": "function",
-      "line": 886,
+      "line": 908,
       "name": "quota",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1268098,9 +1268098,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "9be4a9f513088ef077b967697f6ebd3ba656e7c54b73187567898a9d05935f52",
+      "id": "f4f4f1dfcd806b9a0697b14a6a9252f7f27eab94aae2b9cd8e29c5a00c5d03a2",
       "kind": "function",
-      "line": 1578,
+      "line": 1703,
       "name": "register_callback",
       "parent": "EventBus",
       "signature": {
@@ -1268200,99 +1268200,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "35a4b4d3eebb4568e7cf5515b25a7fa211591e750f8b88a208bc748fbefca243",
+      "id": "4163c30de805ad98571fb345482ff225f55048b4ba01479e8d86dd60e165c465",
       "kind": "function",
-      "line": 711,
-      "name": "send",
-      "parent": "SqliteMailbox",
-      "signature": {
-        "default_unstable": null,
-        "generics": {
-          "params": [],
-          "where_predicates": []
-        },
-        "has_body": true,
-        "header": {
-          "abi": "Rust",
-          "is_async": false,
-          "is_const": false,
-          "is_unsafe": false
-        },
-        "sig": {
-          "inputs": [
-            [
-              "self",
-              {
-                "borrowed_ref": {
-                  "is_mutable": false,
-                  "lifetime": null,
-                  "type": {
-                    "generic": "Self"
-                  }
-                }
-              }
-            ],
-            [
-              "topic",
-              {
-                "borrowed_ref": {
-                  "is_mutable": false,
-                  "lifetime": null,
-                  "type": {
-                    "primitive": "str"
-                  }
-                }
-              }
-            ],
-            [
-              "payload",
-              {
-                "borrowed_ref": {
-                  "is_mutable": false,
-                  "lifetime": null,
-                  "type": {
-                    "primitive": "str"
-                  }
-                }
-              }
-            ]
-          ],
-          "is_c_variadic": false,
-          "output": {
-            "resolved_path": {
-              "args": {
-                "angle_bracketed": {
-                  "args": [
-                    {
-                      "type": {
-                        "primitive": "u64"
-                      }
-                    },
-                    {
-                      "type": {
-                        "resolved_path": {
-                          "args": null,
-                          "path": "BackpressureError"
-                        }
-                      }
-                    }
-                  ],
-                  "constraints": []
-                }
-              },
-              "path": "Result"
-            }
-          }
-        }
-      },
-      "source": "crates/ish-storage/src/mailbox.rs"
-    },
-    {
-      "crate": "ish_storage",
-      "documentation_present": false,
-      "id": "4ec4b7c77255d5d7a52c73074f46aa9c1ad6f9bb4b7265c63be7b837770c75f3",
-      "kind": "function",
-      "line": 377,
+      "line": 378,
       "name": "send",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1268388,10 +1268298,100 @@
     },
     {
       "crate": "ish_storage",
-      "documentation_present": true,
-      "id": "e9567dbf65e4ef92521027cc3282ff61f451db68ffb201cd9cf5fdbbcad722b0",
+      "documentation_present": false,
+      "id": "62ede58fdda63f0e671fc3ee4cd70e4fcccdd183e1a95c2871791aa78dc21f58",
       "kind": "function",
-      "line": 903,
+      "line": 718,
+      "name": "send",
+      "parent": "SqliteMailbox",
+      "signature": {
+        "default_unstable": null,
+        "generics": {
+          "params": [],
+          "where_predicates": []
+        },
+        "has_body": true,
+        "header": {
+          "abi": "Rust",
+          "is_async": false,
+          "is_const": false,
+          "is_unsafe": false
+        },
+        "sig": {
+          "inputs": [
+            [
+              "self",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "generic": "Self"
+                  }
+                }
+              }
+            ],
+            [
+              "topic",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ],
+            [
+              "payload",
+              {
+                "borrowed_ref": {
+                  "is_mutable": false,
+                  "lifetime": null,
+                  "type": {
+                    "primitive": "str"
+                  }
+                }
+              }
+            ]
+          ],
+          "is_c_variadic": false,
+          "output": {
+            "resolved_path": {
+              "args": {
+                "angle_bracketed": {
+                  "args": [
+                    {
+                      "type": {
+                        "primitive": "u64"
+                      }
+                    },
+                    {
+                      "type": {
+                        "resolved_path": {
+                          "args": null,
+                          "path": "BackpressureError"
+                        }
+                      }
+                    }
+                  ],
+                  "constraints": []
+                }
+              },
+              "path": "Result"
+            }
+          }
+        }
+      },
+      "source": "crates/ish-storage/src/mailbox.rs"
+    },
+    {
+      "crate": "ish_storage",
+      "documentation_present": true,
+      "id": "a0bf16cee16dc1ace75ed95bea7efa28c5c72fc52da81ecbc0707e615abdea1e",
+      "kind": "function",
+      "line": 925,
       "name": "sqlite_synchronous",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1268461,9 +1268461,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "fed35d6e47405f1bab1f37f065437e28d561d2061b529212f54d59e7f5cbac76",
+      "id": "90e347f932d134b3f1a49b37417fed668af651f3c4997451c2290ce849c6e49c",
       "kind": "function",
-      "line": 561,
+      "line": 562,
       "name": "static_telemetry_tags",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1268538,9 +1268538,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6389250bf9f49c6caef040656a257efa14d85487978a21de97f77fb56bc197bf",
+      "id": "064e9a07000ed1c053500e167703df133b85f86f25daf7cbb871f0d364529cf3",
       "kind": "function",
-      "line": 911,
+      "line": 933,
       "name": "stats",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1268611,9 +1268611,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "c37ee392d44683c35989e9cf018bc1f25dac606ad11cb288211d302a7b326ada",
+      "id": "3de94a7cd757fac0b97d9e924479871d935a626152e6cd35b631624e4b02c826",
       "kind": "function",
-      "line": 551,
+      "line": 552,
       "name": "stats",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1268662,9 +1268662,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "81e05bd7a4a2f6fd74adb09d342ed2242e42a9b361351f5f239241f3a80daeba",
+      "id": "b4f874fd989f35bce707a737e5c4f3a634172c5454ed6bda8cc56c0617605d7c",
       "kind": "function",
-      "line": 1629,
+      "line": 1754,
       "name": "subscribe",
       "parent": "EventBus",
       "signature": {
@@ -1268735,9 +1268735,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0f54463081a1c333e9f3d9a6645ca0c00ab379e9f6069f1bd8d8634934fd197c",
+      "id": "951b0014d8fb3fd22b5b8b56033fc5e8a640ffa5329dd7afb093eea21cf4b37b",
       "kind": "function",
-      "line": 1634,
+      "line": 1759,
       "name": "subscribe_with_id",
       "parent": "EventBus",
       "signature": {
@@ -1268818,9 +1268818,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "7d8404ecd60bc91acdce6cf36ddb6e72ac69094e2b915ef39f1c23aeffbc3a2c",
+      "id": "6bd881a74919fd5984d689674025c30fb8c00fb6212dd0fdeddcab91efea370c",
       "kind": "function",
-      "line": 1571,
+      "line": 1696,
       "name": "subscription_buffer",
       "parent": "EventBus",
       "signature": {
@@ -1268862,9 +1268862,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "de143cb5532047e613a2d5921fc46390a5eab8eaa90d5eb98c724a2dded9e168",
+      "id": "9b732a0bbb3f13ce6a8efc6dc969ab37f1dd728d822044c012cc1402b788b373",
       "kind": "function",
-      "line": 1517,
+      "line": 1642,
       "name": "topic_matches",
       "parent": null,
       "signature": {
@@ -1268927,9 +1268927,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "6a8d1d64b17fdb16e26a76ed1af77147e659b2937d0a59959dc47dd9c0465027",
+      "id": "688f3e3aaa91795742dca985122192fbd16bb481be0de5a26b964be217fa16d6",
       "kind": "function",
-      "line": 1609,
+      "line": 1734,
       "name": "unregister_callback",
       "parent": "EventBus",
       "signature": {
@@ -1268983,9 +1268983,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "af8951b4ea7a4702ea4e764b3169f5485be8cb2aef27b9cd3384545f825a784d",
+      "id": "e1752013998c641b98b8b351e22a169b21e7462a9834ec0fa6e6055d1fb85452",
       "kind": "function",
-      "line": 1666,
+      "line": 1791,
       "name": "unsubscribe",
       "parent": "EventBus",
       "signature": {
@@ -1269036,9 +1269036,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "67843866dc8f9da82e1d80f99ab28e4c8edf784c5ce1191406b8a99260832b1a",
+      "id": "d03f510e3965ea336c5543f748a69a7e90db7fc28a3bc4df8a06db3343eeb667",
       "kind": "function",
-      "line": 707,
+      "line": 714,
       "name": "warnings",
       "parent": "SqliteMailbox",
       "signature": {
@@ -1269091,9 +1269091,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4656b7a2de18e5d8dd2921f3de87063a5b073bfc1650dbb74cb4caa1ee6d43a3",
+      "id": "78ba139b2484e9511573726a226f0582119d9e6ca04c0f5e6e53bc7d3cdedfc6",
       "kind": "function",
-      "line": 1547,
+      "line": 1672,
       "name": "with_grammar",
       "parent": "EventBus",
       "signature": {
@@ -1269132,9 +1269132,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "1537f5d89652b3a8adab0b49ea91a345ed3abc336665f5a13dda91f0182b5af2",
+      "id": "3e12b50b522fa821b6a45608f5af58ba974042afd94ecc4450314ecffa40c0ba",
       "kind": "function",
-      "line": 1565,
+      "line": 1690,
       "name": "with_subscription_buffer",
       "parent": "EventBus",
       "signature": {
@@ -1269217,9 +1269217,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "daa110afb94d783fb56672c8d7d6b2ed6e0f6f9327627a437180c8db26e9ad20",
+      "id": "3f8598bab73db5b8e8a8d517706975c031b8e4cd12e007003c83ee37f54e82c7",
       "kind": "struct",
-      "line": 325,
+      "line": 326,
       "name": "BoundedMailbox",
       "parent": null,
       "signature": {
@@ -1269338,9 +1269338,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "5722c6b065bdf38598eed9582d0c5b1e2cef4653b3bbb0f2104095ac727e4109",
+      "id": "bf4fde0c3ab03f3af98da8e0b12eaa2bb3c9265995eff85ea787c97331cb81e9",
       "kind": "struct",
-      "line": 318,
+      "line": 319,
       "name": "ClaimedMailboxMessage",
       "parent": null,
       "signature": {
@@ -1269401,9 +1269401,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "59e7e092379c91f171aafc026c48a4ba9b5d7241a53926dc747d2e9b2f22d0e7",
+      "id": "1d865d3d160a8965cbcd695191493675cf271e3ad8943542543a1c4c60d76ed8",
       "kind": "struct",
-      "line": 280,
+      "line": 281,
       "name": "DeliveryGapEvent",
       "parent": null,
       "signature": {
@@ -1269466,9 +1269466,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "700e7a956aaacaef2e92ad0b268bc6d4710bbb0330bb5d54fc5bf03844e95230",
+      "id": "132a0688222c340dd29777881cb1e5f0fed8a88c8b7cd8e2254d9217878b9617",
       "kind": "struct",
-      "line": 1530,
+      "line": 1655,
       "name": "EventBus",
       "parent": null,
       "signature": {
@@ -1269517,9 +1269517,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "1878250b3be72275817c23cd2fa449e488ffdbe731a5a8c32815548962850a45",
+      "id": "56b3edcfef8e736749e747bc2d8bb3d40b27b512d4bf71129a5961afae98fb57",
       "kind": "struct",
-      "line": 1397,
+      "line": 1522,
       "name": "EventCallbackRegistration",
       "parent": null,
       "signature": {
@@ -1269651,9 +1269651,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "dbc2fc9313a0fa34225abc41fd1b4b00c9b53e63b5c78b601f548dde34ada649",
+      "id": "aac60ae33187b30881093b95e2e1d4dfdfc49cc6fdc6bf7300ca2fdf480dcd1f",
       "kind": "struct",
-      "line": 308,
+      "line": 309,
       "name": "QueuedMessage",
       "parent": null,
       "signature": {
@@ -1269717,9 +1269717,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "10544b393f601c46e69464423a8116255db618922a661f47e0f23bebef96e91d",
+      "id": "95e71825afc5a7e2834c418eeb790737c387050d7cf56f6ef369460a19265d25",
       "kind": "struct",
-      "line": 1384,
+      "line": 1509,
       "name": "RoutingSnapshot",
       "parent": null,
       "signature": {
@@ -1269777,9 +1269777,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "528963035488807afa4f5152ff2e6c308bd268d093a8ca2154a6ada194081fbe",
+      "id": "0cdb90a9247c5736d2e2d4a60d4d4bd0f639355b6a76d80d664429819b9a10d7",
       "kind": "struct",
-      "line": 579,
+      "line": 580,
       "name": "SqliteMailbox",
       "parent": null,
       "signature": {
@@ -1269830,9 +1269830,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "e771ee7838a1029a044256bcd4de0789aee8e22ff77034f149809a3b204e5727",
+      "id": "7ff62a02090ae1cae873df16df68d8a49a5fed9f2966e9d402451f999becf698",
       "kind": "struct",
-      "line": 1377,
+      "line": 1502,
       "name": "SubscriberEntry",
       "parent": null,
       "signature": {
@@ -1269886,9 +1269886,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "04d52b9c3844ca62226c6106c52a20f069016f4d43070ab78906df6fd8081672",
+      "id": "636ae9be92015cce6a325dc130fac9c26379a0ee6a35673b9c9489cd78d97d0b",
       "kind": "struct_field",
-      "line": 1399,
+      "line": 1524,
       "name": "callback_id",
       "parent": "EventCallbackRegistration",
       "signature": {
@@ -1269902,9 +1269902,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "3cca8a79cac36b4c609aa2305b599e2852785f293f441a2fbe6724c30c77e082",
+      "id": "1e5f5f9e22858617dab25494de2d1ee0be09ab6fda7b4722dcf6ecf36dbf98e4",
       "kind": "struct_field",
-      "line": 310,
+      "line": 311,
       "name": "class",
       "parent": "QueuedMessage",
       "signature": {
@@ -1269934,9 +1269934,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "f9e0dbe6b3431a62d45cd17d4a387e08b972fb5cf7f224c2e36ad3c719a0dc1b",
+      "id": "6a023fc7699d1243b28e6a4a093b8504238835e7f423daeff5260decb73a7b95",
       "kind": "struct_field",
-      "line": 1388,
+      "line": 1513,
       "name": "exact_patterns",
       "parent": "RoutingSnapshot",
       "signature": {
@@ -1269986,9 +1269986,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ad06c9bff8ae78e34f96490e050beb71bd3663b428c8565ffebac3aeeccca639",
+      "id": "1ca5bc0ae29540383960e8c842dccc6829a03df6e8b79c9e347f5702114e0376",
       "kind": "struct_field",
-      "line": 282,
+      "line": 283,
       "name": "first_missing_sequence",
       "parent": "DeliveryGapEvent",
       "signature": {
@@ -1269999,9 +1269999,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "42faadd5790fd59aee45c5361574d5ccf32c7d471a6fdf8deccf3b73fd401b44",
+      "id": "7c35033665e0112f62391ce5af19cdae3c78efb2a5a4c16a8e0b88f7b456f9cd",
       "kind": "struct_field",
-      "line": 284,
+      "line": 285,
       "name": "gap_count",
       "parent": "DeliveryGapEvent",
       "signature": {
@@ -1270012,9 +1270012,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ab39db5756c44db3616cc130245e52ea3c171be37051a0a4864ce6432bce5889",
+      "id": "8e5417c9e47fbfcb9bfd16b37488ac615947c222cf2c2d32e5418b5b7ff9f8bb",
       "kind": "struct_field",
-      "line": 1385,
+      "line": 1510,
       "name": "grammar",
       "parent": "RoutingSnapshot",
       "signature": {
@@ -1270028,9 +1270028,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d902963038db93b8a1aaf84c06b72e3c0a3e49c5b929e2adcb09bac8f29f209a",
+      "id": "21bdbec2dd2b76cd10f769302c3c70996d2558fb29b641375c908a97c0d838fd",
       "kind": "struct_field",
-      "line": 1401,
+      "line": 1526,
       "name": "handler_label",
       "parent": "EventCallbackRegistration",
       "signature": {
@@ -1270044,9 +1270044,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "226662b706125d79fd71d61e97d493797d68fb12ca132b7d84031d8b658f22bc",
+      "id": "ee69dfdceb13b0b3fddadaebb7cc336f0556ec53fcaf5e68e2c3891be6ab2ebf",
       "kind": "struct_field",
-      "line": 1378,
+      "line": 1503,
       "name": "id",
       "parent": "SubscriberEntry",
       "signature": {
@@ -1270060,9 +1270060,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "81641b593be84cec3f75bda6baaa3bf27d17500ea13d46365a239b6cf5789da2",
+      "id": "430b749c199ac6e030aaddac8408d49b3ab530d5a26e90d7f5a304bde86412d1",
       "kind": "struct_field",
-      "line": 283,
+      "line": 284,
       "name": "last_missing_sequence",
       "parent": "DeliveryGapEvent",
       "signature": {
@@ -1270073,9 +1270073,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2ee54f969dffc7ae4fd5d36a2e05986d05c986a3f7b3aeb43a771eee5edd5699",
+      "id": "70cd501f06444d7121ce3a72eca8dcce299f797bba359b96c6022cd1ac85d9a9",
       "kind": "struct_field",
-      "line": 320,
+      "line": 321,
       "name": "lease_token",
       "parent": "ClaimedMailboxMessage",
       "signature": {
@@ -1270089,9 +1270089,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "656aa3e468917ddbd34380632ce4f6154a4254fdd8c5ad724c496f7a2e4b3137",
+      "id": "2679328848b5d7a2cb51b0562659cff714c6d311d8e92f67f591b23348b48898",
       "kind": "struct_field",
-      "line": 321,
+      "line": 322,
       "name": "lease_until",
       "parent": "ClaimedMailboxMessage",
       "signature": {
@@ -1270154,9 +1270154,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "2cd0f2d119cc7f186caeafb021f849d6b7b5db2c7b13e03c03c3eec1a89053e3",
+      "id": "5c89dd9d8aa749e7fbde4256a2e020db1c64f1c6a8d5015253d471ac60c540be",
       "kind": "struct_field",
-      "line": 319,
+      "line": 320,
       "name": "message",
       "parent": "ClaimedMailboxMessage",
       "signature": {
@@ -1270170,9 +1270170,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "81217ea78a4b4d25ba91e19b5be9b2e86f29bb5c4042bd83bba3235449cb426b",
+      "id": "90a9932e1a4caed8ace21407ac84f6ec85ef1cd314d2567e70450329867eb03e",
       "kind": "struct_field",
-      "line": 327,
+      "line": 328,
       "name": "overflow_policy",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1270186,9 +1270186,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "6e90bca5aa40fc096ecf7f8659ae09505ba8c092e24f292ec49ca5c0c0394698",
+      "id": "e7f0b83606a7265aedaa32bbebd6175cb0eb3c854246252599a4b81c4589436f",
       "kind": "struct_field",
-      "line": 1379,
+      "line": 1504,
       "name": "pattern",
       "parent": "SubscriberEntry",
       "signature": {
@@ -1270202,9 +1270202,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "de34a0f5d0cc4952861788836d90cbcd848cb09ebcc3b243faaf099ebbc574bb",
+      "id": "f80a8264a1fcf3e4adc756d99ca4528a6d5579757bd9a99519a4aa412e3723c5",
       "kind": "struct_field",
-      "line": 1400,
+      "line": 1525,
       "name": "pattern",
       "parent": "EventCallbackRegistration",
       "signature": {
@@ -1270234,9 +1270234,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "beea913c950787a1ea423f26cd01eb66161c52153558482c8d59b06ea45cbc71",
+      "id": "86adcfb9887db9d6c38ac980180d8396a528542ffb5efc85e412946de25f2c79",
       "kind": "struct_field",
-      "line": 312,
+      "line": 313,
       "name": "payload",
       "parent": "QueuedMessage",
       "signature": {
@@ -1270250,9 +1270250,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "bb0e801ce35c17d0cbe357bb0ab127e2d2c9b0e8cee3b786024fa80e5c276eed",
+      "id": "7aecd363703948f8e42fa08bde23dd5881e1cef9f3721d7ac7c7feade7a20434",
       "kind": "struct_field",
-      "line": 326,
+      "line": 327,
       "name": "quota",
       "parent": "BoundedMailbox",
       "signature": {
@@ -1270266,9 +1270266,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b4f570f20bc381f64f9f96e4ec40aa0a8824d54b46cee9a6ae30cb074372a2eb",
+      "id": "6ba09fd6b128826f5217130a2f74c3df29e61d0178f53d525fe043ecd8628979",
       "kind": "struct_field",
-      "line": 1398,
+      "line": 1523,
       "name": "registration_id",
       "parent": "EventCallbackRegistration",
       "signature": {
@@ -1270282,9 +1270282,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "eb9b9a8334a13c3edfef3a24ae601c5d39ef1052f5eedb022ac5be51d977311b",
+      "id": "cd05b2b9fccdeab3c16037c7b4c52ad615bf27edf8b2d726e24e28bdb256349e",
       "kind": "struct_field",
-      "line": 309,
+      "line": 310,
       "name": "seq",
       "parent": "QueuedMessage",
       "signature": {
@@ -1270295,9 +1270295,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "12913e03901eb5712b2e658af8c8d6eca0e6098fe2638a7f00b22d8bf06efb71",
+      "id": "a875eb1d607fabbc79e31b14ecc82851b13b501c005a056185aaa4d77a75f77f",
       "kind": "struct_field",
-      "line": 313,
+      "line": 314,
       "name": "size_bytes",
       "parent": "QueuedMessage",
       "signature": {
@@ -1270324,9 +1270324,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "508a3c38ad345513675bb2ab53447405c7690150c49738f5b93ae4ba0de71a26",
+      "id": "edc77e0e3b8571b66709922ce751d7e4cf085274751d1154fa0c641be0bf1a22",
       "kind": "struct_field",
-      "line": 1386,
+      "line": 1511,
       "name": "subscribers",
       "parent": "RoutingSnapshot",
       "signature": {
@@ -1270375,9 +1270375,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "9d2939466c5eab1c851553046881f7d0d6335508dc4e1147c5c1510706a636bb",
+      "id": "3ec2374bb67d8d26ab223bd619b7f1deb5559eb37394c879c0490bdda7ebd165",
       "kind": "struct_field",
-      "line": 285,
+      "line": 286,
       "name": "timestamp",
       "parent": "DeliveryGapEvent",
       "signature": {
@@ -1270388,9 +1270388,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b7be8f447bd0cebf8ba3afeca29d2eea4a18eafa80ead59bc81af14c69333e61",
+      "id": "60c6ceba612b3af8049fd683f68bdc41d490a9ac0c17ab27921ece78a8a65f9e",
       "kind": "struct_field",
-      "line": 314,
+      "line": 315,
       "name": "timestamp",
       "parent": "QueuedMessage",
       "signature": {
@@ -1270401,11 +1270401,11 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "0ffff3e415c91b784253de6d6f97bdc99c2493e1691b59c3cb6fe079d6a3802e",
+      "id": "6e6a3801d2363327035de5f865378a2f9a5776ec6fe1732facd8f48650dc6465",
       "kind": "struct_field",
-      "line": 311,
+      "line": 282,
       "name": "topic",
-      "parent": "QueuedMessage",
+      "parent": "DeliveryGapEvent",
       "signature": {
         "resolved_path": {
           "args": null,
@@ -1270417,11 +1270417,11 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "308055ed77dbcf729699080bd52a7b7d5067646c68a57ca6bf47ab33d6f5c849",
+      "id": "70e8761e96f9839587b55544f3e5c972358eb93a64287d5430ef08427ce23f8b",
       "kind": "struct_field",
-      "line": 281,
+      "line": 312,
       "name": "topic",
-      "parent": "DeliveryGapEvent",
+      "parent": "QueuedMessage",
       "signature": {
         "resolved_path": {
           "args": null,
@@ -1270449,9 +1270449,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "af13d2fb02ad4d1342e663c0d9580200655a285b25ad7adff1b111b0d2890fa7",
+      "id": "4d712ae41860e57b475b071be2d01dba2fcfa851e8289378ce29d1fa87e8ec38",
       "kind": "struct_field",
-      "line": 1380,
+      "line": 1505,
       "name": "tx",
       "parent": "SubscriberEntry",
       "signature": {
@@ -1270479,9 +1270479,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "35f8ff315fe6679fe32c1bd68955d1197553b8511f86d20f3d42e860a63a2a89",
+      "id": "667fd44b41a866e62cd5b4ab32f278175c27f3079c90fa89fa33c0d091e12706",
       "kind": "struct_field",
-      "line": 1390,
+      "line": 1515,
       "name": "wildcard_patterns",
       "parent": "RoutingSnapshot",
       "signature": {
@@ -1270608,9 +1270608,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "ab8ee4618d42559e46ac3c8afb3bc5d298481b16b2dda2602500a39b7f237bff",
+      "id": "db377ec4cd43a72050a35abdc689a93ba2c76d78395524fa62f300f1c9fc42b7",
       "kind": "variant",
-      "line": 304,
+      "line": 305,
       "name": "DurablePersistenceRequired",
       "parent": "BackpressureError",
       "signature": {
@@ -1270640,9 +1270640,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "4da655b172f60ea2d713bd1a2043aa427b232079460e67660de1c751eeef10aa",
+      "id": "af2c6a8d529abeb5939dbaf1edce57c21e9d6beeb77e3c4fee307d20d85a71f5",
       "kind": "variant",
-      "line": 291,
+      "line": 292,
       "name": "MessageBytesExceeded",
       "parent": "BackpressureError",
       "signature": {
@@ -1270690,9 +1270690,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "d86521a679a51a5fe37a403f767742875d51f98fe11f9322a6ac5c6f12faa724",
+      "id": "e87922cc15ea087463a9fcaa0bd7e6d29fe14fc6b094218e5b416b82ff94f839",
       "kind": "variant",
-      "line": 293,
+      "line": 294,
       "name": "QueueFull",
       "parent": "BackpressureError",
       "signature": {
@@ -1270728,9 +1270728,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "b6cd3732c1cea3e708ae152ab5369b3e22aef4fd7414594b1cd8b87e952c80ba",
+      "id": "5fe5d795757c0fb87f79cbbde9cc633852b4819b3000855ab1ea10dd446d7bd5",
       "kind": "variant",
-      "line": 300,
+      "line": 301,
       "name": "TenantBacklogExceeded",
       "parent": "BackpressureError",
       "signature": {
@@ -1270764,9 +1270764,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "a8d3bfeaa22c16065ccee53e3d96e24d6c34166fe52fc48f4376e43a2cb18970",
+      "id": "80de14691ad8f90f99a674ac96fb846102d0a3bac911ece307cf6e99ec5d5e5e",
       "kind": "variant",
-      "line": 302,
+      "line": 303,
       "name": "WorkflowTransitionRejected",
       "parent": "BackpressureError",
       "signature": {
@@ -1280803,9 +1280803,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "3a4b70170cce6e6a02ae73d76fc19ade05bc04134f3ed5d63f6de00361bedf11",
+      "id": "96d6bd2eb581dd92854f709c1b8aa0f05d5c4a647046f126ff5ae714b3ecba98",
       "kind": "function",
-      "line": 502,
+      "line": 504,
       "name": "claim_approval_resume",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1280905,9 +1280905,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "44d1500a3deb9898b08ee014eee9aea9dc17254e5247d22957e4f865b0c5cd67",
+      "id": "d788b24f86742790c36b118748faeb935122247e1643ccd1e299823e7c37f16c",
       "kind": "function",
-      "line": 600,
+      "line": 602,
       "name": "finish_approval_resume",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1281013,9 +1281013,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": false,
-      "id": "08a6e5530a7e92ef78bbc983658b3b71504815fb2195a9b8db3086235b10abaf",
+      "id": "4ede8e694a6737f0721e09836bb250b11045a0527bbc5d4ab42b14192304f62e",
       "kind": "function",
-      "line": 643,
+      "line": 645,
       "name": "get_approval_resume_claim",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1281115,9 +1281115,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "567ec70c8b31f98d1b879991d10d121d376d1243b42e42f2d7bfa16049c25f8f",
+      "id": "325afad0e1ca958992e3319d19ac308850cd8ef60f765aa5b12eae6f9977a803",
       "kind": "function",
-      "line": 765,
+      "line": 767,
       "name": "get_hibernated_state",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1281407,9 +1281407,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "b1d24ad916aeb61d1c9ea7d95eb3245908ca632aebad25f56ad896b820a523f2",
+      "id": "76018f9b0ea3ea6945de0bf597a54a9210475908f69ed091ce83f971043f6e90",
       "kind": "function",
-      "line": 687,
+      "line": 689,
       "name": "reconcile_approval_resume",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1281515,9 +1281515,9 @@
     {
       "crate": "ish_storage",
       "documentation_present": true,
-      "id": "58b98e65c439ed42b753a0342d1a3b38ae502f88cfc07c1fff6409166e239ed2",
+      "id": "34a076d9d2e5f629eec3c3d40779c6d926511c3e53e09b19e6f12a4f82f30f99",
       "kind": "function",
-      "line": 742,
+      "line": 744,
       "name": "save_hibernated_state",
       "parent": "SqliteWalLogger",
       "signature": {
@@ -1298483,6 +1298483,6 @@
   ],
   "public_item_count": 21521,
   "schema_version": 2,
-  "surface_fingerprint": "4e8084ff19d80d62b762d269dc1699d3849e626e62d161bdfc2b503d1eaac503",
+  "surface_fingerprint": "6446e0882e95a73e6406747eb143994e2304f2ccf038f7b94f726f865633a3bb",
   "unmapped_item_count": 0
 }
