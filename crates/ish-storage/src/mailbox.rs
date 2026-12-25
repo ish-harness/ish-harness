@@ -230,6 +230,7 @@ impl TenantQuotaLease {
         Ok(())
     }
 
+    #[cfg(test)]
     fn usage(&self) -> usize {
         self.registry
             .tenants
@@ -750,14 +751,31 @@ impl SqliteMailbox {
         self.quota_lease
             .set_usage(projected_bytes, self.quota.max_tenant_backlog_bytes)?;
         if let Err(error) = tx.commit() {
-            let _ = self
-                .quota_lease
-                .set_usage(previous_bytes, self.quota.max_tenant_backlog_bytes);
+            self.recount_usage(&mut conn);
             return Err(BackpressureError::DurablePersistenceRequired(
                 error.to_string(),
             ));
         }
         Ok(seq)
+    }
+
+    /// Set this mailbox's share of its tenant's backlog to what the database holds. The count is
+    /// read and set under the database's write lock, so no other handle of the mailbox sends or
+    /// removes in between. When it cannot be taken, the old count, which is no lower, stays.
+    fn recount_usage(&self, conn: &mut Connection) {
+        let Ok(tx) = conn.transaction_with_behavior(TransactionBehavior::Immediate) else {
+            return;
+        };
+        let Ok(bytes) = tx.query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM ish_mailbox_messages",
+            [],
+            |row| row.get::<_, i64>(0),
+        ) else {
+            return;
+        };
+        let _ = self
+            .quota_lease
+            .set_usage(bytes as usize, self.quota.max_tenant_backlog_bytes);
     }
 
     pub fn pop(&self) -> Result<Option<QueuedMessage>, rusqlite::Error> {
@@ -770,10 +788,9 @@ impl SqliteMailbox {
         if let Some((seq, topic, payload, size, timestamp)) = row {
             tx.execute("DELETE FROM ish_mailbox_messages WHERE seq=?1", [seq])?;
             tx.commit()?;
-            let remaining = self.quota_lease.usage().saturating_sub(size as usize);
-            let _ = self
-                .quota_lease
-                .set_usage(remaining, self.quota.max_tenant_backlog_bytes);
+            #[cfg(test)]
+            after_removal();
+            self.recount_usage(&mut conn);
             Ok(Some(QueuedMessage {
                 seq: seq as u64,
                 class: MessageClass::DurableMailboxMessages,
@@ -853,19 +870,18 @@ impl SqliteMailbox {
                 |row| row.get::<_, i64>(0),
             )
             .optional()?;
-        let Some(size) = size else {
+        if size.is_none() {
             tx.commit()?;
             return Ok(false);
-        };
+        }
         tx.execute(
             "DELETE FROM ish_mailbox_messages WHERE seq=?1 AND claim_token=?2 AND lease_until>?3",
             params![seq as i64, lease_token, now],
         )?;
         tx.commit()?;
-        let remaining = self.quota_lease.usage().saturating_sub(size as usize);
-        let _ = self
-            .quota_lease
-            .set_usage(remaining, self.quota.max_tenant_backlog_bytes);
+        #[cfg(test)]
+        after_removal();
+        self.recount_usage(&mut conn);
         Ok(true)
     }
 
@@ -937,6 +953,22 @@ fn record_delivery_gap(gaps: &mut Vec<DeliveryGapEvent>, gap: DeliveryGapEvent) 
         }
     }
     gaps.push(gap);
+}
+
+/// What a test makes happen between the removal of a message and the recount that follows.
+#[cfg(test)]
+type AfterRemoval = Box<dyn FnOnce()>;
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_REMOVAL: std::cell::RefCell<Option<AfterRemoval>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn after_removal() {
+    if let Some(run) = AFTER_REMOVAL.take() {
+        run();
+    }
 }
 
 #[cfg(test)]
@@ -1275,6 +1307,46 @@ mod mailbox_tests {
         let claim = second.claim(30.0).unwrap().unwrap();
         assert!(second.ack(claim.message.seq, &claim.lease_token).unwrap());
         first.send("a", "12345").unwrap();
+    }
+
+    #[test]
+    fn a_send_through_another_handle_during_a_removal_stays_counted() {
+        for acknowledge in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("mailbox.sqlite");
+            let quota = FlowControlQuota {
+                max_tenant_backlog_bytes: 10,
+                ..FlowControlQuota::default()
+            };
+            let tenant = format!("removal-{acknowledge}-{}", path.display());
+            let open = |file: &std::path::Path| {
+                SqliteMailbox::open_for_tenant(file, quota.clone(), tenant.clone()).unwrap()
+            };
+            let remover = open(&path);
+            let sender = open(&path);
+            let neighbour = open(&directory.path().join("neighbour.sqlite"));
+            remover.send("topic", "12345").unwrap();
+            remover.send("topic", "12345").unwrap();
+            AFTER_REMOVAL.set(Some(Box::new(move || {
+                sender.send("topic", "123").unwrap();
+            })));
+            if acknowledge {
+                let claimed = remover.claim(60.0).unwrap().unwrap();
+                assert!(remover
+                    .ack(claimed.message.seq, &claimed.lease_token)
+                    .unwrap());
+            } else {
+                remover.pop().unwrap().unwrap();
+            }
+            assert_eq!(remover.current_bytes().unwrap(), 8);
+            assert!(
+                matches!(
+                    neighbour.send("topic", "123"),
+                    Err(BackpressureError::TenantBacklogExceeded { .. })
+                ),
+                "acknowledge {acknowledge}: the tenant's limit is 10 bytes and 8 are held"
+            );
+        }
     }
 
     #[test]
