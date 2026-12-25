@@ -739,3 +739,47 @@ async fn artifacts_are_looked_for_through_the_applications_functions() {
         .await
         .unwrap();
 }
+
+/// `network: false` asks for a restriction: it is refused where the commands may reach a network, never dropped.
+#[test]
+fn network_false_is_refused_where_the_commands_may_reach_a_network() {
+    let refused = |answer: Value| {
+        assert_eq!(answer["code"], "invalid_argument", "{answer}");
+        let message = answer["error"].to_string();
+        assert!(message.contains("network: false"), "{answer}");
+    };
+    let container = |network: bool| json!({"container": {"image": "img:1", "network": network}});
+    let with = |mut body: Value, more: Value| {
+        let more = more.as_object().unwrap().clone();
+        body.as_object_mut().unwrap().extend(more);
+        body
+    };
+    let open = data("sandbox.create", container(true))["handle"].clone();
+    let run = json!({"handle": open, "command": "true", "network": false});
+    refused(call("sandbox.execute", run));
+    refused(call(
+        "sandbox.create",
+        with(container(true), json!({"network": false})),
+    ));
+    // A container without a network has what is asked for.
+    let closed = data(
+        "sandbox.create",
+        with(container(false), json!({"network": false})),
+    );
+    let root = tempfile::tempdir().unwrap();
+    let app = App::new(root.path());
+    let (backend, sandbox) = app.sandbox("shared");
+    let run = json!({"handle": sandbox, "command": "true", "network": false});
+    refused(call("sandbox.execute", run));
+    assert_eq!(app.asked("execute"), Vec::<Value>::new());
+    refused(call(
+        "sandbox.create",
+        json!({"backend_handle": backend, "network": false}),
+    ));
+    close(&[
+        open.as_str().unwrap(),
+        closed["handle"].as_str().unwrap(),
+        &sandbox,
+        &backend,
+    ]);
+}

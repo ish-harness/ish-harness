@@ -53821,10 +53821,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it); omitted: none. false with a container that has a network, or with an application's sandbox, is refused (invalid_argument).",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "isolated",
@@ -54919,7 +54918,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
+     "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). false on a container that has a network, or on an application's sandbox, is refused (invalid_argument).",
      "plain": false,
      "render": "optional"
     },
@@ -128762,11 +128761,10 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it).",
-     "plain": true,
-     "default": false,
+     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it); omitted: none. false with a container that has a network, or with an application's sandbox, is refused (invalid_argument).",
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "isolated",
@@ -129559,7 +129557,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
+        "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). false on a container that has a network, or on an application's sandbox, is refused (invalid_argument).",
         "plain": false,
         "render": "optional"
        },

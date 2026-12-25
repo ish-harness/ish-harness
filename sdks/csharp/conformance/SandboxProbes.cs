@@ -302,10 +302,23 @@ internal static class SandboxProbes
     /// <summary>What a container is refused for before any engine is asked.</summary>
     public static JsonNode SandboxContainerOptions(JsonNode? testCase)
     {
-        static JsonObject Refusal(ContainerOptions container, string? rootDir = null, long? maxMemoryBytes = null) =>
-            Failure(() => _ = new Sandbox(container: container, rootDir: rootDir, maxMemoryBytes: maxMemoryBytes));
+        static JsonObject Refusal(ContainerOptions container, string? rootDir = null, long? maxMemoryBytes = null, bool? network = null) =>
+            Failure(() => _ = new Sandbox(container: container, rootDir: rootDir, maxMemoryBytes: maxMemoryBytes, network: network));
+        static string ClosedWithoutNetwork()
+        {
+            using var sandbox = new Sandbox(container: new ContainerOptions { Image = "img:1" }, network: false);
+            return "accepted";
+        }
+        static JsonObject CommandWithoutNetwork()
+        {
+            using var sandbox = new Sandbox(container: new ContainerOptions { Image = "img:1", Network = true });
+            return Failure(() => sandbox.Execute("true", network: false));
+        }
 
         return Js.Obj(
+            ("network_off_with_a_network", Refusal(new ContainerOptions { Image = "img:1", Network = true }, network: false)),
+            ("network_off_without_one", ClosedWithoutNetwork()),
+            ("command_network_off", CommandWithoutNetwork()),
             ("shared_workspace", Refusal(new ContainerOptions { Image = "img:1", Scope = SandboxScope.Shared, MountWorkspace = true })),
             ("session", ContainerSession()),
             ("with_root_dir", Refusal(new ContainerOptions { Image = "img:1" }, rootDir: "/x")),

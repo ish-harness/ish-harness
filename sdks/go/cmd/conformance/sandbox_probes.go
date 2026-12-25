@@ -545,7 +545,23 @@ func simpleSandboxContainerOptions(_ *IshClient, _ map[string]any) (map[string]a
 	if err != nil {
 		return nil, err
 	}
+	closed, err := ish.NewSandbox(ish.SandboxOptions{Network: new(false), Container: &types.ContainerOptions{Image: "img:1"}})
+	if err != nil {
+		return nil, err
+	}
+	if err := closed.Close(); err != nil {
+		return nil, err
+	}
+	open, err := ish.NewSandbox(ish.SandboxOptions{Container: &types.ContainerOptions{Image: "img:1", Network: new(true)}})
+	if err != nil {
+		return nil, err
+	}
+	defer open.Close()
+	_, refused := open.ExecuteWith("true", types.SandboxExecuteRequest{Network: new(false)})
 	return map[string]any{
+		"network_off_with_a_network": refusal(ish.SandboxOptions{Network: new(false)}, types.ContainerOptions{Image: "img:1", Network: new(true)}),
+		"network_off_without_one": "accepted",
+		"command_network_off":     sandboxFailure(refused),
 		"shared_workspace":     refusal(ish.SandboxOptions{}, types.ContainerOptions{Image: "img:1", Scope: new(types.SandboxScopeShared), MountWorkspace: new(true)}),
 		"session":              session,
 		"with_root_dir":        refusal(ish.SandboxOptions{RootDir: new("/x")}, types.ContainerOptions{Image: "img:1"}),

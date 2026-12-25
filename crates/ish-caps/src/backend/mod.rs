@@ -230,6 +230,11 @@ pub trait SandboxPlaces: Send + Sync + Debug {
         Vec::new()
     }
 
+    /// Whether commands may reach a network; `true` where ish cannot tell.
+    fn may_reach_network(&self) -> bool {
+        true
+    }
+
     /// What confines the commands of `session`, as far as ish knows.
     fn confinement(&self, _session: Option<&str>) -> SandboxState {
         SandboxState::apart(SandboxMode::App, ConfinementBackend::App, Vec::new())

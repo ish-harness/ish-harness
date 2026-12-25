@@ -31,8 +31,14 @@ const LOCAL_ONLY: [&str; 10] = [
 ];
 
 /// Refuses the options of `args` that would be ignored on a separate sandbox. A value that is the default counts as
-/// not given: not every language can tell the two apart.
-fn refuse_local_options(args: &Value, on: &str) -> Result<(), String> {
+/// not given: not every language can tell the two apart. `network: false` is not such a value: it asks for a
+/// restriction, so it is met only by a sandbox that `has_network` says has none.
+fn refuse_local_options(args: &Value, on: &str, has_network: bool) -> Result<(), String> {
+    if has_network && args.get("network") == Some(&Value::Bool(false)) {
+        return Err(invalid_argument(format!(
+            "network: false cannot be honoured {on}: its commands may reach a network"
+        )));
+    }
     for name in LOCAL_ONLY {
         let given = match args.get(name) {
             None | Some(Value::Null | Value::Bool(false)) => false,
@@ -207,12 +213,13 @@ pub(super) fn create(
             ))
         }
         (Some(container), None) => {
-            refuse_local_options(args, "with container")?;
             let options = container_options(container, read_only)?;
+            refuse_local_options(args, "with container", options.network)?;
             SeparateSandbox::in_container(options, &[], default_timeout)
         }
         (None, Some(backend)) => {
-            refuse_local_options(args, "with backend")?;
+            // ish cannot see into the application's sandbox.
+            refuse_local_options(args, "with backend", true)?;
             let backend = backend
                 .as_str()
                 .ok_or_else(|| invalid_argument("backend must be a sandbox backend"))?;
@@ -362,7 +369,7 @@ pub(super) fn dispatch(
             Box::pin(async move { sandbox.delete(&path, recursive.unwrap_or(false)).await })
         }
         "sandbox.execute" => {
-            refuse_local_options(args, "on this sandbox")?;
+            refuse_local_options(args, "on this sandbox", sandbox.may_reach_network())?;
             let timeout = args
                 .get("timeout")
                 .and_then(Value::as_f64)
@@ -391,4 +398,17 @@ pub(super) fn dispatch(
     };
     let output = run_for(owner, work)?.map_err(told)?;
     Ok(json!({"output": output}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_false_is_met_by_a_sandbox_without_a_network() {
+        let asked = json!({"network": false});
+        assert!(refuse_local_options(&asked, "on this sandbox", false).is_ok());
+        assert!(refuse_local_options(&asked, "on this sandbox", true).is_err());
+        assert!(refuse_local_options(&json!({"network": null}), "on this sandbox", true).is_ok());
+    }
 }

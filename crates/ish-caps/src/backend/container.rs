@@ -866,6 +866,10 @@ impl SandboxPlaces for ContainerPlaces {
         }
     }
 
+    fn may_reach_network(&self) -> bool {
+        self.shared.base.options.network
+    }
+
     fn confinement(&self, session: Option<&str>) -> SandboxState {
         let options = &self.shared.base.options;
         let mode = match options.network {

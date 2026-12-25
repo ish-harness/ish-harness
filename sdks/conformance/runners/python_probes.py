@@ -2788,7 +2788,18 @@ def _simple_sandbox_container_options(_test_case: dict) -> dict:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
+    def closed_without_network() -> str:
+        with Sandbox(container={"image": "img:1"}, network=False):
+            return "accepted"
+
+    def command_without_network() -> dict:
+        with Sandbox(container={"image": "img:1", "network": True}) as sandbox:
+            return _sandbox_failure(lambda: sandbox.execute("true", network=False))
+
     return {
+        "network_off_with_a_network": refusal(container={"image": "img:1", "network": True}, network=False),
+        "network_off_without_one": closed_without_network(),
+        "command_network_off": command_without_network(),
         "shared_workspace": refusal(container={"image": "img:1", "scope": "shared", "mount_workspace": True}),
         "session": session(),
         "with_root_dir": refusal(container={"image": "img:1"}, root_dir="/x"),

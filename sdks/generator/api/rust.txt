@@ -1485,7 +1485,7 @@ field ish.SandboxOptions.isolated: bool
 field ish.SandboxOptions.kernel_isolation: bool
 field ish.SandboxOptions.max_cpu_seconds: Option<i64>
 field ish.SandboxOptions.max_memory_bytes: Option<i64>
-field ish.SandboxOptions.network: bool
+field ish.SandboxOptions.network: Option<bool>
 field ish.SandboxOptions.process_sandbox: bool
 field ish.SandboxOptions.read_only: bool
 field ish.SandboxOptions.root_dir: Option<String>
@@ -4607,7 +4607,7 @@ field ish.types.SandboxCreateRequest.isolated: bool
 field ish.types.SandboxCreateRequest.kernel_isolation: bool
 field ish.types.SandboxCreateRequest.max_cpu_seconds: Option<i64>
 field ish.types.SandboxCreateRequest.max_memory_bytes: Option<i64>
-field ish.types.SandboxCreateRequest.network: bool
+field ish.types.SandboxCreateRequest.network: Option<bool>
 field ish.types.SandboxCreateRequest.process_sandbox: bool
 field ish.types.SandboxCreateRequest.read_only: bool
 field ish.types.SandboxCreateRequest.root_dir: Option<String>

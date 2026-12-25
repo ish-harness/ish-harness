@@ -258,7 +258,20 @@ pub fn sandbox_container_options(_case: &Value) -> Result<Value, InvokeError> {
     let shared = image("img:1")
         .scope(SandboxScope::SHARED)
         .mount_workspace(true);
+    Sandbox::new(
+        SandboxOptions::new()
+            .container(image("img:1"))
+            .network(false),
+    )?
+    .close()?;
+    let open = Sandbox::new(SandboxOptions::new().container(image("img:1").network(true)))?;
+    let command =
+        failure(open.execute_with("true", SandboxExecuteRequest::new().network(false)));
+    open.close()?;
     Ok(json!({
+        "network_off_with_a_network": refusal(SandboxOptions::new().container(image("img:1").network(true)).network(false)),
+        "network_off_without_one": "accepted",
+        "command_network_off": command,
         "shared_workspace": refusal(SandboxOptions::new().container(shared)),
         "session": container_session()?,
         "with_root_dir": refusal(SandboxOptions::new().container(image("img:1")).root_dir("/x")),

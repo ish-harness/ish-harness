@@ -285,6 +285,11 @@ impl SeparateSandbox {
         self.places.mounts_workspace()
     }
 
+    /// Whether commands may reach a network; `true` where ish cannot tell.
+    pub fn may_reach_network(&self) -> bool {
+        self.places.may_reach_network()
+    }
+
     /// What confines the commands of `session`, as far as ish knows.
     pub fn confinement(&self, session: Option<&str>) -> ish_data_plane::events::SandboxState {
         self.places.confinement(session)
@@ -347,6 +352,18 @@ impl SeparateSandbox {
             self.jobs.end_owned(session).await;
             Vec::new()
         }
+    }
+
+    /// Which of the jobs `ids` an earlier process noted run in the sandbox of `session`; `None` when it gives no
+    /// answer.
+    pub async fn running_jobs(&self, session: &str, ids: &[String]) -> Option<Vec<String>> {
+        let place = self.places.place(Some(session));
+        let calls: Vec<String> = ids
+            .iter()
+            .filter_map(|id| id.strip_prefix("job-").map(str::to_string))
+            .collect();
+        let running = super::jobs::running_calls(place.as_ref(), &calls).await?;
+        Some(running.iter().map(|call| format!("job-{call}")).collect())
     }
 
     /// Takes on the jobs an earlier process left in the sandbox of `session`; the ids of those that still run.

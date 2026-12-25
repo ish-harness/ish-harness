@@ -1,7 +1,6 @@
 package io.github.ishharness.internal;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.ishharness.errors.IshError;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +14,7 @@ import java.lang.foreign.SymbolLookup;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -335,14 +335,16 @@ public final class Kernel {
   }
 
   /** Writes the bytes to a file of its own beside the library (owner-only) and renames that into place. Processes that start together each
-   * do so: a library that already holds the bytes is kept (another process may be loading it), any other file in the way is deleted
-   * first; one that cannot be deleted (a loaded Windows DLL) is left to the caller's check. */
+   * do so. With Unix modes the rename replaces in one step, so a file another JVM placed is never missing; on Windows a library that
+   * already holds the bytes is kept (another process may be loading it) and any other file in the way is deleted first; one that cannot be
+   * deleted (a loaded DLL) is left to the caller's check. */
   private static void publish(Path directory, Path library, byte[] bytes) throws IOException {
     Path part = Files.createTempFile(directory, "part-", ".tmp", ownerOnly("rw-------"));
     try {
       Files.write(part, bytes);
       try {
-        Files.move(part, library); // never over another file
+        // rename(2) with Unix modes; on Windows never over another file
+        Files.move(part, library, posix() ? new StandardCopyOption[] {StandardCopyOption.ATOMIC_MOVE} : new StandardCopyOption[0]);
       } catch (IOException first) {
         if (!verified(library, bytes)) {
           replaceAfterDelete(part, library);
