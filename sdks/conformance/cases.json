@@ -51465,6 +51465,46 @@
       }
     },
     {
+      "id": "a_tool_without_a_function_is_the_same_in_every_sdk",
+      "kind": "function_less_host_values",
+      "level": "sdk",
+      "temperature": null,
+      "description": "The public classes built with no function. A Tool with an operation is run by Rust (its result is what the model gets); without an operation, as a tool or a workflow, Rust refuses it before the model is asked; a Subagent without a function and an McpServer tool without one are refused by Rust with its own words. Every SDK reports whether it has the function and decides nothing.",
+      "agent_definition": {
+        "name": "assistant"
+      },
+      "user_prompt": "hello",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "function_less_host_values_results": {
+          "operation_result": [
+            {
+              "type": "text",
+              "text": "{\"schema\":{\"type\":\"object\"}}"
+            }
+          ],
+          "tool": {
+            "code": "host_callback_not_registered",
+            "message": "no callback registered for tool 'bare'"
+          },
+          "workflow": {
+            "code": "host_callback_not_registered",
+            "message": "no callback registered for tool 'bare'"
+          },
+          "subagent": {
+            "code": "invalid_argument",
+            "message": "a subagent needs an execute handler or an agent instance"
+          },
+          "mcp_server": {
+            "code": "invalid_argument",
+            "message": "tool needs a string name and a handler"
+          }
+        }
+      }
+    },
+    {
       "id": "sessions_are_named_paged_found_and_copied_in_every_sdk",
       "kind": "basic",
       "level": "sdk",

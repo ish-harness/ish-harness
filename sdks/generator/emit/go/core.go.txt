@@ -1120,6 +1120,9 @@ func Later(run func() (any, error)) Work { return Work{pending: run} }
 
 // FunctionRoute serves a callback with a host function: the request is decoded as A, and an asynchronous function is refused by a blocking call.
 func FunctionRoute[A any](function func(A, *Cancellation) (any, error), isAsync bool) Route {
+	if function == nil {
+		return nil // no function: nothing serves the callback, and Rust is told so
+	}
 	return func(_ string, raw []byte, _ uint64, cancellation *Cancellation) Work {
 		return DecodeThen(raw, func(request A) Work {
 			if isAsync {
@@ -1269,24 +1272,18 @@ func RegisterEntries[T any](handle func() (string, error), operation, kind strin
 		return err
 	}
 	for _, item := range items {
-		if err := registerEntry(id, operation, kind, item, served, routes, names, route); err != nil {
+		servedBy := route(item)
+		answer, err := Call[struct {
+			Handler string `json:"handler"`
+			Added   bool   `json:"added"`
+		}](operation, map[string]any{"handle": id, "kind": kind, "descriptor": item, "has_handler": servedBy != nil})
+		if err != nil {
 			return err
 		}
+		*names = append(*names, answer.Handler)
+		served.AddIf(answer.Added, answer.Handler, servedBy)
+		routes[answer.Handler] = served.Map()[answer.Handler]
 	}
-	return nil
-}
-
-func registerEntry[T any](id, operation, kind string, item T, served *Routes, routes map[string]Route, names *[]string, route func(T) Route) error {
-	answer, err := Call[struct {
-		Handler string `json:"handler"`
-		Added   bool   `json:"added"`
-	}](operation, map[string]any{"handle": id, "kind": kind, "descriptor": item, "has_handler": true})
-	if err != nil {
-		return err
-	}
-	*names = append(*names, answer.Handler)
-	served.AddIf(answer.Added, answer.Handler, route(item))
-	routes[answer.Handler] = served.Map()[answer.Handler]
 	return nil
 }
 

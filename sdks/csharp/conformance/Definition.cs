@@ -236,6 +236,7 @@ internal static class Definition
                 "stream_result_early" => StreamResultEarly(testCase),
                 "optional_function_option" => OptionalFunctionOption(testCase),
                 "sandbox_call_of_a_host_tool" => SandboxCallOfAHostTool(testCase),
+                "function_less_host_values" => FunctionLessHostValues(testCase),
                 _ => null,
             };
         }
@@ -497,6 +498,29 @@ internal static class Definition
         var masked = "found " + new string('*', secret.Length) + " word";
         return Js.Obj(("content", content), ("secret_stored", stored.Contains(secret, StringComparison.Ordinal)),
             ("masked_lines", stored.Split(masked).Length - 1));
+    }
+
+    private static JsonNode FunctionLessHostValues(JsonNode? testCase)
+    {
+        var prompt = PromptOf(testCase);
+        var model = new Scripted("minify");
+        var minify = new Tool("minify", "Minify.", "city: string", null!, operation: "schema.minify", basePayload: Js.Obj(("schema", Js.Obj(("type", "object"), ("title", "T")))));
+        new Agent(tools: [minify]) { ModelHandler = model.Call }.Run(prompt);
+        var bare = new Tool("bare", "Bare.", "city: string", null!);
+        using var server = new McpServer("s", "1");
+        JsonNode Refused(Action action)
+        {
+            try { action(); }
+            catch (IshException error) { return Js.Obj(("code", error.Code), ("message", error.Message)); }
+            return Js.Obj(("code", null), ("message", null));
+        }
+        var result = model.Messages[1]!.AsArray().First(message => Js.Str(Js.At(message, "role")) == "tool");
+        return Js.Obj(
+            ("operation_result", Js.Clone(Js.At(result, "content"))),
+            ("tool", Refused(() => new Agent(tools: [bare]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("workflow", Refused(() => new Agent(workflows: [bare]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("subagent", Refused(() => new Agent(subagents: [new Subagent("helper", "Helps.", null!)]) { ModelHandler = new Scripted().Call }.Run(prompt))),
+            ("mcp_server", Refused(() => server.Handle(Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "tools/list")), [bare]))));
     }
 
     private static JsonNode OptionalFunctionOption(JsonNode? testCase)

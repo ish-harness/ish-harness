@@ -68,7 +68,7 @@ def value_wire(value: Any) -> dict[str, Any]:
 
 def primitive_of(kind: str, item: Any) -> dict[str, Any]:
     """The facts of one host primitive (a tool, workflow or subagent): its name, that the host serves it, its descriptor."""
-    return present({"kind": kind, "name": item.name, "has_executor": True, "descriptor": value_wire(item)})
+    return present({"kind": kind, "name": item.name, "has_executor": item.function is not None, "descriptor": value_wire(item)})
 
 
 def item_route(item: Any) -> Route:

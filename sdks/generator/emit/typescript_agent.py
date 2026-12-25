@@ -69,10 +69,10 @@ class AgentMixin:
         return f"""/** One primitive the host reports to `agent.request.compose`. */
 interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
 
-function primitives(kind: string, list: {{ [DESCRIPTOR](): JsonObject }}[]): Primitive[] {{
+function primitives(kind: string, list: {{ [DESCRIPTOR](): JsonObject; [HANDLER](): unknown }}[]): Primitive[] {{
   return list.map((item): Primitive => {{
     const descriptor = item[DESCRIPTOR]();
-    return {{ kind, name: (descriptor as JsonObject | undefined)?.name as string | undefined, has_executor: true, descriptor }};
+    return {{ kind, name: (descriptor as JsonObject | undefined)?.name as string | undefined, has_executor: item[HANDLER]() !== undefined, descriptor }};
   }});
 }}
 

@@ -299,6 +299,7 @@ var simpleKinds = map[string]func(*IshClient, map[string]any) (map[string]any, e
 	"chunk_refused":               simpleChunkRefused,
 	"pinned_close":                simplePinnedClose,
 	"sandbox_call_of_a_host_tool": simpleSandboxCallOfAHostTool,
+	"function_less_host_values":   simpleFunctionLessHostValues,
 	"sandbox_backend":             simpleSandboxBackend,
 	"sandbox_backend_sessions":    simpleSandboxBackendSessions,
 	"sandbox_container_options":   simpleSandboxContainerOptions,
@@ -1263,6 +1264,53 @@ func simpleNames(member string, err error) any {
 		return member
 	}
 	return err.Error()
+}
+
+// simpleRefusal is the code and message of the error a call was refused with; both null for none.
+func simpleRefusal(err error) map[string]any {
+	if err == nil {
+		return map[string]any{"code": nil, "message": nil}
+	}
+	message := err.Error()
+	if coded, ok := a_asCoded(err); ok {
+		message = coded.Message()
+	}
+	return map[string]any{"code": errorCode(err), "message": message}
+}
+
+func simpleFunctionLessHostValues(_ *IshClient, testCase map[string]any) (map[string]any, error) {
+	prompt := simplePrompt(testCase)
+	model := &simpleScripted{tool: "minify"}
+	minify := ish.Tool{Name: "minify", Description: "Minify.", Parameters: "city: string", Operation: new("schema.minify"),
+		BasePayload: map[string]any{"schema": map[string]any{"type": "object", "title": "T"}}}
+	if _, err := (ish.Agent{Tools: []ish.Tool{minify}, ModelHandler: model.handle}).Run(prompt); err != nil {
+		return nil, err
+	}
+	bare := ish.Tool{Name: "bare", Description: "Bare.", Parameters: "city: string"}
+	server, err := ish.NewMcpServer(ish.McpServerOptions{ServerName: "s", ServerVersion: "1"})
+	if err != nil {
+		return nil, err
+	}
+	defer server.Close()
+	refused := func(agent ish.Agent) map[string]any {
+		agent.ModelHandler = (&simpleScripted{}).handle
+		_, err := agent.Run(prompt)
+		return simpleRefusal(err)
+	}
+	var result any
+	for _, message := range asSlice(model.messages[1]) {
+		if asMap(message)["role"] == "tool" {
+			result = asMap(message)["content"]
+		}
+	}
+	_, mcpErr := server.Handle(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, []ish.Tool{bare})
+	return map[string]any{
+		"operation_result": result,
+		"tool":             refused(ish.Agent{Tools: []ish.Tool{bare}}),
+		"workflow":         refused(ish.Agent{Workflows: []ish.Tool{bare}}),
+		"subagent":         refused(ish.Agent{Subagents: []ish.Subagent{{Name: "helper", Description: "Helps."}}}),
+		"mcp_server":       simpleRefusal(mcpErr),
+	}, nil
 }
 
 func simpleFirstUseError(_ *IshClient, testCase map[string]any) (map[string]any, error) {

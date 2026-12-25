@@ -878,6 +878,28 @@ final class SimpleApi {
     return Host.F.textNode(message.contains(member) ? member : message);
   }
 
+  private static JsonNode functionLessHostValues(JsonNode testCase) {
+    String prompt = promptOf(testCase);
+    Scripted model = new Scripted("minify");
+    Tool minify = new Tool("minify", "Minify.", "city: string", null).withOperation("schema.minify")
+        .withBasePayload(Map.of("schema", Map.of("type", "object", "title", "T")));
+    new Agent().withTools(List.of(minify)).withModelHandler(model).run(prompt);
+    Tool bare = new Tool("bare", "Bare.", "city: string", null);
+    ObjectNode out = obj();
+    for (JsonNode message : model.messages.get(1)) {
+      if ("tool".equals(message.path("role").asText())) {
+        out.set("operation_result", message.get("content"));
+      }
+    }
+    out.set("tool", firstUse(() -> new Agent().withTools(List.of(bare)).withModelHandler(new Scripted(null)).run(prompt)));
+    out.set("workflow", firstUse(() -> new Agent().withWorkflows(List.of(bare)).withModelHandler(new Scripted(null)).run(prompt)));
+    out.set("subagent", firstUse(() -> new Agent().withSubagents(List.of(new Subagent("helper", "Helps.", null))).withModelHandler(new Scripted(null)).run(prompt)));
+    try (McpServer server = new McpServer(new McpServerOptions().withServerName("s").withServerVersion("1"))) {
+      out.set("mcp_server", firstUse(() -> server.handle(obj().put("jsonrpc", "2.0").put("id", 1).put("method", "tools/list"), List.of(bare))));
+    }
+    return out;
+  }
+
   private static JsonNode firstUseError(JsonNode testCase) {
     Path directory = Path.of(storage(testCase));
     Path notADirectory = directory.resolve("not-a-directory");
@@ -1000,6 +1022,7 @@ final class SimpleApi {
       Map.entry("workflow_run_graph", SimpleApi::workflowRunGraph),
       Map.entry("optional_function_option", SimpleApi::optionalFunctionOption),
       Map.entry("sandbox_call_of_a_host_tool", SimpleApi::sandboxCallOfAHostTool),
+      Map.entry("function_less_host_values", SimpleApi::functionLessHostValues),
       Map.entry("first_use_error", SimpleApi::firstUseError),
       Map.entry("filled_members", SimpleApi::filledMembers));
 

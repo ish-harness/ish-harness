@@ -290,7 +290,7 @@ class ClassesMixin:
                 continue
             wire = creator["session"]["handlers"].get("names_field") or m["host"].get("wire") or m["key"]
             lines.append(f"\t\tnames := []string{{}}\n"
-                         f"\t\tfor _, item := range c.{field} {{\n\t\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Function, item.IsAsync)\n\t\t\tnames = append(names, {self.item_name()})\n\t\t}}\n"
+                         f"\t\tfor _, item := range c.{field} {{\n\t\t\tnames = core.NamedRoute(routes, names, {self.item_name()}, item.Function != nil, core.FunctionRoute(item.Function, item.IsAsync))\n\t\t}}\n"
                          f"\t\textra.Set({json.dumps(wire)}, names)\n")
         if any(m["host"].get("route") for m in hosts):
             lines.insert(0, "\t\tnames := []string{}\n")
@@ -581,8 +581,8 @@ class ClassesMixin:
             return (f"\tif err := core.RegisterEntries(c.handleID, {json.dumps(reg['op'])}, {json.dumps(reg['kind'])}, {expr}, &c.stored, routes, &names, func(item types.Tool) core.Route {{\n"
                     "\t\treturn core.FunctionRoute(item.Function, item.IsAsync)\n\t}); err != nil {\n\t\treturn ZERO, err\n\t}\n")
         if kind in ("tools", "subagents"):
-            note = "" if m["call"]["kind"] in ("callback", "graph_run") else f"\t\tnames = append(names, {self.item_name()})\n"
-            out = f"\tfor _, item := range {expr} {{\n\t\troutes[{self.item_name()}] = core.FunctionRoute(item.Function, item.IsAsync)\n{note}\t}}\n"
+            keep = "" if m["call"]["kind"] in ("callback", "graph_run") else "names = "
+            out = f"\tfor _, item := range {expr} {{\n\t\t{keep}core.NamedRoute(routes, {'names' if keep else 'nil'}, {self.item_name()}, item.Function != nil, core.FunctionRoute(item.Function, item.IsAsync))\n\t}}\n"
             if p.get("request_member"):
                 out += f"\textra.Set({json.dumps(p['request_member'])}, {expr})\n"
             return out
