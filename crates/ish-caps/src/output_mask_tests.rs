@@ -268,7 +268,7 @@ fn a_long_text_is_masked_in_parts_as_in_one() {
     let mut parts = [Part {
         part: OUT,
         path: call.path(OUT),
-        file: File::open(call.path(OUT)).unwrap(),
+        file: Held(File::open(call.path(OUT)).unwrap()),
         length,
     }];
     let mut masked = text.clone().into_bytes();
@@ -628,4 +628,23 @@ fn a_mark_left_by_one_that_knew_other_secrets_is_not_trusted() {
         Trust::Process,
     );
     assert_eq!(fs::read_to_string(&out).unwrap(), stars(16));
+}
+
+/// A process that starts meanwhile holds a copy of every descriptor until it runs its program: a lock that is done
+/// with ends all the same.
+#[cfg(unix)]
+#[test]
+fn a_lock_done_with_does_not_live_on_in_a_copy_of_its_descriptor() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(MARKS);
+    fs::write(&path, "s 5 grep-2.out\n").unwrap();
+    let free = || matches!(take(&path, Instant::now()).unwrap(), Taken::File(..));
+    let Taken::File(held, _) = take(&path, Instant::now()).unwrap() else {
+        panic!("nobody holds it");
+    };
+    let copy = held.try_clone().unwrap();
+    assert!(!free(), "held");
+    drop(held);
+    assert!(free(), "done with");
+    drop(copy);
 }

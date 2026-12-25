@@ -23,6 +23,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
 /// anything else; release the answer with ish_ffi_free.
 #[no_mangle]
 pub extern "C" fn ish_ffi_abi_check(major: u32, minor: u32) -> *mut c_char {
+    super::extracted_leftovers::remove();
     let found = ish_ffi_abi_version();
     let (have_major, have_minor) = (found >> 16, found & 0xFFFF);
     let answer = if have_major == major && have_minor >= minor {
