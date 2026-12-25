@@ -2404,6 +2404,29 @@ async fn a_job_end_recorded_twice_is_in_the_store_when_either_returns() {
     assert_eq!(stored.jobs[0].state, "exited");
 }
 
+/// A job host lists a long command cut, and the cut may go through a secret.
+#[tokio::test]
+async fn a_cut_job_command_is_stored_without_the_start_of_a_secret() {
+    let (host, _jobs) = host_with(TestFactory::new(ScriptModel::new(vec![]), vec![]));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    session
+        .redactor()
+        .learn(["made-up-value-0123456789".to_string()]);
+    let job = JobInfo {
+        job_id: "j1".into(),
+        pid: 1,
+        command: "serve --key made-up-val…".into(),
+        started_at: 1,
+        state: "running".into(),
+        exit_code: None,
+        tracking: None,
+        log_path: None,
+    };
+    session.record_job_start(job, None, None, Vec::new());
+    let stored = host.store().load_state(session.id()).unwrap().unwrap();
+    assert_eq!(stored.jobs[0].command, "serve --key [redacted]…");
+}
+
 #[tokio::test]
 async fn a_call_is_failed_when_its_tool_fails_not_when_its_output_reads_like_an_error() {
     struct FailingTool;

@@ -3279,18 +3279,71 @@ impl Session {
 
     /// The session's jobs. Waits for the calls of its own that were cancelled and have not returned.
     pub fn jobs(&self) -> Vec<JobInfo> {
-        off_the_worker(|| self.host.jobs.list(&self.id))
+        self.masked_jobs(off_the_worker(|| self.host.jobs.list(&self.id)))
     }
 
     /// [`Self::jobs`] on the blocking pool, for a task: nothing else waits with it, on any runtime.
     pub(super) async fn jobs_listed(&self) -> Vec<JobInfo> {
         let (jobs, id) = (self.host.jobs.clone(), self.id.clone());
         match tokio::task::spawn_blocking(move || jobs.list(&id)).await {
-            Ok(listed) => listed,
+            Ok(listed) => self.masked_jobs(listed),
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             // the runtime shuts down
             Err(_) => Vec::new(),
         }
+    }
+
+    /// A job's command as the session stores and lists it: without secrets. A job host has the command as it
+    /// runs.
+    fn masked_command(&self, command: &str) -> String {
+        let mut masked = self.hider().mask(command);
+        // A long command is listed cut, and the cut may go through a known value.
+        if let Some(body) = masked.strip_suffix('…') {
+            let cut = self.redactor.cut_secret_at_end(body.as_bytes());
+            if cut > 0 {
+                let kept = body.len() - cut;
+                masked.truncate(kept);
+                masked.push_str(ish_data_plane::redact::REDACTED);
+                masked.push('…');
+            }
+        }
+        masked
+    }
+
+    fn masked_jobs(&self, mut jobs: Vec<JobInfo>) -> Vec<JobInfo> {
+        for job in &mut jobs {
+            job.command = self.masked_command(&job.command);
+        }
+        jobs
+    }
+
+    /// What is stored to take a job over ([`store::JobRecord::control`]), without secrets. Its supervisor and
+    /// processes are found by their address and identity, not by these texts. The shell's command line is compared
+    /// with what a process shows, which a masked one never equals: one that holds a secret is left out, and such a
+    /// job keeps the call's command when no supervisor answers.
+    fn masked_control(&self, control: Option<Value>) -> Option<Value> {
+        let mut control = control?;
+        let mask = |command: &mut Value| {
+            if let Value::String(text) = command {
+                *text = self.masked_command(text);
+            }
+        };
+        if let Some(command) = control.get_mut("command") {
+            mask(command);
+        }
+        let jobs = control.get_mut("jobs").and_then(Value::as_array_mut);
+        for job in jobs.into_iter().flatten() {
+            if let Some(command) = job.get_mut("command") {
+                mask(command);
+            }
+        }
+        if let Some(line) = control.get_mut("shell_line") {
+            let secret = line.as_str().is_some_and(|l| self.hider().mask(l) != l);
+            if secret {
+                *line = Value::Null;
+            }
+        }
+        Some(control)
     }
 
     /// End a background job; emits `background_job_ended`. Ending waits for the job's processes
@@ -3321,19 +3374,21 @@ impl Session {
         control: Option<Value>,
         procs: Vec<(u32, u64)>,
     ) {
+        let command = self.masked_command(&job.command);
+        let control = self.masked_control(control);
         let _ = self.commit(|state, events| {
             if state.jobs.iter().any(|known| known.job_id == job.job_id) {
                 return Ok(());
             }
             events.push((
                 kind::BACKGROUND_JOB_STARTED.into(),
-                json!({"job_id": job.job_id, "pid": job.pid, "command": job.command,
+                json!({"job_id": job.job_id, "pid": job.pid, "command": command,
                        "started_at": job.started_at}),
             ));
             state.jobs.push(JobRecord {
                 job_id: job.job_id,
                 pid: job.pid,
-                command: job.command,
+                command,
                 started_at: job.started_at,
                 start_token,
                 state: "running".into(),
@@ -3919,6 +3974,8 @@ impl Session {
                     }) if session_id == session.id => {
                         // Kept current so a later process finds every process of the job, not only the
                         // ones it had when it started.
+                        let command = session.masked_command(&job.command);
+                        let control = session.masked_control(control);
                         let changed = {
                             let mut state = session.state.lock();
                             match state
@@ -3927,7 +3984,7 @@ impl Session {
                                 .find(|j| j.job_id == job.job_id && j.state != "exited")
                             {
                                 Some(record) => {
-                                    record.command = job.command.clone();
+                                    record.command = command;
                                     record.control = control;
                                     record.procs = procs;
                                     if job.log_path.is_some() {
@@ -3960,11 +4017,14 @@ impl Session {
             return;
         }
         let (jobs, id, asked) = (self.host.jobs.clone(), self.id.clone(), recorded.clone());
-        let checked = match tokio::task::spawn_blocking(move || jobs.adopt(&id, &asked)).await {
+        let mut checked = match tokio::task::spawn_blocking(move || jobs.adopt(&id, &asked)).await {
             Ok(checked) => checked,
             Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
             Err(_) => return,
         };
+        for job in &mut checked {
+            job.command = self.masked_command(&job.command);
+        }
         let take = |state: &mut SessionState| {
             let mut ended = Vec::new();
             for after in &checked {

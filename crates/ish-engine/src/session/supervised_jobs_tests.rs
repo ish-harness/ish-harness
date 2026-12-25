@@ -4,6 +4,7 @@
 //! supervisor, or, with the supervisor killed too, through each recorded process's identity — and every process
 //! of the job is gone. A recorded pid that now belongs to an unrelated process is never signalled.
 
+use super::super::fork::ForkPoint;
 use super::super::tests::{call, response, text, ScriptModel, TestFactory};
 use super::*;
 use crate::session::{SessionHost, SessionHostConfig, SessionStore};
@@ -147,10 +148,19 @@ async fn start_a_job_and_wait_until_its_record_follows_it(
     dir: &std::path::Path,
     tag: u32,
 ) -> (String, PersistedCall) {
+    start_a_job_with(dir, tag, "").await
+}
+
+/// [`start_a_job_and_wait_until_its_record_follows_it`], with `comment` at the end of the call's command.
+async fn start_a_job_with(
+    dir: &std::path::Path,
+    tag: u32,
+    comment: &str,
+) -> (String, PersistedCall) {
     let store = dir.join("sessions.db");
     let workspace = dir.join("ws");
     std::fs::create_dir_all(&workspace).unwrap();
-    let command = format!("( sleep {tag} & sleep 2 ) > /dev/null 2>&1 &\necho started");
+    let command = format!("( sleep {tag} & sleep 2 ) > /dev/null 2>&1 &\necho started{comment}");
     let c1 = controller(dir);
     let (h1, _jobs) = host(&store, &workspace, &c1, &command);
     let session = h1.start_session(SessionOptions::default()).await.unwrap();
@@ -208,6 +218,7 @@ async fn load_and_end_the_whole_job(
     assert_eq!(listed[0].state, "orphaned", "{listed:?}");
     assert!(listed[0].log_path.is_some(), "{listed:?}");
     assert!(!listed[0].command.is_empty());
+    assert!(!listed[0].command.contains(SECRET), "{listed:?}");
     let end = loaded.session.end_job(&listed[0].job_id).await.unwrap();
     // How a job ended by ish is reported does not depend on who controls it, or on which of its processes still ran.
     let killed = if cfg!(windows) {
@@ -300,6 +311,57 @@ async fn a_killed_host_process_leaves_jobs_the_next_process_takes_over() {
     child.kill().unwrap();
     child.wait().unwrap();
     load_and_end_the_whole_job(dir.path(), &id, &saved, false).await;
+}
+
+/// Made up; it has the form of a key.
+const SECRET: &str = "sk-madeUpForTestOnly0123456789";
+
+/// Neither the session file, nor its log of writes, nor a file kept beside them holds `SECRET`.
+fn assert_not_stored(dir: &std::path::Path) {
+    let mut folders = vec![dir.to_path_buf()];
+    let mut seen = 0;
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().map(Result::unwrap) {
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                folders.push(entry.path());
+            } else if kind.is_file() {
+                let bytes = std::fs::read(entry.path()).unwrap();
+                let held = bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes());
+                assert!(!held, "the secret is in {:?}", entry.path());
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// A secret in a job's command is stored nowhere, and the job is taken over all the same.
+async fn a_job_with_a_secret_in_its_command(tag: u32, kill_supervisor: bool) {
+    if !have_bash() {
+        return;
+    }
+    let dir = TestDir::new();
+    let comment = format!(" # {SECRET}");
+    let (id, saved) = start_a_job_with(dir.path(), tag, &comment).await;
+    assert_not_stored(dir.path());
+    load_and_end_the_whole_job(dir.path(), &id, &saved, kill_supervisor).await;
+    assert_not_stored(dir.path());
+    SessionStore::open(&dir.path().join("sessions.db"))
+        .unwrap()
+        .fork(&id, "copy", ForkPoint::Whole)
+        .unwrap();
+    assert_not_stored(dir.path());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_in_a_job_command_is_not_stored_and_the_supervisor_takes_the_job_over() {
+    a_job_with_a_secret_in_its_command(95, false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_secret_in_a_job_command_is_not_stored_and_identity_takes_the_job_over() {
+    a_job_with_a_secret_in_its_command(96, true).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
