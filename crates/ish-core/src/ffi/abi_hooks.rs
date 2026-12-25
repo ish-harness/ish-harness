@@ -79,8 +79,9 @@ mod enabled {
         names(&MUTATIONS, "ISH_ABI_MUTATE", op)
     }
 
-    /// An answer in which nothing could be poisoned (an acknowledgement or an error) is written to the trace as `~nochange:<op>`: the
-    /// sweep treats that pair as vacuous instead of a survivor.
+    /// An answer in which nothing could be poisoned (an error, or no value to alter) is written to the trace as `~nochange:<op>`, and
+    /// a poisoned acknowledgement as `~ack:<op>`: a pass over either proves nothing, so the sweep calls such a pair vacuous instead
+    /// of a survivor. A failure after `~ack` can be the poison's doing, so it is judged like any other.
     pub(in super::super) fn poison_answer(op: &str, response: String) -> String {
         if !mutated(op) {
             return response;
@@ -107,8 +108,10 @@ mod enabled {
         }
         let before = value.clone();
         poison(value);
-        if *value == before || is_acknowledgement(&before) {
+        if *value == before {
             trace_unchanged(op);
+        } else if is_acknowledgement(&before) {
+            trace_abi_operation(&format!("~ack:{op}"), "{}");
         }
     }
 

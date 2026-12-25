@@ -17,7 +17,8 @@ where TRACE.json comes from ``ISH_OPERATION_TRACE_DUMP`` during a full run.
 
 ``--mutate`` alters Rust's successful response (ISH_ABI_MUTATE) instead of failing it: a
 case that still passes means the SDK did not use Rust's returned data. A case whose every call of the
-operation had nothing to poison (each wrote a ``~nochange`` row) proves nothing either way: the pair is
+operation had nothing to poison or was an acknowledgement (each wrote a ``~nochange`` or ``~ack`` row) proves
+nothing by passing: the pair is
 vacuous, listed apart and written to ``--out`` so a pair that is never really poisoned stays visible.
 
 The hooks are in no released library: the sweep first builds ish-core with them (``hooked_library.py``).
@@ -45,7 +46,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run  # noqa: E402
-from sweep_common import FAULT_MESSAGE, HOST_SDKS, POISON_MARK, only_unchanged, option, sample, seed  # noqa: E402
+from sweep_common import FAULT_MESSAGE, HOST_SDKS, POISON_MARK, only_unchanged, only_unprovable, option, sample, seed  # noqa: E402
 
 CASES = HERE / "cases.json"
 FAULT_SURVIVORS = HERE / "fault_injection_survivors.json"
@@ -172,14 +173,13 @@ def attempt_fault(sdk: str, op: str, case: dict, details: dict[str, str]) -> str
 
 def attempt_mutation(sdk: str, op: str, case: dict, details: dict[str, str]) -> str:
     failure, text, names = run_case(sdk, case, {"ISH_ABI_MUTATE": op})
+    if failure is None:
+        # over unchanged answers and acknowledgements alone, a pass proves nothing
+        return "vacuous" if only_unprovable(names, op) else "survived"
     if only_unchanged(names, op):
-        # no call of the operation had data to poison: a pass proves nothing, a failure has another cause
-        if failure is None:
-            return "vacuous"
+        # no call of the operation had data to poison: the failure has another cause
         details[case["id"]] = f"failed with nothing poisoned: {first_lines(text)}"
         return "error"
-    if failure is None:
-        return "survived"
     if isinstance(failure, subprocess.TimeoutExpired):
         details[case["id"]] = f"timed out: {failure}"
         return "error"

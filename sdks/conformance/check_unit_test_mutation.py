@@ -22,7 +22,7 @@ ledger entries that are now proven must be removed (ratchet).
 
 A unit proves a pair when it passed without the hook (the tracing run) and fails with it, not by a timeout, after
 at least one call of the operation was really poisoned (the run did not write a ``~nochange`` row for every call).
-A unit that passes while every call had nothing to poison is vacuous: it proves nothing and never clears a pair.
+A unit that passes while every call had nothing to poison or was an acknowledgement (``~ack``) is vacuous: it proves nothing and never clears a pair.
 Pairs that stay vacuous are printed and written to ``mutation_vacuous.json`` next to the ``--from`` file
 (``--vacuous-out FILE`` to choose), so a pair that is never really poisoned stays visible.
 
@@ -50,7 +50,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import hooked_library  # noqa: E402
 import operation_exercise  # noqa: E402
-from sweep_common import HOST_SDKS, only_unchanged, option, sample, seed  # noqa: E402
+from sweep_common import HOST_SDKS, only_unchanged, only_unprovable, option, sample, seed  # noqa: E402
 
 SURVIVORS = HERE / "mutation_survivors.json"
 PY = ROOT / "sdks/python/.venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -124,13 +124,12 @@ def try_units(sdk: str, op: str, test_units: list, candidates: list) -> tuple[st
     for _seconds, index in candidates:
         unit_id, command, cwd = test_units[index]
         code, _s, rows, output = run_unit(sdk, command, cwd, {"ISH_ABI_MUTATE": op})
-        unchanged = only_unchanged(rows, op)
         if code == 0:
-            outcomes.append("vacuous" if unchanged else "SURVIVED")
+            outcomes.append("vacuous" if only_unprovable(rows, op) else "SURVIVED")
         elif code == TIMED_OUT:
             outcomes.append("error")
             notes.append(f"{unit_id} timed out")
-        elif unchanged or op not in rows:
+        elif only_unchanged(rows, op) or op not in rows:
             outcomes.append("error")
             notes.append(f"{unit_id} failed with nothing poisoned; its output ends:\n{output}")
         else:
