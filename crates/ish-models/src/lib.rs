@@ -265,6 +265,11 @@ impl From<ModelError> for String {
     }
 }
 
+/// The compact text of `value`, as `Value::to_string` writes it, without going through the formatter.
+fn json_text(value: &serde_json::Value) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| value.to_string())
+}
+
 pub(crate) fn merge_extra_body(body: &mut Value, extra_body: Option<&Value>) -> Result<(), String> {
     let Some(extra_body) = extra_body else {
         return Ok(());

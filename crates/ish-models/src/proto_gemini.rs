@@ -151,10 +151,12 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         config["responseMimeType"] = json!("application/json");
         config["responseSchema"] = schema;
     }
-    let mut body = json!({"contents": contents_json(
+    // Assigned, here and below, so the built trees are moved and not copied by `json!`.
+    let mut body = json!({ "contents": null });
+    body["contents"] = Value::from(contents_json(
         input.messages,
         crate::effort::gemini_has_thinking_levels(input.model),
-    )});
+    ));
     if config.as_object().is_some_and(|object| !object.is_empty()) {
         body["generationConfig"] = config;
     }
@@ -166,19 +168,21 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         .iter()
         .filter_map(|tool| tool.get("function"))
         .map(|function| {
-            json!({
+            let mut declaration = json!({
                 "name": function.get("name"),
                 "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
                 // JSON Schema as written: `parameters` takes only the OpenAPI subset and
                 // refuses common keywords such as `additionalProperties`.
-                "parametersJsonSchema": function.get("parameters").cloned()
-                    .map(crate::schema_annotations::strip_provider_annotations)
-                    .unwrap_or(json!({"type": "object", "properties": {}})),
-            })
+                "parametersJsonSchema": null,
+            });
+            declaration["parametersJsonSchema"] =
+                crate::schema_annotations::parameters_of(function);
+            declaration
         })
         .collect();
     if !declarations.is_empty() {
-        body["tools"] = json!([{"functionDeclarations": declarations}]);
+        body["tools"] = json!([{ "functionDeclarations": null }]);
+        body["tools"][0]["functionDeclarations"] = Value::Array(declarations);
     }
     Ok(body)
 }

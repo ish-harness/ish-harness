@@ -42,6 +42,10 @@ fn branches<'a>(schemas: &[&'a Value], root: &'a Value, out: &mut Vec<&'a Value>
 }
 
 fn prune(value: &mut Value, schemas: &[&Value], root: &Value) {
+    // Only an object or a list has anything to remove: no schema is read for a scalar.
+    if !matches!(value, Value::Object(_) | Value::Array(_)) {
+        return;
+    }
     let mut all = Vec::new();
     branches(schemas, root, &mut all);
     match value {
@@ -60,6 +64,9 @@ fn prune(value: &mut Value, schemas: &[&Value], root: &Value) {
             };
             map.retain(|name, member| !(member.is_null() && described(name) && !required(name)));
             for (name, member) in map.iter_mut() {
+                if !matches!(member, Value::Object(_) | Value::Array(_)) {
+                    continue;
+                }
                 let subs: Vec<&Value> = all
                     .iter()
                     .filter_map(|schema| {

@@ -27,6 +27,14 @@ pub fn strip_provider_annotations(value: Value) -> Value {
     }
 }
 
+/// The parameter schema a declaration of `function` sends: its own without ish's annotations, or an object with none.
+pub(crate) fn parameters_of(function: &Value) -> Value {
+    function.get("parameters").cloned().map_or_else(
+        || serde_json::json!({"type": "object", "properties": {}}),
+        strip_provider_annotations,
+    )
+}
+
 /// Strip annotations from the `function.parameters` schema of every tool in an
 /// OpenAI-style tool list.
 pub fn strip_tool_annotations(tools: &[Value]) -> Vec<Value> {

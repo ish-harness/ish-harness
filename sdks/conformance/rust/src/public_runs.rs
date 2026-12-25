@@ -272,9 +272,11 @@ fn answer(
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok());
             Ok(json!({"written": written.as_ref() == Some(&trajectory), "trajectory": trajectory}))
         }
-        "session_trajectory" => {
-            session_trajectory(agent, &entry["prompts"], &root.join("out/trajectory.json"))
-        }
+        "session_trajectory" => session_trajectory(
+            agent,
+            &entry["prompts"],
+            &root.join("out").join("trajectory.json"),
+        ),
         // The functions of a blocking run are called one at a time, those of this one together.
         "run_async" => {
             let runtime = tokio::runtime::Runtime::new()

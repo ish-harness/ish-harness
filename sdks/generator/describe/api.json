@@ -134157,8 +134157,7 @@
      "plain": true,
      "default": "",
      "positional": true,
-     "render": "required",
-     "empty_unset": true
+     "render": "required"
     },
     {
      "key": null,

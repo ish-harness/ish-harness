@@ -265,8 +265,7 @@ pub fn sandbox_container_options(_case: &Value) -> Result<Value, InvokeError> {
     )?
     .close()?;
     let open = Sandbox::new(SandboxOptions::new().container(image("img:1").network(true)))?;
-    let command =
-        failure(open.execute_with("true", SandboxExecuteRequest::new().network(false)));
+    let command = failure(open.execute_with("true", SandboxExecuteRequest::new().network(false)));
     open.close()?;
     Ok(json!({
         "network_off_with_a_network": refusal(SandboxOptions::new().container(image("img:1").network(true)).network(false)),

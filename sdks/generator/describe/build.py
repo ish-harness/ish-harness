@@ -541,9 +541,9 @@ def build() -> dict:
     # `empty_unset` (runtime.json json_codec; rules 13 and 21): a plain text member is not set while it holds the empty string, so the empty
     # string given for it is never sent, like the language's null. (Go and Rust hold such a member as a plain string whose zero value is left
     # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
-    # A positional member of a class whose default is the empty string is one of these: the call writes it, and "" means none.
+    # A required member is sent as the call writes it, the empty string included (a tool's `parameters`: "" means none, and Rust decides that).
     def mark_empty_unset(f: dict) -> None:
-        if f.get("type", {}).get("k") == "string" and (f.get("render") == "plain" or (f.get("positional") and f.get("default") == "")) and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
             f["empty_unset"] = True
 
     for t in M.types.values():

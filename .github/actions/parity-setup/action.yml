@@ -1,0 +1,90 @@
+name: Set up a conformance job
+description: The toolchains, the shared Rust runtime and the Python and TypeScript SDKs that every job of parity.yml uses.
+inputs:
+  toolchain:
+    description: The Rust toolchain
+    required: true
+  platform:
+    description: The release platform of the job
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+      with:
+        toolchain: ${{ inputs.toolchain }}
+        # A toolchain installed by version has neither by default; the generator formats the Rust SDK with rustfmt.
+        components: rustfmt, clippy
+        targets: ${{ runner.os == 'Linux' && (runner.arch == 'ARM64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl') || '' }}
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        # one cache for every job of a platform
+        shared-key: parity-${{ inputs.platform }}
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        enable-cache: true
+        cache-dependency-glob: sdks/python/uv.lock
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: sdks/typescript/package-lock.json
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      with:
+        dotnet-version: "10.0.x"
+    - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+      with:
+        go-version: "1.26"
+        cache: false
+    - name: Generate the SDK sources (not committed; after Go is installed, so the Go sources are gofmt-formatted)
+      shell: bash
+      run: python sdks/generator/generate.py
+    # Zulu when Temurin cannot be downloaded (its API goes offline at times): the same Java version either way.
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+      id: temurin
+      continue-on-error: true
+      with:
+        distribution: temurin
+        java-version: "25"
+        cache: maven
+        cache-dependency-path: sdks/java/pom.xml
+    - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+      if: steps.temurin.outcome == 'failure'
+      with:
+        distribution: zulu
+        java-version: "25"
+        cache: maven
+        cache-dependency-path: sdks/java/pom.xml
+    - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+      if: runner.os == 'Windows'
+      with:
+        msystem: MINGW64
+        install: mingw-w64-x86_64-gcc
+    - name: Add MinGW to PATH
+      if: runner.os == 'Windows'
+      shell: bash
+      run: printf '%s\n' 'C:\msys64\mingw64\bin' >> "$GITHUB_PATH"
+    - name: Allow unprivileged user namespaces, which Ubuntu's AppArmor restricts
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: Build the shared Rust runtime
+      shell: bash
+      run: cargo build -p ish-core --release --locked
+    - name: Install Python SDK and test dependencies
+      shell: bash
+      run: uv sync --locked --extra dev
+      working-directory: sdks/python
+    - name: Install and build TypeScript SDK
+      # bash: PowerShell, Windows' default, would pass over a failure of any command but the last.
+      shell: bash
+      run: |
+        set -euo pipefail
+        npm ci
+        npm run build
+        npm run build:native
+      working-directory: sdks/typescript
