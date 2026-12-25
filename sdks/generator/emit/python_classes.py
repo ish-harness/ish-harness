@@ -316,8 +316,12 @@ class ClassesMixin:
         n = c["name"]
         agent = n == "Agent"
         extends = c.get("extends")
-        head = f"\n\n@dataclass(kw_only=True)\nclass {n}:\n" if agent else f"\n\n{'@dataclass' if not extends else ''}\nclass {n}{f'({extends})' if extends else ''}:\n"
+        # an asynchronous kind exists to run an asynchronous function, so it requires the one its base may do without: declared again, without the default
+        narrowed = [m for m in self.d["classes"][extends]["members"] if m.get("host") and m["host"]["kind"] == "function" and not m["required"]] if extends else []
+        head = f"\n\n@dataclass(kw_only=True)\nclass {n}:\n" if agent else f"\n\n{'@dataclass' if narrowed or not extends else ''}\nclass {n}{f'({extends})' if extends else ''}:\n"
         out = [head.replace("\n\n\nclass", "\n\nclass"), docstring(c["doc"] or f"The {n} value.", "    "), "\n"]
+        # `field()`: without it the dataclass would take the default its base left on the class
+        out += [f"    {ident(m['name'])}: {self.ann({**m, 'required': True})} = field()\n" for m in narrowed]
         if not extends:
             members = c["members"]
             out += [self.field_line(m, agent) for m in members]

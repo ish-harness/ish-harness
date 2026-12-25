@@ -486,7 +486,9 @@ class ClassBuilder:
                 self.err(f"{name}: positional member {key!r} is not a member of {struct}")
                 continue
             members.append(self.member(f, positional=True, required=True))
-        members.append({"key": None, "name": v["function"]["name"], "type": JSON, "required": True, "nullable": False, "doc": "The function that runs the call.",
+        # a descriptor that names an `operation` for Rust to run needs no function
+        members.append({"key": None, "name": v["function"]["name"], "type": JSON, "required": "operation" not in by_key, "nullable": False,
+                        "doc": "The function that runs the call." + (" It may be left out where `operation` names what Rust runs instead." if "operation" in by_key else ""),
                         "plain": False, "positional": True, "host": {"kind": "function", "signature": v["function"]["signature"]}})
         for f in self.fields(struct):
             if f["key"] in order or f["key"] in v.get("hidden", []):

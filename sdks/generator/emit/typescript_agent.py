@@ -402,7 +402,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     }}
   }}
 
-  /** The events of the run, until its end; leaving the loop before the end closes the stream (which cancels its run). */
+  /** The events of the run, until its end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on). */
   *[Symbol.iterator](): Generator<{stream_event}, void> {{
     try {{
       for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
@@ -411,7 +411,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     }}
   }}
 
-  /** The events of the run, until its end, without blocking the event loop; leaving the loop before the end closes the stream (which cancels its run). */
+  /** The events of the run, until its end, without blocking the event loop; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on). */
   async *[Symbol.asyncIterator](): AsyncGenerator<{stream_event}, void> {{
     try {{
       for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};

@@ -166,6 +166,10 @@ On Windows without the supervisor, live output comes when the command has ended.
 This holds for the tools of a sandbox given to the agent. A sandbox that an app's own tool calls from another thread
 shows no live output: nothing ties that command to a call of the session.
 
+## Closing a turn's stream
+
+Closing or dropping the stream that `prompt` or `prompt_parts` returned does not cancel the turn: `cancel()` or closing the session does. (Closing the stream of an agent's own `stream` does cancel its run.)
+
 ## When an ACP client leaves
 
 While another ACP client follows the session, the turn goes on and the session stays open. When the last one leaves, a

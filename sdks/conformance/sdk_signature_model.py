@@ -536,10 +536,14 @@ class Model:
             consumed.update(id(x) for x in (*( () if cls_spec else ctors ), *all_withs, *statics, *nested))
             if pos_members:
                 want_names = [key(m["name"]) for m in pos_members]
-                if len(ctors) != 1 or [key(p.name) for p in ctors[0].params] != want_names:
-                    self.construction.append(f"{name}: must have one constructor with positional members {want_names}, has {[c.raw for c in ctors]}")
+                # a function the class may do without has a second constructor, without it
+                omissible = [key(m["name"]) for m in pos_members if (m.get("host") or {}).get("kind") == "function" and not m.get("required")]
+                wanted = [want_names, *([k for k in want_names if k != out] for out in omissible)]
+                if sorted([key(p.name) for p in c.params] for c in ctors) != sorted(wanted):
+                    expected = f"the constructors with positional members {wanted}" if omissible else f"one constructor with positional members {want_names}"
+                    self.construction.append(f"{name}: must have {expected}, has {[c.raw for c in ctors]}")
                 else:
-                    for p in ctors[0].params:
+                    for p in max(ctors, key=lambda c: len(c.params)).params:
                         pk = key(p.name)
                         if pk in getters and canon.cat(p.type)[0] != canon.cat(getters[pk].ret)[0]:
                             self.construction.append(f"{name}: constructor parameter {p.name} type {p.type} does not match getter {getters[pk].ret}")

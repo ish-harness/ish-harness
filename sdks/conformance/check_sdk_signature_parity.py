@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import json
 import re
 import sys
@@ -322,6 +323,36 @@ def inherits(model: sm.Model, t: sm.TypeInfo, mk: tuple) -> bool:
     return model.sdk == "python" and mk == ("ctor", False, "new") and any(("ctor", False, "new") in getattr(model.types.get(b), "members", {}) for b in t.bases)
 
 
+# The value classes whose constructor may be called without the function (api.json: a positional host function that is not required).
+OMISSIBLE = {key(n): key(m["name"]) for n, c in DESCRIPTION["classes"].items() for m in c.get("members", [])
+             if m.get("positional") and (m.get("host") or {}).get("kind") == "function" and not m["required"]}
+
+
+def omissible_constructors(models: dict, tkey: str, have: dict, feature: str, f: Findings) -> dict:
+    """A constructor whose function may be left out, in each language's form: Python, TypeScript and C# an optional parameter; Java a second
+    constructor without it (the model reads the pair as an optional parameter; `java_construction` requires the pair itself); Rust `new` with the function and `Default` as the form without it (Go builds the value as a struct literal). Each form
+    is verified here, and what is returned is one signature per SDK, the function optional, for the comparison among them."""
+    function = OMISSIBLE[tkey]
+    out = {}
+    for sdk, member in have.items():
+        full = max(member.sigs, key=lambda s: len(s.params))
+        names = [p[0] for p in full.params]
+        if function not in names:
+            f.add("signature", feature, f"{sdk}: the constructor does not take {function!r}", [sdk])
+            continue
+        at = names.index(function)
+        if sdk == "rust":
+            ok, form = len(member.sigs) == 1 and not full.params[at][2] and models[sdk].types[tkey].has_default, "`new` with it and `Default` without it"
+        else:
+            form = "a second constructor without it" if sdk == "java" else "an optional parameter"
+            ok = len(member.sigs) == 1 and full.params[at][2]
+        if not ok:
+            f.add("signature", feature, f"{sdk}: leaving {function!r} out is spelled by {form}", [sdk])
+        params = tuple((*p[:2], True, *p[3:]) if p[0] == function else p for p in full.params)
+        out[sdk] = dataclasses.replace(member, sigs=[dataclasses.replace(full, params=params)])
+    return out
+
+
 def check_members(models: dict, f: Findings) -> None:
     skip = enum_keys(models)
     modules = [("", "<module>", {s: models[s].module for s in SDKS})]
@@ -352,6 +383,8 @@ def check_members(models: dict, f: Findings) -> None:
                       and not default_only]
             if absent:
                 f.add("member", feature, f"missing in {', '.join(absent)}", absent)
+            if mk == ("ctor", False, "new") and tkey in OMISSIBLE:
+                have = omissible_constructors(models, tkey, have, feature, f)
             if absent or len(have) < 2:
                 continue  # the differences among the SDKs that have it are compared once it is in all of those that must
             single = {}

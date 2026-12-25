@@ -1533,7 +1533,7 @@ func pullOnce(operation string, request any, cancellation *Cancellation, allowAs
 }
 
 // Pull yields the items of a pull stream, each with a nil error, until its end. An error from a pull is yielded once, with the zero item, and
-// closes the stream. A consumer that leaves the loop early (a break, a return or a panic in its body) closes the stream too, which ends its run.
+// closes the stream. A consumer that leaves the loop early (a break, a return or a panic in its body) closes the stream too, which ends an agent's run (a session's turn goes on).
 func Pull[T any](ended *atomic.Bool, next func() (*T, error), yield func(T, error) bool, close func() error) {
 	left := false
 	defer closeIf(&left, close)

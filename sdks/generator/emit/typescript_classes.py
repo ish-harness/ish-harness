@@ -615,13 +615,14 @@ class ClassesMixin(AgentMixin):
         has_function = any(m.get("host") and m["host"]["kind"] == "function" for m in members)
         iface = ""
         mty = lambda m: (self.fn_ty(m["host"]["signature"], True) if c.get("is_async") and m.get("host") and m["host"]["kind"] == "function" else self.member_ty(m))
-        plist = ", ".join(f"{self.ident(m['name'])}: {mty(m)}" for m in pos)
+        # an asynchronous kind requires the function its base may do without
+        plist = ", ".join(f"{self.ident(m['name'])}{'' if m['required'] or base else '?'}: {mty(m)}" for m in pos)
         if rest:
             iface = (f"export interface {self.init_name(n)} {{\n" + "".join(doc(m.get("doc", ""), "  ") + f"  {prop(m['name'])}?: {self.member_ty(m)};\n" for m in rest) + "}\n\n")
             plist += f"{', ' if pos else ''}options?: {self.init_name(n)}"
         out = [iface, doc(c.get("doc", "")) + f"export class {n}{' extends ' + base if base else ''} {{\n"]
         if not base:
-            out.extend(self.field_decl(m, not m.get("positional")) for m in members)
+            out.extend(self.field_decl(m, not m.get("positional") or not m.get("required")) for m in members)
         if has_function:
             out.append(f"  /** Whether the function is asynchronous: it holds no run thread while it waits. */\n  {'override ' if base else ''}readonly is_async: boolean;\n")
         out.append("\n")

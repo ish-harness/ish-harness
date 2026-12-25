@@ -367,7 +367,7 @@ func openStream(payload json.RawMessage, routes map[string]core.Route, mask uint
 
 {self.next_go("AgentStream", ev, "types.AgentStreamAdvanceRequest", "nil at the end (`agent.stream.advance`). The first call starts the run.")}// Events is the events of the stream, in order, each with a nil error, until its end; Result then returns the run's response. An error from a pull
 // is yielded once, with the zero event, and closes the stream, after which Result fails with Rust's stream_closed. Leaving the loop early closes
-// the stream too (its run ends).
+// the stream too (an agent's run ends; a session's turn goes on).
 func (s *AgentStream) Events() iter.Seq2[{ev}, error] {{
 	return func(yield func({ev}, error) bool) {{
 		core.Pull(&s.ended, s.Next, yield, s.Close)
