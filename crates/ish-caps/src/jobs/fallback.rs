@@ -56,6 +56,7 @@ pub(super) fn run(
     bglog: &Path,
     rotate: u64,
     cancel: Arc<AtomicU8>,
+    hooks: &TestHooks,
 ) -> Result<Done, JobError> {
     let failed = |e: std::io::Error| JobError::Launch(e.to_string());
     let (r, w) = pipe().map_err(failed)?;
@@ -136,7 +137,7 @@ pub(super) fn run(
     )));
     let acked: Vec<_> = pipes
         .into_iter()
-        .map(|(r, path)| read_output(r, path, &bg, &returned, &output_error))
+        .map(|(r, path)| read_output(r, path, &bg, &returned, &output_error, hooks))
         .collect();
 
     let started = std::time::Instant::now();
@@ -211,11 +212,14 @@ pub(super) fn run(
     }
     let live = members_of(pgid);
     returned.store(true, Ordering::SeqCst);
-    for _ in 0..100 {
-        if acked.iter().all(|acked| acked.load(Ordering::SeqCst)) {
-            break;
+    // Each reader says when it holds no more of the call's output. There is no time limit: what it still has to
+    // take is what the pipe held, so a background process that keeps the pipe open does not hold the call.
+    for acked in acked {
+        if acked.recv().is_err() {
+            output_error.lock().unwrap().get_or_insert_with(|| {
+                "a reader of the command's output stopped before taking all of it".into()
+            });
         }
-        std::thread::sleep(Duration::from_millis(5));
     }
     let output_error = output_error.lock().unwrap().take();
     Ok(Done {
@@ -232,17 +236,21 @@ pub(super) fn run(
 }
 
 /// Copies what comes from `src`, one of the call's pipes, to `out_path` until the call has `returned`, and to the
-/// background log after that. The answer is set once the file holds all of the call's output.
+/// background log after that. A message is sent once the file holds all of the call's output, or once it is
+/// recorded in `output_error` why it cannot.
 fn read_output(
     src: OwnedFd,
     out_path: PathBuf,
     bg: &Arc<std::sync::Mutex<BgLog>>,
     returned: &Arc<AtomicBool>,
     output_error: &Arc<std::sync::Mutex<Option<String>>>,
-) -> Arc<AtomicBool> {
-    let done = Arc::new(AtomicBool::new(false));
-    let (bg, returned, acked) = (bg.clone(), returned.clone(), done.clone());
+    hooks: &TestHooks,
+) -> std::sync::mpsc::Receiver<()> {
+    let (acked, done) = std::sync::mpsc::channel();
+    let (bg, returned) = (bg.clone(), returned.clone());
     let output_error = output_error.clone();
+    let (stall, unreadable) = (hooks.output_stall, hooks.output_unreadable);
+    let mut stalls = stall.is_some() || unreadable;
     std::thread::spawn(move || {
         // The first failure to open or write the output file, in the supervisor's words.
         let failed = |e: std::io::Error| {
@@ -261,6 +269,20 @@ fn read_output(
         // call's output. Looked at on every turn, so a job that never stops printing does not hold the call.
         let mut left: Option<usize> = None;
         loop {
+            if stalls {
+                if !returned.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                stalls = false;
+                std::thread::sleep(stall.unwrap_or_default());
+                if unreadable {
+                    // A descriptor that cannot be read from in place of the pipe.
+                    if let Ok(broken) = File::options().write(true).open("/dev/null") {
+                        src = broken;
+                    }
+                }
+            }
             if in_call && left.is_none() && returned.load(Ordering::SeqCst) {
                 let mut waiting: libc::c_int = 0;
                 let asked = unsafe { libc::ioctl(src.as_raw_fd(), libc::FIONREAD, &mut waiting) };
@@ -269,7 +291,7 @@ fn read_output(
             if in_call && left == Some(0) {
                 in_call = false;
                 file = None;
-                acked.store(true, Ordering::SeqCst);
+                let _ = acked.send(());
             }
             let mut pfd = libc::pollfd {
                 fd: src.as_raw_fd(),
@@ -281,9 +303,27 @@ fn read_output(
                 left = after_quiet(left);
                 continue;
             }
-            match src.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    acked.store(true, Ordering::SeqCst);
+            // (a failed `poll` is not followed by a `read`, which would wait on an empty pipe)
+            let read = match n {
+                1.. => src.read(&mut buf),
+                _ => Err(std::io::Error::last_os_error()),
+            };
+            match read {
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    if in_call {
+                        output_error.lock().unwrap().get_or_insert_with(|| {
+                            format!(
+                                "the output of the command could not be read for {}: {e}",
+                                out_path.display()
+                            )
+                        });
+                    }
+                    let _ = acked.send(());
+                    break;
+                }
+                Ok(0) => {
+                    let _ = acked.send(());
                     break;
                 }
                 Ok(k) => {
