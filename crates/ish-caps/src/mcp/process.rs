@@ -372,6 +372,98 @@ pub(crate) struct ServerProcess {
     ended: bool,
 }
 
+#[cfg(windows)]
+const CREATE_SUSPENDED: u32 = 0x4;
+
+/// Puts the suspended `child` in `job` and lets it run.
+#[cfg(windows)]
+fn contain(child: &tokio::process::Child, job: &Job) -> std::io::Result<()> {
+    let (Some(handle), Some(pid)) = (child.raw_handle(), child.id()) else {
+        return Err(std::io::Error::other("it has already ended"));
+    };
+    #[cfg(test)]
+    if let Some(hook) = BEFORE_ASSIGNMENT.with(std::cell::Cell::get) {
+        hook()?;
+    }
+    if !job.assign(handle) {
+        return Err(std::io::Error::last_os_error());
+    }
+    resume(pid)
+}
+
+/// What a test puts between the start of a server and its assignment; an error is a failed one.
+#[cfg(all(test, windows))]
+type Hook = fn() -> std::io::Result<()>;
+#[cfg(all(test, windows))]
+thread_local! {
+    static BEFORE_ASSIGNMENT: std::cell::Cell<Option<Hook>> = const { std::cell::Cell::new(None) };
+}
+
+/// Resumes the threads of a process started suspended.
+#[cfg(windows)]
+fn resume(pid: u32) -> std::io::Result<()> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+
+    /// `THREADENTRY32`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct ThreadEntry {
+        size: u32,
+        usage: u32,
+        thread: u32,
+        owner: u32,
+        base_priority: i32,
+        delta_priority: i32,
+        flags: u32,
+    }
+
+    const SNAP_THREADS: u32 = 0x4;
+    const SUSPEND_RESUME: u32 = 0x2;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> RawHandle;
+        fn Thread32First(snapshot: RawHandle, entry: *mut ThreadEntry) -> i32;
+        fn Thread32Next(snapshot: RawHandle, entry: *mut ThreadEntry) -> i32;
+        fn OpenThread(access: u32, inherit: i32, thread: u32) -> RawHandle;
+        fn ResumeThread(thread: RawHandle) -> u32;
+    }
+
+    // SAFETY: the handles are owned from where they are made; `entry` says its own size.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(SNAP_THREADS, 0);
+        if snapshot as isize == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let snapshot = OwnedHandle::from_raw_handle(snapshot);
+        let mut entry = ThreadEntry {
+            size: std::mem::size_of::<ThreadEntry>() as u32,
+            ..ThreadEntry::default()
+        };
+        let mut resumed = false;
+        let mut more = Thread32First(snapshot.as_raw_handle(), &mut entry);
+        while more != 0 {
+            if entry.owner == pid {
+                let thread = OpenThread(SUSPEND_RESUME, 0, entry.thread);
+                if thread.is_null() {
+                    return Err(std::io::Error::last_os_error());
+                }
+                let thread = OwnedHandle::from_raw_handle(thread);
+                if ResumeThread(thread.as_raw_handle()) == u32::MAX {
+                    return Err(std::io::Error::last_os_error());
+                }
+                resumed = true;
+            }
+            more = Thread32Next(snapshot.as_raw_handle(), &mut entry);
+        }
+        if resumed {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("its thread was not found"))
+        }
+    }
+}
+
 /// Whether the system can end a child when its parent dies (Linux's `PR_SET_PDEATHSIG`). It ends the child alone: what
 /// a launcher (`npx`, `uvx`) started is ended by the watcher process, as elsewhere on Unix ([`watch_for_host_death`]).
 #[cfg(unix)]
@@ -405,16 +497,24 @@ impl ServerProcess {
         }
         #[cfg(windows)]
         refuse_unresolved(command.as_std().get_program())?;
+        // The job is there first and the server starts suspended: nothing of it runs, or starts
+        // anything, before it is in the job.
         #[cfg(windows)]
-        let job = Job::new();
+        let job = {
+            let job = Job::new().ok_or_else(std::io::Error::last_os_error)?;
+            command.creation_flags(CREATE_SUSPENDED);
+            job
+        };
         #[cfg(target_os = "linux")]
         let child = if death_signal {
             spawn_child(command).await?
         } else {
             command.spawn()?
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(unix, not(target_os = "linux")))]
         let child = command.spawn()?;
+        #[cfg(windows)]
+        let mut child = command.spawn()?;
         #[cfg(unix)]
         let group = child.id().and_then(|pid| i32::try_from(pid).ok());
         // A watcher that cannot be started leaves the server to end when its stdin closes.
@@ -423,11 +523,17 @@ impl ServerProcess {
         #[cfg(not(target_os = "linux"))]
         let _ = death_signal;
         #[cfg(windows)]
-        let job = job.and_then(|job| {
-            child
-                .raw_handle()
-                .and_then(|h| job.assign(h).then(|| std::sync::Arc::new(job)))
-        });
+        let job = match contain(&child, &job) {
+            Ok(()) => Some(std::sync::Arc::new(job)),
+            Err(error) => {
+                // Still suspended: it has run nothing.
+                let _ = child.start_kill();
+                return Err(std::io::Error::new(
+                    error.kind(),
+                    format!("the server could not be put in a job object: {error}"),
+                ));
+            }
+        };
         Ok(Self {
             #[cfg(unix)]
             group,
@@ -1474,5 +1580,71 @@ mod tests {
             find_program(&tool.to_string_lossy(), None, None),
             Some(second.path().join("tool.CMD"))
         );
+    }
+}
+
+/// Windows: a server runs only once it is in its job.
+#[cfg(all(test, windows))]
+mod job_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    thread_local! {
+        static MARKER: std::cell::RefCell<PathBuf> = std::cell::RefCell::default();
+        static RAN_EARLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Gives a launcher that runs time to write its file, and notes whether it did.
+    fn look_for_the_marker() -> std::io::Result<()> {
+        std::thread::sleep(Duration::from_secs(3));
+        RAN_EARLY.set(MARKER.with_borrow(|marker| marker.exists()));
+        Ok(())
+    }
+
+    fn refused() -> std::io::Result<()> {
+        std::thread::sleep(Duration::from_secs(3));
+        Err(std::io::Error::other("refused by the test"))
+    }
+
+    fn launcher(folder: &Path) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new("C:\\Windows\\System32\\cmd.exe");
+        command
+            .args(["/d", "/c", "echo ran>marker & pause"])
+            .current_dir(folder)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null());
+        command
+    }
+
+    #[tokio::test]
+    async fn the_launcher_runs_only_once_it_is_in_the_job() {
+        let folder = tempfile::tempdir().unwrap();
+        let marker = folder.path().join("marker");
+        MARKER.set(marker.clone());
+        BEFORE_ASSIGNMENT.set(Some(look_for_the_marker));
+        let started = ServerProcess::spawn(launcher(folder.path())).await;
+        BEFORE_ASSIGNMENT.set(None);
+        let _server = started.unwrap();
+        assert!(
+            !RAN_EARLY.get(),
+            "the launcher ran before it was in the job"
+        );
+        let end = Instant::now() + Duration::from_secs(30);
+        while !marker.exists() {
+            assert!(Instant::now() < end, "the launcher was not resumed");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_cannot_be_put_in_a_job_is_an_error_and_runs_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        BEFORE_ASSIGNMENT.set(Some(refused));
+        let started = ServerProcess::spawn(launcher(folder.path())).await;
+        BEFORE_ASSIGNMENT.set(None);
+        let error = started.err().expect("no server without a job");
+        assert!(error.to_string().contains("job object"), "{error}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(!folder.path().join("marker").exists());
     }
 }

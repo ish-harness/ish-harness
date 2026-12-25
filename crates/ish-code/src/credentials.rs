@@ -10,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The file of the keys, in ish code's folder.
@@ -116,6 +118,8 @@ enum Refusal {
     Refused(String),
     /// It did not answer in time: what it was asked may still happen.
     NoAnswer(Duration),
+    /// An earlier change of the same key has not been answered: this one was not begun.
+    Pending,
 }
 
 impl std::fmt::Display for Refusal {
@@ -126,6 +130,10 @@ impl std::fmt::Display for Refusal {
                 out,
                 "it did not answer within {} s (is it waiting for its password?)",
                 limit.as_secs()
+            ),
+            Self::Pending => out.write_str(
+                "an earlier change of this key is still waiting for the store to answer (answer \
+                 its prompt, then try again)",
             ),
         }
     }
@@ -157,6 +165,52 @@ fn within<T: Send + 'static>(
     })
 }
 
+/// Whether the change a thread was started for has begun. It is begun or given up, never both.
+const WAITING: u8 = 0;
+const BEGUN: u8 = 1;
+const GIVEN_UP: u8 = 2;
+
+/// [`within`] for a change of one key, which `turn` names. Changes of a key follow each other,
+/// also those of other processes: the thread holds the lock of the file `turn` until the store has
+/// answered, also when nobody waits for it any more, and a change that gets no turn in time is
+/// never made.
+fn in_turn<T: Send + 'static>(
+    limit: Duration,
+    turn: PathBuf,
+    work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
+    ish_engine::blocking::off_the_worker(move || {
+        let state = Arc::new(AtomicU8::new(WAITING));
+        let (done, result) = std::sync::mpsc::channel();
+        let theirs = state.clone();
+        std::thread::spawn(move || {
+            let lock = match lock_file(&turn) {
+                Ok(lock) => lock,
+                Err(error) => return done.send(Err(Refusal::Refused(error))),
+            };
+            if theirs
+                .compare_exchange(WAITING, BEGUN, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return Ok(());
+            }
+            let answer = work();
+            drop(lock);
+            done.send(answer)
+        });
+        result.recv_timeout(limit).unwrap_or_else(|_| {
+            let not_begun = state
+                .compare_exchange(WAITING, GIVEN_UP, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok();
+            Err(if not_begun {
+                Refusal::Pending
+            } else {
+                Refusal::NoAnswer(limit)
+            })
+        })
+    })
+}
+
 /// The key store of one invocation.
 #[derive(Clone, Debug)]
 pub struct Credentials {
@@ -164,6 +218,8 @@ pub struct Credentials {
     /// written or read then.
     folder: Option<PathBuf>,
     system: Option<&'static dyn SystemStore>,
+    /// How long a change of the system's store is waited for ([`CHANGE_LIMIT`]).
+    change_limit: Duration,
 }
 
 impl Credentials {
@@ -186,7 +242,25 @@ impl Credentials {
         Self {
             folder,
             system: wanted.then(system::store).flatten(),
+            change_limit: CHANGE_LIMIT,
         }
+    }
+
+    /// The file whose lock [`lock`] takes for the changes of `account` in the system's store: it
+    /// is named beside the returned path.
+    fn turn(&self, account: &str) -> Result<PathBuf, String> {
+        let folder = self
+            .folder
+            .as_ref()
+            .ok_or("there is no folder to order changes of keys in: set HOME or --config-dir")?;
+        let name: String = account
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .take(120)
+            .collect();
+        let turn = folder.join(format!("system-{name}"));
+        make_folder(&turn)?;
+        Ok(turn)
     }
 
     fn file(&self) -> Option<PathBuf> {
@@ -272,7 +346,10 @@ impl Credentials {
         ish_caps::shell::withhold_provider_key(key);
         if let Some(system) = self.system {
             let (asked, given) = (account.clone(), Secret::new(key.to_string()));
-            match within(CHANGE_LIMIT, move || system.write(&asked, &given)) {
+            let turn = self.turn(&account)?;
+            match in_turn(self.change_limit, turn, move || {
+                system.write(&asked, &given)
+            }) {
                 Ok(()) => {
                     // an older key of the file must not come back after a logout
                     let warning = self.drop_from_file(&account).err();
@@ -284,6 +361,9 @@ impl Credentials {
                          `ish code status`",
                         system.name()
                     ));
+                }
+                Err(error @ Refusal::Pending) => {
+                    return Err(format!("the key was not stored: {error}"));
                 }
                 Err(error) => {
                     return Err(format!(
@@ -316,10 +396,11 @@ impl Credentials {
         let mut refused = None;
         if let Some(system) = self.system {
             let asked = account.clone();
-            match within(CHANGE_LIMIT, move || system.remove(&asked)) {
+            let turn = self.turn(&account)?;
+            match in_turn(self.change_limit, turn, move || system.remove(&asked)) {
                 Ok(true) => removed.push(Place::System(system.name())),
                 Ok(false) => {}
-                Err(error @ Refusal::NoAnswer(_)) => {
+                Err(error @ (Refusal::NoAnswer(_) | Refusal::Pending)) => {
                     refused = Some(format!(
                         "the {} may still hold the key: {error}. Look with `ish code status`",
                         system.name()
@@ -431,7 +512,10 @@ fn make_folder(path: &Path) -> Result<(), String> {
 /// Held while the key file at `path` is read, changed and replaced: two logins or logouts at once
 /// change it one after the other. The system gives the lock back when the process ends.
 fn lock(path: &Path) -> Result<std::fs::File, String> {
-    let path = path.with_file_name(LOCK);
+    lock_file(&path.with_file_name(LOCK))
+}
+
+fn lock_file(path: &Path) -> Result<std::fs::File, String> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(false);
     #[cfg(unix)]
@@ -442,7 +526,7 @@ fn lock(path: &Path) -> Result<std::fs::File, String> {
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     options
-        .open(&path)
+        .open(path)
         .and_then(|file| file.lock().map(|()| file))
         .map_err(|error| format!("could not lock {}: {error}", path.display()))
 }
@@ -955,12 +1039,14 @@ mod tests {
             Credentials {
                 folder: Some(self.0.clone()),
                 system: None,
+                change_limit: CHANGE_LIMIT,
             }
         }
         fn with(&self, system: &'static FakeStore) -> Credentials {
             Credentials {
                 folder: Some(self.0.clone()),
                 system: Some(system),
+                change_limit: CHANGE_LIMIT,
             }
         }
     }
@@ -976,6 +1062,8 @@ mod tests {
     struct FakeStore {
         keys: Mutex<BTreeMap<String, String>>,
         refusal: Mutex<Option<Refusal>>,
+        /// What the next write waits for, as for a prompt the person has not answered.
+        held: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
         /// How often it was asked for a key.
         reads: std::sync::atomic::AtomicUsize,
     }
@@ -1004,6 +1092,10 @@ mod tests {
             Ok(self.asked()?.get(account).cloned())
         }
         fn write(&self, account: &str, key: &str) -> Result<(), Refusal> {
+            let held = self.held.lock().unwrap().take();
+            if let Some(held) = held {
+                let _ = held.recv();
+            }
             self.asked()?.insert(account.into(), key.into());
             Ok(())
         }
@@ -1085,6 +1177,31 @@ mod tests {
         let text = std::fs::read_to_string(folder.0.join(FILE)).unwrap();
         assert!(text.contains("https://gateway.test"), "{text}");
         assert!(!text.contains("hidden"), "{text}");
+    }
+
+    #[test]
+    fn a_login_that_timed_out_cannot_bring_the_key_back_after_a_logout() {
+        let folder = Folder::new("pending");
+        let system = FakeStore::new(None);
+        let (answer, held) = std::sync::mpsc::channel();
+        *system.held.lock().unwrap() = Some(held);
+        let mut store = folder.with(system);
+        store.change_limit = Duration::from_millis(200);
+        let error = store.store("openai_chat", OPENAI, KEY).unwrap_err();
+        assert!(error.contains("may still be stored"), "{error}");
+        // the store has not answered: a logout cannot say that the key is gone
+        let error = store.remove("openai_chat", OPENAI).unwrap_err();
+        assert!(error.contains("still waiting"), "{error}");
+        // nor a second login that it is stored
+        let error = store.store("openai_chat", OPENAI, KEY).unwrap_err();
+        assert!(error.contains("still waiting"), "{error}");
+        // another account does not wait for this one
+        store.store("anthropic", ANTHROPIC, KEY).unwrap();
+        answer.send(()).unwrap();
+        // once the prompt is answered the logout comes after the write
+        store.change_limit = Duration::from_secs(20);
+        assert_eq!(store.remove("openai_chat", OPENAI).unwrap().len(), 1);
+        assert!(store.read("openai_chat", OPENAI).unwrap().is_none());
     }
 
     #[test]

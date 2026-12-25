@@ -1,6 +1,7 @@
 pub(crate) use ish_data_plane::abi;
 
 pub mod backend;
+mod change_lock;
 pub mod change_preview;
 pub mod coding_tools;
 pub mod command_rule;
@@ -25,6 +26,7 @@ mod sandbox_tools;
 pub mod session_outputs;
 pub mod session_reach;
 pub mod shell;
+pub mod trusted_file;
 #[cfg(feature = "wasm")]
 pub mod wasm;
 pub mod workspace;

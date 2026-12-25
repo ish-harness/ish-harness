@@ -2318,9 +2318,13 @@ fn a_target_swapped_for_another_file_before_an_in_place_write_is_not_written() {
     let edited = with_hook(
         move |at, file| {
             if at == ReplaceStep::Create && named(file, "exchanged.txt") {
+                // No new file can be made: the target is written in place.
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            // Put there after the last look at the file, when it is already being written.
+            if at == ReplaceStep::InPlaceTruncated && named(file, "exchanged.txt") {
                 std::fs::rename(&target, target.with_file_name("exchanged-old.txt")).unwrap();
                 std::fs::write(&target, "one other\n").unwrap();
-                return Err(std::io::ErrorKind::PermissionDenied.into());
             }
             Ok(())
         },
@@ -2362,9 +2366,13 @@ mod checked_target {
         let edited = with_hook(
             move |at, file| {
                 if at == ReplaceStep::Create && named(file, "swapped.txt") {
+                    // No new file can be made: the target is written in place.
+                    return Err(ErrorKind::PermissionDenied.into());
+                }
+                // Put there after the last look at the file, when it is already being written.
+                if at == ReplaceStep::InPlaceTruncated && named(file, "swapped.txt") {
                     std::fs::rename(&target, target.with_file_name("swapped-old.txt")).unwrap();
                     std::os::unix::fs::symlink(&other, &target).unwrap();
-                    return Err(ErrorKind::PermissionDenied.into());
                 }
                 Ok(())
             },
@@ -2509,4 +2517,97 @@ fn a_carried_file_is_never_more_open_than_asked() {
     assert_eq!(given, Given::All);
     // before the mode is set, and after
     assert_eq!(*seen.lock().unwrap(), [0o600, 0o640]);
+}
+
+/// Two sessions change one file: a change never takes away what another wrote.
+#[test]
+fn two_sessions_that_edit_one_file_lose_neither_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("two-sessions.txt");
+    std::fs::write(&path, "one\ntwo\n").unwrap();
+    let first = sandbox(dir.path());
+    let other_dir = dir.path().to_path_buf();
+    let other = Arc::new(parking_lot::Mutex::new(None));
+    let slot = other.clone();
+    let started = std::sync::atomic::AtomicBool::new(false);
+    with_hook(
+        move |step, temp| {
+            let ours = temp.to_string_lossy().contains("two-sessions.txt");
+            // Once: the other edit comes through here too.
+            if step != ReplaceStep::Rename || !ours || started.swap(true, Ordering::SeqCst) {
+                return Ok(());
+            }
+            let dir = other_dir.clone();
+            let thread = std::thread::spawn(move || {
+                sandbox(&dir).tool_edit("two-sessions.txt", &edit("two", "TWO"))
+            });
+            // Long enough for the other edit to finish, when nothing holds it back.
+            let end = std::time::Instant::now() + Duration::from_secs(2);
+            while !thread.is_finished() && std::time::Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            *slot.lock() = Some(thread);
+            Ok(())
+        },
+        || {
+            first
+                .tool_edit("two-sessions.txt", &edit("one", "ONE"))
+                .unwrap();
+            // Not joined while the lock is held: the hook takes it.
+            let thread = other.lock().take().unwrap();
+            thread.join().unwrap().unwrap();
+        },
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ONE\nTWO\n");
+}
+
+/// What no lock holds back (an editor, a command) is found before the file is replaced.
+#[test]
+fn an_edit_of_a_file_that_changed_since_it_was_read_is_a_conflict() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("changed-meanwhile.txt");
+    std::fs::write(&path, "one\ntwo\n").unwrap();
+    let sb = sandbox(dir.path());
+    let changed = path.clone();
+    let error = with_hook(
+        move |step, temp| {
+            if step == ReplaceStep::Rename && temp.to_string_lossy().contains("changed-meanwhile") {
+                std::fs::write(&changed, "one\ntwo\nthree\n")?;
+            }
+            Ok(())
+        },
+        || sb.tool_edit("changed-meanwhile.txt", &edit("one", "ONE")),
+    )
+    .unwrap_err();
+    assert!(error.contains("changed while"), "{error}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "one\ntwo\nthree\n");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+/// The same change found before the write: the edit is a conflict and nothing is written.
+#[test]
+fn a_target_swapped_before_an_in_place_write_begins_is_a_conflict() {
+    let work = tempdir();
+    let path = work.path().join("too-early.txt");
+    std::fs::write(&path, "one a\n").unwrap();
+    let sb = sandbox(work.path());
+    let target = path.clone();
+    let error = with_hook(
+        move |at, file| {
+            if at == ReplaceStep::Create && named(file, "too-early.txt") {
+                std::fs::rename(&target, target.with_file_name("too-early-old.txt")).unwrap();
+                std::fs::write(&target, "one other\n").unwrap();
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
+            Ok(())
+        },
+        || sb.tool_edit("too-early.txt", &edit("one", "two")),
+    )
+    .unwrap_err();
+    assert!(error.contains("changed while"), "{error}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "one other\n");
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("too-early-old.txt")).unwrap(),
+        "one a\n"
+    );
 }

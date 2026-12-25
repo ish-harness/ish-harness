@@ -126,6 +126,15 @@ Handles are built when they are constructed, with one construction rule per lang
 - `ish code --sandbox container` and `container_network`, with `--sandbox-image` (`ISH_SANDBOX_IMAGE`): the commands and file tools of every command of `ish code` run in a container that has the workspace and nothing else of the machine. A container that does not start ends the command with `sandbox_unavailable`. `sandbox` and `sandbox_image` in the user's settings file do the same for `ish code` and `serve-acp`.
 - `AgentBuilder::build` of `ish-engine` refuses a second sandbox.
 - ish starts no program of its own (`git`, `docker`, `podman`, `ps`, the shell) that a session's command can have put on `PATH`, such as `.venv/bin/git` in the workspace: entries that are relative or lie where commands write are passed over, and a program found nowhere else is not started, with the reason. The same holds for an MCP server named by a plain name while commands are confined or in a container; its absolute path starts it. ish's `git` calls start no pager and fetch over no protocol, whatever the repository configures.
+- Two sessions that change one file take turns, so an `edit` of one no longer takes away what another wrote. `edit` refuses a file that something else (an editor,
+  a command) changed while it was being edited, and writes nothing.
+- The user's settings file is used only when nobody but the user and the system's administrator can change it, since it can start programs. On Unix it may be written by
+  its group only when that is the user's private group (named after the user, their primary group, with nobody else in it) and no access list adds others; on macOS an
+  access list that lets others write is refused too. On Windows its owner and access list are checked. Where this cannot be told, the file is refused.
+- Windows: a stdio MCP server starts suspended and runs only once it is in its job object, so nothing it starts is left running when it is closed; a server that cannot
+  be put in one does not start.
+- A login or logout that the system's credential store did not answer stays pending: a later change of the same key waits for it and fails, saying so, until the
+  store has answered, so a late answer cannot bring back a key that was removed.
 - In a container or an application's sandbox `write` and `edit` replace a file as a whole and keep its mode and owner, so
   a full disk or a call that is cut short leaves the old one; where that cannot be done (a link, a file mounted by itself,
   a folder that is not writable) the file is written in place and the result says so. `edit` refuses a file that
@@ -180,6 +189,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - TypeScript: a Node.js worker thread that ends or is terminated no longer crashes the process. A thread of the library was still inside a JavaScript callback when Node unloaded the code under it.
 - The published `ish-harness` crate contains its unit tests.
 - Each GitHub release carries the `ish` binary for Linux (static, x86_64 and aarch64), macOS 11 or newer (Apple silicon and Intel) and Windows (x86_64 and ARM64); `scripts/install_ish.sh` installs it on Linux and macOS after checking its sha256. The macOS and Windows binaries are not signed unless the release notes say so, and the file listing marks the unsigned ones.
+- Cancelling an agent run now also ends the wait for an MCP server of `mcp_servers` that does not connect or list its tools; before, the run waited out the server's timeout.
 - A cancellation passed to `Model.generate` ends the call with `stream_cancelled` while the provider has not answered; before, the call waited for the provider.
 
 ### Release and CI
