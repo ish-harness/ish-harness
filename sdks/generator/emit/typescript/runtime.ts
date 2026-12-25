@@ -757,7 +757,7 @@ export class Host {
   /** One notification of a session: a notice (id 0) runs on a later turn of the event loop, a request is served. */
   private deliver(session: Session, id: Id, name: string, args: string): void {
     if (String(id) === "0") setImmediate(() => this.notice(session, name, args));
-    else void serve(this, session, id, name, args);
+    else serve(this, session, id, name, args, false);
   }
 
   /** The reserved notices (id 0): none of them runs a handler. */
@@ -815,11 +815,9 @@ const EVENT_LOOP = threadId + 1;
 
 /**
  * One request served, on the event loop or (`inline`) on the calling thread of a blocking call. A value that is ready is answered at once (a
- * blocking call that has already ended leaves no event-loop turn to run a later step); only a promise is awaited. A later answer of a request
- * served inline is rejected, Rust words the error; a function that runs already keeps its Cancellation until its promise ends: the request's
- * __ish_cancel notice is still to come.
+ * blocking call that has already ended leaves no event-loop turn to run a later step); only a promise is awaited.
  */
-function serve(host: Host, session: Session, id: Id, name: string, argsText: string, inline = false): void {
+function serve(host: Host, session: Session, id: Id, name: string, argsText: string, inline: boolean): void {
   const end = (): void => session.settle(id);
   try {
     const work = session.work(name, decode(argsText), id);
@@ -827,20 +825,26 @@ function serve(host: Host, session: Session, id: Id, name: string, argsText: str
       host.complete(id, work.value);
       return end();
     }
-    if (inline) {
-      host.native.ish_ffi_callback_reject_async(id);
-      work.dropped(true) ? end() : work.later().then(end, end);
-      return;
-    }
-    // Rust refuses it, now or later, when a blocking operation holds this thread and cannot end without the answer. A request that is over
-    // (refused, cancelled, timed out) starts no function, but one that runs already keeps its Cancellation until it ends: the request's
-    // __ish_cancel notice is still to come, and Rust ignores the late answer.
-    if (work.dropped((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0)) return end();
-    work.later().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
+    (inline ? refuseLater : awaitLater)(host, session, id, work, end);
   } catch (error) {
     host.fail(session, id, error);
     end();
   }
+}
+
+/** A later answer of a request served inline is rejected, Rust words the error; a function that runs already keeps its Cancellation until its
+ * promise ends: the request's __ish_cancel notice is still to come. */
+function refuseLater(host: Host, _session: Session, id: Id, work: Work, end: () => void): void {
+  host.native.ish_ffi_callback_reject_async(id);
+  work.dropped(true) ? end() : work.later!().then(end, end);
+}
+
+/** Rust refuses a later answer, now or later, when a blocking operation holds this thread and cannot end without it. A request that is over
+ * (refused, cancelled, timed out) starts no function, but one that runs already keeps its Cancellation until it ends: the request's
+ * __ish_cancel notice is still to come, and Rust ignores the late answer. */
+function awaitLater(host: Host, session: Session, id: Id, work: Work, end: () => void): void {
+  if (work.dropped((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0)) return end();
+  work.later!().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
 }
 
 // ---- the process core -----------------------------------------------------------------------------------------------
@@ -997,23 +1001,6 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
 
 interface Item { id?: Id; name?: string; args?: string; event?: string; routed?: boolean; needed?: boolean; session?: number; call?: number }
 
-/** The next item of pump `id` or of the process's routed sessions, blocking until there is one. */
-function nextPumpItem(core: Core, id: unknown): Item {
-  const text = core.native.ish_ffi_pump_next(id, core.host.shared) as string | null;
-  return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
-}
-
-/** Whether the item is the final notice of call `call` of a pump (its response envelope is `args`). */
-function ended(item: Item, call: number): boolean {
-  return item.name === "__ish_done" && !item.routed && item.call === call;
-}
-
-/** Serves one item a blocked thread took: a notification of its own call, or of a routed session (one that ended since is dropped). */
-function serveItem(core: Core, call: Call, item: Item): void {
-  const session = item.routed ? core.host.sessions.get(item.session as number) : call.session;
-  session !== undefined && answerItem(core.host, session, item);
-}
-
 /** A request of the call, or one Rust marks as needed, answers at once or is rejected; another answers when it can, as on the event loop. */
 function answerItem(host: Host, session: Session, item: Item): void {
   const id = item.id as Id;
@@ -1021,7 +1008,7 @@ function answerItem(host: Host, session: Session, item: Item): void {
   const args = item.args as string;
   if (String(id) === "0") host.notice(session, name, args);
   // `needed` (Rust's mark on a routed item) says the blocked call cannot end before this request is answered.
-  else serve(host, session, id, name, args, !item.routed || item.needed);
+  else serve(host, session, id, name, args, !item.routed || item.needed!);
 }
 
 /** Releases the pump of a blocking run or stream that is collected without having been released. */
@@ -1063,12 +1050,18 @@ export class StreamPump {
     pumpFinalizer.register(this, { native, id: this.id }, this);
   }
 
+  /** The next item of the pump or of the process's routed sessions, blocking until there is one. */
   private next(): Item {
-    return nextPumpItem(this.core, this.id);
+    const text = this.core.native.ish_ffi_pump_next(this.id, this.core.host.shared) as string | null;
+    return text === null ? (openEnvelope(null) as never) : (decode(text) as Item);
   }
 
   private serve(item: Item): void {
-    if (item.name !== "__ish_done" || item.routed) return serveItem(this.core, this.call, item);
+    if (item.name !== "__ish_done" || item.routed) {
+      // A notification of its own call, or of a routed session (one that ended since is dropped).
+      const session = item.routed ? this.core.host.sessions.get(item.session as number) : this.call.session;
+      return session && answerItem(this.core.host, session, item);
+    }
     if (item.call === 1) this.done = item.args;
     this.waiting.get(item.call as number)?.(item.args as string);
   }
@@ -1117,7 +1110,7 @@ export class StreamPump {
     const call = this.spawnCall(operation, request, cancellation);
     for (;;) {
       const item = this.next();
-      if (ended(item, call)) return openEnvelope(item.args as string, this.call.session);
+      if (item.name === "__ish_done" && !item.routed && item.call === call) return openEnvelope(item.args as string, this.call.session);
       this.serve(item);
     }
   }
