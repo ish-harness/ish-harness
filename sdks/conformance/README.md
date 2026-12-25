@@ -550,7 +550,7 @@ released library: the scripts build that library themselves, into `target/abi-ho
 `check_wrapper_fault_injection.py TRACE.json --mutate` sets `ISH_ABI_MUTATE=<op>`, which makes the Rust
 dispatcher return a poisoned success (strings replaced, numbers shifted, booleans flipped). A conformance
 case that still passes means the SDK did not use Rust's data for that operation. Responses with nothing to
-poison (acknowledgements) are reported as vacuous; `parity.yml` keeps the pairs no case or unit test poisons as the artifact
+poison, and acknowledgements (booleans only) that no case observes, are reported as vacuous; `parity.yml` keeps the pairs no case or unit test poisons as the artifact
 `ish-mutation-vacuous-<platform>`, on every platform. `mutation_survivors.json` is a ratchet: new survivors
 fail, fixed ones must be removed, and each carries a reviewed reason.
 Closing the list means tightening the cases that do not observe a response.

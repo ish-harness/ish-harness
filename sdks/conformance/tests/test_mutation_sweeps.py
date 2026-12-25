@@ -225,6 +225,24 @@ def test_mutation_failure_with_nothing_poisoned_is_an_error(monkeypatch, tmp_pat
     assert code == 1 and "failed with nothing poisoned" in text
 
 
+def test_mutation_of_an_acknowledgement_is_vacuous_on_a_pass_and_judged_on_a_failure(monkeypatch, tmp_path):
+    """An acknowledgement is flipped like any boolean: unobserved it proves nothing, and a case that records it kills it."""
+    observed = []
+
+    def behave(sdk, case_id, env):
+        names = ["op.a", "~ack:op.a"] if env else ["op.a"]
+        if env and observed:
+            sweep.run.TRACES[(case_id, sdk)] = [(name, "{}") for name in names]
+            raise AssertionError("recorded expected True, got False")
+        return names
+
+    for expected in ("vacuous  go op.a", "killed   go op.a"):
+        trace, _ = setup(monkeypatch, tmp_path, {"c1|go": rows("op.a")}, behave)
+        code, text = main(sweep, [trace, "--mutate"])
+        assert code == 0 and expected in text, text
+        observed.append(True)
+
+
 def test_known_survivor_that_turns_vacuous_is_not_ratcheted_away(monkeypatch, tmp_path):
     trace, _ = setup(monkeypatch, tmp_path, {"c1|go": rows("op.a")},
                      lambda sdk, case_id, env: ["op.a", "~nochange:op.a"])
@@ -288,6 +306,16 @@ def test_unit_timeout_or_unpoisoned_failure_does_not_kill(monkeypatch, tmp_path)
         argv, _ = unit_setup(monkeypatch, tmp_path, REPORT, lambda sdk, op, result=result: result)
         code, text = main(units_sweep, argv)
         assert code == 1 and "killed" not in text, (result, text)
+
+
+def test_unit_acknowledgement_is_vacuous_on_a_pass_and_a_kill_on_a_failure(monkeypatch, tmp_path):
+    argv, _ = unit_setup(monkeypatch, tmp_path, REPORT, lambda sdk, op: (0, [op, f"~ack:{op}"]))
+    code, text = main(units_sweep, argv)
+    assert code == 1 and "'op.a' survives a poisoned Rust answer" in text, text
+    assert set(json.loads((tmp_path / "mutation_vacuous.json").read_text())["vacuous"]["go"]) == {"op.a", "op.b"}
+    argv, _ = unit_setup(monkeypatch, tmp_path, REPORT, lambda sdk, op: (1, [op, f"~ack:{op}"]))
+    code, text = main(units_sweep, argv)
+    assert code == 0 and "killed by go_unit" in text, text
 
 
 def test_case_vacuous_pair_is_tried_and_listed(monkeypatch, tmp_path):
