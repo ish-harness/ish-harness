@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
+import check_operation_coverage  # noqa: E402
 import check_sdk_ops_generated  # noqa: E402
 import generated_sdks  # noqa: E402
 import operation_exercise  # noqa: E402
@@ -86,3 +87,13 @@ def test_the_cores_own_calls_count_for_operations_no_sdk_calls_only():
     assert not any(lost in message for message in errors)
     assert any("operation 'context.create' was never reached" in message for message in errors)
     assert any(lost in message for message in operation_exercise.evaluate({}, write=False))
+
+
+def test_coverage_names_a_baseline_exception_that_now_resolves(monkeypatch, capsys):
+    exposure = check_operation_coverage.load_exposure()
+    texts = {sdk: check_operation_coverage.read_sources(sdk) for sdk in check_operation_coverage.SDK_SOURCES}
+    op = next(op for op in OPERATIONS if check_operation_coverage.referenced(texts["python"], op, "python"))
+    exposure["exceptions"]["python"][op] = check_operation_coverage.BASELINE
+    monkeypatch.setattr(check_operation_coverage, "load_exposure", lambda: exposure)
+    assert check_operation_coverage.main([]) == 1
+    assert f"python: baseline exception for '{op}' now resolves" in capsys.readouterr().err

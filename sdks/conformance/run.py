@@ -308,8 +308,8 @@ class MockHandler(BaseHTTPRequestHandler):
         step = None
         if script:  # a case may script the model endpoint: an entry with "match" answers the requests whose JSON contains that text
             # (so the answer does not depend on how many calls came before); otherwise the `call`-th POST gets script[call - 1] (the last entry repeats)
+            text = json.dumps(body)
             if any("match" in entry for entry in script):
-                text = json.dumps(body)
                 # `times`: the entry answers that many requests, the next one falls through to the entries after it
                 with self.state.lock:
                     step = next((entry for index, entry in enumerate(script) if entry.get("match") and entry["match"] in text
@@ -1436,6 +1436,20 @@ def kill_tree(process):
     process.wait(timeout=30)
 
 
+def hand_over_case(env, case_json):
+    """Puts the case into the runner's environment, or, when it is too large for that (Linux limits each environment string to
+    roughly 128 KiB; the full ABI probe case is larger), into a file the environment names. Returns that file, to be removed."""
+    env.pop("ISH_CONFORMANCE_CASE_FILE", None)
+    env.pop("ISH_CONFORMANCE_CASE_JSON", None)
+    if len(case_json.encode("utf-8")) <= 64 * 1024:
+        env["ISH_CONFORMANCE_CASE_JSON"] = case_json
+        return None
+    case_file = Path(tempfile.gettempdir()) / f"ish-conformance-case-{uuid.uuid4().hex}.json"
+    case_file.write_text(case_json, encoding="utf-8")
+    env["ISH_CONFORMANCE_CASE_FILE"] = str(case_file)
+    return case_file
+
+
 def run_killed_process(sdk, case, env):
     """A case with `killed_process` first runs in a process that is killed while a model call is open: the case with the members
     of `killed_process` in place of its own, until its mock model has received `killed_at_model_call` requests. The last one is
@@ -1443,10 +1457,11 @@ def run_killed_process(sdk, case, env):
     `sessions.db` under the case's storage directory; `$killed:session_id` names it in the case itself."""
     first = {**case, **case["killed_process"]}
     server, state, url = start_mock(first)
-    env = {**env, "ISH_CONFORMANCE_MOCK_URL": url, "ISH_CONFORMANCE_CASE_JSON": json.dumps(first, separators=(",", ":"))}
+    env = {**env, "ISH_CONFORMANCE_MOCK_URL": url}
     env.pop("ISH_ABI_TRACE_FILE", None)  # the operations of the case are the ones of its second process
-    process = None
+    process = case_file = None
     try:
+        case_file = hand_over_case(env, json.dumps(first, separators=(",", ":")))
         with tempfile.TemporaryFile() as output:
             process = _tool_Popen(command_for(sdk, first), cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT,
                                   start_new_session=os.name != "nt")
@@ -1469,6 +1484,8 @@ def run_killed_process(sdk, case, env):
         state.signal("killed").set()
         server.shutdown()
         server.server_close()
+        if case_file is not None:
+            case_file.unlink(missing_ok=True)
     with contextlib.closing(sqlite3.connect(Path(case["storage_path"]) / "sessions.db")) as store:
         sessions = [row[0] for row in store.execute("SELECT id FROM ui_sessions")]
     if len(sessions) != 1:
@@ -1597,27 +1614,16 @@ def run_one(sdk, case):
     # A case may set the environment Rust reads for model defaults (OPENAI_BASE_URL, OPENAI_API_KEY, ...); "$NAME" is the value of NAME.
     for name, value in case.get("environment", {}).items():
         env[name] = env[value[1:]] if value.startswith("$") else value
-    # Linux limits each environment string to roughly 128 KiB. The full ABI
-    # probe case exceeds that limit, so transport large case payloads by file.
-    if len(case_json.encode("utf-8")) > 64 * 1024:
-        case_file = Path(tempfile.gettempdir()) / f"ish-conformance-case-{uuid.uuid4().hex}.json"
-        case_file.write_text(case_json, encoding="utf-8")
-        env["ISH_CONFORMANCE_CASE_FILE"] = str(case_file)
-        env.pop("ISH_CONFORMANCE_CASE_JSON", None)
-    else:
-        env["ISH_CONFORMANCE_CASE_JSON"] = case_json
-    if "killed_process" in case:
-        try:
-            session_id = run_killed_process(sdk, case, env)
-        except BaseException:
-            server.shutdown()
-            server.server_close()
-            raise
-        env["ISH_CONFORMANCE_CASE_JSON"] = case_json.replace(KILLED_SESSION, session_id)
     artifact_path = Path(case["artifact_path"]) if case["kind"] == "artifact_barrier_complete" else None
-    if artifact_path is not None:
-        artifact_path.write_text("conformance artifact\n")
     try:
+        case_file = hand_over_case(env, case_json)
+        if "killed_process" in case:
+            session_id = run_killed_process(sdk, case, env)
+            if case_file is not None:
+                case_file.unlink()
+            case_file = hand_over_case(env, case_json.replace(KILLED_SESSION, session_id))
+        if artifact_path is not None:
+            artifact_path.write_text("conformance artifact\n")
         before_listing = {entry.name for entry in ROOT.iterdir()}
         completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         stray = sorted({entry.name for entry in ROOT.iterdir()} - before_listing)
@@ -2474,6 +2480,7 @@ def run_one(sdk, case):
         if case_file is not None:
             case_file.unlink(missing_ok=True)
         mcp_notification_marker.unlink(missing_ok=True)
+        trace_file.unlink(missing_ok=True)
         shutil.rmtree(home, ignore_errors=True)
         if artifact_path is not None:
             artifact_path.unlink(missing_ok=True)

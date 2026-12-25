@@ -1958,17 +1958,22 @@ mod sqlite_offload_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn blocking_sqlite_work_does_not_block_the_async_executor() {
-        let work = run_sqlite_blocking("test blocking operation", || {
-            std::thread::sleep(Duration::from_millis(75));
+        // The operation ends only once another task of this one-threaded executor has run: run on the executor's thread it
+        // would never see the message, however fast or slow the machine is.
+        let (released, release) = std::sync::mpsc::channel();
+        let work = run_sqlite_blocking("test blocking operation", move || {
+            release
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the executor should go on while the operation blocks");
             Ok(())
         });
-        tokio::pin!(work);
+        let other = tokio::spawn(async move { released.send(()) });
 
-        tokio::select! {
-            result = &mut work => panic!("blocking operation unexpectedly completed first: {result:?}"),
-            _ = tokio::time::sleep(Duration::from_millis(5)) => {}
-        }
         work.await.expect("blocking operation should complete");
+        other
+            .await
+            .expect("the other task should finish")
+            .expect("the operation should still be waiting");
     }
 
     #[tokio::test]

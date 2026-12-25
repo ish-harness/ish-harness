@@ -1574,25 +1574,26 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_hook_sees_the_given_environment_only() {
-        // This process has the variables; a hook's environment is made from it without them.
-        std::env::set_var("ISH_ENGINE_HOOK_SECRET", "a-declared-secret-value");
-        std::env::set_var("ISH_ENGINE_HOOK_KEY", "a-provider-key-of-the-test");
-        std::env::set_var("XDG_ISH_ENGINE_HOOK", "key=a-provider-key-of-the-test");
+        // The process has the variables; a hook's environment is made from it without them. They are added to a copy of
+        // this process's environment: setting them would race the tests that run beside this one.
+        let mut process = ish_caps::shell::process_environment();
+        process.extend(
+            [
+                ("ISH_ENGINE_HOOK_SECRET", "a-declared-secret-value"),
+                ("ISH_ENGINE_HOOK_KEY", "a-provider-key-of-the-test"),
+                ("XDG_ISH_ENGINE_HOOK", "key=a-provider-key-of-the-test"),
+            ]
+            .map(|(name, value)| (name.to_string(), value.to_string())),
+        );
         let mut work = work();
-        work.runner.env = HookRunner::environment(
+        work.runner.env = ish_caps::hook_command::hook_environment_from(
+            &process,
             &["ISH_ENGINE_HOOK_KEY".into()],
             &["ISH_ENGINE_HOOK_SECRET".into()],
         );
         let (_, reports) = work
             .check(&[before(shell("env > env.txt", "set>env.txt"))])
             .await;
-        for name in [
-            "ISH_ENGINE_HOOK_SECRET",
-            "ISH_ENGINE_HOOK_KEY",
-            "XDG_ISH_ENGINE_HOOK",
-        ] {
-            std::env::remove_var(name);
-        }
         assert_eq!(results(&reports)[0].status, HookStatus::Passed);
         let env = std::fs::read_to_string(work.root.join("main/env.txt")).unwrap();
         // Windows names variables without case, and often spells this one `Path`.
