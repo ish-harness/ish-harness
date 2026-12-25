@@ -69,7 +69,7 @@ pub(crate) fn input_items(messages: &[WireMessage]) -> Vec<Value> {
                         "type": "function_call",
                         "call_id": call.id,
                         "name": call.name,
-                        "arguments": call.arguments.to_string(),
+                        "arguments": crate::json_text(&call.arguments),
                     }));
                 }
             }
@@ -88,10 +88,12 @@ pub(crate) fn input_items(messages: &[WireMessage]) -> Vec<Value> {
 pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
     let mut body = json!({
         "model": input.model,
-        "input": input_items(input.messages),
+        "input": null,
         "stream": true,
         "store": input.store,
     });
+    // Assigned, here and below, so the built trees are moved and not copied by `json!`.
+    body["input"] = Value::Array(input_items(input.messages));
     if input.include_encrypted_reasoning {
         body["include"] = json!(["reasoning.encrypted_content"]);
     }
@@ -120,19 +122,19 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         .iter()
         .filter_map(|tool| tool.get("function"))
         .map(|function| {
-            json!({
+            let mut declaration = json!({
                 "type": "function",
                 "name": function.get("name"),
                 "description": function.get("description").and_then(Value::as_str).unwrap_or(""),
-                "parameters": function.get("parameters").cloned()
-                    .map(crate::schema_annotations::strip_provider_annotations)
-                    .unwrap_or(json!({"type": "object", "properties": {}})),
+                "parameters": null,
                 "strict": false,
-            })
+            });
+            declaration["parameters"] = crate::schema_annotations::parameters_of(function);
+            declaration
         })
         .collect();
     if !declarations.is_empty() {
-        body["tools"] = json!(declarations);
+        body["tools"] = Value::Array(declarations);
         if input.parallel_tool_calls {
             body["parallel_tool_calls"] = json!(true);
         }

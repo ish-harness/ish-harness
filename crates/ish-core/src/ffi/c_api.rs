@@ -1813,7 +1813,7 @@ fn entry_answer(
         Ok(Err(error)) => error_envelope(error),
         Err(_) => error_envelope(format!("Rust core panicked while {doing}")),
     };
-    CString::new(envelope.to_string())
+    CString::new(super::json_text(&envelope))
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
@@ -1828,7 +1828,7 @@ fn response_envelope(response: Result<Value, String>) -> *mut c_char {
         }
         Err(error) => error_envelope(error),
     };
-    CString::new(envelope.to_string())
+    CString::new(super::json_text(&envelope))
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
@@ -3454,7 +3454,7 @@ pub unsafe extern "C" fn ish_ffi_agent_host_open_completion(
             "Rust core panicked while opening the functions of an agent".to_string(),
         ),
     };
-    let out = CString::new(envelope.to_string())
+    let out = CString::new(super::json_text(&envelope))
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw();
     serving(options_json, notify, user_data, out)
@@ -3717,7 +3717,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_handlers(
             "Rust core panicked while running a host-handler operation".to_string(),
         ),
     };
-    CString::new(envelope.to_string())
+    CString::new(super::json_text(&envelope))
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }
@@ -3890,7 +3890,7 @@ pub unsafe extern "C" fn ish_ffi_call_with_completion_handlers(
             "Rust core panicked while running a host-handler operation".to_string(),
         ),
     };
-    CString::new(envelope.to_string())
+    CString::new(super::json_text(&envelope))
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
 }

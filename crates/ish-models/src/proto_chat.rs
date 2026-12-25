@@ -122,9 +122,11 @@ pub(crate) fn messages_json(messages: &[WireMessage]) -> Vec<Value> {
 pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
     let mut body = json!({
         "model": input.model,
-        "messages": messages_json(input.messages),
+        "messages": null,
         "stream": true,
     });
+    // Assigned, here and below, so the built trees are moved and not copied by `json!`.
+    body["messages"] = Value::from(messages_json(input.messages));
     if let Some(temperature) = input.temperature {
         body["temperature"] = json!(temperature);
     }
@@ -146,8 +148,8 @@ pub(crate) fn request_body(input: &BuildInput<'_>) -> Result<Value, String> {
         body["chat_template_kwargs"] = json!({"preserve_thinking": true});
     }
     if !input.tools.is_empty() {
-        body["tools"] = json!(crate::schema_annotations::strip_tool_annotations(
-            input.tools
+        body["tools"] = Value::Array(crate::schema_annotations::strip_tool_annotations(
+            input.tools,
         ));
         if input.parallel_tool_calls {
             body["parallel_tool_calls"] = json!(true);
