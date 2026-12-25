@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ish import Agent, Cancellation, Evaluation, Fleet, Persistence, Tool, types
+from ish import Agent, Cancellation, Evaluation, Fleet, Graph, Model, Persistence, Tool, Workflow, types
 from ish.errors import IshError, ModelFailureError
 
 
@@ -84,6 +84,34 @@ def _pulls(_case: dict) -> dict:
     return asyncio.run(main())
 
 
+def _cancelled_calls(_case: dict) -> dict:
+    def code_of(call: Any) -> str | None:
+        try:
+            call()
+        except IshError as error:
+            return error.code
+        return None
+
+    stop_model = Cancellation()
+    timer = threading.Timer(0.5, stop_model.cancel)
+    timer.start()
+    model = code_of(lambda: Model("openai_chat:gpt-4.1").generate("ish-hang-until-cancelled", cancellation=stop_model))
+
+    stop_run = Cancellation()
+
+    def stop(_state: Any, _cancellation: Any) -> Any:
+        stop_run.cancel()
+        return {}
+
+    graph = Graph(entry="stop")
+    graph.add_node("stop", stop)
+    graph.add_node("after", lambda _state, _cancellation: {})
+    graph.add_edge("stop", "after")
+    graph.add_edge("after", "END")
+    workflow = code_of(lambda: Workflow("cancelled-calls").run_graph(graph, {}, cancellation=stop_run))
+    return {"model": model, "workflow": workflow}
+
+
 def _configuration_calls_nothing(_case: dict) -> dict:
     called: list[str] = []
 
@@ -109,6 +137,7 @@ PROBES: dict[str, Callable[[dict], dict]] = {
     "fleet_store_warnings": _fleet_store_warnings,
     "run_claim": _run_claim,
     "pulls": _pulls,
+    "cancelled_calls": _cancelled_calls,
     "configuration_calls_nothing": _configuration_calls_nothing,
 }
 

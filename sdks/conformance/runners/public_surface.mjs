@@ -70,6 +70,29 @@ async function pulls() {
   return { cancelled, texts: events.map((event) => event.data), content };
 }
 
+async function cancelled_calls() {
+  const codeOf = (call) => call.then(() => null, (error) => error.code);
+  const stopModel = new ish.Cancellation();
+  setTimeout(() => stopModel.cancel(), 500);
+  // the asynchronous form: the timer needs the thread
+  const model = await codeOf(new ish.Model("openai_chat:gpt-4.1").generateAsync("ish-hang-until-cancelled", { cancellation: stopModel }));
+
+  const stopRun = new ish.Cancellation();
+  const graph = new ish.Graph({ entry: "stop" });
+  graph.addNode("stop", () => {
+    stopRun.cancel();
+    return {};
+  });
+  graph.addNode("after", () => ({}));
+  graph.addEdge("stop", "after");
+  graph.addEdge("after", "END");
+  const workflow = new ish.Workflow("cancelled-calls");
+  const run = await codeOf(workflow.runGraphAsync(graph, {}, { cancellation: stopRun }));
+  graph.close();
+  workflow.close();
+  return { model, workflow: run };
+}
+
 function configuration_calls_nothing() {
   const called = [];
   const model_handler = ({ messages }) => {
@@ -88,6 +111,6 @@ function configuration_calls_nothing() {
   return { tools, models, called: beforeTheRun, called_by_a_run: called };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, configuration_calls_nothing };
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, cancelled_calls, configuration_calls_nothing };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

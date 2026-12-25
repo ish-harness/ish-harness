@@ -40,9 +40,9 @@ operation manifest are generated from the Rust source, and the operation JSON
 Schemas and the facade and host-callback specs come from Rust too.
 
 The public surface is the same in all six SDKs and has no client: an `Agent`,
-a `Tool` or a `Sandbox` is a value built from its members, and Rust creates
-the handle behind it on first use. Tools, subagents, graph nodes and side
-effects are plain functions; objects such as `Context`, `Memory` and
+a `Tool` or a `Sandbox` is a value built from its members. Where Rust keeps a
+handle for one, the constructor creates it and raises there. Tools, subagents,
+graph nodes and side effects are plain functions; objects such as `Context`, `Memory` and
 `Persistence` are passed to the `Agent` that uses them. The only differences
 between SDKs are the rows of the host-ergonomics table in
 [`sdks/README.md`](sdks/README.md#host-ergonomics-layer-the-only-allowed-differences).
@@ -79,15 +79,16 @@ between SDKs are the rows of the host-ergonomics table in
 ## ABI checks
 
 The synchronized C ABI is version 6.0 with 531 registered operations and 531
-published request schemas. The declared differential suite contains 162 cases
-across six SDKs (959 comparisons). The strict gate also checks the two API
-inventories: 2,438 Rust declarations and 2,396 Python and TypeScript declarations are mapped
-with zero unmapped items. The StorageConnector case covers connector-backed agent
-traces, spans, session messages, snapshot and approval-resume CAS, runner
-checkpoint digest rejection, and post-close errors; unified durable workflow control flow is also exercised across all six SDKs. API inventories map the public declarations
-to portable contracts or documented host-specific adapters. These checks cover
-the declared contracts; they do not exhaust every possible input or external
-runtime environment. See
+published request schemas. The conformance suite runs every `sdk` case in all
+six SDKs; the strict gate also checks the SDK and Rust API inventories, with no
+unmapped items. The StorageConnector case covers connector-backed agent
+traces, spans, session messages, snapshot and approval-resume CAS transitions,
+runner checkpoint digest rejection, and post-close errors; unified durable
+workflow control flow is also exercised across all six SDKs. API inventories map
+the public declarations to portable contracts or documented host-specific
+adapters. These checks cover the declared contracts; they do not exhaust every
+possible input or external runtime environment. The current case and declaration
+counts are in
 [`sdks/conformance/README.md`](sdks/conformance/README.md).
 
 ## Repository layout

@@ -708,6 +708,7 @@ mod cancellable_tests {
                 "mcp.transport.notify",
                 "mcp.transport.start_http",
                 "mcp.transport.start_stdio",
+                "model.generate",
                 "remote_agent.run",
                 "sandbox.execute",
                 "session.events.advance",

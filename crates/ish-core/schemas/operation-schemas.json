@@ -25415,6 +25415,7 @@
       ]
     },
     "model.generate": {
+      "cancellable": true,
       "request_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH model.generate request payload",

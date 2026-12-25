@@ -92146,7 +92146,7 @@
    },
    "internal": false,
    "entry_only": false,
-   "cancellable": false
+   "cancellable": true
   },
   "model.provider.normalize": {
    "request": "ModelProviderNormalizeRequest",
@@ -100138,7 +100138,7 @@
    ],
    "any_of": [],
    "internal": false,
-   "cancellable": false
+   "cancellable": true
   },
   {
    "name": "model_provider_normalize",
