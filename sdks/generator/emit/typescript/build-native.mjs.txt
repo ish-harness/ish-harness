@@ -40,12 +40,9 @@ if (process.platform === "darwin" && prebuilt) {
   // shared with the other SDKs and the conformance runner, and a hardened-runtime
   // signature on it gets other hosts (for example a hardened dotnet) killed with
   // "Code Signature Invalid" when the library generates code at runtime.
-  for (const artifactPath of [coreDestination]) {
-    execFileSync(
-      "codesign",
-      ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", artifactPath],
-      { cwd: repositoryRoot, stdio: "inherit" },
-    );
-  }
+  execFileSync("codesign", ["--force", "--sign", "-", "--options", "runtime", "--timestamp=none", coreDestination], {
+    cwd: repositoryRoot,
+    stdio: "inherit",
+  });
 }
 console.log(`Built ${platformDirectory} TypeScript runtime at ${outputDirectory}`);
