@@ -1084,7 +1084,7 @@ fn too_large() -> String {
 }
 
 /// Opens a regular file without waiting (a FIFO, a device). `follow`: a link at the end of the path may lead to it.
-fn open(path: &Path, follow: bool) -> std::io::Result<std::fs::File> {
+pub(crate) fn open(path: &Path, follow: bool) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -1136,36 +1136,22 @@ fn nothing_at(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// The user's settings; `None` when there is no file. The file can start programs, so on Unix one that belongs to
-/// another user, or that everyone may write, is refused.
+/// The user's settings; `None` when there is no file. The file can start programs, so one that someone other than
+/// the user and the system's administrator can change is refused ([`ish_caps::trusted_file`]).
 pub fn load_user(path: &Path) -> Result<Option<Loaded>, SettingsError> {
     if nothing_at(path) {
         return Ok(None);
     }
     let file = open(path, true)
         .map_err(|error| SettingsError::one(path, format!("could not be opened: {error}")))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = file
-            .metadata()
-            .map_err(|error| SettingsError::one(path, format!("could not be read: {error}")))?;
-        // SAFETY: no preconditions; it cannot fail.
-        let own = unsafe { libc::geteuid() };
-        if let Some(why) = unsafe_owner(metadata.uid(), metadata.mode(), own) {
-            return Err(SettingsError::one(path, why));
-        }
+    let others = ish_caps::trusted_file::others_can_change(&file).map_err(|error| {
+        let why = format!("is not used: who can write it could not be told: {error}");
+        SettingsError::one(path, why)
+    })?;
+    if let Some(why) = others {
+        return Err(SettingsError::one(path, why));
     }
     loaded(&read(&file, path)?, &Origin::User, path)
-}
-
-/// Why a file of the user `owner` with `mode` is not taken for the settings of the user `own`.
-#[cfg(unix)]
-fn unsafe_owner(owner: u32, mode: u32, own: u32) -> Option<&'static str> {
-    if owner != own && owner != 0 {
-        return Some("belongs to another user");
-    }
-    (mode & 0o002 != 0).then_some("can be written by every user of this machine")
 }
 
 /// The settings of the project in `folder`; `None` when there is no file. A file that is a link, or lies behind one, is
@@ -1813,7 +1799,18 @@ mod tests {
                 error.to_string().contains("written by every user"),
                 "{error}"
             );
+            // Its group may write it only when that is the user's private group, which macOS's `staff`
+            // never is.
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+            let shared =
+                ish_caps::trusted_file::others_can_change(&std::fs::File::open(&path).unwrap())
+                    .unwrap();
+            assert_eq!(load_user(&path).is_err(), shared.is_some());
+            if cfg!(target_os = "macos") {
+                let error = load_user(&path).unwrap_err().to_string();
+                assert!(error.contains("through its group"), "{error}");
+            }
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
         let loaded = load_user(&path).unwrap().unwrap();
         assert_eq!(loaded.settings.mode, Some(Mode::Auto));
@@ -1823,14 +1820,5 @@ mod tests {
             std::os::unix::fs::symlink(&path, dir.path().join("link")).unwrap();
             assert!(load_user(&dir.path().join("link")).unwrap().is_some());
         }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn the_users_file_belongs_to_the_user_or_root() {
-        assert_eq!(unsafe_owner(1000, 0o100644, 1000), None);
-        assert_eq!(unsafe_owner(0, 0o100644, 1000), None);
-        assert!(unsafe_owner(1001, 0o100600, 1000).is_some());
-        assert!(unsafe_owner(1000, 0o100646, 1000).is_some());
     }
 }
