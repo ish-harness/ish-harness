@@ -33,7 +33,11 @@ fn environment(name: &str) -> String {
 }
 
 fn cancelled_calls() -> Result<Value, Error> {
-    let code_of = |result: Result<(), Error>| result.err().and_then(|error| error.code().map(str::to_string));
+    let code_of = |result: Result<(), Error>| {
+        result
+            .err()
+            .and_then(|error| error.code().map(str::to_string))
+    };
     let stop_model = Cancellation::new();
     let timer = {
         let stop_model = stop_model.clone();
@@ -53,10 +57,13 @@ fn cancelled_calls() -> Result<Value, Error> {
     let stop_run = Cancellation::new();
     let graph = Graph::new(GraphOptions::new().entry("stop"))?;
     let stop = stop_run.clone();
-    graph.add_node("stop", move |_state: Map<String, Value>, _: Cancellation| {
-        stop.cancel();
-        Ok::<Value, Error>(json!({}))
-    })?;
+    graph.add_node(
+        "stop",
+        move |_state: Map<String, Value>, _: Cancellation| {
+            stop.cancel();
+            Ok::<Value, Error>(json!({}))
+        },
+    )?;
     graph.add_node("after", |_state: Map<String, Value>, _: Cancellation| {
         Ok::<Value, Error>(json!({}))
     })?;
