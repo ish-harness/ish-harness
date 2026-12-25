@@ -4231,3 +4231,101 @@ async fn cgroup_a_killed_supervisors_call_ends_with_every_process_it_started() {
         "{error}"
     );
 }
+
+/// The call's output is whole however late it is taken from the pipe after the shell ended (forced by the
+/// supervisor's test switch: it is not scheduled for longer than it once gave the pipe).
+#[tokio::test(flavor = "multi_thread")]
+async fn output_taken_late_after_the_shell_ended_is_whole() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_DRAIN_STALL_MS".into(), "2500".into()));
+    let c = JobController::new(e.cfg.clone());
+    let outcome = c
+        .run_call(req(&e, "c1", "echo last words", 20.0))
+        .await
+        .unwrap();
+    assert_eq!(outcome.exit_code, Some(0));
+    let stored = std::fs::read_to_string(&outcome.output_path).unwrap();
+    assert_eq!(stored.trim(), "last words", "{:?}", outcome.warnings);
+    assert!(
+        !output_incomplete(&outcome.warnings),
+        "{:?}",
+        outcome.warnings
+    );
+}
+
+fn output_incomplete(warnings: &[(String, String)]) -> bool {
+    warnings.iter().any(|(code, _)| code == "output_incomplete")
+}
+
+/// A pipe that cannot be read once the shell ended is said: the result is not passed off as whole.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn output_that_cannot_be_read_from_the_pipe_is_reported_as_incomplete() {
+    if !have_shell() {
+        return;
+    }
+    let mut e = env(false);
+    e.cfg
+        .test_hooks
+        .supervisor_env
+        .push(("ISH_SUPERVISOR_TEST_DRAIN_FAILS".into(), "1".into()));
+    let c = JobController::new(e.cfg.clone());
+    let outcome = c
+        .run_call(req(&e, "c1", "echo last words", 20.0))
+        .await
+        .unwrap();
+    assert!(
+        output_incomplete(&outcome.warnings),
+        "{:?}",
+        outcome.warnings
+    );
+}
+
+/// Without a supervisor the call returns only once both readers have said that they hold no more of its output,
+/// however late they run, and a background process that keeps the pipes open does not hold it.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_supervisor_output_taken_late_is_whole() {
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_unavailable = true;
+    e.cfg.test_hooks.output_stall = Some(Duration::from_millis(1500));
+    let c = JobController::new(e.cfg.clone());
+    let mut request = req(&e, "c1", "sleep 30 & echo out; echo err >&2", 20.0);
+    let errors = e.dir.path().join("c1.err");
+    request.error_path = Some(errors.clone());
+    let outcome = c.run_call(request).await.unwrap();
+    let _cleanup = KillOnDrop(call_procs(&outcome));
+    let stored = std::fs::read_to_string(&outcome.output_path).unwrap();
+    assert_eq!(stored, "out\n", "{:?}", outcome.warnings);
+    assert_eq!(std::fs::read_to_string(errors).unwrap(), "err\n");
+    assert!(
+        !output_incomplete(&outcome.warnings),
+        "{:?}",
+        outcome.warnings
+    );
+    c.end_all().await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_supervisor_a_reader_that_fails_is_reported_as_incomplete() {
+    let mut e = env(false);
+    e.cfg.test_hooks.supervisor_unavailable = true;
+    e.cfg.test_hooks.output_unreadable = true;
+    let c = JobController::new(e.cfg.clone());
+    let outcome = c
+        .run_call(req(&e, "c1", "echo last words", 20.0))
+        .await
+        .unwrap();
+    assert!(
+        output_incomplete(&outcome.warnings),
+        "{:?}",
+        outcome.warnings
+    );
+}

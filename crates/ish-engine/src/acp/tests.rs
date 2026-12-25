@@ -2929,6 +2929,58 @@ fn sequences_in(message: &Value) -> Vec<u64> {
     out
 }
 
+/// A load's replay reads the log up to the event it starts after, not to the end of a log that
+/// grows as fast as it is read: here the subagent logs an event before every page that is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_load_is_answered_while_the_log_grows_with_every_page_read() {
+    const GIVE_UP: u64 = 2000;
+    let (steps, queue) = tokio::sync::mpsc::unbounded_channel();
+    let (emitted, mut count) = tokio::sync::watch::channel(0u64);
+    let s = setup(
+        vec![
+            response(None, vec![call("sub", "task", json!({}))]),
+            response(Some("parent reply"), vec![]),
+        ],
+        vec![Arc::new(SteppedChild {
+            steps: tokio::sync::Mutex::new(queue),
+            emitted,
+        })],
+        defaults(),
+    );
+    s.client.initialize(no_caps()).await;
+    let id = s.client.new_session(json!([])).await;
+    let prompt = s.client.start_prompt(&id, "delegate");
+    steps.send(Step::Token).ok();
+    forwarded(&mut count, 1).await;
+    let reads = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (grow, child, grown) = (reads.clone(), steps.clone(), count.clone());
+    s.host.on_stored_page(Some(Box::new(move || {
+        if grow.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= GIVE_UP {
+            return;
+        }
+        // (the worker is handed on: the subagent's task may be next in its queue)
+        tokio::task::block_in_place(|| {
+            let before = *grown.borrow();
+            child.send(Step::Token).ok();
+            let started = std::time::Instant::now();
+            while *grown.borrow() == before {
+                assert!(started.elapsed() < WAIT, "the subagent logged nothing");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+    })));
+    let load = s.client.start_request(
+        "session/load",
+        json!({"sessionId": id, "cwd": std::env::temp_dir().to_string_lossy(), "mcpServers": []}),
+    );
+    load.wait().await.unwrap();
+    s.host.on_stored_page(None);
+    let reads = reads.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(reads > 0 && reads < 10, "pages read: {reads}");
+    steps.send(Step::End).ok();
+    assert_eq!(prompt.wait().await.unwrap()["stopReason"], "end_turn");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_load_during_a_running_turn_replays_then_follows_with_every_event_once_and_in_order() {
     let (steps, queue) = tokio::sync::mpsc::unbounded_channel();

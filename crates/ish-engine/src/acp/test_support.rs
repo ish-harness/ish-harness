@@ -103,6 +103,7 @@ impl Shared {
 
 /// A reply the mock client is waiting for.
 pub(crate) struct PendingReply {
+    method: String,
     rx: oneshot::Receiver<Value>,
 }
 
@@ -111,7 +112,7 @@ impl PendingReply {
     pub async fn wait(self) -> Result<Value, Value> {
         let message = tokio::time::timeout(WAIT, self.rx)
             .await
-            .expect("timed out waiting for a response")
+            .unwrap_or_else(|_| panic!("timed out waiting for the response to {}", self.method))
             .expect("connection closed before the response");
         match message.get("error") {
             Some(error) => Err(error.clone()),
@@ -236,7 +237,10 @@ impl MockClient {
             json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
             check,
         );
-        PendingReply { rx }
+        PendingReply {
+            method: method.to_string(),
+            rx,
+        }
     }
 
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, Value> {
