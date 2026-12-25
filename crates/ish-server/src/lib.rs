@@ -11,7 +11,7 @@ use hyper_util::rt::TokioIo;
 use ish_data_plane::events::{UiError, UiErrorCode};
 use ish_data_plane::types::Warning;
 use parking_lot::RwLock;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -1014,6 +1014,11 @@ fn get_db_conn(state: &AppState) -> Option<Connection> {
     ish_storage::private_fs::create_database_parent(&state.db_path).ok()?;
     ish_storage::private_fs::prepare_private_database(&state.db_path).ok()?;
     let mut conn = Connection::open(&state.db_path).ok()?;
+    // The wait of the trace and session log, which writes this database at the same time.
+    conn.busy_timeout(Duration::from_millis(
+        ish_storage::wal::DEFAULT_WAL_SQLITE_BUSY_TIMEOUT_MS,
+    ))
+    .ok()?;
     if let Some(until) = READ_UNTIL.get() {
         // The job this thread runs has a deadline ([`with_read_deadline`]): SQLite asks every
         // hundred steps of a query whether to give it up.
@@ -1324,19 +1329,71 @@ fn audit_details_text(details: &Value) -> String {
 const AUDIT_GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 fn append_persistent_audit_event(state: &AppState, event_type: &str, details: Value) -> bool {
+    audited_change(state, event_type, |_| Ok(details)).is_ok()
+}
+
+/// Why [`audited_change`] changed nothing.
+enum Refused {
+    NotFound,
+    Conflict(&'static str),
+    Database,
+    Audit,
+}
+
+impl Refused {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Database | Self::Audit => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+
+    fn message(&self) -> &'static str {
+        match self {
+            Self::NotFound => "Not found",
+            Self::Conflict(message) => message,
+            Self::Database => "Database unavailable",
+            Self::Audit => "Audit storage unavailable",
+        }
+    }
+}
+
+impl From<rusqlite::Error> for Refused {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Database
+    }
+}
+
+/// Whether the database has `table`: the trace and session log creates its own tables, so a
+/// database no run has written has none of them.
+fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+        [table],
+        |row| row.get(0),
+    )
+}
+
+/// Make `change` and append its audit entry (`event_type`, with the details `change` returns) in
+/// one transaction: neither is kept without the other.
+fn audited_change(
+    state: &AppState,
+    event_type: &str,
+    change: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<Value, Refused>,
+) -> Result<(), Refused> {
     let Some(mut conn) = get_db_conn(state) else {
-        return false;
+        return Err(Refused::Database);
     };
     init_sqlite_audit_table(&conn);
-    let Ok(tx) = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate) else {
-        return false;
-    };
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let details = change(&tx)?;
     // Verify only what was appended since this server's head (by another server on the same
     // database): the whole chain is verified at start and by `GET /api/audit`.
     let mut head = state.audit_head.lock();
     let start = head.clone().unwrap_or((0, AUDIT_GENESIS_HASH.to_string()));
     let Ok((last_seq, last_hash)) = verify_audit_chain_from(&tx, start.0, &start.1) else {
-        return false;
+        return Err(Refused::Audit);
     };
 
     let seq = last_seq + 1;
@@ -1357,9 +1414,9 @@ fn append_persistent_audit_event(state: &AppState, event_type: &str, details: Va
     );
     if inserted.is_ok() && tx.commit().is_ok() {
         *head = Some((seq, entry_hash));
-        return true;
+        return Ok(());
     }
-    false
+    Err(Refused::Audit)
 }
 
 /// The verification of the whole audit chain for `GET /api/audit`, and when it was made (Unix
@@ -1634,13 +1691,16 @@ fn trace_scope(auth: &AuthIdentity) -> Option<String> {
 }
 
 /// Whether trace `trace_id` is one `scope` reads ([`trace_scope`]).
-fn trace_in_scope(conn: &Connection, trace_id: &str, scope: Option<&str>) -> bool {
+fn trace_in_scope(
+    conn: &Connection,
+    trace_id: &str,
+    scope: Option<&str>,
+) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM traces WHERE trace_id=?1 AND (?2 IS NULL OR tenant=?2))",
         params![trace_id, scope],
         |row| row.get(0),
     )
-    .unwrap_or(false)
 }
 
 type ApiResponse = Response<http_body_util::combinators::BoxBody<hyper::body::Bytes, Infallible>>;
@@ -2970,13 +3030,16 @@ fn database_routes(
                 json!({"ok":false,"error":"Database unavailable"}),
             ));
         };
-        let matching_keys = conn
-            .query_row(
-                "SELECT COUNT(*) FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-                [hash.as_str()],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap_or(0);
+        let Ok(matching_keys) = conn.query_row(
+            "SELECT COUNT(*) FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
+            [hash.as_str()],
+            |row| row.get::<_, i64>(0),
+        ) else {
+            return Ok(json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok":false,"error":"Database unavailable"}),
+            ));
+        };
         if matching_keys != 1 {
             return Ok(json_response(
                 if matching_keys == 0 {
@@ -2987,13 +3050,16 @@ fn database_routes(
                 json!({"ok":false,"error":"Key prefix must match exactly one issued key"}),
             ));
         }
-        let matching_hash: String = conn
-            .query_row(
-                "SELECT key_hash FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-                [hash.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap_or_default();
+        let Ok(matching_hash) = conn.query_row(
+            "SELECT key_hash FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
+            [hash.as_str()],
+            |row| row.get::<_, String>(0),
+        ) else {
+            return Ok(json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok":false,"error":"Database unavailable"}),
+            ));
+        };
         if !append_persistent_audit_event(
             &state,
             "API_KEY_REVOKED",
@@ -3004,12 +3070,15 @@ fn database_routes(
                 json!({"ok":false,"error":"Audit storage unavailable"}),
             ));
         }
-        let changed = conn
-            .execute(
-                "DELETE FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-                [hash.as_str()],
-            )
-            .unwrap_or(0);
+        let Ok(changed) = conn.execute(
+            "DELETE FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
+            [hash.as_str()],
+        ) else {
+            return Ok(json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                json!({"ok":false,"error":"Database unavailable"}),
+            ));
+        };
         if changed == 1 {
             state.api_keys.write().remove(&matching_hash);
         }
@@ -3074,6 +3143,14 @@ fn database_routes(
             ));
         };
         let old=conn.query_row("SELECT name,version,description,prompt FROM studio_skill_revisions WHERE revision_id=?1 AND skill_id=?2",params![revision,id.as_str()],|r|Ok(SkillRegistryEntry{id:id.clone(),name:r.get(0)?,version:r.get(1)?,description:r.get(2)?,prompt:r.get(3)?}));
+        if let Err(error) = &old {
+            if !matches!(error, rusqlite::Error::QueryReturnedNoRows) {
+                return Ok(json_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"ok":false,"error":"Database unavailable"}),
+                ));
+            }
+        }
         let Ok(mut skill) = old else {
             return Ok(json_response(
                 StatusCode::NOT_FOUND,
@@ -3724,13 +3801,16 @@ fn database_routes(
         }
         if let Some(conn) = get_db_conn(&state) {
             init_sqlite_audit_table(&conn);
-            let exists: bool = conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM traces WHERE trace_id=?1)",
-                    [trace_id.as_str()],
-                    |r| r.get(0),
-                )
-                .unwrap_or(false);
+            let Ok(exists) = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM traces WHERE trace_id=?1)",
+                [trace_id.as_str()],
+                |r| r.get::<_, bool>(0),
+            ) else {
+                return Ok(json_response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    json!({"ok":false,"error":"Database unavailable"}),
+                ));
+            };
             if !exists {
                 return Ok(json_response(
                     StatusCode::NOT_FOUND,
@@ -3772,11 +3852,17 @@ fn database_routes(
         };
         init_sqlite_audit_table(&conn);
         // an auditor reads the scores of its own tenant's traces only
-        if scope.is_some() && !trace_in_scope(&conn, &trace_id, scope.as_deref()) {
-            return Ok(json_response(
-                StatusCode::NOT_FOUND,
-                json!({"ok": false, "error": format!("Trace {} not found", trace_id)}),
-            ));
+        if scope.is_some() {
+            match trace_in_scope(&conn, &trace_id, scope.as_deref()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return Ok(json_response(
+                        StatusCode::NOT_FOUND,
+                        json!({"ok": false, "error": format!("Trace {} not found", trace_id)}),
+                    ));
+                }
+                Err(_) => return Ok(unreadable()),
+            }
         }
         let scores = conn.prepare(TRACE_SCORES_SQL).and_then(|mut statement| {
             statement.query_map([trace_id.as_str()],|r|{let legacy=r.get::<_,Option<f64>>(2)?.map(|value|json!(value));let value=r.get::<_,Option<String>>(5)?.and_then(|raw|serde_json::from_str::<Value>(&raw).ok()).or(legacy);Ok(json!({"score_id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"value":value,"comment":r.get::<_,Option<String>>(3)?,"created_at":r.get::<_,f64>(4)?}))})?.collect::<Result<Vec<Value>, _>>()
@@ -4221,25 +4307,31 @@ fn database_routes(
             .get("status")
             .and_then(Value::as_str)
             .unwrap_or("reconciled");
-        if !append_persistent_audit_event(
-            &state,
-            "SIDE_EFFECT_RECONCILED",
-            json!({"intent_id":id,"status":status,"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        let changed=get_db_conn(&state).and_then(|c|c.execute("UPDATE side_effect_intents SET status=?1,updated_at=?2 WHERE intent_id=?3 AND status IN ('manual_reconciliation_required','manual_reconciliation_required','uncertain')",params![status,chrono::Utc::now().timestamp() as f64,id]).ok()).unwrap_or(0);
-        return Ok(json_response(
-            if changed == 1 {
-                StatusCode::OK
-            } else {
-                StatusCode::CONFLICT
-            },
-            json!({"ok":changed==1,"intent_id":id,"status":status}),
-        ));
+        let outcome = audited_change(&state, "SIDE_EFFECT_RECONCILED", |tx| {
+            let unresolved =
+                Refused::Conflict("No side effect awaits reconciliation under this id");
+            if !has_table(tx, "side_effect_intents")? {
+                return Err(unresolved);
+            }
+            let changed = tx.execute(
+                "UPDATE side_effect_intents SET status=?1,updated_at=?2 WHERE intent_id=?3 AND status IN ('manual_reconciliation_required','uncertain')",
+                params![status, chrono::Utc::now().timestamp() as f64, id],
+            )?;
+            if changed != 1 {
+                return Err(unresolved);
+            }
+            Ok(json!({"intent_id":id,"status":status,"tenant":auth.tenant}))
+        });
+        return Ok(match outcome {
+            Ok(()) => json_response(
+                StatusCode::OK,
+                json!({"ok":true,"intent_id":id,"status":status}),
+            ),
+            Err(refused) => json_response(
+                refused.status(),
+                json!({"ok":false,"intent_id":id,"status":status,"error":refused.message()}),
+            ),
+        });
     }
     if path == "/api/evaluations" && method == Method::GET
         || path.starts_with("/api/evaluations/") && method == Method::GET
@@ -4305,26 +4397,60 @@ fn database_routes(
                 json!({"ok":false,"error":"decision must be approve or reject"}),
             ));
         }
-        if !append_persistent_audit_event(
-            &state,
-            "APPROVAL_RESOLVED",
-            json!({"snapshot_id":id,"decision":decision,"note":val.get("note"),"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        let mut conn = get_db_conn(&state);
-        let changed=conn.as_mut().and_then(|c|{let tx=c.transaction().ok()?;let (raw,rev):(String,i64)=tx.query_row("SELECT payload_json,revision FROM snapshots WHERE snapshot_id=?1",[id.as_str()],|r|Ok((r.get(0)?,r.get(1)?))).ok()?;let mut payload:Value=serde_json::from_str(&raw).unwrap_or(json!({}));payload["studio_decision"]=json!({"decision":decision,"note":val.get("note"),"reviewed_at":chrono::Utc::now().timestamp()});tx.execute("UPDATE snapshots SET payload_json=?1,updated_at=?2,revision=revision+1 WHERE snapshot_id=?3 AND revision=?4",params![payload.to_string(),chrono::Utc::now().timestamp() as f64,id,rev]).ok()?;tx.execute("INSERT INTO approval_resume_claims(snapshot_id,snapshot_revision,claim_token,status,updated_at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_revision=excluded.snapshot_revision,status=excluded.status,updated_at=excluded.updated_at",params![id,rev+1,uuid::Uuid::new_v4().to_string(),decision,chrono::Utc::now().timestamp() as f64]).ok()?;tx.commit().ok()?;Some(true)}).unwrap_or(false);
-        return Ok(json_response(
-            if changed {
-                StatusCode::OK
-            } else {
-                StatusCode::NOT_FOUND
-            },
-            json!({"ok":changed,"snapshot_id":id,"decision":decision}),
-        ));
+        let outcome = audited_change(&state, "APPROVAL_RESOLVED", |tx| {
+            if !has_table(tx, "snapshots")? {
+                return Err(Refused::NotFound);
+            }
+            let (raw, revision): (String, i64) = tx
+                .query_row(
+                    "SELECT payload_json,revision FROM snapshots WHERE snapshot_id=?1",
+                    [id.as_str()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or(Refused::NotFound)?;
+            let claim: Option<String> = tx
+                .query_row(
+                    "SELECT status FROM approval_resume_claims WHERE snapshot_id=?1",
+                    [id.as_str()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match claim.as_deref() {
+                Some("running") => {
+                    return Err(Refused::Conflict("The approved run is being resumed"))
+                }
+                Some("completed") => {
+                    return Err(Refused::Conflict("The approved run was already resumed"))
+                }
+                _ => {}
+            }
+            let now = chrono::Utc::now().timestamp();
+            let mut payload: Value = serde_json::from_str(&raw).unwrap_or(json!({}));
+            payload["studio_decision"] =
+                json!({"decision":decision,"note":val.get("note"),"reviewed_at":now});
+            tx.execute(
+                "UPDATE snapshots SET payload_json=?1,updated_at=?2,revision=revision+1 WHERE snapshot_id=?3",
+                params![payload.to_string(), now as f64, id],
+            )?;
+            tx.execute(
+                "INSERT INTO approval_resume_claims(snapshot_id,snapshot_revision,claim_token,status,updated_at) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(snapshot_id) DO UPDATE SET snapshot_revision=excluded.snapshot_revision,status=excluded.status,updated_at=excluded.updated_at",
+                params![id, revision + 1, uuid::Uuid::new_v4().to_string(), decision, now as f64],
+            )?;
+            Ok(
+                json!({"snapshot_id":id,"decision":decision,"note":val.get("note"),"tenant":auth.tenant}),
+            )
+        });
+        return Ok(match outcome {
+            Ok(()) => json_response(
+                StatusCode::OK,
+                json!({"ok":true,"snapshot_id":id,"decision":decision}),
+            ),
+            Err(refused) => json_response(
+                refused.status(),
+                json!({"ok":false,"snapshot_id":id,"decision":decision,"error":refused.message()}),
+            ),
+        });
     }
 
     if path == "/api/sandbox" && method == Method::GET {
