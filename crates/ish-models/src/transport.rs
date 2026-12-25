@@ -308,22 +308,7 @@ const CREDENTIAL_WORDS: [&str; 17] = [
 /// A caller header value this long is treated as a credential whatever its name says.
 const OPAQUE_HEADER_VALUE: usize = 16;
 
-/// Whether the header or variable `name` says that it holds a credential.
-pub fn holds_a_credential(name: &str) -> bool {
-    let name = name.to_ascii_lowercase().replace('_', "-");
-    matches!(
-        name.as_str(),
-        "authorization"
-            | "proxy-authorization"
-            | "cookie"
-            | "api-key"
-            | "x-api-key"
-            | "x-goog-api-key"
-    ) || name.ends_with("-api-key")
-        || name
-            .split('-')
-            .any(|word| matches!(word, "apikey" | "secret" | "password" | "passwd" | "token"))
-}
+pub use ish_data_plane::http_wire::holds_a_credential;
 
 /// The credentials of a request as a reply could repeat them: the API key; the user name and password of the
 /// base URL, as the `Basic` credential they are sent as and alone (a user name only without a
@@ -341,6 +326,10 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
         }
     };
     add(api_key, 1);
+    for segment in ish_data_plane::http_wire::url_path_credentials(base_url) {
+        add(&segment, 1);
+        add(&percent_decoded(&segment), 1);
+    }
     if let Ok(url) = reqwest::Url::parse(base_url) {
         // a user name or a password travels as `Authorization: Basic`
         if !url.username().is_empty() || url.password().is_some() {
@@ -390,6 +379,12 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
             }
         }
         if named || value.len() >= OPAQUE_HEADER_VALUE {
+            // one of a list can be echoed alone
+            if value.contains(',') {
+                for item in value.split(',') {
+                    add(item, 8);
+                }
+            }
             add(value, shortest);
             if let Some(last) = value.split_whitespace().last() {
                 add(last, shortest);
@@ -884,6 +879,27 @@ pub(super) async fn send_with_retries(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_credential_in_the_path_or_in_a_header_list_is_a_secret_of_its_own() {
+        let mut headers = super::HeaderMap::new();
+        headers.insert(
+            "x-forwarded-thing",
+            "part-one-0123, part-two-4567".parse().unwrap(),
+        );
+        headers.insert("x-api-key", "key-one-0123,key-two-4567".parse().unwrap());
+        let url = "https://host/s/9f8a7b6c5d4e3f2a1b0c9d8e/v1";
+        let secrets = super::request_secrets(url, "", &headers);
+        for one in [
+            "9f8a7b6c5d4e3f2a1b0c9d8e",
+            "part-one-0123",
+            "part-two-4567",
+            "key-two-4567",
+        ] {
+            assert!(secrets.iter().any(|held| held == one), "{one}: {secrets:?}");
+        }
+        assert!(!super::redact_url(url).contains("9f8a7b6c"));
+    }
+
     #[test]
     fn a_configured_credential_is_a_secret_however_short() {
         let mut headers = super::HeaderMap::new();

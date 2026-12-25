@@ -60,7 +60,8 @@ impl SqliteWalLogger {
         let op = LogOperation::StartTrace {
             trace_id: trace_id.to_string(),
             agent_name: agent_name.to_string(),
-            input_prompt: input_prompt.to_string(),
+            // what has the form of a secret is in no store, whoever writes
+            input_prompt: ish_data_plane::redact::Redactor::default().mask(input_prompt),
             start_time,
         };
         self.push_op(op).map(|_| ()).map_err(|e| match e {

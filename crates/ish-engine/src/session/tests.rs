@@ -2763,3 +2763,86 @@ async fn a_configured_secret_is_not_stored_as_a_short_value_or_as_a_name() {
         assert!(!held.contains(SHORT) && !held.contains(NAME), "{held}");
     }
 }
+
+fn secret_factory(
+    model: Arc<ScriptModel>,
+    system: &'static str,
+    logger: Option<ish_storage::SqliteWalLogger>,
+) -> FnSessionFactory {
+    let mut factory = FnSessionFactory::new(move |_| {
+        Ok(TurnAgent {
+            model: model.clone(),
+            tools: Vec::new(),
+            config: RunnerConfig {
+                wal_logger: logger.clone(),
+                ..RunnerConfig::default()
+            },
+            system_prompt: Some(system.into()),
+            host: None,
+        })
+    });
+    factory.secrets = Arc::new(|| vec!["q7z4m2-held".into()]);
+    factory
+}
+
+/// What is stored of a turn holds no secret, whichever way it came in; the model is told its system prompt as
+/// it is, on every turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_way_into_a_session_stores_a_given_secret() {
+    const SECRET: &str = "q7z4m2-held";
+    let model = ScriptModel::new(vec![
+        response(Some("a"), vec![]),
+        response(Some("b"), vec![]),
+    ]);
+    let logger = ish_storage::SqliteWalLogger::in_memory().unwrap();
+    let factory = secret_factory(
+        model.clone(),
+        "The key is q7z4m2-held.",
+        Some(logger.clone()),
+    );
+    let (host, _jobs) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let link = ContentPart::ResourceLink {
+        uri: format!("file:///{SECRET}"),
+        name: SECRET.into(),
+        mime_type: None,
+        description: Some(format!("holds {SECRET}")),
+    };
+    let mut events = collect(session.prompt(vec![link]).await.unwrap()).await;
+    events.extend(collect(session.prompt(text(SECRET)).await.unwrap()).await);
+    // every way that holds it, so that one run names all
+    let mut held = Vec::new();
+    let mut look = |way: &'static str, shown: String| {
+        if shown.contains(SECRET) {
+            held.push(way);
+        }
+    };
+    look("refusal", session.set_mode(SECRET).unwrap_err().message);
+    let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
+    let state = host.store().load_state(session.id()).unwrap().unwrap();
+    let state = json!(state);
+    look("events", json!(events).to_string());
+    look("stored events", json!(stored).to_string());
+    assert!(
+        state["history"].to_string().contains("The key is "),
+        "{state}"
+    );
+    look("history", state["history"].to_string());
+    look("title", state["title"].to_string());
+    look("state", state.to_string());
+    logger.flush().unwrap();
+    let traces = logger.list_traces(10).unwrap();
+    assert_eq!(traces.len(), 2, "{traces:?}");
+    look("traces", format!("{traces:?}"));
+    assert!(held.is_empty(), "held by: {held:?}");
+    let seen = model.seen.lock();
+    assert_eq!(seen.len(), 2);
+    for request in seen.iter() {
+        assert!(
+            request.history.contains("The key is q7z4m2-held."),
+            "{}",
+            request.history
+        );
+        assert_eq!(request.history.matches("The key is").count(), 1);
+    }
+}

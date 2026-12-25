@@ -137,8 +137,9 @@ struct Known {
 }
 
 impl Known {
+    /// A secret somebody gave, also one that looks like what stands for one.
     fn add(&mut self, value: String) {
-        if !value.is_empty() && !is_masked(&value) && !self.values.contains(&value) {
+        if !value.is_empty() && !is_placeholder(&value) && !self.values.contains(&value) {
             self.values.push(value);
         }
     }
@@ -182,7 +183,7 @@ impl Known {
         // One that somebody registered is hidden wherever it stands.
         shown.retain(|value| !all.contains(value));
         all.extend(shown.iter().cloned());
-        all.retain(|value| !value.is_empty() && !is_masked(value));
+        all.retain(|value| !value.is_empty() && !is_placeholder(value));
         all.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         all.dedup();
         Values {
@@ -491,6 +492,14 @@ fn hidden(text: &str, places: &[(usize, usize)], start: usize) -> String {
     }
     masked.push_str(&text[last..]);
     masked
+}
+
+/// Whether `value` is nothing but what stands for a secret.
+fn is_placeholder(value: &str) -> bool {
+    static TOKEN: OnceLock<Regex> = OnceLock::new();
+    let token =
+        TOKEN.get_or_init(|| Regex::new(r"^\[SECRET:[0-9a-f]{6}\]$").expect("a constant pattern"));
+    value == REDACTED || token.is_match(value) || value.bytes().all(|byte| byte == b'*')
 }
 
 /// Whether `text` begins with what a secret was replaced with, here or by a run's own masker, or is what one was
@@ -898,6 +907,22 @@ mod tests {
                 "[redacted]": 1, "[redacted] (2)": 2, "in": [{"a [redacted] (2)": 3, "a [redacted]": 4}]
             })
         );
+    }
+
+    #[test]
+    fn a_given_secret_that_begins_like_a_placeholder_is_hidden() {
+        for secret in ["[redacted]-k9q", "[SECRET:k9q]", "***k9q"] {
+            let redactor = Redactor::new([secret.to_string()]);
+            assert!(
+                !redactor.mask(&format!("got {secret}.")).contains("k9q"),
+                "{secret}"
+            );
+            let followed = Redactor::from(&SecretMasker::new(vec![secret.into()]));
+            assert!(
+                !followed.mask(&format!("got {secret}.")).contains("k9q"),
+                "{secret}"
+            );
+        }
     }
 
     #[test]
