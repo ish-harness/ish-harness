@@ -25,6 +25,7 @@
 //! In a text longer than [`WINDOW`], a secret known only by its form is found when it is at most
 //! [`OVERLAP`] long.
 
+use crate::private::Held;
 use ish_data_plane::redact::Redactor;
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -262,7 +263,7 @@ impl CallOutput {
                 continue;
             };
             let held = parts.iter().find(|held| held.part == part);
-            if !in_place(held.map(|held| &held.file), &path) {
+            if !in_place(held.map(|held| &*held.file), &path) {
                 return Ok(Masked::Written);
             }
         }
@@ -295,7 +296,8 @@ impl CallOutput {
             }
         }
         if !lines.is_empty() {
-            crate::private::append_file(&self.folder.join(MARKS))?.write_all(lines.as_bytes())?;
+            let added = crate::private::append_file(&self.folder.join(MARKS))?;
+            Held(added).write_all(lines.as_bytes())?;
             if marks.repeat() {
                 rewrite_marks(&self.folder, |_| true)?;
             }
@@ -599,7 +601,7 @@ impl Marks {
 struct Part {
     part: usize,
     path: PathBuf,
-    file: File,
+    file: Held,
     length: u64,
 }
 
@@ -612,7 +614,7 @@ struct Place {
 }
 
 enum Taken {
-    File(File, u64),
+    File(Held, u64),
     Missing,
     Written,
     Busy,
@@ -668,7 +670,7 @@ fn try_take(path: &Path) -> io::Result<Tried> {
         options.share_mode(0x1 | 0x4).custom_flags(0x0020_0000);
     }
     let file = match options.open(path) {
-        Ok(file) => file,
+        Ok(file) => Held(file),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Tried::Taken(Taken::Missing))
         }
@@ -756,7 +758,7 @@ fn read_joined(parts: &mut [Part], at: u64, max: usize) -> io::Result<Vec<u8>> {
         if next >= begins && next < ends && bytes.len() < max {
             part.file.seek(SeekFrom::Start(next - begins))?;
             let room = (ends - next).min((max - bytes.len()) as u64);
-            let read = (&mut part.file).take(room).read_to_end(&mut bytes)?;
+            let read = (&mut *part.file).take(room).read_to_end(&mut bytes)?;
             if (read as u64) < room {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
