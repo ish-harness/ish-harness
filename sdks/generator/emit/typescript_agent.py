@@ -358,20 +358,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   private async pullAsync(cancellation?: Cancellation): Promise<unknown> {{
     this.cell.id();
-    const pumped = this.pumped;
-    const event = await this.pulls.nextAsync(cancellation, pumped);
-    if (event !== undefined) return event;
-    return pumped !== undefined ? await this.finishPumpedAsync(pumped) : await this.settled();
-  }}
-
-  private async finishPumpedAsync(pumped: StreamPump): Promise<undefined> {{
-    this.pumped = undefined;
-    try {{
-      await pumped.finishAsync();
-      return this.finish();
-    }} finally {{
-      pumped.release();
-    }}
+    return this.pumped !== undefined ? this.pull(cancellation) : ((await this.pulls.nextAsync(cancellation)) ?? (await this.settled()));
   }}
 
   private async settled(): Promise<undefined> {{
@@ -444,12 +431,6 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     return decodeShape(answered, ["s", "AgentStreamResultResponse"]) as AgentRunResponse;
   }}
 
-  private async resultPumpedAsync(pumped: StreamPump): Promise<AgentRunResponse> {{
-    const answered = await pumped.takeAsync("agent.stream.result", {{ stream: this.cell.id() }});
-    await this.finishPumpedAsync(pumped);
-    return decodeShape(answered, ["s", "AgentStreamResultResponse"]) as AgentRunResponse;
-  }}
-
   private resultDirect(): AgentRunResponse {{
     const response = callOp("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session) as AgentRunResponse;
     return response;
@@ -457,7 +438,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   /** The asynchronous counterpart of `result`. */
   async resultAsync(): Promise<AgentRunResponse> {{
-    if (this.pumped !== undefined) return this.resultPumpedAsync(this.pumped);
+    if (this.pumped !== undefined) return this.result();
     const response = (await callOpAsync("agent.stream.result", {{ stream: this.cell.id() }}, undefined, this.call?.session)) as AgentRunResponse;
     await this.settled();
     return response;

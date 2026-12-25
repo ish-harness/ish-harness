@@ -169,36 +169,16 @@ impl Loop {
     }
 
     /// Start the thread that wakes the event loop: 0, or the status [`pump::watch`] failed with. A loop that
-    /// cannot be watched loses its pump.
+    /// cannot be watched is given up.
     fn watched(self: &Arc<Self>) -> i32 {
-        let watching = Watching(self.clone());
-        let status = pump::watch(self.pump, move || watching.wake());
+        let event_loop = self.clone();
+        let status = pump::watch(self.pump, move || event_loop.wake());
         if status != 0 {
-            pump::ish_ffi_pump_release(self.pump);
+            if let Some(WakerRef(function)) = self.waker.lock().take() {
+                self.give_up(function);
+            }
         }
         status
-    }
-}
-
-/// What the watching thread holds of its loop. The thread ends with its pump (or never starts), and the
-/// function that would wake the loop is then given back: the pumps of streams come and go within one
-/// environment.
-struct Watching(Arc<Loop>);
-
-impl Watching {
-    fn wake(&self) -> bool {
-        self.0.wake()
-    }
-}
-
-impl Drop for Watching {
-    fn drop(&mut self) {
-        // Under the lock, as every call of the function: its finalizer takes it too.
-        let mut waker = self.0.waker.lock();
-        if let Some(WakerRef(function)) = waker.take() {
-            // SAFETY: this side's share of the function, which nothing else gives back once `waker` is empty.
-            unsafe { (self.0.api.napi_release_threadsafe_function)(function, RELEASE) };
-        }
     }
 }
 
@@ -342,34 +322,6 @@ mod tests {
             pump::ish_ffi_pump_release(event_loop.pump),
             RELEASED.load(Ordering::SeqCst) - before,
         )
-    }
-
-    static GIVEN_BACK: AtomicUsize = AtomicUsize::new(0);
-
-    unsafe extern "C" fn given_back(_: Waker, _: i32) -> Status {
-        GIVEN_BACK.fetch_add(1, Ordering::SeqCst);
-        OK
-    }
-
-    /// The pumps of streams come and go within one environment: each gives its function back when it ends.
-    #[test]
-    fn a_released_pump_gives_its_function_back() {
-        let mut api = NodeApi::stubs();
-        api.napi_release_threadsafe_function = given_back;
-        let event_loop = Arc::new(Loop {
-            api: Box::leak(Box::new(api)),
-            pump: pump::ish_ffi_pump_create(),
-            waker: Mutex::new(Some(WakerRef(std::ptr::null_mut()))),
-        });
-        assert_eq!(event_loop.watched(), 0);
-        assert_eq!(pump::ish_ffi_pump_release(event_loop.pump), 0);
-        for _ in 0..1000 {
-            if GIVEN_BACK.load(Ordering::SeqCst) == 1 {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        panic!("the function of a released pump is still held");
     }
 
     /// A loop that cannot be woken any more keeps no pump whose requests would wait for good: the environment's

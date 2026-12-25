@@ -1089,10 +1089,6 @@ export class StreamPump {
   private done: string | undefined;
   /** The calls spawned on the pump: Rust numbers each call's notifications (`call`), the run is call 1. */
   private calls = 0;
-  /** The asynchronous waits by the number of the call they wait for, and what ends the pump once they are over. */
-  private readonly waiting = new Map<number, (envelope: string) => void>();
-  private watched = false;
-  private released = false;
 
   constructor(private readonly core: Core, private readonly call: Call, tokenId: Id) {
     const native = core.native;
@@ -1113,40 +1109,8 @@ export class StreamPump {
   }
 
   private serve(item: Item): void {
-    if (item.name !== "__ish_done" || item.routed) return serveItem(this.core, this.call, item);
-    if (item.call === 1) this.done = item.args;
-    this.waiting.get(item.call as number)?.(item.args as string);
-  }
-
-  /** Serves what the pump holds, without blocking. */
-  private drain(): void {
-    const next = (): string | null => this.core.native.ish_ffi_pump_next(0, this.id) as string | null;
-    for (let text = next(); text !== null; text = next()) this.serve(decode(text) as Item);
-  }
-
-  /** Has the event loop drain the pump whenever it holds something: from then on the thread need not block on it. */
-  private watch(): void {
-    if (this.watched) return;
-    const pump = new WeakRef(this);
-    const status = Number(nodeSide().watch(Number(this.id), () => pump.deref()?.drain()));
-    if (status !== 0) throw hostError("spawn_failed", { status });
-    this.watched = true;
-  }
-
-  /** The envelope of spawned call `call`, served from the event loop, which is kept alive meanwhile. */
-  private async answered(call: number): Promise<string> {
-    this.watch();
-    this.core.host.hold(1);
-    try {
-      return await new Promise<string>((resolve) => {
-        this.waiting.set(call, resolve);
-        setImmediate(() => this.drain());
-      });
-    } finally {
-      this.waiting.delete(call);
-      this.core.host.hold(-1);
-      if (this.released && this.waiting.size === 0) this.release();
-    }
+    if (ended(item, 1)) this.done = item.args;
+    else serveItem(this.core, this.call, item);
   }
 
   /** Spawns one operation on the pump and returns its call number. */
@@ -1167,26 +1131,14 @@ export class StreamPump {
     }
   }
 
-  /** `take` without blocking the thread. */
-  async takeAsync(operation: string, request: object, cancellation?: Cancellation): Promise<unknown> {
-    return openEnvelope(await this.answered(this.spawnCall(operation, request, cancellation)), this.call.session);
-  }
-
-  /** `finish` without blocking the thread. */
-  async finishAsync(): Promise<void> {
-    if (this.done === undefined) await this.answered(1);
-  }
-
   /** The run's response envelope, once the run has ended. */
   finish(): string {
     while (this.done === undefined) this.serve(this.next());
     return this.done;
   }
 
-  /** Ends the pump, once no asynchronous wait is left on it: what it still holds for a retained session goes back to that session. */
+  /** Ends the pump: what it still holds for a retained session goes back to that session. */
   release(): void {
-    this.released = true;
-    if (this.waiting.size > 0) return;
     pumpFinalizer.unregister(this);
     this.core.native.ish_ffi_pump_release(this.id);
   }
@@ -1223,10 +1175,9 @@ export class Pulls {
 
   /** `next` once the pulls made before it are over (at once when none is open: the caller may block the thread next); a pull whose cancellation
    * fires while it waits for them is refused by Rust at once. */
-  nextAsync(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
+  nextAsync(cancellation?: Cancellation): Promise<unknown> {
     const before = this.last;
-    const pull = () => this.fresh(cancellation, pumped);
-    const mine = this.open++ === 0 ? pull() : turn(before, cancellation).then(pull);
+    const mine = this.open++ === 0 ? this.fresh(cancellation) : turn(before, cancellation).then(() => this.fresh(cancellation));
     const over = () => void (this.open -= 1);
     mine.then(over, over);
     this.last = Promise.allSettled([before, mine]).then(() => undefined);
@@ -1234,13 +1185,11 @@ export class Pulls {
   }
 
   /** A blocking pull can take the event an asynchronous one waits for: the asynchronous one then goes on to the event behind it. */
-  private async fresh(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
+  private async fresh(cancellation?: Cancellation): Promise<unknown> {
     let asked, answer;
     do {
       asked = this.after;
-      answer = await (pumped !== undefined
-        ? pumped.takeAsync(this.operation, this.request(), cancellation)
-        : core().callAsync(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation));
+      answer = await core().callAsync(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation);
     } while (asked !== this.after);
     return this.hand(answer);
   }
