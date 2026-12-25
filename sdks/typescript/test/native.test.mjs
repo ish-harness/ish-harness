@@ -735,8 +735,12 @@ test("closing a blocking stream returns at once and a host function it never too
   const sandbox = new ish.Sandbox({ process_sandbox: false, root_dir: root });
   // Both calls change something, so they run in order: once Rust's own `write` is done, the run is at the host function.
   const served = await modelServerThatHoldsItsToolCalls([["write", { path: "reached", content: "x" }], ["echo", { text: "hi" }]]);
+  // The stream is a session turn's: closing the session is what waits for the run, which the close of the stream does not, and whose
+  // `write` may still hold the workspace folder open when the file is already listed (on Windows the folder cannot be removed then).
+  let session;
   try {
-    const stream = new ish.Agent({ model_config: served.model_config, sandbox, tools: [tool] }).stream("x");
+    session = new ish.Agent({ model_config: served.model_config, sandbox, tools: [tool] }).startSession();
+    const stream = session.prompt("x");
     for (let event = stream.next(); event.event_type !== "token"; event = stream.next()) assert.notEqual(event, undefined);
     served.callTools();
     const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -749,8 +753,10 @@ test("closing a blocking stream returns at once and a host function it never too
     const started = Date.now();
     stream.close();
     assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
+    session.close();
     assert.equal(ran, 0, "a host function ran after its stream was closed");
   } finally {
+    session?.close();
     await served.close();
     sandbox.close();
     rmSync(root, { recursive: true, force: true });
