@@ -156,7 +156,10 @@ fn replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
 #[cfg(unix)]
 fn alive(pid: i32) -> bool {
     // SAFETY: signal 0 only asks.
-    pid > 1 && unsafe { libc::kill(pid, 0) } == 0
+    let there = pid > 1 && unsafe { libc::kill(pid, 0) } == 0;
+    // It also finds a zombie: a process that ended and that the first process of this machine did not take in.
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"));
+    there && !stat.is_ok_and(|s| s.rsplit_once(") ").is_some_and(|x| x.1.starts_with('Z')))
 }
 
 #[cfg(not(unix))]

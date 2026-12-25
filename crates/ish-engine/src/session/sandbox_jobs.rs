@@ -147,11 +147,14 @@ impl SandboxJobs {
 impl SandboxJobs {
     /// Takes on the recorded `jobs`, each in the sandbox that has it; the ids of those that still run. The place a
     /// sandbox had in the agent's list does not name it: an application may list them in another order next time, so
-    /// each is asked. A job no sandbox has while one gives no answer may be in that one.
+    /// each is asked. A job no sandbox has while some give no answer may be in any of those: they are asked again until
+    /// one has it or all say they do not.
     async fn adopt_apart(&self, session_id: &str, mut jobs: Vec<&JobRecord>) -> Vec<String> {
         let mut found: Vec<Vec<&JobRecord>> = vec![Vec::new(); self.sandboxes.len()];
+        // Those no sandbox has said it has, each at the one of the silent sandboxes that holds it meanwhile.
+        let mut open: Vec<Vec<&JobRecord>> = found.clone();
+        let mut mute = Vec::new();
         if self.sandboxes.len() > 1 {
-            let mut mute = Vec::new();
             for (at, sandbox) in self.sandboxes.iter().enumerate() {
                 if jobs.is_empty() {
                     break;
@@ -168,17 +171,25 @@ impl SandboxJobs {
             for job in jobs {
                 let noted = (mute.iter()).find(|at| sandbox_of(job) == Some(**at as u64));
                 if let Some(at) = noted.or(mute.first()) {
-                    found[*at].push(job);
+                    open[*at].push(job);
                 }
             }
         } else if let Some(only) = found.first_mut() {
             *only = jobs;
         }
         let mut alive = Vec::new();
-        for (sandbox, jobs) in self.sandboxes.iter().zip(found) {
-            if !jobs.is_empty() {
+        for (at, (found, open)) in found.into_iter().zip(open).enumerate() {
+            let others: Vec<SeparateSandbox> = (mute.iter())
+                .filter(|other| **other != at)
+                .map(|other| self.sandboxes[*other].clone())
+                .collect();
+            for (jobs, or_in) in [(found, Vec::new()), (open, others)] {
+                if jobs.is_empty() {
+                    continue;
+                }
                 let jobs = jobs.iter().map(|job| recorded_job(session_id, job));
-                alive.extend(sandbox.adopt_jobs(session_id, jobs.collect()).await);
+                let sandbox = &self.sandboxes[at];
+                alive.extend(sandbox.adopt_jobs(session_id, jobs.collect(), &or_in).await);
             }
         }
         alive
@@ -387,12 +398,12 @@ mod tests {
 
     /// A sandbox of the application that runs the calls `0`; `None`: it gives no answer.
     #[derive(Debug)]
-    struct Holds(Option<&'static [&'static str]>);
+    struct Holds(std::sync::Mutex<Option<&'static [&'static str]>>);
 
     #[async_trait::async_trait]
     impl SandboxBackend for Holds {
         async fn execute(&self, asked: BackendCommand) -> Result<BackendOutput, BackendError> {
-            let Some(calls) = self.0 else {
+            let Some(calls) = *self.0.lock().unwrap() else {
                 return Err(BackendError::Failed("no answer".into()));
             };
             let from = asked.command.find("#ISH-").unwrap();
@@ -444,19 +455,21 @@ mod tests {
         }
     }
 
-    /// An application may list its sandboxes in another order after a restart: a job is looked for in each, not at the
-    /// place its record names.
-    #[test]
-    fn a_job_is_taken_over_in_the_sandbox_that_has_it() {
-        let sandbox = |held| {
-            let settings = SeparateSettings {
-                working_dir: "/workspace".into(),
-                default_timeout: None,
-                folders: Vec::new(),
-            };
-            SeparateSandbox::new(Arc::new(Places(Arc::new(Holds(held)))), settings).unwrap()
+    fn holding(held: Option<&'static [&'static str]>) -> Arc<Holds> {
+        Arc::new(Holds(std::sync::Mutex::new(held)))
+    }
+
+    fn separate(holds: &Arc<Holds>) -> SeparateSandbox {
+        let settings = SeparateSettings {
+            working_dir: "/workspace".into(),
+            default_timeout: None,
+            folders: Vec::new(),
         };
-        let record = |call: &str, at: u64| JobRecord {
+        SeparateSandbox::new(Arc::new(Places(holds.clone())), settings).unwrap()
+    }
+
+    fn record(call: &str, at: u64) -> JobRecord {
+        JobRecord {
             job_id: format!("job-{call}"),
             pid: 5,
             command: "sleep 9".into(),
@@ -469,7 +482,39 @@ mod tests {
             control: Some(json!({SEPARATE: at})),
             procs: Vec::new(),
             log_path: None,
+        }
+    }
+
+    /// Two sandboxes give no answer, so which has the job is open: it ends only when neither has it.
+    #[test]
+    fn a_job_no_sandbox_answered_for_ends_only_when_none_of_them_has_it() {
+        let (first, second) = (holding(None), holding(None));
+        let sandboxes = vec![separate(&first), separate(&second)];
+        let host = SandboxJobs::new(SupervisedJobs::new(), sandboxes.clone());
+        assert_eq!(host.adopt("s", &[record("aaaa", 0)])[0].state, "orphaned");
+        let ask = || {
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            for sandbox in &sandboxes {
+                runtime.block_on(sandbox.jobs().jobs());
+            }
         };
+        // the place the record names answers without it, the other one not yet
+        *first.0.lock().unwrap() = Some(&[]);
+        ask();
+        assert_eq!(host.list("s").len(), 1, "ended while it may still run");
+        *second.0.lock().unwrap() = Some(&["aaaa"]);
+        ask();
+        assert_eq!(host.list("s").len(), 1);
+        *second.0.lock().unwrap() = Some(&[]);
+        ask();
+        assert!(host.list("s").is_empty());
+    }
+
+    /// An application may list its sandboxes in another order after a restart: a job is looked for in each, not at the
+    /// place its record names.
+    #[test]
+    fn a_job_is_taken_over_in_the_sandbox_that_has_it() {
+        let sandbox = |held| separate(&holding(held));
         let states = |sandboxes: Vec<SeparateSandbox>, records: &[JobRecord]| -> Vec<String> {
             let host = SandboxJobs::new(SupervisedJobs::new(), sandboxes);
             let checked = host.adopt("s", records);

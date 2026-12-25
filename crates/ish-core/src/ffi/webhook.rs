@@ -345,9 +345,12 @@ fn mask_text(value: &mut Value, masker: &SecretMasker) {
     match value {
         Value::String(text) => *text = masker.mask(text),
         Value::Array(items) => items.iter_mut().for_each(|item| mask_text(item, masker)),
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| mask_text(member, masker)),
+        Value::Object(members) => {
+            ish_data_plane::redact::mask_names(members, &|name| masker.mask(name));
+            members
+                .values_mut()
+                .for_each(|member| mask_text(member, masker));
+        }
         _ => {}
     }
 }

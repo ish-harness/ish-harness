@@ -450,6 +450,7 @@ pub(crate) fn mask_texts(value: &mut serde_json::Value, mask: &impl Fn(&str) -> 
             items.iter_mut().for_each(|item| mask_texts(item, mask));
         }
         serde_json::Value::Object(members) => {
+            ish_data_plane::redact::mask_names(members, mask);
             members.values_mut().for_each(|item| mask_texts(item, mask));
         }
         _ => {}

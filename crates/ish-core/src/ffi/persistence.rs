@@ -768,6 +768,31 @@ fn record_failed_write(op: &str, args: &Value, reg: &UniversalHandleRegistry, er
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_trace_prompt_is_stored_masked() {
+        let call = |operation: &str, args: serde_json::Value| -> serde_json::Value {
+            let answer = crate::ffi::ish_invoke_json(operation, &args.to_string());
+            serde_json::from_str(&answer).unwrap()
+        };
+        let created = call("persistence.create", serde_json::json!({"memory": true}));
+        let handle = created["data"]["handle"].clone();
+        let key = "sk-abcdefghijklmnopqrstuvwxyz0123";
+        let started = call(
+            "persistence.trace.start",
+            serde_json::json!({"handle": handle, "trace_id": "masked", "agent_name": "a", "input_prompt": format!("use {key}")}),
+        );
+        assert_eq!(started["ok"], true, "{started}");
+        let listed = call(
+            "persistence.trace.list",
+            serde_json::json!({"handle": handle}),
+        )
+        .to_string();
+        assert!(
+            listed.contains("masked") && !listed.contains(key),
+            "{listed}"
+        );
+    }
+
     use super::super::ish_invoke_json;
     use serde_json::{json, Value};
 

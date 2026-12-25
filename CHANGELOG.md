@@ -196,6 +196,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Each GitHub release carries the `ish` binary for Linux (static, x86_64 and aarch64), macOS 11 or newer (Apple silicon and Intel) and Windows (x86_64 and ARM64); `scripts/install_ish.sh` installs it on Linux and macOS after checking its sha256. The macOS and Windows binaries are not signed unless the release notes say so, and the file listing marks the unsigned ones.
 - Cancelling an agent run now also ends the wait for an MCP server of `mcp_servers` that does not connect or list its tools; before, the run waited out the server's timeout.
 - A cancellation passed to `Model.generate` ends the call with `stream_cancelled` while the provider has not answered; before, the call waited for the provider.
+- A command's output is no longer cut silently on a busy machine: the call waits for all the shell wrote, or fails with or warns `output_incomplete`. Loading a session while it runs no longer reads on as the log grows.
 
 ### Release and CI
 

@@ -314,11 +314,7 @@ async fn history_shown(
     host: &SessionHost,
     delivered: u64,
 ) -> Result<Served, UiError> {
-    let stored = host.stored_events(ctx.session.id(), 0)?;
-    let seen: Vec<_> = stored
-        .into_iter()
-        .filter(|event| event.sequence <= delivered)
-        .collect();
+    let seen = host.stored_events_up_to(ctx.session.id(), delivered)?;
     let mut events = history_view_visible(&seen, &ctx.session.undone());
     // relative paths of earlier turns are resolved against the folder the session works in now,
     // which a load may have changed

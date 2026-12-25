@@ -1696,3 +1696,37 @@ for (const operation of ["agent.stream.advance", "session.events.advance"]) {
     assert.deepEqual(asked, [undefined, 1, 2, 3]);
   });
 }
+
+// Rust is stood in for, as above: the same answer of `agent.stream.result` reaches a stream that pumps and one that does not.
+test("agent.stream.result: a pumped stream decodes the answer as a direct one does", { timeout: TEST_TIMEOUT_MS }, () => {
+  const native = core();
+  const answer = (part) => ({
+    trace_id: "t", content: "c", history: [{ role: "user", content: [part] }], tool_calls_count: 0, duration_ms: 1, total_tokens: 1,
+    prompt_tokens: 1, completion_tokens: 0, reasoning_tokens: 0, total_cost_usd: 0, cost_estimate_complete: true,
+    verification: { status: "not_configured", structured_output_configured: false, structured_output_validated: false, expected_artifacts: [], missing_artifacts: [] },
+    warnings: [], stop_reason: "end_turn", background_jobs: [],
+  });
+  const stream = (pumped) => Object.assign(Object.create(ish.AgentStream.prototype), { cell: { id: () => "stream" }, call: undefined, pumped, ended: false });
+  const results = (data) => {
+    const state = { released: 0 };
+    const pumped = Object.assign(Object.create(StreamPump.prototype), {
+      call: {},
+      spawnCall: () => 2,
+      next: () => ({ name: "__ish_done", call: 2, args: JSON.stringify({ ok: true, data }) }),
+      finish: () => "",
+      release: () => void (state.released += 1),
+    });
+    native.call = () => data;
+    return { state, direct: () => stream(undefined).result(), pumped: () => stream(pumped).result() };
+  };
+  try {
+    const good = results(answer({ type: "text", text: "hi" }));
+    assert.deepEqual(good.pumped(), good.direct());
+    const bad = results(answer(7));
+    assert.throws(bad.direct, { code: "decode_failed" });
+    assert.throws(bad.pumped, { code: "decode_failed" });
+    assert.equal(bad.state.released, 1);
+  } finally {
+    delete native.call;
+  }
+});
