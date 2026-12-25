@@ -102,16 +102,11 @@ internal static class Redacted
 
     /// <summary>Rust's answer (`ish_ffi_union_variant("DebugText", ..)`) in C#'s form. Debug text never throws: a value that cannot be sent
     /// is hidden whole.</summary>
-    internal static string Text(object? value) => Text(value, pairs: false);
-
-    /// <summary>A member that is a list of the SDK's name-value pairs: each shows its name.</summary>
-    internal static string Text(IEnumerable<global::Ish.Harness.Types.NameValue>? value) => Text(value, pairs: true);
-
-    private static string Text(object? value, bool pairs)
+    internal static string Text(object? value)
     {
         try
         {
-            return value is null ? "" : Show(Runtime.DebugText(value, pairs));
+            return value is null ? "" : Show(Runtime.DebugText(value));
         }
         catch (Exception)
         {

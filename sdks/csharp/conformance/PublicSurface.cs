@@ -19,6 +19,7 @@ internal static class PublicSurface
             "pulls" => Pulls().GetAwaiter().GetResult(),
             "cancelled_calls" => CancelledCalls(),
             "model_settings" => ModelSettings(),
+            "debug_text_pairs" => DebugTextPairs(),
             "configuration_calls_nothing" => ConfigurationCallsNothing(),
             _ => throw new InvalidOperationException($"no probe {probe}"),
         };
@@ -43,6 +44,12 @@ internal static class PublicSurface
             return Js.Obj(("code", error.Code), ("retry_after_seconds", error.Details?.RetryAfterSeconds));
         }
         return Js.Obj(("code", null));
+    }
+
+    private static JsonNode DebugTextPairs()
+    {
+        var text = new AgentRequestLayerResponse { Request = new object[] { new Dictionary<string, object> { ["name"] = "conformance-name", ["value"] = "conformance-value" } } }.ToString()!;
+        return Js.Obj(("placeholder", text.Contains("<redacted>")), ("name", text.Contains("conformance-name")), ("value", text.Contains("conformance-value")));
     }
 
     private static JsonNode ModelSettings()

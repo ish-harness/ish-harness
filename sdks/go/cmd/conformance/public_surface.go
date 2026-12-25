@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -28,10 +29,18 @@ func publicSurface(_ *IshClient, testCase map[string]any) (map[string]any, error
 		return cancelledCalls()
 	case "model_settings":
 		return modelSettings()
+	case "debug_text_pairs":
+		return debugTextPairs()
 	case "configuration_calls_nothing":
 		return configurationCallsNothing()
 	}
 	return nil, fmt.Errorf("no probe %v", testCase["probe"])
+}
+
+func debugTextPairs() (map[string]any, error) {
+	answer := types.AgentRequestLayerResponse{Request: []any{map[string]any{"name": "conformance-name", "value": "conformance-value"}}}
+	text := fmt.Sprintf("%+v", answer)
+	return map[string]any{"placeholder": strings.Contains(text, "<redacted>"), "name": strings.Contains(text, "conformance-name"), "value": strings.Contains(text, "conformance-value")}, nil
 }
 
 func modelSettings() (map[string]any, error) {

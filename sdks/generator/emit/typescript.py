@@ -155,12 +155,11 @@ class Emitter(ClassesMixin):
         lines.append("}\n\n")
         if t.get("string_shorthand"):
             n, member = t["name"], t["string_shorthand"]
-            secret = [f.get("key") or f["name"] for f in t["fields"] if f.get("secret")]
-            pairs = [f.get("key") or f["name"] for f in t["fields"] if f.get("pairs")]
+            secret, pairs = ([f.get("key") or f["name"] for f in t["fields"] if f.get(mark)] for mark in ("secret", "pairs"))
             lines.append(f"export class {n} {{\n  /** The value of the members given. Rust refuses a value that is no object of members, and a member it does not know (`extra` holds one). */\n"
                          f"  constructor(members?: {n}) {{\n    checkMembers({lit(n)}, {lit(snake_words(n))}, members);\n    return Object.create(new.target.prototype, Object.getOwnPropertyDescriptors(Object(members)));\n  }}\n\n"
                          f"  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)}{f', {json.dumps(pairs)}' if pairs else ''});\n\n")
+                         f"  static fromName(value: string): {n} {{\n    return new {n}({{ {member}: value }});\n  }}\n}}\nhideSecrets({n}, {json.dumps(secret)}, {json.dumps(pairs)});\n\n")
         return "".join(lines)
 
     # ---- errors ----
@@ -335,10 +334,9 @@ export const operations = new Operations();
                 route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]}
                 sent = [f["key"] for f in t["fields"] if f.get("null_sent")]
                 unset = [f["key"] for f in t["fields"] if f.get("empty_unset")]
-                secret = [f["key"] for f in t["fields"] if f.get("secret")]
-                pairs = [f["key"] for f in t["fields"] if f.get("pairs")]
+                secret, pairs = ([f["key"] for f in t["fields"] if f.get(mark)] for mark in ("secret", "pairs"))
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
-                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}' if secret else ''}{f', pairs: {json.dumps(pairs)}' if pairs else ''} }},\n")
+                            + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}, pairs: {json.dumps(pairs)}' if secret else ''} }},\n")
             elif t["kind"] == "union":
                 fields: dict = {}
                 sent = []

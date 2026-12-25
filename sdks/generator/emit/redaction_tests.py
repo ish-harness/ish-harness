@@ -129,12 +129,6 @@ def test_debug_text_shows_names_and_no_secret_value():
     assert config.api_key == TOKEN and config.extra_headers == {{NAME: TOKEN}}
 
 
-def test_debug_text_shows_the_name_of_a_pair_only_in_a_member_of_name_value_pairs():
-    # the SDK's one such member is McpServerSpec's, and that type is a dict the caller writes: the other SDKs test that the name shows
-    other = repr(types.AgentRequestLayerResponse(request=[{{"name": NAME, "value": TOKEN}}]))
-    assert NAME not in other and TOKEN not in other and "{HIDDEN}" in other, other
-
-
 def test_debug_text_of_a_model_configuration_shows_no_key():
     provider = types.ModelProvider(provider="openai", model="m", api_key=TOKEN)
     plain = {{"provider": "openai", "model": "m", "api_key": TOKEN}}
@@ -202,9 +196,6 @@ test("util.inspect shows names and no secret value", () => {{
   assert.ok(hidden(spec).includes(NAME) && hidden(config).includes(NAME));
   assert.equal(JSON.stringify(spec), JSON.stringify(sent));
   assert.equal(config.api_key, TOKEN);
-  // only a member of name-value pairs shows a pair's name
-  const other = hidden(decodeShape({{ request: [{{ name: NAME, value: TOKEN }}] }}, ["s", "AgentRequestLayerResponse"]));
-  assert.ok(!other.includes(NAME) && other.includes("{HIDDEN}"), other);
   assert.ok(hidden(new ish.RemoteAgent({{ api_key: TOKEN }})).includes("RemoteAgent"));
   const exporter = new ish.OtelExporter({{ export_to_memory: true, headers: {{ [NAME]: TOKEN }}, api_key: TOKEN }});
   assert.ok(hidden(exporter).includes(NAME));
@@ -322,11 +313,6 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	}}
 	defer exporter.Close()
 	spec := types.McpServerSpec{{Name: "s", Env: pairs, Headers: pairs}}
-	// only a member of name-value pairs shows a pair's name
-	other := types.AgentRequestLayerResponse{{Request: []any{{map[string]any{{"name": name, "value": token}}}}}}
-	if text := fmt.Sprintf("%+v", other); strings.Contains(text, name) || strings.Contains(text, token) || !strings.Contains(text, "{HIDDEN}") {{
-		t.Fatalf("a member that is not name-value pairs shows a name: %s", text)
-	}}
 	config := types.ModelConfig{{ApiKey: &key, ExtraHeaders: &extra}}
 	remote := ish.RemoteAgent{{ApiKey: token}}
 	options := ish.OtelExporterOptions{{Headers: map[string]string{{name: token}}, ApiKey: token}}
@@ -474,9 +460,6 @@ public static class GeneratedRedactionTests
             Check.That(value.ToString()!.Contains(Name) && value.ToString()!.Contains("{HIDDEN}"), value.ToString()!);
         }}
         Check.That(config.ApiKey == Token && spec.Env![0].Value == Token, "the value changed");
-        // only a member of name-value pairs shows a pair's name
-        var other = new AgentRequestLayerResponse {{ Request = new object[] {{ new Dictionary<string, object> {{ ["name"] = Name, ["value"] = Token }} }} }}.ToString()!;
-        Check.That(!other.Contains(Name) && !other.Contains(Token) && other.Contains("{HIDDEN}"), other);
     }}
 
     [Test]
@@ -649,10 +632,6 @@ class GeneratedRedactionTest {{
     }}
     assertEquals(TOKEN, config.getApiKey());
     assertEquals(TOKEN, pair.getValue());
-    // only a member of name-value pairs shows a pair's name
-    String other = new AgentRequestLayerResponse().withRequest(List.of(Map.of("name", NAME, "value", TOKEN))).toString();
-    assertFalse(other.contains(NAME) || other.contains(TOKEN), other);
-    assertTrue(other.contains("{HIDDEN}"), other);
   }}
 
   @Test
@@ -798,11 +777,6 @@ fn debug_text_shows_names_and_no_secret_value() {{
         assert!(!text.contains(TOKEN) && text.contains("{HIDDEN}"), "{{text}}");
     }}
     assert!(format!("{{spec:?}}").contains(NAME) && format!("{{config:?}}").contains(NAME));
-    // only a member of name-value pairs shows a pair's name
-    let mut other = AgentRequestLayerResponse::default();
-    other.request = json!([{{"name": NAME, "value": TOKEN}}]);
-    let other = format!("{{other:?}}");
-    assert!(!other.contains(NAME) && !other.contains(TOKEN) && other.contains("{HIDDEN}"), "{{other}}");
     assert!(serde_json::to_string(&spec).unwrap().contains(TOKEN));
     assert_eq!(config.api_key.as_deref(), Some(TOKEN));
 }}

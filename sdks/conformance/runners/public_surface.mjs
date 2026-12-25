@@ -1,6 +1,8 @@
 // The `public_surface` cases: each `probe` calls one part of the public surface; cases.json says what each observes.
 import { join } from "node:path";
+import { inspect } from "node:util";
 import * as ish from "../../typescript/dist/index.js";
+import { decodeShape } from "../../typescript/dist/runtime.js";
 
 function refused_with_a_wait() {
   const model_config = {
@@ -72,6 +74,12 @@ async function pulls() {
 
 const codeOf = (call) => call.then(() => null, (error) => error.code);
 
+async function debug_text_pairs() {
+  const sent = { request: [{ name: "conformance-name", value: "conformance-value" }] };
+  const text = inspect(decodeShape(sent, ["s", "AgentRequestLayerResponse"]), { depth: null });
+  return { placeholder: text.includes("<redacted>"), name: text.includes("conformance-name"), value: text.includes("conformance-value") };
+}
+
 async function model_settings() {
   const system = (text) => [{ role: "system", content: [{ type: "text", text }] }];
   const name = "openai_chat:gpt-4.1";
@@ -127,6 +135,6 @@ function configuration_calls_nothing() {
   return { tools, models, called: beforeTheRun, called_by_a_run: called };
 }
 
-const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, model_settings, cancelled_calls, configuration_calls_nothing };
+const PROBES = { refused_with_a_wait, fleet_store_warnings, run_claim, pulls, model_settings, debug_text_pairs, cancelled_calls, configuration_calls_nothing };
 
 export const public_surface = (test_case) => PROBES[test_case.probe](test_case);

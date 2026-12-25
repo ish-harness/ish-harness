@@ -31,6 +31,7 @@ final class PublicSurface {
       case "pulls" -> pulls();
       case "cancelled_calls" -> cancelledCalls();
       case "model_settings" -> modelSettings();
+      case "debug_text_pairs" -> debugTextPairs();
       case "configuration_calls_nothing" -> configurationCallsNothing();
       default -> throw new IllegalStateException("no probe " + probe);
     };
@@ -47,6 +48,11 @@ final class PublicSurface {
 
   private static List<ChatMessage> systemMessage(String text) {
     return List.of(new ChatMessage().withRole("system").withContent(List.of(new TextPart().withType("text").withText(text))));
+  }
+
+  private static JsonNode debugTextPairs() {
+    String text = new AgentRequestLayerResponse().withRequest(List.of(Map.of("name", "conformance-name", "value", "conformance-value"))).toString();
+    return Host.F.objectNode().put("placeholder", text.contains("<redacted>")).put("name", text.contains("conformance-name")).put("value", text.contains("conformance-value"));
   }
 
   private static JsonNode modelSettings() {

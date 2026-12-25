@@ -200,14 +200,13 @@ class ClassesMixin(AgentMixin):
 
     def inspected_class_ts(self, c: dict, text: str) -> str:
         """A class with secret members gives `util.inspect` their names and never their values (runtime.json debug_text)."""
-        secret = [m["name"] for m in c.get("members", []) if m.get("secret")]
-        pairs = [m["name"] for m in c.get("members", []) if m.get("pairs")]
+        secret, pairs = ([m["name"] for m in c.get("members", []) if m.get(mark)] for mark in ("secret", "pairs"))
         if not secret:
             return text
         head, tail = text.rsplit("\n}\n", 1)
         return (f"{head}\n\n  /** What `util.inspect` shows: a secret member by its names only. */\n"
                 # the creator's answer is not shown: it can echo a secret member (a webhook URL) and need not redact itself
-                f"  [INSPECT](): object {{\n    return shown(this, {json.dumps(secret)}, [\"created\"]{f', {json.dumps(pairs)}' if pairs else ''});\n  }}\n}}\n{tail}")
+                f"  [INSPECT](): object {{\n    return shown(this, {json.dumps(secret)}, [\"created\"], {json.dumps(pairs)});\n  }}\n}}\n{tail}")
 
     def checked_class_ts(self, c: dict, text: str) -> str:
         """An object made over handles keeps each handle member in its own field for its whole life: the description decides it, and a class

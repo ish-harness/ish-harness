@@ -3,9 +3,9 @@
 use crate::host::InvokeError;
 use ish_harness::errors::Error;
 use ish_harness::types::{
-    AgentStreamAdvanceRequest, ChatMessage, ContentPart, EvalCase, EvalRunPrepareRequest,
-    EvalRunReleaseRequest, HostModelRequest, ModelGenerateRequest, ModelResponse, StreamEvent,
-    TextPart, ToolCall, WorkflowGraphRunRequest,
+    AgentRequestLayerResponse, AgentStreamAdvanceRequest, ChatMessage, ContentPart, EvalCase,
+    EvalRunPrepareRequest, EvalRunReleaseRequest, HostModelRequest, ModelGenerateRequest,
+    ModelResponse, StreamEvent, TextPart, ToolCall, WorkflowGraphRunRequest,
 };
 use ish_harness::{
     Agent, Cancellation, Evaluation, Fleet, FleetOptions, Graph, GraphOptions, Model, ModelChunks,
@@ -24,6 +24,7 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
         "pulls" => pulls()?,
         "cancelled_calls" => cancelled_calls()?,
         "model_settings" => model_settings()?,
+        "debug_text_pairs" => debug_text_pairs(),
         "configuration_calls_nothing" => configuration_calls_nothing()?,
         probe => panic!("no probe {probe}"),
     })
@@ -31,6 +32,13 @@ pub fn run(case: &Value) -> Result<Value, InvokeError> {
 
 fn environment(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
+}
+
+fn debug_text_pairs() -> Value {
+    let mut answer = AgentRequestLayerResponse::default();
+    answer.request = json!([{"name": "conformance-name", "value": "conformance-value"}]);
+    let text = format!("{answer:?}");
+    json!({"placeholder": text.contains("<redacted>"), "name": text.contains("conformance-name"), "value": text.contains("conformance-value")})
 }
 
 fn code_of(result: Result<(), Error>) -> Option<String> {

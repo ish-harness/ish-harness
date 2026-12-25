@@ -107,6 +107,11 @@ def _model_settings(_case: dict) -> dict:
             "model_config": code_of(Model(name, model_config={"provider": "openai_chat", "name": "gpt-4.1"}), "third")}
 
 
+def _debug_text_pairs(_case: dict) -> dict:
+    text = repr(types.AgentRequestLayerResponse(request=[{"name": "conformance-name", "value": "conformance-value"}]))
+    return {"placeholder": "<redacted>" in text, "name": "conformance-name" in text, "value": "conformance-value" in text}
+
+
 def _cancelled_calls(_case: dict) -> dict:
     def code_of(call: Any) -> str | None:
         try:
@@ -165,6 +170,7 @@ PROBES: dict[str, Callable[[dict], dict]] = {
     "pulls": _pulls,
     "cancelled_calls": _cancelled_calls,
     "model_settings": _model_settings,
+    "debug_text_pairs": _debug_text_pairs,
     "configuration_calls_nothing": _configuration_calls_nothing,
 }
 

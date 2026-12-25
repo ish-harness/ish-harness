@@ -39719,6 +39719,24 @@
       }
     },
     {
+      "id": "debug_text_shows_a_pair_name_only_for_name_value_pairs",
+      "kind": "public_surface",
+      "probe": "debug_text_pairs",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A secret member that is not a list of name-value pairs, holding a list of objects with `name` and `value`: the debug text of the answer shows the placeholder, and neither the name nor the value.",
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "public_surface_results": {
+          "placeholder": true,
+          "name": false,
+          "value": false
+        }
+      }
+    },
+    {
       "id": "a_cancelled_model_call_and_workflow_run_fail_with_stream_cancelled",
       "kind": "public_surface",
       "probe": "cancelled_calls",
