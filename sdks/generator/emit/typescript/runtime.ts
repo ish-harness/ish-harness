@@ -1090,10 +1090,11 @@ export class StreamPump {
     this.watched = true;
   }
 
-  /** The envelope of spawned call `call`, served from the event loop, which is kept alive meanwhile. */
+  /** The envelope of spawned call `call`, served from the event loop. A referenced timer keeps the loop alive meanwhile, and this pump
+   * reachable: the watch holds it weakly and a closed stream drops it, so a collection would otherwise take the pending wait with it. */
   private async answered(call: number): Promise<string> {
     this.watch();
-    this.core.host.hold(1);
+    const root = setInterval(() => this.drain(), 2 ** 30);
     try {
       return await new Promise<string>((resolve) => {
         this.waiting.set(call, resolve);
@@ -1101,7 +1102,7 @@ export class StreamPump {
       });
     } finally {
       this.waiting.delete(call);
-      this.core.host.hold(-1);
+      clearInterval(root);
       if (this.released && this.waiting.size === 0) this.release();
     }
   }
@@ -1129,9 +1130,9 @@ export class StreamPump {
     return openEnvelope(await this.answered(this.spawnCall(operation, request, cancellation)), this.call.session);
   }
 
-  /** `finish` without blocking the thread. */
+  /** `finish` without blocking the thread. A released pump (the stream was closed) is sent no more: there is nothing to wait for. */
   async finishAsync(): Promise<void> {
-    if (this.done === undefined) await this.answered(1);
+    if (this.done === undefined && !this.released) await this.answered(1);
   }
 
   /** The run's response envelope, once the run has ended. */
