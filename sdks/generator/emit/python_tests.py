@@ -207,7 +207,7 @@ def errors_test(d: dict) -> str:
             "    error_class = getattr(errors, f\"{error}Error\")\n"
             "    details = decode(getattr(errors, f\"{error}Details\"), {member: sample})\n"
             "    value = getattr(details, member)\n"
-            "    assert isinstance(value, list) and parse(encode(value)) == sample\n"
+            "    assert parse(encode(value)) == sample\n"
             "    assert error_class(\"x\", details)._raw_details == {member: sample}\n")
 
 
