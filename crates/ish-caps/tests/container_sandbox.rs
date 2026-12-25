@@ -522,8 +522,16 @@ mod inside {
         let jobs = sandbox.jobs().jobs().await;
         assert_eq!(jobs.len(), 1);
         assert_eq!(jobs[0].log_path, None);
+        // A process that ended stays listed, as a zombie, until the first process of its machine takes it in, and
+        // `kill -0` still finds it: its state says whether it runs.
+        let alive = r#"p=$(cat pid)
+if [ -r /proc/self/stat ]; then s=$(cat /proc/$p/stat 2>/dev/null); s=${s##*) }; else s=$(ps -o stat= -p $p); fi
+case $s in ''|Z*) echo ended;; *) echo alive;; esac"#;
+        assert_eq!(
+            sandbox.tool_bash(alive, None, None).await.unwrap(),
+            "alive\n"
+        );
         sandbox.jobs().end_job(&jobs[0].id).await.unwrap();
-        let alive = "kill -0 $(cat pid) 2>/dev/null && echo alive || echo ended";
         assert_eq!(
             sandbox.tool_bash(alive, None, None).await.unwrap(),
             "ended\n"
@@ -714,7 +722,11 @@ mod inside {
             let asked = std::process::Command::new("kill")
                 .args(["-0", pid.trim()])
                 .output();
-            asked.unwrap().status.success()
+            // It may have ended and not be taken in yet.
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()));
+            let zombie =
+                stat.is_ok_and(|s| s.rsplit_once(") ").is_some_and(|x| x.1.starts_with('Z')));
+            asked.unwrap().status.success() && !zombie
         };
         tokio::time::sleep(Duration::from_secs(4)).await;
         assert!(running());
