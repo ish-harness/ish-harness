@@ -254,6 +254,38 @@ impl ContextStore {
         Ok(revision)
     }
 
+    /// Add `note` to the `evidence_notes` list, keeping the newest 40. The list is read and written
+    /// under one lock, so notes added at the same time are all kept.
+    fn add_evidence_note(&self, note: Value, author: &str) -> Result<(), ContextError> {
+        const KEY: &str = "evidence_notes";
+        let mut entries = self.entries.write();
+        let existing = entries.get(KEY);
+        let revision = existing.map_or(1, |entry| entry.revision + 1);
+        let mut notes = match existing.map(|entry| &entry.value) {
+            Some(Value::Array(notes)) => notes.clone(),
+            Some(other) => vec![Value::String(other.to_string())],
+            None => Vec::new(),
+        };
+        notes.push(note);
+        if notes.len() > 40 {
+            notes.drain(..notes.len() - 40);
+        }
+        let value = Value::Array(notes);
+        validate_payload_size(KEY, value.to_string().len())?;
+        entries.insert(
+            KEY.to_string(),
+            ContextEntry {
+                key: KEY.to_string(),
+                value,
+                author: author.to_string(),
+                description: "Evidence notes with source provenance".to_string(),
+                timestamp: now_seconds(),
+                revision,
+            },
+        );
+        Ok(())
+    }
+
     /// Append lines to the bottom of an existing entry.
     pub fn append(
         &self,
@@ -928,8 +960,7 @@ impl ContextStore {
                 "grep" => {
                     let pattern = args.get("pattern").and_then(Value::as_str).unwrap_or("");
                     if pattern.is_empty() { return Ok("Provide a grep pattern.".into()); }
-                    let matches = self.grep(key, pattern, args.get("context_lines").and_then(Value::as_u64).unwrap_or(2) as usize, args.get("max_matches").and_then(Value::as_u64).unwrap_or(20) as usize)
-                        .map_err(|error| ContextError::Regex(error.to_string()))?;
+                    let matches = self.grep(key, pattern, args.get("context_lines").and_then(Value::as_u64).unwrap_or(2) as usize, args.get("max_matches").and_then(Value::as_u64).unwrap_or(20) as usize)?;
                     if matches.is_empty() { Ok("No matches found.".into()) }
                     else { serde_json::to_string_pretty(&matches).map_err(|error| ContextError::InvalidEncoding(error.to_string())) }
                 }
@@ -975,12 +1006,7 @@ impl ContextStore {
                 "remember" => {
                     let note = args.get("note").and_then(Value::as_str).unwrap_or("").trim();
                     if note.is_empty() { return Ok("Provide a concise evidence note with a source location.".into()); }
-                    let mut records = self.get("evidence_notes").map(|entry| entry.value).unwrap_or_else(|| Value::Array(Vec::new()));
-                    if !records.is_array() { records = Value::Array(vec![Value::String(records.to_string())]); }
-                    let entries = records.as_array_mut().expect("array normalized");
-                    entries.push(json!({"note": note.chars().take(1200).collect::<String>(), "source_key": key}));
-                    if entries.len() > 40 { entries.drain(..entries.len() - 40); }
-                    self.set("evidence_notes", records, agent_name, "Evidence notes with source provenance", None);
+                    self.add_evidence_note(json!({"note": note.chars().take(1200).collect::<String>(), "source_key": key}), agent_name)?;
                     Ok("Saved evidence note; source remains available.".into())
                 }
                 "evidence" => {
@@ -1042,12 +1068,12 @@ impl ContextStore {
         pattern: &str,
         context_lines: usize,
         max_matches: usize,
-    ) -> Result<Vec<GrepMatch>, regex::Error> {
-        let regex = regex::Regex::new(pattern)?;
-        let entry =
-            self.entries.read().get(key).cloned().ok_or_else(|| {
-                regex::Error::Syntax("Key not found in context store".to_string())
-            })?;
+    ) -> Result<Vec<GrepMatch>, ContextError> {
+        let regex =
+            regex::Regex::new(pattern).map_err(|error| ContextError::Regex(error.to_string()))?;
+        let entry = self
+            .get(key)
+            .ok_or_else(|| ContextError::NotFound(key.to_string()))?;
         let text = match &entry.value {
             Value::String(s) => s.clone(),
             other => other.to_string(),
@@ -2358,5 +2384,40 @@ How to deploy.
             "agent",
         );
         assert!(tolerant_search.contains("alpha"));
+    }
+
+    #[test]
+    fn notes_remembered_at_the_same_time_are_all_kept() {
+        const WRITERS: usize = 8;
+        const NOTES: usize = 5;
+        // Many rounds, so that two writers meet in at least one.
+        for _ in 0..200 {
+            let store = ContextStore::new();
+            let barrier = std::sync::Barrier::new(WRITERS);
+            std::thread::scope(|scope| {
+                for writer in 0..WRITERS {
+                    let (store, barrier) = (&store, &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        for note in 0..NOTES {
+                            let args =
+                                json!({"action": "remember", "note": format!("{writer}:{note}")});
+                            store.blackboard_action(&args, "agent");
+                        }
+                    });
+                }
+            });
+            let notes = store.get("evidence_notes").unwrap().value;
+            assert_eq!(notes.as_array().unwrap().len(), WRITERS * NOTES);
+        }
+    }
+
+    #[test]
+    fn grep_of_a_missing_key_says_the_key_is_missing() {
+        let store = ContextStore::new();
+        assert_eq!(
+            store.grep("absent", "x", 0, 1).unwrap_err().to_string(),
+            "Key 'absent' not found in context store"
+        );
     }
 }

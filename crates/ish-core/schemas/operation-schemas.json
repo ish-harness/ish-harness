@@ -15292,7 +15292,7 @@
         "properties": {
           "drift": {
             "type": "object",
-            "description": "Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].",
+            "description": "Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'_or_'UNREADABLE'].",
             "x-ish-type": "json"
           }
         },

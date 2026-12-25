@@ -21,7 +21,7 @@
   "codes": {
     "approval_required": {
       "type": "ApprovalRequired",
-      "description": "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers) and spent (what it had used of its budgets); for a workflow run also step_name and state.",
+      "description": "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers) and spent (what it had used of its budgets); for a workflow run also step_name and state, and for a graph run approvals.",
       "details": {
         "kind": {
           "type": "string"
@@ -57,6 +57,11 @@
         },
         "step_name": {
           "type": "string"
+        },
+        "approvals": {
+          "type": "array",
+          "x-ish-type": "list<ApprovalRequest>",
+          "description": "A graph run: the approval request of every step waiting for approval, in branch and item order; the first is the one reason, snapshot_id and action describe."
         },
         "state": {
           "type": [

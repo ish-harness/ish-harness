@@ -359,6 +359,7 @@ ish.errors: field AmbiguityDetails.reference: str | None = None
 ish.errors: field AmbiguityDetails.resolution: str | None = None
 ish.errors: field AmbiguityDetails.sources: list[Any] | None = None
 ish.errors: field ApprovalRequiredDetails.action: ToolInvocation | None = None
+ish.errors: field ApprovalRequiredDetails.approvals: list[ApprovalRequest] | None = None
 ish.errors: field ApprovalRequiredDetails.history: list[ChatMessage] | None = None
 ish.errors: field ApprovalRequiredDetails.inherited_source_data: dict[str, Any] | None = None
 ish.errors: field ApprovalRequiredDetails.kind: str | None = None
@@ -8465,6 +8466,7 @@ ish.types: field WorkflowGraphRunRequest.raise_on_pending_approval: bool
 ish.types: field WorkflowGraphRunRequest.state_overrides: Any
 ish.types: field WorkflowGraphRunRequest.workflow_id: Required[str]
 ish.types: field WorkflowGraphRunResponse.approval: ApprovalRequest | None = None
+ish.types: field WorkflowGraphRunResponse.approvals: list[ApprovalRequest] | None = None
 ish.types: field WorkflowGraphRunResponse.executed_steps: int
 ish.types: field WorkflowGraphRunResponse.node_id: str | None = None
 ish.types: field WorkflowGraphRunResponse.snapshot_id: str | None = None

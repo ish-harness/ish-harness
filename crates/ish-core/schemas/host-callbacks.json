@@ -98,7 +98,7 @@
               "boolean",
               "null"
             ],
-            "description": "When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false."
+            "description": "When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state, approvals} instead of returning the pending_approval outcome. Default false."
           }
         },
         "additionalProperties": false
@@ -177,6 +177,51 @@
             },
             "additionalProperties": false,
             "title": "ApprovalRequest"
+          },
+          "approvals": {
+            "type": "array",
+            "description": "Present when status is pending_approval: the approval request of every step waiting for approval (parallel branches and map_fan_out items), in branch and item order; the first is approval.",
+            "items": {
+              "type": "object",
+              "required": [
+                "reason",
+                "snapshot_id",
+                "action"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "snapshot_id": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "arguments"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "arguments": {
+                      "type": "object",
+                      "x-ish-type": "json_object"
+                    },
+                    "id": {
+                      "type": "string",
+                      "description": "The model's id of the tool call. Present on the action of an approval pause; ignored when the action is approved."
+                    }
+                  },
+                  "additionalProperties": false,
+                  "title": "ToolInvocation"
+                }
+              },
+              "additionalProperties": false,
+              "title": "ApprovalRequest"
+            }
           }
         },
         "additionalProperties": false

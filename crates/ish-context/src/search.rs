@@ -473,10 +473,12 @@ pub fn verify_environment_integrity(
         let p = base.join(rel_p);
         if !p.exists() {
             drift.insert(rel_p.clone(), (exp_h.clone(), "DELETED".to_string()));
-        } else if let Ok(bytes) = fs::read(&p) {
-            let mut hasher = Sha256::new();
-            hasher.update(&bytes);
-            let cur = hex::encode(hasher.finalize());
+        } else {
+            // A file that cannot be read, or a folder in its place, is not the file expected.
+            let cur = fs::read(&p).map_or_else(
+                |_| "UNREADABLE".to_string(),
+                |bytes| hex::encode(Sha256::digest(&bytes)),
+            );
             if &cur != exp_h {
                 drift.insert(rel_p.clone(), (exp_h.clone(), cur));
             }
@@ -541,5 +543,23 @@ mod skill_markdown_tests {
             assert!(metadata.is_empty());
             assert_eq!(body, markdown);
         }
+    }
+}
+
+#[cfg(test)]
+mod integrity_tests {
+    use super::{capture_environment_fingerprint, verify_environment_integrity};
+
+    #[test]
+    fn a_folder_in_the_place_of_a_file_is_drift() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.txt");
+        std::fs::write(&file, "one").unwrap();
+        let base = dir.path().to_str().unwrap();
+        let expected = capture_environment_fingerprint(base, 10);
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let drift = verify_environment_integrity(&expected, base);
+        assert_eq!(drift["config.txt"].1, "UNREADABLE");
     }
 }

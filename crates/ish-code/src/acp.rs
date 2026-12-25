@@ -45,8 +45,8 @@ struct CodingSessionFactory {
     turn_key: std::sync::Mutex<Option<crate::credentials::Secret>>,
     /// What the turns share when the sessions are the terminal's.
     terminal: Option<Shared>,
-    /// Set once the key was asked for ahead of the turns: one time only, whatever came of it.
-    asked: std::sync::OnceLock<()>,
+    /// True once the key was had ahead of the turns. Until then each ask tries again: a key may be stored meanwhile.
+    asked: std::sync::Mutex<bool>,
 }
 
 /// The `--mode` a server's sessions start in.
@@ -251,17 +251,21 @@ impl SessionFactory for CodingSessionFactory {
     /// first turn that is the one it would use, from the credential store when no variable has it:
     /// a title or a waiting message may hold the key before any turn runs.
     fn secrets(&self) -> Vec<String> {
-        let ask = || {
+        // a second session that opens meanwhile waits for the answer
+        ish_engine::blocking::off_the_worker(|| {
+            let mut asked = self.asked.lock().unwrap_or_else(|held| held.into_inner());
+            if *asked {
+                return;
+            }
             // a store that cannot be read is the first turn's error
             if let Ok(settings) = self.settings(&Default::default()) {
                 self.turn_key
                     .lock()
                     .unwrap_or_else(|held| held.into_inner())
                     .get_or_insert(settings.api_key);
+                *asked = true;
             }
-        };
-        // a second session that opens meanwhile waits for the same answer
-        ish_engine::blocking::off_the_worker(|| self.asked.get_or_init(ask));
+        });
         let turn_key = self
             .turn_key
             .lock()
@@ -382,6 +386,12 @@ impl SessionFactory for CodingSessionFactory {
         let shared = self.terminal.clone().unwrap_or_default();
         options.output_dir = shared.output_dir;
         let agent = create_coding_agent(model, &workspace, options).map_err(invalid)?;
+        if let Some(terminal) = &self.terminal {
+            *terminal
+                .sandbox
+                .lock()
+                .unwrap_or_else(|held| held.into_inner()) = Some(Arc::clone(agent.sandbox()));
+        }
         let runner = agent.runner();
         let mut tools: Vec<_> = runner.tools.values().cloned().collect();
         tools.sort_by(|a, b| a.name().cmp(b.name()));
@@ -1103,7 +1113,7 @@ mod tests {
     }
 
     #[test]
-    fn a_credential_store_that_cannot_be_read_is_asked_once_ahead_of_the_turns() {
+    fn a_credential_store_that_cannot_be_read_is_asked_again_until_it_gives_the_key() {
         let dir = std::env::temp_dir().join(format!("ish-acp-unread-{}", std::process::id()));
         // a folder in the place of the key file
         std::fs::create_dir_all(dir.join("credentials.json")).unwrap();
@@ -1112,7 +1122,7 @@ mod tests {
         // this variable is read each time the store is
         let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counted = reads.clone();
-        let factory = Arc::new(CodingSessionFactory {
+        let factory = CodingSessionFactory {
             folders: Default::default(),
             options,
             env: Arc::new(move |name| match name {
@@ -1130,22 +1140,26 @@ mod tests {
             turn_key: Default::default(),
             terminal: None,
             asked: Default::default(),
-        });
-        let opened: Vec<_> = (0..4)
-            .map(|_| {
-                let factory = factory.clone();
-                std::thread::spawn(move || factory.secrets())
-            })
-            .collect();
-        for session in opened {
-            assert!(session.join().unwrap().is_empty());
-        }
-        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        };
+        assert!(factory.secrets().is_empty());
+        assert!(factory.secrets().is_empty());
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
         // the turn asks for itself, and says why it has no key
         let error = factory.settings(&Default::default()).unwrap_err();
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(error.message.contains("credentials.json"), "{error:?}");
-        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 2);
+        // the store is mended and a key stored: it is known without a turn
+        std::fs::remove_dir(dir.join("credentials.json")).unwrap();
+        let key = "key-stored-later-4".to_string();
+        let settings = factory.started().unwrap();
+        crate::credentials::Credentials::of(Some(&dir), &|_| None)
+            .store(settings.provider_api.provider(), &settings.base_url, &key)
+            .unwrap();
+        assert!(factory.secrets().contains(&key));
+        let read = reads.load(std::sync::atomic::Ordering::SeqCst);
+        // and once had, it is not asked for again
+        assert!(factory.secrets().contains(&key));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), read);
     }
 
     #[test]
