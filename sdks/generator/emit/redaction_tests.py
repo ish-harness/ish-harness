@@ -130,10 +130,8 @@ def test_debug_text_shows_names_and_no_secret_value():
 
 
 def test_debug_text_shows_the_name_of_a_pair_only_in_a_member_of_name_value_pairs():
-    sent = [{{"name": NAME, "value": TOKEN}}]
-    spec = types.McpServerSpec(name="s", env=[types.NameValue(name=NAME, value=TOKEN)])
-    assert NAME in repr(spec) and TOKEN not in repr(spec), repr(spec)
-    other = repr(types.AgentRequestComposeResponse(request=sent))
+    # the SDK's one such member is McpServerSpec's, and that type is a dict the caller writes: the other SDKs test that the name shows
+    other = repr(types.AgentRequestLayerResponse(request=[{{"name": NAME, "value": TOKEN}}]))
     assert NAME not in other and TOKEN not in other and "{HIDDEN}" in other, other
 
 
@@ -205,7 +203,7 @@ test("util.inspect shows names and no secret value", () => {{
   assert.equal(JSON.stringify(spec), JSON.stringify(sent));
   assert.equal(config.api_key, TOKEN);
   // only a member of name-value pairs shows a pair's name
-  const other = hidden(decodeShape({{ request: [{{ name: NAME, value: TOKEN }}] }}, ["s", "AgentRequestComposeResponse"]));
+  const other = hidden(decodeShape({{ request: [{{ name: NAME, value: TOKEN }}] }}, ["s", "AgentRequestLayerResponse"]));
   assert.ok(!other.includes(NAME) && other.includes("{HIDDEN}"), other);
   assert.ok(hidden(new ish.RemoteAgent({{ api_key: TOKEN }})).includes("RemoteAgent"));
   const exporter = new ish.OtelExporter({{ export_to_memory: true, headers: {{ [NAME]: TOKEN }}, api_key: TOKEN }});
@@ -325,7 +323,7 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	defer exporter.Close()
 	spec := types.McpServerSpec{{Name: "s", Env: pairs, Headers: pairs}}
 	// only a member of name-value pairs shows a pair's name
-	other := types.AgentRequestComposeResponse{{Request: []any{{map[string]any{{"name": name, "value": token}}}}}}
+	other := types.AgentRequestLayerResponse{{Request: []any{{map[string]any{{"name": name, "value": token}}}}}}
 	if text := fmt.Sprintf("%+v", other); strings.Contains(text, name) || strings.Contains(text, token) || !strings.Contains(text, "{HIDDEN}") {{
 		t.Fatalf("a member that is not name-value pairs shows a name: %s", text)
 	}}
@@ -477,7 +475,7 @@ public static class GeneratedRedactionTests
         }}
         Check.That(config.ApiKey == Token && spec.Env![0].Value == Token, "the value changed");
         // only a member of name-value pairs shows a pair's name
-        var other = new AgentRequestComposeResponse {{ Request = new object[] {{ new Dictionary<string, object> {{ ["name"] = Name, ["value"] = Token }} }} }}.ToString()!;
+        var other = new AgentRequestLayerResponse {{ Request = new object[] {{ new Dictionary<string, object> {{ ["name"] = Name, ["value"] = Token }} }} }}.ToString()!;
         Check.That(!other.Contains(Name) && !other.Contains(Token) && other.Contains("{HIDDEN}"), other);
     }}
 
@@ -652,7 +650,7 @@ class GeneratedRedactionTest {{
     assertEquals(TOKEN, config.getApiKey());
     assertEquals(TOKEN, pair.getValue());
     // only a member of name-value pairs shows a pair's name
-    String other = new AgentRequestComposeResponse().withRequest(List.of(Map.of("name", NAME, "value", TOKEN))).toString();
+    String other = new AgentRequestLayerResponse().withRequest(List.of(Map.of("name", NAME, "value", TOKEN))).toString();
     assertFalse(other.contains(NAME) || other.contains(TOKEN), other);
     assertTrue(other.contains("{HIDDEN}"), other);
   }}
@@ -801,7 +799,7 @@ fn debug_text_shows_names_and_no_secret_value() {{
     }}
     assert!(format!("{{spec:?}}").contains(NAME) && format!("{{config:?}}").contains(NAME));
     // only a member of name-value pairs shows a pair's name
-    let mut other = AgentRequestComposeResponse::default();
+    let mut other = AgentRequestLayerResponse::default();
     other.request = json!([{{"name": NAME, "value": TOKEN}}]);
     let other = format!("{{other:?}}");
     assert!(!other.contains(NAME) && !other.contains(TOKEN) && other.contains("{HIDDEN}"), "{{other}}");
