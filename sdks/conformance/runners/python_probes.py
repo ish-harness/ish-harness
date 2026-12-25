@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import ish
-from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, ObjectTable, Persistence,
+from ish import (Agent, AsyncSubagent, AsyncTool, BlobTable, Cancellation, Context, DataPolicy, DocumentIndex, EventBus, Fleet, Graph, HttpServer, Mailbox, McpClient, McpServer, ObjectTable, Persistence,
                  Sandbox, SandboxBackend, SecretMasker, Security, SideEffect, Skills, Subagent, Tool, Trace, Workflow)
 from ish import _kernel, errors, types, values
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
@@ -2128,6 +2128,24 @@ def _simple_sandbox_call_of_a_host_tool(test_case: dict) -> dict:
     return {"content": content, "secret_stored": secret in stored, "masked_lines": stored.count(f"found {'*' * len(secret)} word")}
 
 
+def _simple_function_less_host_values(test_case: dict) -> dict:
+    prompt = _simple_prompt_of(test_case)
+    model = _simple_Scripted("minify")
+    minify = Tool("minify", "Minify.", "city: string", None, operation="schema.minify", base_payload={"schema": {"type": "object", "title": "T"}})
+    Agent(tools=[minify], model_handler=model).run(prompt)
+    bare = Tool("bare", "Bare.", "city: string", None)
+    server = McpServer(server_name="s", server_version="1")
+    out = {
+        "operation_result": next(message["content"] for message in model.messages[1] if message["role"] == "tool"),
+        "tool": _simple_first_use(lambda: Agent(tools=[bare], model_handler=_simple_Scripted()).run(prompt)),
+        "workflow": _simple_first_use(lambda: Agent(workflows=[bare], model_handler=_simple_Scripted()).run(prompt)),
+        "subagent": _simple_first_use(lambda: Agent(subagents=[Subagent("helper", "Helps.", None)], model_handler=_simple_Scripted()).run(prompt)),
+        "mcp_server": _simple_first_use(lambda: server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, [bare])),
+    }
+    server.close()
+    return out
+
+
 def _simple_names(member: str, error: dict) -> Any:
     message = error.get("message") or ""
     return member if member in message else message
@@ -2833,6 +2851,7 @@ _simple_KINDS: dict[str, Callable[[dict], dict]] = {
     "workflow_run_graph": _simple_workflow_run_graph,
     "optional_function_option": _simple_optional_function_option,
     "sandbox_call_of_a_host_tool": _simple_sandbox_call_of_a_host_tool,
+    "function_less_host_values": _simple_function_less_host_values,
     "first_use_error": _simple_first_use_error,
     "filled_members": _simple_filled_members,
     "host_subagent_usage": _simple_host_subagent_usage,

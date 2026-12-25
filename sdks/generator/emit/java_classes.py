@@ -316,13 +316,13 @@ class ClassesMixin(CallsMixin):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
                 reg = p["registers"]
                 lines.append(f"    if ({var} != null) {{\n      for (Tool item : {var}) {{\n        ObjectNode entry = Wire.object();\n        entry.put(\"handle\", handleId());\n"
-                             f"        entry.put(\"kind\", {lit(reg['kind'])});\n        entry.set(\"descriptor\", (JsonNode) item.wire());\n        entry.put(\"has_handler\", true);\n"
+                             f"        entry.put(\"kind\", {lit(reg['kind'])});\n        entry.set(\"descriptor\", (JsonNode) item.wire());\n        entry.put(\"has_handler\", Routes.tool(item) != null);\n"
                              f"        JsonNode answer = Ish.call({lit(reg['op'])}, entry);\n        String handler = Wire.get(answer, \"handler\", Wire::asString);\n"
                              "        names.add(handler);\n        if (Wire.get(answer, \"added\", Wire::asBool)) {\n          served.put(handler, Routes.tool(item));\n        }\n        routes.put(handler, served.get(handler));\n      }\n    }\n")
             else:
                 item = "Tool" if k == "tools" else "Subagent"
                 route = "Routes.tool(item)" if k == "tools" else "Routes.subagent(item)"
-                lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        routes.put(item.getName(), {route});\n        names.add(item.getName());\n      }}\n    }}\n")
+                lines.append(f"    if ({var} != null) {{\n      for ({item} item : {var}) {{\n        if ({route} != null) {{\n          routes.put(item.getName(), {route});\n          names.add(item.getName());\n        }}\n      }}\n    }}\n")
                 if p.get("request_member"):
                     lines.append(f"    if ({var} != null) {{\n      body.set({lit(p['request_member'])}, Wire.listOf(({item} item) -> (JsonNode) item.wire()).apply({var}));\n    }}\n")
         return lines, fallback

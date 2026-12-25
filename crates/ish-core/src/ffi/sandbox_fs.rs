@@ -163,42 +163,77 @@ fn run_coding_tool(sandbox: Sandbox, tool: &str, args: &Value) -> Result<Value, 
     let masker = crate::caps::jobs::current_run_masker();
     let live = crate::caps::live_output::current();
     let separate = sandbox.separate().is_some();
-    if tool == "read" || separate {
+    // A local file tool is at work on a blocking thread, which aborting this call would leave writing in the folder
+    // after the run is over: the call's token is handed to the tool, which stops at its next safe point, and the
+    // call is waited for. A `bash` command, and a call of a separate sandbox, is aborted.
+    let file = !separate && tool != "bash";
+    let cancel = file.then(super::call_cancellation).flatten();
+    if tool != "bash" || separate {
+        let cancellation = cancel.clone();
         let call = async move {
             let context = ish_data_plane::tool_backend::ToolCallContext {
                 source_data: None,
-                cancellation: None,
+                cancellation: cancellation.as_ref(),
                 trace_id: None,
                 parent_span_id: None,
             };
-            backend.call_parts(arguments, context).await
+            let work = backend.call_parts(arguments, context);
+            let Some(token) = cancellation.as_ref() else {
+                return work.await;
+            };
+            // A thread stuck in the file system is given up, as any call that outlives a cancel is.
+            let given_up = async {
+                token.cancelled().await;
+                tokio::time::sleep(crate::engine::batch::CANCELLED_CALL_GRACE).await;
+            };
+            tokio::select! {
+                biased;
+                done = work => done,
+                () = given_up => Err(ish_data_plane::tool_backend::ToolCallError::Recoverable(
+                    super::OPERATION_CANCELLED.to_string(),
+                )),
+            }
         };
         let call = crate::caps::jobs::with_job_owner(
             owner,
             crate::caps::jobs::with_job_run(
                 run,
-                crate::caps::live_output::with_live_output(live, call),
+                crate::caps::jobs::with_output_masker(
+                    masker,
+                    crate::caps::live_output::with_live_output(live, call),
+                ),
             ),
         );
         let call = crate::caps::session_reach::within(reach, call);
-        let output =
-            super::run_on_shared_ffi_runtime_no_enter(call)?.map_err(|error| match error {
-                // What ends the run: there is no sandbox to be had.
-                ish_data_plane::tool_backend::ToolCallError::Fatal(message) if separate => {
-                    let reason =
-                        ish_data_plane::tool_backend::ToolCallError::sandbox_unavailable_reason(
-                            &message,
-                        );
-                    super::coded_error(
-                        crate::caps::backend::SANDBOX_UNAVAILABLE,
-                        reason.unwrap_or(&message),
-                    )
-                }
-                ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
-                | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
-                | ish_data_plane::tool_backend::ToolCallError::NotStarted(message)
-                | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
-            })?;
+        let done = if file {
+            let done = super::with_call_cancellation(None, || {
+                super::run_on_shared_ffi_runtime_no_enter(call)
+            });
+            // As an aborted call answers, once nothing of this one is at work any more.
+            if cancel.is_some_and(|token| token.is_cancelled()) {
+                return Err(super::OPERATION_CANCELLED.to_string());
+            }
+            done
+        } else {
+            super::run_on_shared_ffi_runtime_no_enter(call)
+        };
+        let output = done?.map_err(|error| match error {
+            // What ends the run: there is no sandbox to be had.
+            ish_data_plane::tool_backend::ToolCallError::Fatal(message) if separate => {
+                let reason =
+                    ish_data_plane::tool_backend::ToolCallError::sandbox_unavailable_reason(
+                        &message,
+                    );
+                super::coded_error(
+                    crate::caps::backend::SANDBOX_UNAVAILABLE,
+                    reason.unwrap_or(&message),
+                )
+            }
+            ish_data_plane::tool_backend::ToolCallError::Recoverable(message)
+            | ish_data_plane::tool_backend::ToolCallError::RecoverableObservation(message)
+            | ish_data_plane::tool_backend::ToolCallError::NotStarted(message)
+            | ish_data_plane::tool_backend::ToolCallError::Fatal(message) => message,
+        })?;
         let text = output
             .parts
             .iter()

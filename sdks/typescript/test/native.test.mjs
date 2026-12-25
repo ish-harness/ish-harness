@@ -735,12 +735,11 @@ test("closing a blocking stream returns at once and a host function it never too
   const sandbox = new ish.Sandbox({ process_sandbox: false, root_dir: root });
   // Both calls change something, so they run in order: once Rust's own `write` is done, the run is at the host function.
   const served = await modelServerThatHoldsItsToolCalls([["write", { path: "reached", content: "x" }], ["echo", { text: "hi" }]]);
-  // The stream is a session turn's: closing the session is what waits for the run, which the close of the stream does not, and whose
-  // `write` may still hold the workspace folder open when the file is already listed (on Windows the folder cannot be removed then).
-  let session;
+  // Closing the stream does not wait for the run, whose `write` may still hold the workspace folder open when the file is already
+  // listed (on Windows the folder cannot be removed then). Rust records the end of the run's trace once the run is over.
+  const store = new ish.Persistence();
   try {
-    session = new ish.Agent({ model_config: served.model_config, sandbox, tools: [tool] }).startSession();
-    const stream = session.prompt("x");
+    const stream = new ish.Agent({ model_config: served.model_config, sandbox, tools: [tool], persistence: store }).stream("x");
     for (let event = stream.next(); event.event_type !== "token"; event = stream.next()) assert.notEqual(event, undefined);
     served.callTools();
     const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -753,10 +752,13 @@ test("closing a blocking stream returns at once and a host function it never too
     const started = Date.now();
     stream.close();
     assert.ok(Date.now() - started < 5000, "the close waited for a request nobody could answer");
-    session.close();
+    while (store.traces()[0]?.end_time === undefined) {
+      assert.ok(Date.now() < deadline, "the run of the closed stream never ended");
+      Atomics.wait(pause, 0, 0, 5);
+    }
     assert.equal(ran, 0, "a host function ran after its stream was closed");
   } finally {
-    session?.close();
+    store.close();
     await served.close();
     sandbox.close();
     rmSync(root, { recursive: true, force: true });

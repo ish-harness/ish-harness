@@ -1534,6 +1534,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
  "uuid",
  "wasmtime",
  "wasmtime-wasi",
