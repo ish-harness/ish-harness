@@ -1453,7 +1453,8 @@ export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
 
 /** A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  options && openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options), allowed })) as string | null);
+  if (!options || Object.keys(options).every((name) => allowed.includes(name))) return;
+  openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options), allowed })) as string | null);
 }
 
 /** The word Rust has (`host.value.require`) for each kind of value JavaScript names; an object is plain, an array or one with a form of its own. */

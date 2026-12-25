@@ -69,7 +69,10 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/conformance-out"
-          echo "ISH_ABI_RESPONSE_TRACE_FILE=$RUNNER_TEMP/conformance-out/abi-responses-${{ matrix.work }}.txt" >> "$GITHUB_ENV"
+          trace="$RUNNER_TEMP/conformance-out/abi-responses-${{ matrix.work }}.txt"
+          # The gates may call nothing, and the judge reads their file all the same.
+          if [ "${{ matrix.work }}" = gates ]; then : > "$trace"; fi
+          echo "ISH_ABI_RESPONSE_TRACE_FILE=$trace" >> "$GITHUB_ENV"
       - name: Note when the parity run starts (the inventory files must be newer)
         if: matrix.work == 'gates' && matrix.platform == 'linux-x86_64'
         run: touch "$RUNNER_TEMP/parity-run-started"

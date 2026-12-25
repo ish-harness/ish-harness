@@ -1,9 +1,10 @@
 use super::guardrails::NativeDataPlanePolicy;
-use super::redact::is_masked;
+use super::redact::{is_masked, MIN_KNOWN};
 use crate::permissions::fnmatch_simple;
 use parking_lot::RwLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::OnceLock;
@@ -262,7 +263,46 @@ pub(crate) fn stands_as_name(before: &str, text: &str, from: usize, to: usize) -
     head.is_empty() || head.ends_with(['\n', '{', ',', ';', '&', '?', '('])
 }
 
-/// The places of `value` in `text`; with `as_name`, but for those where it [`stands_as_name`].
+/// Whether the place `from..to` of a secret in `text` is a part of a longer word there, which is then
+/// left as it is: so is a secret shorter than [`MIN_KNOWN`] bytes that letters, digits, `_` or `-` go on
+/// before or after, as `x` in `x-large`. A longer one is found wherever it stands. `before` is what of the
+/// text came before `text`. Every masker asks this.
+pub(crate) fn inside_a_word(before: &str, text: &str, from: usize, to: usize) -> bool {
+    if to - from >= MIN_KNOWN {
+        return false;
+    }
+    let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
+    // the letter or digits of `\n` and `%3D` are no part of the word that follows them
+    let escape = |head: &[u8]| match head {
+        [.., b'\\', b'n' | b'r' | b't' | b'b' | b'f'] => true,
+        [.., b'%', one, two] => one.is_ascii_hexdigit() && two.is_ascii_hexdigit(),
+        _ => false,
+    };
+    let value = &text[from..to];
+    let head = if from == 0 { before } else { &text[..from] };
+    (value.starts_with(word) && head.ends_with(word) && !escape(head.as_bytes()))
+        || (value.ends_with(word) && text[to..].starts_with(word))
+}
+
+/// `text` with `by` wherever `secret` stands in it, but [`inside_a_word`].
+pub fn replace_secret<'a>(text: &'a str, secret: &str, by: &str) -> Cow<'a, str> {
+    let mut places = places_of(text, secret, false).peekable();
+    if secret.is_empty() || places.peek().is_none() {
+        return Cow::Borrowed(text);
+    }
+    let mut replaced = String::with_capacity(text.len());
+    let mut done = 0;
+    for (from, to) in places {
+        replaced.push_str(&text[done..from]);
+        replaced.push_str(by);
+        done = to;
+    }
+    replaced.push_str(&text[done..]);
+    Cow::Owned(replaced)
+}
+
+/// The places of `value` in `text` but [`inside_a_word`]; with `as_name`, but for those where it
+/// [`stands_as_name`].
 fn places_of<'a>(
     text: &'a str,
     value: &'a str,
@@ -271,7 +311,9 @@ fn places_of<'a>(
     let places = text
         .match_indices(value)
         .map(|(at, value)| (at, at + value.len()));
-    places.filter(move |(from, to)| !as_name || !stands_as_name("", text, *from, *to))
+    places.filter(move |(from, to)| {
+        !inside_a_word("", text, *from, *to) && (!as_name || !stands_as_name("", text, *from, *to))
+    })
 }
 
 /// What `text` shows to be secret by its form, but for what is masked already, each with where it stands.
@@ -866,8 +908,9 @@ impl SecretMasker {
         }
         if !hidden.is_empty() {
             // the value, without what may not be shown of the secrets in it
-            let shown =
-                (hidden.iter()).fold(secret, |value, (part, shown)| value.replace(part, shown));
+            let shown = (hidden.iter()).fold(secret, |value, (part, shown)| {
+                replace_secret(&value, part, shown).into_owned()
+            });
             return Err(SecurityPolicyError::SanitizationOverride(shown));
         }
 

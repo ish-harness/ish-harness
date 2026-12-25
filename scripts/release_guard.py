@@ -22,15 +22,17 @@ from typing import Callable
 
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 
-Api = Callable[[str], object]
+Api = Callable[..., object]
 
 
-def gh_api(path: str) -> object:
-    """The JSON answer of one GET; any failure stops the job."""
-    done = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+def gh_api(path: str, pages: bool = False) -> object:
+    """The JSON answer of one GET, any failure stops the job. With `pages`, the list of every page of it."""
+    command = ["gh", "api", *(["--paginate", "--slurp"] if pages else []), path]
+    done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode != 0:
         raise SystemExit(f"gh api {path} failed: {done.stderr.strip()}")
-    return json.loads(done.stdout)
+    answer = json.loads(done.stdout)
+    return [item for page in answer for item in page] if pages else answer
 
 
 def version_at(repository: str, ref: str, api: Api) -> str:
@@ -51,7 +53,7 @@ def state(env: dict, api: Api) -> bool:
     automatic = env["EVENT_NAME"] == "workflow_run"
     version = version_at(repository, sha, api)
     # matching-refs answers with a list, empty when there is no such tag; any failure of the call stops the job.
-    tags = {ref["ref"].removeprefix("refs/tags/v") for ref in api(f"repos/{repository}/git/matching-refs/tags/v")}
+    tags = {ref["ref"].removeprefix("refs/tags/v") for ref in api(f"repos/{repository}/git/matching-refs/tags/v", pages=True)}
     # A manual run of a tagged version goes on: it is how a release that failed part-way is finished.
     if automatic and version in tags:
         print(f"::notice::v{version} is already tagged; this push is not a release.")

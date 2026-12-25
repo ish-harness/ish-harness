@@ -697,7 +697,7 @@ fn percent_decoded(text: &str) -> String {
 }
 
 /// The credentials a server's URL holds: its password (a user name only without one), the values of its
-/// query and fragment that are named as one or are long enough to be one, and the keys in its path.
+/// query and fragment that are named as one or look like one, and the keys in its path.
 pub fn mcp_url_secrets(url: &str) -> Vec<String> {
     let (start, user, _, tail) = url_parts(url);
     let mut found = crate::http_wire::url_path_credentials(url);
@@ -711,8 +711,11 @@ pub fn mcp_url_secrets(url: &str) -> Vec<String> {
     }
     for pair in url[tail..].split(['?', '#', '&']) {
         let (name, value) = pair.split_once('=').unwrap_or(("", pair));
-        let named = crate::http_wire::holds_a_credential(name) || name == "key";
-        if named || value.len() >= 8 {
+        let name = percent_decoded(name).to_ascii_lowercase();
+        // a signature or a session's proof goes by these names in a URL
+        let named = crate::http_wire::holds_a_credential(&name)
+            || matches!(name.as_str(), "key" | "sig" | "signature" | "auth" | "jwt");
+        if named || crate::http_wire::looks_like_a_credential(&percent_decoded(value)) {
             found.push(value.to_string());
         }
     }
@@ -1100,6 +1103,25 @@ impl HistoryView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_value_of_a_url_is_a_secret_by_its_name_or_its_look() {
+        for plain in [
+            "https://host/mcp?api-version=2025-03-26",
+            "https://host/mcp?project=frontend#section=overview",
+        ] {
+            assert_eq!(
+                super::mcp_url_secrets(plain),
+                Vec::<String>::new(),
+                "{plain}"
+            );
+        }
+        let keyed = "https://host/mcp?key=k1&sig=s%2Fg2&access_token=t3&v=9f8a7b6c5d4e3f2a1b0c9d8e";
+        let found = super::mcp_url_secrets(keyed);
+        for one in ["k1", "s%2Fg2", "s/g2", "t3", "9f8a7b6c5d4e3f2a1b0c9d8e"] {
+            assert!(found.iter().any(|held| held == one), "{one}: {found:?}");
+        }
+    }
+
     use super::*;
 
     #[test]

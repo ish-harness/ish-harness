@@ -76,7 +76,7 @@ def request_rows(rows: list[tuple[str, Any]], sent: tuple[str, ...] = ()) -> dic
 
 def reject_unknown(options: Mapping[str, object], allowed: tuple[str, ...]) -> None:
     """A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it."""
-    if options:
+    if not options.keys() <= set(allowed):
         native_union_answer("CallOptions", {"given": list(options), "allowed": list(allowed)})
 
 

@@ -214,9 +214,10 @@ The summary lists every change. Section 2 shows the construction call of each la
   and arguments or URL) and the tool's own name, not under the offered `mcp__<server>__<tool>` name, so after a load with other servers a
   different server's tool of the same name does not inherit it. 0.2.0 saved no such decisions.
 - **The values of a session MCP server's environment variables and headers are not saved.** The session database keeps their names only. A
-  server `url` is saved without its user information and query (`?ish-not-saved` stands in their place), and such a session is loaded with its
-  `mcp_servers` like one with `env` or `headers`. Put credentials in `env` and `headers`: the path of a `url` and a server's `args` are saved as
-  given. Start the first 0.2.1 process while no other process uses the database. Load a
+  server `url` is saved without its user information, query, fragment and any segment of its path that looks like a key (`ish-not-saved` stands in
+  their place), and a credential in a server's `args` (the value of a flag or name that says it is one, or what looks like a key) is left out the
+  same way. Such a session is loaded with its `mcp_servers` like one with `env` or `headers`. Put credentials in `env` and `headers`: the rest of a
+  `url` and of `args` is saved as given. Start the first 0.2.1 process while no other process uses the database. Load a
   saved session whose servers have `env` or `headers` with its `mcp_servers` (`Agent.load_session(id, mcp_servers=...)`, ACP `session/load`,
   `POST /api/sessions/{id}/load`); without them the load fails with `invalid_request` and a message that names each server and the variables and
   headers it needs. 0.2.0 saved no sessions of this kind. Only a session database written by a build of 0.2.1 before its release can hold such values: before they are

@@ -103,11 +103,19 @@ pub fn redact_url(url: &str) -> String {
             let _ = parsed.set_password(None);
             parsed.set_query(None);
             parsed.set_fragment(None);
-            let mut shown = parsed.to_string();
-            for segment in url_path_credentials(&shown) {
-                shown = shown.replace(&format!("/{segment}"), "/redacted");
+            let path: Vec<&str> = parsed
+                .path()
+                .split('/')
+                .map(|segment| match looks_like_a_credential(segment) {
+                    true => "redacted",
+                    false => segment,
+                })
+                .collect();
+            let path = path.join("/");
+            if path != parsed.path() {
+                parsed.set_path(&path);
             }
-            shown
+            parsed.to_string()
         }
         Err(_) => url.split(['?', '#']).next().unwrap_or("").to_string(),
     }
@@ -233,6 +241,15 @@ pub fn redact_error_text(text: &str, url: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_key_in_the_path_is_cut_there_and_not_in_the_host() {
+        let url = "https://sk-abcdef0123456789.example/v1/sk-abcdef0123456789";
+        assert_eq!(
+            super::redact_url(url),
+            "https://sk-abcdef0123456789.example/v1/redacted"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

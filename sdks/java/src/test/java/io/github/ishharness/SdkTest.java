@@ -112,6 +112,23 @@ class SdkTest {
     }
   }
 
+  /** The texts that once stood for numbers JSON has no form for are texts; such a number beside one is refused. */
+  @Test
+  void aTextIsSentAsItIsWhateverItLooksLike() {
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    try (Context context = new Context(new ContextOptions())) {
+      for (String text : List.of("\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "1e+9001", "\"1e+9002\" \\ 1e+9003")) {
+        Map<String, Object> want = Map.of(text, List.of(text));
+        context.set(text, want);
+        assertEquals(mapper.valueToTree(want), mapper.valueToTree(context.get(text).getValue()), text);
+        for (double number : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+          IshError error = assertThrows(IshError.class, () -> context.set(text, Map.of(text, List.of(text, number))));
+          assertEquals("invalid_argument", error.getCode(), error.getMessage());
+        }
+      }
+    }
+  }
+
   private static String closedContext(List<java.lang.ref.WeakReference<Object>> watched) {
     Context first = new Context(new ContextOptions());
     String handle = first.handleId();

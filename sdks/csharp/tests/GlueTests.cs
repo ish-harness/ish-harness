@@ -446,6 +446,24 @@ public static class GlueTests
         Check.Equal("encode_failed", Check.Throws<IshException>(() => agui.Emit(AguiEventType.Token, data: new Odd()), "a member of an event").Code, "code");
     }
 
+    /// <summary>The texts that once stood for numbers JSON has no form for are texts; such a number beside one is refused.</summary>
+    [Test]
+    public static void ATextIsSentAsItIsWhateverItLooksLike()
+    {
+        using var context = new Context();
+        foreach (var text in new[] { "\0ish:NaN\0", "\0ish:+Inf\0", "\0ish:-Inf\0", "\0ish:invalid\0", "1e+9001", "\"1e+9002\" \\ 1e+9003" })
+        {
+            var want = new Dictionary<string, object> { [text] = new object[] { text } };
+            context.Set(text, want);
+            Check.Equal(System.Text.Json.JsonSerializer.Serialize(want), System.Text.Json.JsonSerializer.Serialize(context.Get(text)!.Value), "value");
+            foreach (var number in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+            {
+                var error = Check.Throws<IshException>(() => context.Set(text, new Dictionary<string, object> { [text] = new object[] { text, number } }), "a number JSON has no form for");
+                Check.Equal("invalid_argument", error.Code, "code");
+            }
+        }
+    }
+
     [System.Text.Json.Serialization.JsonConverter(typeof(string))]
     private readonly struct Odd;
 

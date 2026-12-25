@@ -871,6 +871,17 @@ def test_a_keyword_a_method_does_not_declare_is_refused():
         assert caught.value.code == "state_unexpected"
 
 
+def test_options_a_method_declares_are_not_asked_of_rust_again(monkeypatch):
+    asked = []
+    monkeypatch.setattr("ish._kernel.native_union_answer", lambda *call: asked.append(call))
+    reject_unknown = sys.modules["ish._kernel"].reject_unknown
+    reject_unknown({"a": 1}, ("a", "b"))
+    reject_unknown({}, ())
+    assert not asked
+    reject_unknown({"a": 1, "c": 2}, ("a", "b"))
+    assert asked == [("CallOptions", {"given": ["a", "c"], "allowed": ["a", "b"]})]
+
+
 # ---- the language's own cleanup, cancel and iterator hooks: each calls one core operation ----------------------------------------------
 
 

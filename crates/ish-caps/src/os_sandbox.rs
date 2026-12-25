@@ -1501,6 +1501,7 @@ impl LocalSandbox {
                 return Ok(format!("Error writing file '{}': {}", path, e));
             }
         }
+        let _turn = self.turn(path)?;
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create(true);
         let file = match open_regular_with(&root, &relative, options) {
@@ -1527,6 +1528,7 @@ impl LocalSandbox {
     pub fn edit_file(&self, path: &str, target: &str, replacement: &str) -> Result<String, String> {
         let relative = self.rooted_path(path)?;
         let root = self.root_handle()?;
+        let _turn = self.turn(path)?;
         let mut options = cap_std::fs::OpenOptions::new();
         options.read(true).write(true);
         let mut file = match open_regular_with(&root, &relative, options) {
@@ -1566,7 +1568,14 @@ impl LocalSandbox {
         }
     }
 
+    /// The turn to change the file at `path`, which the file tools take too.
+    fn turn(&self, path: &str) -> Result<Option<crate::private::Held>, String> {
+        let resolved = self.resolve(path)?;
+        crate::change_lock::hold(&resolved, || self.interrupt.check())
+    }
+
     pub fn delete(&self, path: &str, recursive: bool) -> Result<String, String> {
+        // the file a link leads to stays: only the link goes
         if let Some(done) = self.delete_link(path)? {
             return Ok(done);
         }
@@ -1589,6 +1598,7 @@ impl LocalSandbox {
             Err(e) => return Ok(format!("Error deleting '{}': {}", path, e)),
         };
         let is_dir = metadata.is_dir();
+        let _turn = self.turn(path)?;
         let res = if is_dir {
             if recursive {
                 root.remove_dir_all(&relative)

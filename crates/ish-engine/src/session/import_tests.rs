@@ -194,3 +194,79 @@ fn an_import_is_done_once_and_names_what_it_leaves_out() {
         .is_empty());
     assert!(!store.exists("old-1").unwrap());
 }
+
+/// What `/api/chat` and `Persistence` of this release add to the message table is theirs: it is
+/// neither imported nor reported, on a database 0.2.0 wrote and on a new one.
+#[test]
+fn what_this_release_writes_in_the_message_table_is_never_imported() {
+    for upgraded in [true, false] {
+        let folder = tempfile::tempdir().unwrap();
+        let source = if upgraded {
+            database(folder.path())
+        } else {
+            folder.path().join("ish-control-plane.sqlite3")
+        };
+        let copy = folder.path().join("restored.sqlite3");
+        if upgraded {
+            std::fs::copy(&source, &copy).unwrap();
+        }
+        let store = SessionStore::open(&folder.path().join("sessions.db")).unwrap();
+        let first = store.import_control_database(&source, &owner()).unwrap();
+        assert_eq!(first.imported.len(), usize::from(upgraded), "{first:?}");
+
+        let logger = crate::SqliteWalLogger::new(&source).unwrap();
+        for id in ["new", "old-1"] {
+            logger
+                .save_session_message(
+                    id,
+                    "user",
+                    &[crate::types::MessagePart::text("written by this release")],
+                    None,
+                    None,
+                    None,
+                    20.0,
+                )
+                .unwrap();
+        }
+        logger.flush().unwrap();
+        drop(logger);
+        for _ in 0..2 {
+            let again = store.import_control_database(&source, &owner()).unwrap();
+            assert_eq!(again, super::import::ImportReport::default(), "{upgraded}");
+        }
+        assert!(!store.exists("new").unwrap());
+
+        // the copy of the database as 0.2.0 wrote it, restored, is still imported
+        if upgraded {
+            let restored = SessionStore::open(&folder.path().join("restored-sessions.db")).unwrap();
+            let report = restored.import_control_database(&copy, &owner()).unwrap();
+            assert_eq!(report.imported, ["old-1"], "{report:?}");
+        }
+    }
+}
+
+/// A database that cannot be written, in a folder that cannot be written, is read all the same.
+#[cfg(unix)]
+#[test]
+fn a_read_only_database_is_imported() {
+    use std::os::unix::fs::PermissionsExt;
+    for journal in ["delete", "wal"] {
+        let folder = tempfile::tempdir().unwrap();
+        let kept = folder.path().join("kept #1?");
+        std::fs::create_dir(&kept).unwrap();
+        let source = database(&kept);
+        Connection::open(&source)
+            .unwrap()
+            .query_row(&format!("PRAGMA journal_mode={journal}"), [], |_| Ok(()))
+            .unwrap();
+        let mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap()
+        };
+        mode(&source, 0o400);
+        mode(&kept, 0o500);
+        let store = SessionStore::open(&folder.path().join("sessions.db")).unwrap();
+        let report = store.import_control_database(&source, &owner());
+        mode(&kept, 0o700);
+        assert_eq!(report.unwrap().imported, ["old-1"], "{journal}");
+    }
+}
