@@ -22,6 +22,15 @@ outputs are in [`cases.json`](cases.json). The runner fails if an SDK cannot be
 run, if an expectation fails, or if SDK observations differ. Missing runtimes
 are not treated as skips.
 
+## Parts
+
+The suite can run in parts at the same time, on separate machines, split by case: each part runs its cases in every SDK, so no SDK and case pair
+is run twice or left out. `shards.py` gives each part its cases.
+
+- `parity.yml` does it on separate runners (four parts, three on macOS): `--gates-only DIR` runs the gates, `--part I/N`
+  runs one part, and `--merge part-1.json ... --expect-parts N --gates-from DIR` judges them as one run. The merge fails on
+  a part that is missing or given twice, on a pair that did not run or ran twice, and compares the SDKs again itself.
+
 ## Native platform coverage
 
 The CI workflow (`ci.yml`) runs each SDK's own test suite on four native targets: Linux x86-64, Linux ARM64

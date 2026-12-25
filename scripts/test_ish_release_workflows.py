@@ -127,6 +127,25 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
     def test_ci_checks_the_wheel_built_from_the_sdist(self):
         self.assertIn('python scripts/check_sdist_wheel.py "$RUNNER_TEMP"/sdist-wheel/*.whl', job(CI, "native-wheels"))
 
+    def test_conformance_runs_every_part_of_every_platform_and_judges_them_together(self):
+        parts, judge = job(PARITY, "conformance-parts"), job(PARITY, "sdk-conformance")
+        work = re.findall(r'"(\d+)"', re.search(r"(?m)^        work: \[gates, (.*)\]$", parts).group(1))
+        excluded = re.findall(r'(?m)^          - platform: (\S+)\n            work: "(\d+)"$', parts)
+        counts = dict(re.findall(r"(?m)^          - \{platform: ([\w-]+), .*parts: (\d+)\}$", parts))
+        self.assertEqual(dict(re.findall(r"(?m)^          - platform: (\S+)\n(?:            \w+: .*\n)*?            parts: (\d+)$", judge)), counts)
+        self.assertEqual(sorted(counts), sorted(re.findall(r"[\w-]+", re.search(r"(?m)^        platform: \[(.*)\]$", parts).group(1))))
+        self.assertEqual(len(counts), 4)
+        for platform, count in counts.items():
+            with self.subTest(platform):
+                ran = [part for part in work if (platform, part) not in excluded]
+                self.assertEqual(ran, [str(part) for part in range(1, int(count) + 1)])
+        self.assertIn("--part ${{ matrix.work }}/${{ matrix.parts }} ", parts)
+        self.assertIn("for part in $(seq 1 ${{ matrix.parts }}); do files+=", judge)
+        self.assertIn('--merge "${files[@]}" --expect-parts ${{ matrix.parts }} --gates-from', judge)
+        self.assertIn("    needs: conformance-parts\n", judge)
+        self.assertIn("if: always() && needs.conformance-parts.result != 'success'", judge)
+        self.assertNotIn("continue-on-error", parts + judge)
+
     def test_every_workflow_sets_the_same_toolchain_once(self):
         found = [re.findall(r'(?m)^  RUST_TOOLCHAIN: "([^"]+)"$', text) for text in (CI, PARITY, BUILD, RELEASE)]
         self.assertEqual(found, [found[0]] * 4)

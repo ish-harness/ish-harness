@@ -30,6 +30,7 @@ import operation_exercise
 import rust_api_links
 import rust_test_platforms
 import session_entries
+import shards
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import own_home  # noqa: E402
 
@@ -1224,6 +1225,7 @@ def mask_unknown_session(value):
     return UNKNOWN_SESSION.sub(r"\1<session id>\2", value) if isinstance(value, str) else value
 
 
+DIFFERS = "canonical observations differ from first SDK"
 TRACES = {}
 CORE_CALLS = {}  # the operations the core called itself, per case and SDK
 
@@ -2567,6 +2569,96 @@ def scrub_credentials(environment) -> list[str]:
     return removed
 
 
+def run_gates():
+    """What must hold before any case runs: the public API inventories regenerated from this tree, and the static gates."""
+    completed = _tool_run([sys.executable, str(HERE / "public_api_inventory.py")],
+                               cwd=ROOT, text=True, capture_output=True)  # the six API locks, recorded with their hashes
+    if completed.returncode:
+        raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+    # The JSON rustdoc needs unstable options; it builds in its own target directory, because a build script that runs under
+    # RUSTC_BOOTSTRAP records nightly-only features as available and a later stable build sharing the directory reuses that.
+    rustdoc_env = os.environ.copy()
+    rustdoc_env["CARGO_TARGET_DIR"] = str(RUSTDOC_TARGET_DIR)
+    rustdoc_env["RUSTC_BOOTSTRAP"] = "1"
+    rustdoc_env["RUSTDOCFLAGS"] = "-Z unstable-options --output-format json"
+    completed = _tool_run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,
+                               env=rustdoc_env, text=True, capture_output=True)
+    if completed.returncode:
+        raise SystemExit(f"Rust public API extraction failed:\n{completed.stdout}\n{completed.stderr}")
+    completed = _tool_run([sys.executable, str(HERE / "rust_public_api_inventory.py")],
+                               cwd=ROOT, text=True, capture_output=True)
+    if completed.returncode:
+        raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
+    for gate in (
+        "check_readme_quickstarts.py",
+        "check_source_ownership.py",
+        "check_wrapper_only.py",
+        "check_portable_abi_parity.py",
+        "check_sdk_signature_parity.py",
+        "check_sdk_feature_parity.py",
+        "check_sdk_size_budget.py",
+        "check_conformance_coverage.py",
+        "../generator/check_generated.py",
+    ):
+        completed = _tool_run([sys.executable, str(HERE / gate)], cwd=ROOT,
+                                   text=True, capture_output=True)
+        if completed.returncode:
+            raise SystemExit(f"{gate} failed before conformance execution:\n{completed.stdout}\n{completed.stderr}")
+
+
+def compare_case(report, case, sdk):
+    """Holds the observation of one SDK against the first one kept for the case."""
+    result = report["results"][case["id"]][sdk]
+    # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
+    comparable = number_generated_call_ids(normalize_for_cross_sdk_comparison(
+        # trace_id is a fresh random id per run; its format is checked per case.
+        {key: value for key, value in form_independent(platform_independent(result, case), case, sdk).items()
+         if key != "trace_id"}
+    ))
+    canonical = report.setdefault("canonical", {}).setdefault(case["id"], comparable)
+    if comparable != canonical:
+        report["errors"].append({"case": case["id"], "sdk": sdk, "error": DIFFERS})
+        print(f"FAIL {case['id']} {sdk}: canonical observations differ", file=sys.stderr, flush=True)
+
+
+def compare_sdks(report, cases):
+    """The comparison of joined parts, made again from their results: what a part found is not taken on trust."""
+    report["errors"] = [row for row in report["errors"] if row["error"] != DIFFERS]
+    for row in report["errors"]:
+        print(f"FAIL {row['case']} {row['sdk']}: {row['error']}", file=sys.stderr, flush=True)
+    for case in cases:
+        for sdk in report["results"][case["id"]]:
+            compare_case(report, case, sdk)
+
+
+def run_cases(report, cases, sdks, case_sdks):
+    for case in cases:
+        if case["kind"] in ("artifact_barrier", "artifact_barrier_complete"):
+            case["artifact_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-artifact-{os.getpid()}-{uuid.uuid4().hex}")
+        if case.get("context_document") or case.get("temporary_directory"):
+            case["storage_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-context-{os.getpid()}-{uuid.uuid4().hex}")
+        results = report["results"][case["id"]] = {}
+        for sdk in sdks:
+            if sdk not in case_sdks(case["id"]):
+                continue
+            if case.get("fresh_storage_per_sdk") and case.get("storage_path") and Path(case["storage_path"]).exists():
+                # Durable stores the case opens (SQLite files) start empty in every SDK instead of carrying the previous SDK's rows.
+                shutil.rmtree(case["storage_path"])
+            link_stores(case)
+            try:
+                results[sdk] = run_one(sdk, case)
+                print(f"PASS {case['id']} {sdk}", flush=True)
+            except Exception as error:
+                report["errors"].append({"case": case["id"], "sdk": sdk, "error": str(error)})
+                print(f"FAIL {case['id']} {sdk}: {error}", file=sys.stderr, flush=True)
+            else:
+                compare_case(report, case, sdk)
+        if case.get("storage_path"):
+            storage_path = Path(case["storage_path"])
+            if storage_path.exists():
+                shutil.rmtree(storage_path)
+
+
 def main():
     # before anything starts a process: every child inherits this environment
     scrub_credentials(os.environ)
@@ -2577,46 +2669,34 @@ def main():
                         help="write the conformance report to this path (defaults to sdks/conformance/last-results.json)")
     parser.add_argument("--require-complete", action="store_true", help="fail unless every portable case ran in every SDK")
     parser.add_argument("--require-surface-complete", action="store_true", help="also require complete feature, binding API, and Rust API mappings with conformance evidence")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--part", help="I/N: run only the cases of part I of N and write them to --results, for --merge to judge")
+    mode.add_argument("--merge", type=Path, nargs="+", help="judge the suite from the files --part wrote; needs --expect-parts")
+    mode.add_argument("--gates-only", type=Path, help="run only the gates before the cases and keep what they regenerated in this directory")
+    parser.add_argument("--expect-parts", type=int, help="with --merge: the number of parts the suite was split into")
+    parser.add_argument("--gates-from", type=Path, help="with --merge: take the gates a --gates-only run passed, from its directory")
     args = parser.parse_args()
+    if (args.merge is None) != (args.expect_parts is None):
+        raise SystemExit("--merge and --expect-parts go together")
+    if args.gates_from and not args.merge:
+        raise SystemExit("--gates-from goes with --merge: a run of cases passes the gates itself")
+    part = shards.parse_part(args.part) if args.part else None
+    if part and args.require_surface_complete:
+        raise SystemExit("a part cannot show the surface is complete; --merge does")
     results_path = args.results.expanduser().resolve()
-    if not SDK_LIB.is_file():
-        raise SystemExit(f"Rust native library not found: {SDK_LIB}; build ish-core or set ISH_NATIVE_LIBRARY")
-    selected = {"rust", "python", "typescript", "csharp", "java", "go"} if args.sdk == "all" else {args.sdk}
-    ensure_native_artifacts_current(selected)
-    if args.require_surface_complete:
-        completed = _tool_run([sys.executable, str(HERE / "public_api_inventory.py")],
-                                   cwd=ROOT, text=True, capture_output=True)  # the six API locks, recorded with their hashes
-        if completed.returncode:
-            raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
-        # The JSON rustdoc needs unstable options; it builds in its own target directory, because a build script that runs under
-        # RUSTC_BOOTSTRAP records nightly-only features as available and a later stable build sharing the directory reuses that.
-        rustdoc_env = os.environ.copy()
-        rustdoc_env["CARGO_TARGET_DIR"] = str(RUSTDOC_TARGET_DIR)
-        rustdoc_env["RUSTC_BOOTSTRAP"] = "1"
-        rustdoc_env["RUSTDOCFLAGS"] = "-Z unstable-options --output-format json"
-        completed = _tool_run(["cargo", "doc", "--workspace", "--no-deps"], cwd=ROOT,
-                                   env=rustdoc_env, text=True, capture_output=True)
-        if completed.returncode:
-            raise SystemExit(f"Rust public API extraction failed:\n{completed.stdout}\n{completed.stderr}")
-        completed = _tool_run([sys.executable, str(HERE / "rust_public_api_inventory.py")],
-                                   cwd=ROOT, text=True, capture_output=True)
-        if completed.returncode:
-            raise SystemExit(f"Rust API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
-        for gate in (
-            "check_readme_quickstarts.py",
-            "check_source_ownership.py",
-            "check_wrapper_only.py",
-            "check_portable_abi_parity.py",
-            "check_sdk_signature_parity.py",
-            "check_sdk_feature_parity.py",
-            "check_sdk_size_budget.py",
-            "check_conformance_coverage.py",
-            "../generator/check_generated.py",
-        ):
-            completed = _tool_run([sys.executable, str(HERE / gate)], cwd=ROOT,
-                                       text=True, capture_output=True)
-            if completed.returncode:
-                raise SystemExit(f"{gate} failed before conformance execution:\n{completed.stdout}\n{completed.stderr}")
+    if not args.merge and not args.gates_only:
+        if not SDK_LIB.is_file():
+            raise SystemExit(f"Rust native library not found: {SDK_LIB}; build ish-core or set ISH_NATIVE_LIBRARY")
+        selected = {"rust", "python", "typescript", "csharp", "java", "go"} if args.sdk == "all" else {args.sdk}
+        ensure_native_artifacts_current(selected)
+    came_from = shards.origin(HERE / "cases.json", this_system())
+    if args.gates_from:
+        shards.load_gates(args.gates_from.resolve(), HERE, came_from)
+    elif args.require_surface_complete or args.gates_only:
+        run_gates()
+    if args.gates_only:
+        shards.save_gates(args.gates_only.resolve(), HERE, came_from)
+        return
     suite = json.loads((HERE / "cases.json").read_text())
     capabilities = json.loads((HERE / "capabilities.json").read_text())
     public_api_inventory = capabilities.get("public_api_inventory")
@@ -2797,7 +2877,6 @@ def main():
         selected = set(args.case)
         suite["cases"] = [case for case in suite["cases"] if case["id"] in selected]
     sdks = ["rust", "python", "typescript", "csharp", "java", "go"] if args.sdk == "all" else [args.sdk]
-    prepare_managed_runners(sdks)
     expected_sdks = capabilities["sdk_languages"]
     # A case may carry an `sdks` list when only some SDKs implement the behaviour
     # (for example Rust-owned host-subagent dispatch); every other case runs everywhere.
@@ -2820,47 +2899,29 @@ def main():
         return scoped_sdks.get(case_id, expected_sdks)
 
     expected_cases = required_case_ids
-    report = {"schema_version": 1, "results": {}, "errors": []}
+    if part:
+        own = shards.split(suite["cases"], sdks, part[1])[part[0] - 1]
+        suite["cases"] = [case for case in suite["cases"] if case["id"] in set(own)]
     for case in suite["cases"]:
         if case["id"] == "portable_rust_helper_apis":
             case["abi_validation_probes"] = abi_validation_probes
-        if case["kind"] in ("artifact_barrier", "artifact_barrier_complete"):
-            case["artifact_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-artifact-{os.getpid()}-{uuid.uuid4().hex}")
-        if case.get("context_document") or case.get("temporary_directory"):
-            case["storage_path"] = str(Path(tempfile.gettempdir()) / f"ish-conformance-context-{os.getpid()}-{uuid.uuid4().hex}")
-        results = {}
-        for sdk in sdks:
-            if sdk not in case_sdks(case["id"]):
-                continue
-            if case.get("fresh_storage_per_sdk") and case.get("storage_path") and Path(case["storage_path"]).exists():
-                # Durable stores the case opens (SQLite files) start empty in every SDK instead of carrying the previous SDK's rows.
-                shutil.rmtree(case["storage_path"])
-            link_stores(case)
-            try:
-                results[sdk] = run_one(sdk, case)
-                print(f"PASS {case['id']} {sdk}", flush=True)
-            except Exception as error:
-                report["errors"].append({"case": case["id"], "sdk": sdk, "error": str(error)})
-                print(f"FAIL {case['id']} {sdk}: {error}", file=sys.stderr, flush=True)
-            else:
-                # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
-                comparable = number_generated_call_ids(normalize_for_cross_sdk_comparison(
-                    # trace_id is a fresh random id per run; its format is checked per case.
-                    {key: value for key, value in form_independent(platform_independent(results[sdk], case), case, sdk).items()
-                     if key != "trace_id"}
-                ))
-                if "canonical" not in report:
-                    report["canonical"] = {}
-                canonical = report["canonical"].setdefault(case["id"], comparable)
-                if comparable != canonical:
-                    report["errors"].append({"case": case["id"], "sdk": sdk,
-                                              "error": "canonical observations differ from first SDK"})
-                    print(f"FAIL {case['id']} {sdk}: canonical observations differ", file=sys.stderr, flush=True)
-        report["results"][case["id"]] = results
-        if case.get("storage_path"):
-            storage_path = Path(case["storage_path"])
-            if storage_path.exists():
-                shutil.rmtree(storage_path)
+    report = {"schema_version": 1, "results": {}, "errors": []}
+    if args.merge:
+        results, errors, traces, core_calls = shards.merge(args.merge, args.expect_parts, suite["cases"], sdks, came_from)
+        TRACES.update(traces)
+        CORE_CALLS.update(core_calls)
+        report["results"], report["errors"] = results, errors
+        compare_sdks(report, suite["cases"])
+    else:
+        prepare_managed_runners(sdks)
+        run_cases(report, suite["cases"], sdks, case_sdks)
+        if part:
+            shards.write_part(results_path, part, [case["id"] for case in suite["cases"]], sdks, came_from, report,
+                              TRACES, CORE_CALLS)
+            print(f"Part report: {results_path}")
+            if report["errors"]:
+                raise SystemExit(1)
+            return
     completed_pairs = [
         {"case": case_id, "sdk": sdk}
         for case_id, results in report["results"].items()
