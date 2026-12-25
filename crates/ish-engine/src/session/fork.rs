@@ -894,7 +894,11 @@ impl Drop for Unfinished<'_> {
 }
 
 /// Store an event of a session that no host owns yet.
-fn put_event(conn: &Connection, event: &CoreEvent, payload: &str) -> rusqlite::Result<()> {
+pub(super) fn put_event(
+    conn: &Connection,
+    event: &CoreEvent,
+    payload: &str,
+) -> rusqlite::Result<()> {
     conn.prepare_cached(
         "INSERT INTO ui_events(session_id, sequence, event_id, kind, payload_json, time_ms, parent_tool_call_id, child_sequence) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
     )?
