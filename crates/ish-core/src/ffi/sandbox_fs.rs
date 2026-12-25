@@ -2330,23 +2330,28 @@ mod tests {
     #[test]
     fn secret_env_vars_stay_out_of_the_shell() {
         let root = temp_root("tools-secret");
-        std::env::set_var("ISH_TEST_SURFACE_SECRET", "sekret-value");
+        // A variable cargo gives every test process: setting one here would race the tests that run beside this one.
+        const NAME: &str = "CARGO_PKG_DESCRIPTION";
+        assert!(std::env::var(NAME).is_ok_and(|value| !value.is_empty()));
         let registry = UniversalHandleRegistry::default();
-        let h = create_sandbox(
-            &registry,
-            &root,
-            json!({"isolated": true, "secret_env_vars": ["ISH_TEST_SURFACE_SECRET"]}),
-        );
-        let out = call(
-            &registry,
-            "sandbox.bash",
-            json!({"handle": h, "command": "echo \"[${ISH_TEST_SURFACE_SECRET:-unset}]\""}),
-        )
-        .unwrap();
-        assert!(out["output"].as_str().unwrap().contains("[unset]"), "{out}");
+        let shown = |options: Value| {
+            let h = create_sandbox(&registry, &root, options);
+            let command = format!("echo \"[${{{NAME}:-unset}}]\"");
+            let out = call(
+                &registry,
+                "sandbox.bash",
+                json!({"handle": h, "command": command}),
+            )
+            .unwrap();
+            out["output"].as_str().unwrap().to_string()
+        };
+        // The shell has it unless it is declared secret.
+        let plain = shown(json!({"isolated": true}));
+        assert!(!plain.contains("[unset]"), "{plain}");
+        let hidden = shown(json!({"isolated": true, "secret_env_vars": [NAME]}));
+        assert!(hidden.contains("[unset]"), "{hidden}");
         let bad = call_create_error(&registry, json!({"secret_env_vars": [1]}));
         assert!(bad.contains("secret_env_vars"));
-        std::env::remove_var("ISH_TEST_SURFACE_SECRET");
         let _ = fs::remove_dir_all(root);
     }
 

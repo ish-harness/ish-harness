@@ -25,7 +25,6 @@ const NON_FINITE: { [text: string]: unknown } = { NaN: rawJSON("1e+9001"), Infin
 /** The deepest nesting of containers a value is written with (runtime.json json_codec.max_depth). */
 const MAX_DEPTH = @@MAX_DEPTH@@;
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 
 /** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
@@ -447,7 +446,7 @@ function typeName(error: unknown): string {
 export function report(error: unknown): string {
   try {
     const known = error instanceof IshError ? error : undefined;
-    return encode({ type: typeName(error), message: messageOf(error), code: known?.code, details: known?.details });
+    return encode({ type: typeName(error), message: error instanceof Error ? error.message : String(error), code: known?.code, details: known?.details });
   } catch {
     return encode({ type: "HostError", message: typeof error });
   }
@@ -626,7 +625,7 @@ export class Session {
   callToken: Id | undefined;
 
   constructor(readonly core: Core, readonly routes: Map<string, Route>, readonly fallback: Route | undefined, readonly closed: string[]) {
-    this.id = core.host.nextId();
+    this.id = Number(core.native.ish_ffi_session_id()); // Rust's, so no other environment of the process gives one of its own
   }
 
   /** Whether Rust can send this session a request. */
@@ -702,6 +701,8 @@ export class Host {
   /** The sessions that serve requests now. */
   private readonly serving = new Set<Session>();
   private waiting = 0;
+  /** What waits for a started call now; it is kept reachable meanwhile. */
+  private readonly held = new Set<object>();
   private port: MessagePort | undefined;
 
   constructor(readonly native: Native) {
@@ -715,11 +716,6 @@ export class Host {
   /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */
   routing(): boolean {
     return this.serving.size > 0;
-  }
-
-  /** The id of a session: Rust's, so no other environment of the process gives one of its own. */
-  nextId(): number {
-    return Number(this.native.ish_ffi_session_id());
   }
 
   route(session: Session): void {
@@ -741,9 +737,11 @@ export class Host {
     }
   }
 
-  /** Keeps the event loop alive while a started call is pending. */
-  hold(delta: number): void {
-    this.waiting += delta;
+  /** Keeps the event loop alive while `owner` waits for a started call, and `owner` reachable: what a pump or a session waits for is
+   * otherwise referenced only from itself once its stream is closed, and a collection would take the wait with it. */
+  hold(owner: object, on: boolean): void {
+    on ? this.held.add(owner) : this.held.delete(owner);
+    this.waiting = this.held.size;
     this.port ??= new MessageChannel().port1.on("message", () => undefined);
     this.waiting > 0 ? this.port.ref() : this.port.unref();
   }
@@ -993,11 +991,11 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
   call.session.done = (text) => {
     core.host.unroute(call.session);
     core.host.sessions.delete(call.session.id);
-    core.host.hold(-1);
+    core.host.hold(call.session, false);
     answer(text);
   };
   const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.notify, call.session.id, tokenId, 0, call.mask) as number;
-  status === 0 ? core.host.hold(1) : spawnFailed(core, call.session, status);
+  status === 0 ? core.host.hold(call.session, true) : spawnFailed(core, call.session, status);
   return done;
 }
 
@@ -1090,11 +1088,10 @@ export class StreamPump {
     this.watched = true;
   }
 
-  /** The envelope of spawned call `call`, served from the event loop. A referenced timer keeps the loop alive meanwhile, and this pump
-   * reachable: the watch holds it weakly and a closed stream drops it, so a collection would otherwise take the pending wait with it. */
+  /** The envelope of spawned call `call`, served from the event loop, which is kept alive meanwhile (and this pump with it). */
   private async answered(call: number): Promise<string> {
     this.watch();
-    const root = setInterval(() => this.drain(), 2 ** 30);
+    this.core.host.hold(this, true);
     try {
       return await new Promise<string>((resolve) => {
         this.waiting.set(call, resolve);
@@ -1102,7 +1099,7 @@ export class StreamPump {
       });
     } finally {
       this.waiting.delete(call);
-      clearInterval(root);
+      this.core.host.hold(this, this.waiting.size > 0);
       if (this.released && this.waiting.size === 0) this.release();
     }
   }

@@ -267,12 +267,14 @@ def main(argv: list[str]) -> int:
         Path(vacuous_out).write_text(json.dumps(
             {"vacuous": {sdk: dict(sorted(ops.items())) for sdk, ops in sorted(never_poisoned.items())}}, indent=2) + "\n")
         print(f"Wrote {vacuous_out}", flush=True)
-    if update and not chained:
+    if update and not chained and not errors:
         SURVIVORS.write_text(json.dumps(data, indent=2) + "\n")
         print(f"Updated {SURVIVORS.name}: {killed_total} pairs proven, "
               f"{sum(len(v) for v in survivors.values())} survivors remain")
         return 0
     if errors:
+        if update and not chained:
+            print(f"{SURVIVORS.name} is left as it was: a run that failed cannot tell which pairs are proven", file=sys.stderr)
         print("Unit-test mutation check failed:\n" + "\n".join(f"- {e}" for e in errors), file=sys.stderr)
         return 1
     print(f"Unit-test mutation check passed: {killed_total} pairs proven by unit tests, no regressions.")

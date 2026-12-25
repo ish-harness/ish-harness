@@ -128,10 +128,10 @@ def main(argv: list[str]) -> int:
                 failures.append(f"{sdk}: '{op}' is already rust_internal; remove the redundant exception")
             elif not str(reason).strip():
                 failures.append(f"{sdk}: exception for '{op}' needs a reason")
-            elif referenced(text, op, sdk):
-                failures.append(f"{sdk}: exception for '{op}', but the generated SDK exposes it; remove it")
             elif referenced(text, op, sdk) and reason == BASELINE:
                 failures.append(f"{sdk}: baseline exception for '{op}' now resolves; remove it (ratchet)")
+            elif referenced(text, op, sdk):
+                failures.append(f"{sdk}: exception for '{op}', but the generated SDK exposes it; remove it")
         for op in operations:
             if op in internal or op in exceptions or referenced(text, op, sdk):
                 continue
