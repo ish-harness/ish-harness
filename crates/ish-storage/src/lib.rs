@@ -4,6 +4,7 @@ pub mod async_jobs;
 pub mod claims;
 pub mod connector;
 pub mod mailbox;
+pub mod upgrade;
 pub mod wal;
 
 /// The store-file test helpers of `ish-data-plane` (a crate's test code is not visible to another crate).

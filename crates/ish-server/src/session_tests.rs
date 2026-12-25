@@ -2071,3 +2071,49 @@ async fn the_efforts_offered_follow_the_model() {
     }
     env.stop();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sessions_of_a_0_2_0_control_database_are_listed_and_a_copy_is_kept() {
+    let root = std::env::temp_dir().join(format!("ish-session-import-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&root).unwrap();
+    let database = root.join("control.sqlite3");
+    rusqlite::Connection::open(&database)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE session_messages(session_id TEXT, role TEXT, content TEXT,
+                 tool_calls_json TEXT, tool_call_id TEXT, name TEXT, created_at REAL);
+             INSERT INTO session_messages VALUES ('old', 'user', 'remember the owls', NULL, NULL, NULL, 1.0);
+             INSERT INTO session_messages VALUES ('old', 'assistant', 'I will.', NULL, NULL, NULL, 2.0);
+             INSERT INTO session_messages VALUES (NULL, 'user', 'whose?', NULL, NULL, NULL, 3.0);",
+        )
+        .unwrap();
+
+    let env = Env::start(&root, "control.sqlite3", ControlPlaneSettings::default());
+    assert!(
+        env.server
+            .warnings()
+            .iter()
+            .any(|warning| warning.code == "session_not_imported"),
+        "{:?}",
+        env.server.warnings()
+    );
+    let (status, list) = env.json("GET", "/api/sessions", None).await;
+    assert_eq!(status, 200, "{list}");
+    assert!(list.to_string().contains("\"old\""), "{list}");
+    let (status, forked) = env
+        .json("POST", "/api/sessions/old/fork", Some(json!({})))
+        .await;
+    assert_eq!(status, 200, "{forked}");
+
+    // the copy holds the database as 0.2.0 wrote it
+    let copy = rusqlite::Connection::open(root.join("control.sqlite3.before-0.2.1")).unwrap();
+    let content: String = copy
+        .query_row(
+            "SELECT content FROM session_messages WHERE role = 'assistant'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(content, "I will.");
+    env.stop();
+}

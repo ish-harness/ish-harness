@@ -6,6 +6,7 @@ Handles are built when they are constructed, with one construction rule per lang
 
 ### Breaking changes
 
+- **Your stored data is kept when you upgrade.** Before a database of an earlier release is changed, an untouched copy is made beside it (`<file>.before-0.2.1`); if that fails, nothing is changed. `ish-server` imports the sessions of its control database into the new session store, under their ids, and warns about anything it cannot import. 0.2.0 cannot use an upgraded database: restore the copy to go back (`MIGRATING-0.2.1.md`, "Upgrading from 0.2.0").
 - The members of an object in JSON text keep the order in which they were written; 0.2.0 sorted them by name.
 - Every handle a caller constructs runs its Rust creator in the constructor and raises there. `close()` is idempotent; a call on a closed handle fails with `handle_closed`.
 - Construction takes required members positionally, then one options value: `ish.NewType(..., ish.TypeOptions{})` in Go, `Type::new(..., TypeOptions)` in Rust, `new Type(..., TypeOptions)` in Java. Java handles lose their `.with<Member>` setters.
@@ -72,7 +73,7 @@ Handles are built when they are constructed, with one construction rule per lang
 - Slash commands in sessions: with the option `commands` (always on over ACP) a prompt such as `/status`, `/plan`, `/context`, `/skills`, `/compact` or `/undo` runs as a turn of its own that the model does not see, and `/<skill>` starts one with that skill. The event `available_commands` lists them.
 - Python and TypeScript: a blocking call on the thread of an event loop that cannot end before an async function on that loop has answered fails the function with `async_handler_in_sync_call` instead of hanging, also when the function was already waiting.
 - The `cwd` of a session is the folder its file tools and `bash` work in, with an agent's `Sandbox` too; before, they worked in the sandbox's root. A `cwd` that does not exist or lies outside the root is refused when the session is started or loaded.
-- `Agent.load_session` and `POST /api/sessions/{id}/load` take a `cwd`, checked as at the start and saved with the session: a session whose folder is gone, or one 0.2.0 saved with an unchecked `cwd`, is loaded into another folder.
+- `Agent.load_session` and `POST /api/sessions/{id}/load` take a `cwd`, checked as at the start and saved with the session: a session whose folder is gone is loaded into another folder.
 - A tool that is not ish's own counts as read-only in a session only when it is declared so, never by its name.
 - `Agent.serve_acp()` serves ACP on standard input and output; `Agent.serve_http()` serves the session API over HTTP with Server-Sent Events.
 - Undo and changed files: each prompt of a session has a checkpoint. `AgentSession.checkpoints`, `preview_checkpoint`, `restore_checkpoint` and `clear_checkpoint_files` list them, tell what going back would do, and bring back files, the conversation or both, with and without a git repository; a restore can be undone. A file that the user or another session changed since is left as it is and named. `AgentSession.changes` lists the files the session changed, with diffs, and says which changes, those made while its commands ran, are not certain. The same over HTTP and ACP: `docs/session-checkpoints.md`.
