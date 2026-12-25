@@ -3928,7 +3928,16 @@ fn success_envelope(data: Value) -> Value {
     if has_out_of_range_number(&data) {
         return host_failure::host_code_envelope("decode_failed", json!({}));
     }
-    json!({"ok": true, "data": data})
+    // Moved in, not `json!`: that would serialize the whole answer into a second copy.
+    let mut envelope = serde_json::Map::new();
+    envelope.insert("ok".into(), Value::Bool(true));
+    envelope.insert("data".into(), data);
+    Value::Object(envelope)
+}
+
+/// The compact text of `value`, as `Value::to_string` writes it, without going through the formatter.
+fn json_text(value: &Value) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| value.to_string())
 }
 
 /// The same refusal as the failure report of a host request: whatever the request was for (a tool, a model, a lifecycle or
@@ -8392,7 +8401,7 @@ fn ish_invoke_json_unmutated(
             if omit_unset {
                 unset_members::omit(op, &mut val);
             }
-            success_envelope(val).to_string()
+            json_text(&success_envelope(val))
         }
         Err(err) => error_envelope(err).to_string(),
     }
