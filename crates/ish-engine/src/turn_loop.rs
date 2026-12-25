@@ -653,6 +653,17 @@ async fn await_with_run_cancellation<F: Future>(
 }
 
 impl CoreRunner {
+    /// `text` without the secrets this run and its session know: how it is stored.
+    fn without_secrets(&self, mut text: String) -> String {
+        if let Some(masker) = &self.config.secret_masker {
+            text = masker.mask(&text);
+        }
+        match ish_caps::jobs::session_redactor() {
+            Some(redactor) => redactor.mask(&text),
+            None => text,
+        }
+    }
+
     pub(crate) async fn run_with_history_events_impl(
         &self,
         args: TurnLoopRunArgs<'_>,
@@ -788,7 +799,7 @@ impl CoreRunner {
             let logger = logger.clone();
             let trace_id = trace_id.clone();
             let agent_name = self.config.agent_name.clone();
-            let user_prompt = parts_text(&user_prompt);
+            let user_prompt = self.without_secrets(parts_text(&user_prompt));
             let _ = run_sqlite_blocking("start trace", move || {
                 logger
                     .start_trace(&trace_id, &agent_name, &user_prompt, started_at)

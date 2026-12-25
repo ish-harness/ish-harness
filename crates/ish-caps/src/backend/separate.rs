@@ -367,10 +367,19 @@ impl SeparateSandbox {
     }
 
     /// Takes on the jobs an earlier process left in the sandbox of `session`; the ids of those that still run.
-    pub async fn adopt_jobs(&self, session: &str, jobs: Vec<crate::jobs::JobInfo>) -> Vec<String> {
-        let place = self.places.place(Some(session));
+    /// `or_in`: the other sandboxes that may have them instead, when none of these gave an answer.
+    pub async fn adopt_jobs(
+        &self,
+        session: &str,
+        jobs: Vec<crate::jobs::JobInfo>,
+        or_in: &[SeparateSandbox],
+    ) -> Vec<String> {
+        let places: Vec<_> = std::iter::once(self)
+            .chain(or_in)
+            .map(|sandbox| sandbox.places.place(Some(session)))
+            .collect();
         for job in jobs {
-            self.jobs.adopt(place.clone(), job);
+            self.jobs.adopt(places.clone(), job);
         }
         let running = |job: &crate::jobs::JobInfo| {
             job.owner.as_deref() == Some(session) && job.state != crate::jobs::JobState::Exited

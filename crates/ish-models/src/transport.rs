@@ -308,12 +308,15 @@ const CREDENTIAL_WORDS: [&str; 17] = [
 /// A caller header value this long is treated as a credential whatever its name says.
 const OPAQUE_HEADER_VALUE: usize = 16;
 
+pub use ish_data_plane::http_wire::holds_a_credential;
+
 /// The credentials of a request as a reply could repeat them: the API key; the user name and password of the
 /// base URL, as the `Basic` credential they are sent as and alone (a user name only without a
 /// password); and the value of each caller
 /// header whose name has one of [`CREDENTIAL_WORDS`] as a word or that is long, whole and without
-/// a scheme word such as `Bearer`. A key or header value shorter than 8 characters is no secret
-/// (`none`, `EMPTY`), and replacing it would cut up ordinary words.
+/// a scheme word such as `Bearer`. What was given as a credential (the key, the URL's, a header that
+/// [`holds_a_credential`]) is one however short it is; the value of another header is taken for one
+/// from 8 characters on.
 pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap) -> Vec<String> {
     let mut secrets: Vec<String> = Vec::new();
     let mut add = |value: &str, shortest: usize| {
@@ -322,23 +325,27 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
             secrets.push(value.to_string());
         }
     };
-    add(api_key, 8);
+    add(api_key, 1);
+    for segment in ish_data_plane::http_wire::url_path_credentials(base_url) {
+        add(&segment, 1);
+        add(&percent_decoded(&segment), 1);
+    }
     if let Ok(url) = reqwest::Url::parse(base_url) {
         // a user name or a password travels as `Authorization: Basic`
         if !url.username().is_empty() || url.password().is_some() {
             let user = percent_decoded(url.username());
             let password = url.password().map(percent_decoded);
             let basic = format!("{user}:{}", password.as_deref().unwrap_or_default());
-            add(&base64::engine::general_purpose::STANDARD.encode(basic), 4);
+            add(&base64::engine::general_purpose::STANDARD.encode(basic), 1);
             match (url.password(), &password) {
                 (Some(raw), Some(decoded)) => {
-                    add(raw, 4);
-                    add(decoded, 4);
+                    add(raw, 1);
+                    add(decoded, 1);
                 }
                 // with no password the user name is the credential
                 _ => {
-                    add(url.username(), 8);
-                    add(&user, 8);
+                    add(url.username(), 1);
+                    add(&user, 1);
                 }
             }
         }
@@ -349,6 +356,11 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
             .as_str()
             .split(['-', '_'])
             .any(|word| CREDENTIAL_WORDS.contains(&word));
+        let shortest = if holds_a_credential(name.as_str()) {
+            1
+        } else {
+            8
+        };
         if named {
             // one part of a cookie or of a `key=value` list can be echoed alone: its value,
             // not its name, with or without quotes
@@ -360,16 +372,22 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
                     _ => part,
                 };
                 let part = part.trim().trim_matches('"');
-                add(part, 8);
+                add(part, shortest);
                 if let Some(last) = part.split_whitespace().last() {
-                    add(last.trim_matches('"'), 8);
+                    add(last.trim_matches('"'), shortest);
                 }
             }
         }
         if named || value.len() >= OPAQUE_HEADER_VALUE {
-            add(value, 8);
+            // one of a list can be echoed alone
+            if value.contains(',') {
+                for item in value.split(',') {
+                    add(item, 8);
+                }
+            }
+            add(value, shortest);
             if let Some(last) = value.split_whitespace().last() {
-                add(last, 8);
+                add(last, shortest);
             }
         }
     }
@@ -861,6 +879,41 @@ pub(super) async fn send_with_retries(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_credential_in_the_path_or_in_a_header_list_is_a_secret_of_its_own() {
+        let mut headers = super::HeaderMap::new();
+        headers.insert(
+            "x-forwarded-thing",
+            "part-one-0123, part-two-4567".parse().unwrap(),
+        );
+        headers.insert("x-api-key", "key-one-0123,key-two-4567".parse().unwrap());
+        let url = "https://host/s/9f8a7b6c5d4e3f2a1b0c9d8e/v1";
+        let secrets = super::request_secrets(url, "", &headers);
+        for one in [
+            "9f8a7b6c5d4e3f2a1b0c9d8e",
+            "part-one-0123",
+            "part-two-4567",
+            "key-two-4567",
+        ] {
+            assert!(secrets.iter().any(|held| held == one), "{one}: {secrets:?}");
+        }
+        assert!(!super::redact_url(url).contains("9f8a7b6c"));
+    }
+
+    #[test]
+    fn a_configured_credential_is_a_secret_however_short() {
+        let mut headers = super::HeaderMap::new();
+        headers.insert("authorization", "Token h4".parse().unwrap());
+        headers.insert("x-session-affinity", "true".parse().unwrap());
+        let secrets = super::request_secrets("https://u9@host/v1", "q7z4m2", &headers);
+        for one in ["q7z4m2", "u9", "Token h4", "h4"] {
+            assert!(secrets.iter().any(|held| held == one), "{one}: {secrets:?}");
+        }
+        assert!(!secrets.iter().any(|held| held == "true"), "{secrets:?}");
+        let password = super::request_secrets("https://u:p9@host/v1", "", &super::HeaderMap::new());
+        assert!(password.iter().any(|held| held == "p9"), "{password:?}");
+    }
+
     use super::*;
     use std::path::PathBuf;
 

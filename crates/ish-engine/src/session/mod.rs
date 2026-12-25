@@ -1100,7 +1100,10 @@ impl SessionHost {
             Some(text) => Mode::parse(text).ok_or_else(|| {
                 UiError::new(
                     UiErrorCode::InvalidOptionValue,
-                    format!("unknown mode '{text}'"),
+                    format!(
+                        "unknown mode '{}'",
+                        Redactor::new(self.factory.secrets()).mask(text)
+                    ),
                 )
             })?,
         };
@@ -3205,7 +3208,7 @@ impl Session {
         let parsed = Mode::parse(mode).ok_or_else(|| {
             UiError::new(
                 UiErrorCode::InvalidOptionValue,
-                format!("unknown mode '{mode}'"),
+                format!("unknown mode '{}'", self.redactor.mask(mode)),
             )
             .with_details(json!({"allowed_values": Mode::ALL.map(|mode| mode.as_str())}))
         })?;

@@ -2724,3 +2724,124 @@ async fn a_deleted_session_leaves_nothing_whether_it_ran_a_turn_was_open_or_only
         assert_eq!(again.code, UiErrorCode::SessionNotFound, "{how}");
     }
 }
+
+/// A key somebody configured is hidden however short it is, and also where a tool writes it as a name.
+#[tokio::test]
+async fn a_configured_secret_is_not_stored_as_a_short_value_or_as_a_name() {
+    const SHORT: &str = "q7z4m2";
+    const NAME: &str = "made-up-value-0123456789";
+    let model = ScriptModel::new(vec![
+        response(
+            None,
+            vec![call("c1", "read", json!({"path": "a.txt", NAME: SHORT}))],
+        ),
+        response(Some("done"), vec![]),
+    ]);
+    let tool = FixedTool::new(
+        "read",
+        true,
+        r#"{"made-up-value-0123456789": "found", "[redacted]": "kept", "other": "q7z4m2"}"#,
+    );
+    let tools: Vec<Arc<dyn ToolBackend>> = vec![tool];
+    let mut factory = FnSessionFactory::new(move |_| {
+        Ok(TurnAgent {
+            model: model.clone(),
+            tools: tools.clone(),
+            config: RunnerConfig::default(),
+            system_prompt: None,
+            host: None,
+        })
+    });
+    factory.secrets = Arc::new(|| vec![SHORT.into(), NAME.into()]);
+    let (host, _jobs) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let events = collect(session.prompt(text("hi")).await.unwrap()).await;
+    let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
+    let history = host.store().load_state(session.id()).unwrap().unwrap();
+    for held in [json!(events), json!(stored), json!(history)] {
+        let held = held.to_string();
+        assert!(!held.contains(SHORT) && !held.contains(NAME), "{held}");
+    }
+}
+
+fn secret_factory(
+    model: Arc<ScriptModel>,
+    system: &'static str,
+    logger: Option<ish_storage::SqliteWalLogger>,
+) -> FnSessionFactory {
+    let mut factory = FnSessionFactory::new(move |_| {
+        Ok(TurnAgent {
+            model: model.clone(),
+            tools: Vec::new(),
+            config: RunnerConfig {
+                wal_logger: logger.clone(),
+                ..RunnerConfig::default()
+            },
+            system_prompt: Some(system.into()),
+            host: None,
+        })
+    });
+    factory.secrets = Arc::new(|| vec!["q7z4m2-held".into()]);
+    factory
+}
+
+/// What is stored of a turn holds no secret, whichever way it came in; the model is told its system prompt as
+/// it is, on every turn.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_way_into_a_session_stores_a_given_secret() {
+    const SECRET: &str = "q7z4m2-held";
+    let model = ScriptModel::new(vec![
+        response(Some("a"), vec![]),
+        response(Some("b"), vec![]),
+    ]);
+    let logger = ish_storage::SqliteWalLogger::in_memory().unwrap();
+    let factory = secret_factory(
+        model.clone(),
+        "The key is q7z4m2-held.",
+        Some(logger.clone()),
+    );
+    let (host, _jobs) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let link = ContentPart::ResourceLink {
+        uri: format!("file:///{SECRET}"),
+        name: SECRET.into(),
+        mime_type: None,
+        description: Some(format!("holds {SECRET}")),
+    };
+    let mut events = collect(session.prompt(vec![link]).await.unwrap()).await;
+    events.extend(collect(session.prompt(text(SECRET)).await.unwrap()).await);
+    // every way that holds it, so that one run names all
+    let mut held = Vec::new();
+    let mut look = |way: &'static str, shown: String| {
+        if shown.contains(SECRET) {
+            held.push(way);
+        }
+    };
+    look("refusal", session.set_mode(SECRET).unwrap_err().message);
+    let stored = host.store().events_after(session.id(), 0, 1000).unwrap();
+    let state = host.store().load_state(session.id()).unwrap().unwrap();
+    // the history is not part of the state's own JSON
+    let history = json!(state.history.iter().map(|m| &**m).collect::<Vec<_>>()).to_string();
+    let state = json!(state);
+    look("events", json!(events).to_string());
+    look("stored events", json!(stored).to_string());
+    assert!(history.contains("The key is "), "{history}");
+    look("history", history);
+    look("title", state["title"].to_string());
+    look("state", state.to_string());
+    logger.flush().unwrap();
+    let traces = logger.list_traces(10).unwrap();
+    assert_eq!(traces.len(), 2, "{traces:?}");
+    look("traces", format!("{traces:?}"));
+    assert!(held.is_empty(), "held by: {held:?}");
+    let seen = model.seen.lock();
+    assert_eq!(seen.len(), 2);
+    for request in seen.iter() {
+        assert!(
+            request.history.contains("The key is q7z4m2-held."),
+            "{}",
+            request.history
+        );
+        assert_eq!(request.history.matches("The key is").count(), 1);
+    }
+}

@@ -11,6 +11,8 @@ use ish_caps::mcp::{
 };
 use ish_data_plane::events::McpServerSpec;
 use ish_data_plane::events::MCP_URL_CUT;
+use ish_data_plane::events::{mcp_args_cut, mcp_url_secrets};
+use ish_data_plane::redact::MIN_KNOWN;
 use ish_data_plane::tool_backend::{ToolBackend, ToolCallContext, ToolCallError, ToolOutput};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -47,7 +49,7 @@ pub(crate) fn rule_server(spec: &McpServerSpec) -> String {
     let url = spec
         .url
         .as_deref()
-        .map(|url| ish_data_plane::events::mcp_url_cut(url).unwrap_or_else(|| url.to_string()));
+        .map(ish_data_plane::events::mcp_url_bare);
     let whole = json!([spec.name, spec.transport, spec.command, spec.args, url]);
     let hash = format!("{:x}", Sha256::digest(whole.to_string()));
     format!("{}#{}", spec.name, &hash[..32])
@@ -226,12 +228,12 @@ impl ToolBackend for McpTool {
 /// without the user information and query of their URLs, which can hold one too. Only the names
 /// are saved, and a mark in the place of a cut URL part, so a saved session says what it needs;
 /// the host gives the definitions again when it loads the session ([`saved_values_missing`]).
-/// A URL's path and a command's `args` are saved as given: a credential in them cannot be told
-/// from ordinary text.
+/// Of a URL's path and a command's `args`, what is named as a credential or looks like a key is
+/// cut as well; a credential that looks like ordinary text cannot be told from it.
 pub(crate) mod saved_specs {
     use super::McpServerSpec;
     use crate::session::store::{immediate, is_busy, now_or_waiting, BUSY_WAIT};
-    use ish_data_plane::events::mcp_url_cut;
+    use ish_data_plane::events::{mcp_args_cut, mcp_url_cut};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use serde_json::Value;
 
@@ -245,6 +247,20 @@ pub(crate) mod saved_specs {
         };
         *url = Value::String(cut);
         true
+    }
+
+    /// Cuts the credentials out of the arguments of one saved definition; whether there was one.
+    fn cut_spec_args(spec: &mut Value) -> bool {
+        let Some(args) = spec.get_mut("args") else {
+            return false;
+        };
+        let Ok(given) = serde_json::from_value::<Vec<String>>(args.clone()) else {
+            return false;
+        };
+        let (cut, _) = mcp_args_cut(&given);
+        let changed = cut != given;
+        *args = serde_json::json!(cut);
+        changed
     }
 
     /// The `env` and `headers` entries of one saved definition.
@@ -271,6 +287,7 @@ pub(crate) mod saved_specs {
                 entry.remove("value");
             }
             cut_spec_url(spec);
+            cut_spec_args(spec);
         }
         saved.serialize(serializer)
     }
@@ -282,6 +299,7 @@ pub(crate) mod saved_specs {
         let mut saved = Vec::<Value>::deserialize(deserializer)?;
         for spec in &mut saved {
             cut_spec_url(spec);
+            cut_spec_args(spec);
             for entry in entries(spec) {
                 entry.insert("value".into(), Value::String(String::new()));
             }
@@ -295,6 +313,7 @@ pub(crate) mod saved_specs {
         let specs = state.get_mut("mcp_servers").and_then(Value::as_array_mut);
         for spec in specs.into_iter().flatten() {
             found |= cut_spec_url(spec);
+            found |= cut_spec_args(spec);
             for entry in entries(spec) {
                 found |= entry.remove("value").is_some();
             }
@@ -561,6 +580,11 @@ pub fn saved_values_missing(
                 cut = true;
                 needs.push("the user information and query of its url".to_string());
             }
+            let not_saved = ish_data_plane::events::MCP_NOT_SAVED;
+            if spec.args.iter().any(|arg| arg.contains(not_saved)) {
+                cut = true;
+                needs.push("the credentials in its arguments".to_string());
+            }
             (!needs.is_empty()).then(|| format!("'{}' ({})", spec.name, needs.join("; ")))
         })
         .collect();
@@ -569,8 +593,10 @@ pub fn saved_values_missing(
     }
     let not_saved = match (values, cut) {
         (true, false) => "the values of the environment variables and headers",
-        (false, _) => "parts of the url",
-        (true, true) => "parts of the url and the values of the environment variables and headers",
+        (false, _) => "parts of the url and arguments",
+        (true, true) => {
+            "parts of the url and arguments and the values of the environment variables and headers"
+        }
     };
     Err(ish_data_plane::events::UiError::invalid_request(format!(
         "{not_saved} of a session's MCP servers are not saved with it; load this session with its \
@@ -586,16 +612,31 @@ pub(super) fn secrets(server: &McpServerSpec) -> Vec<String> {
         let mut paths = std::env::split_paths(value);
         paths.any(|path| path.is_absolute() && path.exists())
     };
-    let variables = server.env.iter().map(|variable| variable.value.as_str());
+    // A value is taken for a secret from a length on; one whose name says it is a credential always is.
+    let telling = |name: &str, value: &str| {
+        value.len() >= MIN_KNOWN || ish_models::transport::holds_a_credential(name)
+    };
+    let variables = server
+        .env
+        .iter()
+        .filter(|variable| !is_path(&variable.value) && telling(&variable.name, &variable.value));
     let headers = server.headers.iter().flat_map(|header| {
         // `Bearer <token>`: the token by itself too.
         let token = header.value.rsplit(' ').next();
-        [Some(header.value.as_str()), token].into_iter().flatten()
+        let values = [Some(header.value.as_str()), token].into_iter().flatten();
+        values.filter(move |value| telling(&header.name, value))
     });
+    let url = server
+        .url
+        .as_deref()
+        .map(mcp_url_secrets)
+        .unwrap_or_default();
     variables
-        .filter(|value| !is_path(value))
+        .map(|variable| variable.value.as_str())
         .chain(headers)
         .map(str::to_string)
+        .chain(url)
+        .chain(mcp_args_cut(&server.args).1)
         .collect()
 }
 
@@ -929,6 +970,34 @@ mod tests {
     //! transport at every place a server spec is accepted. The server cases need Python 3
     //! (`python3`, `python` or `py -3`): without it they print a line starting `SKIP session mcp:`,
     //! and fail when the `CI` environment variable is set.
+
+    #[test]
+    fn credentials_in_a_server_url_or_its_arguments_are_hidden_and_not_saved() {
+        let spec: ish_data_plane::events::McpServerSpec = serde_json::from_value(serde_json::json!({
+            "name": "one", "transport": "stdio", "command": "serve",
+            "args": ["--token=t-flag-93ab", "--api-key", "k-split-93ab", "postgres://u:pw-93ab@db/x", "--verbose"],
+            "url": "https://host.example/s/9f8a7b6c5d4e3f2a1b0c9d8e/mcp?token=q-93ab",
+        }))
+        .unwrap();
+        const HELD: [&str; 5] = [
+            "t-flag-93ab",
+            "k-split-93ab",
+            "pw-93ab",
+            "9f8a7b6c5d4e3f2a1b0c9d8e",
+            "q-93ab",
+        ];
+        let known = super::secrets(&spec);
+        #[derive(serde::Serialize)]
+        struct Saved<'a>(
+            #[serde(with = "super::saved_specs")] &'a [ish_data_plane::events::McpServerSpec],
+        );
+        let saved = serde_json::to_string(&Saved(std::slice::from_ref(&spec))).unwrap();
+        for held in HELD {
+            assert!(known.iter().any(|one| one == held), "{held}: {known:?}");
+            assert!(!saved.contains(held), "{held}: {saved}");
+        }
+        assert!(saved.contains("--verbose"), "{saved}");
+    }
 
     use super::*;
     use crate::session::{

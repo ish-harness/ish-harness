@@ -362,7 +362,8 @@ impl Opening {
             turn_id: uuid::Uuid::new_v4().to_string(),
             parts: given,
             message,
-            system_prompt,
+            // as it is stored; the run is told the agent's own
+            system_prompt: system_prompt.map(|system| masker.mask(&system)),
             files_stay_behind: false,
             origin: TurnOrigin::prompt(),
         }
@@ -573,6 +574,10 @@ impl TurnPoints {
     fn mask_new(&self, history: &mut [ChatMessage]) {
         let from = self.stored(history.len());
         for message in &mut history[from..] {
+            // the run is told its system prompt as it is; the stored copy is masked by `keep`
+            if message.role == "system" {
+                continue;
+            }
             mask_message(message, &self.masker);
             for part in &mut message.content {
                 if holds_secret(part, &self.masker) {
@@ -596,6 +601,9 @@ impl TurnPoints {
         let from = self.stored(history.len());
         let new = history[from..].iter().map(|message| {
             let mut message = message.clone();
+            if message.role == "system" {
+                mask_message(&mut message, &self.masker);
+            }
             drop_secret_reasoning(&mut message, &self.masker);
             Arc::new(json!(message))
         });
@@ -713,12 +721,40 @@ impl Hider {
     }
 }
 
+/// The stored system prompt, masked, is the agent's own again for the run.
+fn told_as_given(history: &mut [ChatMessage], prompt: Option<&str>, masker: &Hider) {
+    let (Some(first), Some(prompt)) = (history.first_mut(), prompt) else {
+        return;
+    };
+    // (a token is another after a restart)
+    let plain = |message: &ChatMessage| {
+        let mut text = json!(message.content).to_string();
+        while let Some(at) = text.find("[SECRET:") {
+            let end = text[at..].find(']').map_or(text.len(), |end| at + end + 1);
+            text.replace_range(at..end, "[redacted]");
+        }
+        text
+    };
+    let given = ChatMessage::system(prompt);
+    let mut stored = given.clone();
+    mask_message(&mut stored, masker);
+    if first.role == "system" && plain(first) == plain(&stored) {
+        *first = given;
+    }
+}
+
 /// What a user sent, with the secrets in its texts masked.
 fn masked_parts(mut parts: Vec<ContentPart>, masker: &Hider) -> Vec<ContentPart> {
-    let texts = parts.iter_mut().filter_map(|part| match part {
-        ContentPart::Text { text } => Some(text),
-        ContentPart::Resource { text, .. } => text.as_mut(),
-        _ => None,
+    let texts = parts.iter_mut().flat_map(|part| match part {
+        ContentPart::Text { text } => vec![text],
+        ContentPart::Image { uri, .. } => uri.iter_mut().collect(),
+        ContentPart::ResourceLink {
+            uri,
+            name,
+            description,
+            ..
+        } => [uri, name].into_iter().chain(description).collect(),
+        ContentPart::Resource { uri, text, .. } => std::iter::once(uri).chain(text).collect(),
     });
     for text in texts {
         *text = masker.mask(text);
@@ -743,19 +779,20 @@ fn drop_secret_reasoning(message: &mut ChatMessage, masker: &Hider) {
     message.content.retain(|part| !holds_secret(part, masker));
 }
 
-/// Whether `part` is reasoning with a secret in it.
+/// Whether `part` is reasoning with a secret in any field of it.
 fn holds_secret(part: &MessagePart, masker: &Hider) -> bool {
-    let secret = |text: &str| masker.mask(text) != text;
-    let MessagePart::Reasoning {
-        text,
-        provider_data,
-        ..
-    } = part
-    else {
-        return false;
-    };
-    let data = provider_data.as_ref();
-    text.as_deref().is_some_and(secret) || data.is_some_and(|data| secret(&data.to_string()))
+    fn any(value: &Value, masker: &Hider) -> bool {
+        let secret = |text: &str| masker.mask(text) != text;
+        match value {
+            Value::String(text) => secret(text),
+            Value::Array(items) => items.iter().any(|item| any(item, masker)),
+            Value::Object(members) => members
+                .iter()
+                .any(|(name, member)| secret(&format!("{name}:")) || any(member, masker)),
+            _ => false,
+        }
+    }
+    matches!(part, MessagePart::Reasoning { .. }) && any(&json!(part), masker)
 }
 
 fn mark_secret(part: &mut MessagePart) {
@@ -782,9 +819,12 @@ pub(super) fn mask_value(value: &mut Value, masker: &Hider) {
     match value {
         Value::String(text) => *text = masker.mask(text),
         Value::Array(items) => items.iter_mut().for_each(|item| mask_value(item, masker)),
-        Value::Object(members) => members
-            .values_mut()
-            .for_each(|member| mask_value(member, masker)),
+        Value::Object(members) => {
+            ish_data_plane::redact::mask_names(members, &|name| masker.mask(name));
+            members
+                .values_mut()
+                .for_each(|member| mask_value(member, masker));
+        }
         _ => {}
     }
 }
@@ -2052,6 +2092,7 @@ impl Session {
         }
         self.turn_has_tools(&tools);
         let gated = self.run_tools(tools, cwd.clone()).await;
+        told_as_given(&mut history, agent.system_prompt.as_deref(), &self.hider());
         let barrier = agent.config.artifact_barrier.clone().unwrap_or_default();
         // The session keeps its compaction archives: a summary in the stored history points at
         // them, and every turn can read them.
@@ -2465,6 +2506,29 @@ mod masking_tests {
     use super::{Hider, Redactor};
     use crate::types::{ChatMessage, MessagePart};
     use ish_data_plane::masking::SecretMasker;
+
+    #[test]
+    fn reasoning_with_a_secret_in_any_field_is_left_out() {
+        let secret = "hunter2-very-private";
+        let thought = |signature: Option<&str>, encrypted: Option<&str>| MessagePart::Reasoning {
+            text: None,
+            signature: signature.map(Into::into),
+            encrypted: encrypted.map(Into::into),
+            provider_data: None,
+        };
+        let masker = Hider {
+            masker: Some(SecretMasker::new(vec![secret.into()])),
+            redactor: Redactor::default(),
+        };
+        let content = vec![
+            thought(Some(secret), None),
+            thought(None, Some(secret)),
+            MessagePart::text("a"),
+        ];
+        let mut message = ChatMessage::with_parts("assistant", content);
+        drop_secret_reasoning(&mut message, &masker);
+        assert_eq!(message.content, [MessagePart::text("a")]);
+    }
 
     #[test]
     fn reasoning_with_a_secret_is_left_out_and_the_rest_is_kept_as_it_came() {

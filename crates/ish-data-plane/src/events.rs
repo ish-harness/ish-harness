@@ -630,27 +630,161 @@ pub struct McpServerSpec {
     pub timeout: Option<f64>,
 }
 
-/// The query that stands for the user information and query cut from a saved URL.
+/// What stands for a part of a server's definition that is not saved.
+pub const MCP_NOT_SAVED: &str = "ish-not-saved";
+
+/// The query that stands for the parts cut from a saved URL.
 pub const MCP_URL_CUT: &str = "?ish-not-saved";
 
-/// `url` without its user information and query (and the fragment behind it), marked with
-/// [`MCP_URL_CUT`]: how a server's URL is saved and shown, as either part can hold a
-/// credential. `None` when it has neither (an empty query is none) or is cut already.
-pub fn mcp_url_cut(url: &str) -> Option<String> {
+/// Where the parts of `url` are: the end of its scheme, the `@` of its user information, the start of its
+/// host and the start of its query or fragment.
+fn url_parts(url: &str) -> (usize, Option<usize>, usize, usize) {
     let start = url.find("://").map_or(0, |at| at + 3);
     let authority_end = url[start..]
         .find(['/', '?', '#'])
         .map_or(url.len(), |at| start + at);
-    let user = url[start..authority_end].rfind('@');
-    let rest = user.map_or(start, |at| start + at + 1);
+    let user = url[start..authority_end].rfind('@').map(|at| start + at);
+    let rest = user.map_or(start, |at| at + 1);
     let tail = url[rest..]
         .find(['?', '#'])
         .map_or(url.len(), |at| rest + at);
-    let query = url[tail..]
-        .strip_prefix('?')
-        .is_some_and(|query| !query.is_empty() && !query.starts_with('#'))
-        && url[tail..] != *MCP_URL_CUT;
-    (user.is_some() || query).then(|| format!("{}{}{MCP_URL_CUT}", &url[..start], &url[rest..tail]))
+    (start, user, rest, tail)
+}
+
+/// `url` without its user information, query and fragment: what says which server it is.
+pub fn mcp_url_bare(url: &str) -> String {
+    let (start, _, rest, tail) = url_parts(url);
+    format!("{}{}", &url[..start], &url[rest..tail])
+}
+
+/// `url` without its user information, query, fragment and the segments of its path that look like a key,
+/// marked with [`MCP_URL_CUT`]: how a server's URL is saved and shown, as each can hold a credential.
+/// `None` when it has none of them (an empty query or fragment is none) or is cut already.
+pub fn mcp_url_cut(url: &str) -> Option<String> {
+    let (start, user, rest, tail) = url_parts(url);
+    let behind = url.len() > tail + 1 && url[tail..] != *MCP_URL_CUT;
+    let mut keyed = false;
+    let path: Vec<&str> = url[rest..tail]
+        .split('/')
+        .enumerate()
+        .map(|(at, segment)| {
+            let key = at > 0 && start > 0 && crate::http_wire::looks_like_a_credential(segment);
+            keyed |= key;
+            if key {
+                MCP_NOT_SAVED
+            } else {
+                segment
+            }
+        })
+        .collect();
+    (user.is_some() || behind || keyed)
+        .then(|| format!("{}{}{MCP_URL_CUT}", &url[..start], path.join("/")))
+}
+
+fn percent_decoded(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = (bytes[at] == b'%')
+            .then(|| text.get(at + 1..at + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        decoded.push(hex.unwrap_or(bytes[at]));
+        at += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
+/// The credentials a server's URL holds: its password (a user name only without one), the values of its
+/// query and fragment that are named as one or are long enough to be one, and the keys in its path.
+pub fn mcp_url_secrets(url: &str) -> Vec<String> {
+    let (start, user, _, tail) = url_parts(url);
+    let mut found = crate::http_wire::url_path_credentials(url);
+    if let Some(user) = user {
+        let user = &url[start..user];
+        found.push(
+            user.split_once(':')
+                .map_or(user, |(_, password)| password)
+                .to_string(),
+        );
+    }
+    for pair in url[tail..].split(['?', '#', '&']) {
+        let (name, value) = pair.split_once('=').unwrap_or(("", pair));
+        let named = crate::http_wire::holds_a_credential(name) || name == "key";
+        if named || value.len() >= 8 {
+            found.push(value.to_string());
+        }
+    }
+    let decoded: Vec<String> = found.iter().map(|one| percent_decoded(one)).collect();
+    found.extend(decoded);
+    found.retain(|one| !one.is_empty() && one != MCP_NOT_SAVED);
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The arguments of a server's command as they are saved and shown, each credential in them as
+/// [`MCP_NOT_SAVED`], and those credentials. One is the value of a flag or of a `name=value` or
+/// `name: value` that is named as one, a part of a URL, or what looks like a key.
+pub fn mcp_args_cut(args: &[String]) -> (Vec<String>, Vec<String>) {
+    use crate::http_wire::{holds_a_credential, looks_like_a_credential};
+    let names = |name: &str| {
+        let name = name.trim_start_matches('-');
+        name.eq_ignore_ascii_case("key") || holds_a_credential(name)
+    };
+    let mut shown = Vec::with_capacity(args.len());
+    let mut secrets: Vec<String> = Vec::new();
+    let mut flagged = false;
+    for arg in args {
+        let was_flagged = std::mem::replace(
+            &mut flagged,
+            arg.starts_with('-') && !arg.contains('=') && names(arg),
+        );
+        let named = arg
+            .split_once('=')
+            .filter(|(name, _)| !name.contains("://") && names(name))
+            .map(|(name, value)| (format!("{name}="), value))
+            .or_else(|| {
+                let (name, value) = arg.split_once(':')?;
+                (!value.starts_with("//") && names(name))
+                    .then(|| (format!("{name}: "), value.trim_start()))
+            });
+        let (kept, value) = match named {
+            Some((kept, value)) => (kept, value),
+            None if was_flagged && !arg.starts_with('-') => (String::new(), arg.as_str()),
+            None => {
+                let whole = !arg.contains(['/', '\\', '=']) && looks_like_a_credential(arg);
+                if whole {
+                    (String::new(), arg.as_str())
+                } else if let (Some(at), Some(cut)) = (arg.find("://"), mcp_url_cut(arg)) {
+                    // also behind a flag: `--url=https://…`
+                    let from = arg[..at].rfind('=').map_or(0, |at| at + 1);
+                    secrets.extend(mcp_url_secrets(&arg[from..]));
+                    shown.push(format!(
+                        "{}{}",
+                        &arg[..from],
+                        mcp_url_cut(&arg[from..]).unwrap_or(cut)
+                    ));
+                    continue;
+                } else {
+                    shown.push(arg.clone());
+                    continue;
+                }
+            }
+        };
+        if value.is_empty() || value == MCP_NOT_SAVED {
+            shown.push(arg.clone());
+            continue;
+        }
+        secrets.push(value.to_string());
+        // `Bearer <token>`: the token by itself too.
+        if let Some((_, last)) = value.rsplit_once(' ') {
+            secrets.push(last.to_string());
+        }
+        shown.push(format!("{kept}{MCP_NOT_SAVED}"));
+    }
+    (shown, secrets)
 }
 
 impl std::fmt::Debug for McpServerSpec {
@@ -663,7 +797,7 @@ impl std::fmt::Debug for McpServerSpec {
             .field("name", &self.name)
             .field("transport", &self.transport)
             .field("command", &self.command)
-            .field("args", &self.args)
+            .field("args", &mcp_args_cut(&self.args).0)
             .field("env", &self.env)
             .field("url", &url)
             .field("headers", &self.headers)
@@ -967,6 +1101,21 @@ impl HistoryView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_part_of_a_server_url_that_can_hold_a_credential_is_cut_from_what_is_saved() {
+        let cut = mcp_url_cut("https://host.example/mcp#tok-93ab").unwrap();
+        assert!(!cut.contains("tok-93ab"), "{cut}");
+        let cut = mcp_url_cut("https://host.example/s/9f8a7b6c5d4e3f2a1b0c9d8e/mcp").unwrap();
+        assert!(!cut.contains("9f8a7b6c"), "{cut}");
+        assert!(cut.starts_with("https://host.example/s/"), "{cut}");
+        for plain in [
+            "https://host.example/mcp",
+            "https://host.example/my-server-v2-production/sse",
+        ] {
+            assert_eq!(mcp_url_cut(plain), None, "{plain}");
+        }
+    }
 
     #[test]
     fn debug_output_of_a_server_definition_shows_the_names_of_env_and_headers_alone() {

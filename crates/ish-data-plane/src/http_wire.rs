@@ -37,8 +37,64 @@ pub fn format_json_response_body(data: &Value) -> Result<String, String> {
         .map_err(|error| format!("Could not serialize HTTP response: {error}"))
 }
 
-/// A URL with the parts that can hold a secret removed: userinfo, query and fragment. Host,
-/// port and path stay, since they help debugging. Text that is not a URL is cut at `?`/`#`.
+/// Whether the header, variable or flag `name` says that it holds a credential.
+pub fn holds_a_credential(name: &str) -> bool {
+    let name = name.to_ascii_lowercase().replace('_', "-");
+    // the file, path or variable that has one is not one
+    if ["-file", "-path", "-env", "-name"]
+        .iter()
+        .any(|end| name.ends_with(end))
+    {
+        return false;
+    }
+    matches!(
+        name.as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "cookie"
+            | "api-key"
+            | "x-api-key"
+            | "x-goog-api-key"
+    ) || name.ends_with("-api-key")
+        || name
+            .split('-')
+            .any(|word| matches!(word, "apikey" | "secret" | "password" | "passwd" | "token"))
+}
+
+/// Whether a part of a URL or an argument, with no name beside it, is a key by its look: a known form, a
+/// UUID, or a long run of letters that has digits or both cases.
+pub fn looks_like_a_credential(part: &str) -> bool {
+    let known = crate::masking::secret_patterns()
+        .iter()
+        .any(|(form, _)| form.is_match(part));
+    known
+        || uuid::Uuid::try_parse(part).is_ok()
+        || part.split(['-', '_', '.', '~']).any(|run| {
+            let has = |one: fn(&u8) -> bool| run.bytes().any(|byte| one(&byte));
+            run.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                && ((run.len() >= 16 && has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic))
+                    || (run.len() >= 24
+                        && has(u8::is_ascii_uppercase)
+                        && has(u8::is_ascii_lowercase)))
+        })
+}
+
+/// The segments of the path of `url` that [`look like a credential`](looks_like_a_credential).
+pub fn url_path_credentials(url: &str) -> Vec<String> {
+    let Some((_, rest)) = url.split_once("://") else {
+        return Vec::new();
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or("");
+    rest.split('/')
+        .skip(1)
+        .filter(|segment| looks_like_a_credential(segment))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A URL with the parts that can hold a secret removed: userinfo, query, fragment and each segment of
+/// the path that looks like a key. Host, port and the rest of the path stay, since they help debugging.
+/// Text that is not a URL is cut at `?`/`#`.
 /// The one implementation for every HTTP client of the workspace (model providers, MCP).
 pub fn redact_url(url: &str) -> String {
     match url::Url::parse(url) {
@@ -47,7 +103,11 @@ pub fn redact_url(url: &str) -> String {
             let _ = parsed.set_password(None);
             parsed.set_query(None);
             parsed.set_fragment(None);
-            parsed.to_string()
+            let mut shown = parsed.to_string();
+            for segment in url_path_credentials(&shown) {
+                shown = shown.replace(&format!("/{segment}"), "/redacted");
+            }
+            shown
         }
         Err(_) => url.split(['?', '#']).next().unwrap_or("").to_string(),
     }
