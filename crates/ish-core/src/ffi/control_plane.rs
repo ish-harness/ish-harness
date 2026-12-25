@@ -580,4 +580,111 @@ mod tests {
             json!({"handle": first["data"]["handle"]}),
         );
     }
+
+    /// The status line's code and the body of `method path` on 127.0.0.1:`port`.
+    #[cfg(feature = "server")]
+    fn admin_request(port: u64, key: &str, method: &str, path: &str, body: &str) -> (u16, Value) {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port as u16)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {key}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let code = answer.split(' ').nth(1).unwrap().parse().unwrap();
+        let body = &answer[answer.find("\r\n\r\n").unwrap() + 4..];
+        (code, serde_json::from_str(body).unwrap_or(Value::Null))
+    }
+
+    /// A tool that needs approval.
+    #[cfg(feature = "server")]
+    struct Gated;
+
+    #[cfg(feature = "server")]
+    #[async_trait::async_trait]
+    impl crate::engine::ToolBackend for Gated {
+        fn name(&self) -> &str {
+            "send"
+        }
+        fn description(&self) -> &str {
+            "needs approval"
+        }
+        fn requires_approval(&self) -> Result<bool, String> {
+            Ok(true)
+        }
+        async fn call(&self, _arguments: Value) -> Result<String, String> {
+            Ok("sent".into())
+        }
+    }
+
+    /// A run pauses for approval, the reviewer decides over the server's HTTP route, and the
+    /// operation the SDKs resume with answers: once after an approval, never after a rejection.
+    #[cfg(feature = "server")]
+    #[test]
+    fn a_reviewed_pause_resumes_once_when_approved_and_never_when_rejected() {
+        for (decision, resumes) in [("approve", true), ("reject", false)] {
+            let root = tempfile::tempdir().unwrap();
+            let key = format!("ffi-control-plane-admin-{}", uuid::Uuid::new_v4().simple());
+            let started = start_with_key(root.path(), &key);
+            let port = started["data"]["port"].as_u64().unwrap();
+            let database = root.path().join("control.sqlite3");
+
+            let model = std::sync::Arc::new(crate::models::MockModel::new(vec![
+                serde_json::from_value(json!({
+                    "content": null,
+                    "tool_calls": [{"id": "call-1", "name": "send", "arguments": {}}],
+                    "prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2, "latency_ms": 0.0
+                }))
+                .unwrap(),
+            ]));
+            let config = crate::engine::RunnerConfig {
+                wal_logger: Some(crate::persistence::SqliteWalLogger::new(&database).unwrap()),
+                ..Default::default()
+            };
+            let runner = crate::engine::CoreRunner::with_config(
+                model,
+                vec![std::sync::Arc::new(Gated)],
+                2,
+                Default::default(),
+                config,
+            );
+            let paused = tokio::runtime::Runtime::new()
+                .unwrap()
+                .block_on(runner.run_with_history("tr".into(), None, "send it".into(), None));
+            assert!(paused.is_err(), "the run pauses");
+
+            let (code, listed) = admin_request(port, &key, "GET", "/api/approvals", "");
+            assert_eq!(code, 200, "{listed}");
+            let snapshot = listed["approvals"][0]["snapshot_id"].as_str().unwrap();
+            let (code, resolved) = admin_request(
+                port,
+                &key,
+                "POST",
+                &format!("/api/approvals/{snapshot}/resolve"),
+                &json!({"decision": decision}).to_string(),
+            );
+            assert_eq!(code, 200, "{resolved}");
+
+            let store = call("persistence.create", json!({"path": database}));
+            let resume = json!({
+                "persistence_handle": store["data"]["handle"],
+                "snapshot_id": snapshot,
+                "approved": true,
+            });
+            let first = call("approval.resume.session.begin", resume.clone());
+            assert_eq!(first["ok"], resumes, "{decision}: {first}");
+            let second = call("approval.resume.session.begin", resume);
+            assert_eq!(second["ok"], false, "{decision}: {second}");
+            call("handle.close", json!({"handle": store["data"]["handle"]}));
+            call(
+                "control_plane.stop",
+                json!({"handle": started["data"]["handle"]}),
+            );
+        }
+    }
 }

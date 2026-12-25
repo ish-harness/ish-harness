@@ -1288,9 +1288,13 @@ fn discover_workspace_skills(state: &AppState) {
 fn persist_skill(state: &AppState, skill: &SkillRegistryEntry) -> bool {
     if let Some(conn) = get_db_conn(state) {
         init_sqlite_audit_table(&conn);
-        return conn.execute("INSERT INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=?2,version=?3,description=?4,prompt=?5", params![skill.id, skill.name, skill.version, skill.description, skill.prompt]).is_ok();
+        return upsert_skill(&conn, skill).is_ok();
     }
     false
+}
+
+fn upsert_skill(conn: &Connection, skill: &SkillRegistryEntry) -> rusqlite::Result<usize> {
+    conn.execute("INSERT INTO studio_skills (id,name,version,description,prompt) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET name=?2,version=?3,description=?4,prompt=?5", params![skill.id, skill.name, skill.version, skill.description, skill.prompt])
 }
 
 fn persist_blackboard_entry(state: &AppState, entry: &BlackboardEntry) -> bool {
@@ -1334,7 +1338,7 @@ fn append_persistent_audit_event(state: &AppState, event_type: &str, details: Va
 
 /// Why [`audited_change`] changed nothing.
 enum Refused {
-    NotFound,
+    NotFound(&'static str),
     Conflict(&'static str),
     Database,
     Audit,
@@ -1343,7 +1347,7 @@ enum Refused {
 impl Refused {
     fn status(&self) -> StatusCode {
         match self {
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Database | Self::Audit => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -1351,8 +1355,7 @@ impl Refused {
 
     fn message(&self) -> &'static str {
         match self {
-            Self::NotFound => "Not found",
-            Self::Conflict(message) => message,
+            Self::NotFound(message) | Self::Conflict(message) => message,
             Self::Database => "Database unavailable",
             Self::Audit => "Audit storage unavailable",
         }
@@ -3024,72 +3027,36 @@ fn database_routes(
                 json!({"ok":false,"error":"Key hash prefix must contain at least 12 hexadecimal characters"}),
             ));
         }
-        let Some(conn) = get_db_conn(&state) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        let Ok(matching_keys) = conn.query_row(
-            "SELECT COUNT(*) FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-            [hash.as_str()],
-            |row| row.get::<_, i64>(0),
-        ) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        if matching_keys != 1 {
-            return Ok(json_response(
-                if matching_keys == 0 {
-                    StatusCode::NOT_FOUND
-                } else {
-                    StatusCode::CONFLICT
-                },
-                json!({"ok":false,"error":"Key prefix must match exactly one issued key"}),
-            ));
-        }
-        let Ok(matching_hash) = conn.query_row(
-            "SELECT key_hash FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-            [hash.as_str()],
-            |row| row.get::<_, String>(0),
-        ) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        if !append_persistent_audit_event(
-            &state,
-            "API_KEY_REVOKED",
-            json!({"key_hash":hash,"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        let Ok(changed) = conn.execute(
-            "DELETE FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
-            [hash.as_str()],
-        ) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        if changed == 1 {
-            state.api_keys.write().remove(&matching_hash);
-        }
-        return Ok(json_response(
-            if changed == 1 {
-                StatusCode::OK
-            } else {
-                StatusCode::NOT_FOUND
-            },
-            json!({"ok":changed==1}),
-        ));
+        let mut revoked = String::new();
+        let outcome = audited_change(&state, "API_KEY_REVOKED", |tx| {
+            let matching: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1",
+                [hash.as_str()],
+                |row| row.get(0),
+            )?;
+            let ambiguous = "Key prefix must match exactly one issued key";
+            match matching {
+                0 => return Err(Refused::NotFound(ambiguous)),
+                1 => {}
+                _ => return Err(Refused::Conflict(ambiguous)),
+            }
+            revoked = tx.query_row(
+                "DELETE FROM issued_api_keys WHERE substr(key_hash,1,length(?1))=?1 RETURNING key_hash",
+                [hash.as_str()],
+                |row| row.get(0),
+            )?;
+            Ok(json!({"key_hash":hash,"tenant":auth.tenant}))
+        });
+        return Ok(match outcome {
+            Ok(()) => {
+                state.api_keys.write().remove(&revoked);
+                json_response(StatusCode::OK, json!({"ok":true}))
+            }
+            Err(refused) => json_response(
+                refused.status(),
+                json!({"ok":false,"error":refused.message()}),
+            ),
+        });
     }
     if path == "/api/auth/keys" && method == Method::GET {
         if !is_system_admin(&auth) {
@@ -3136,53 +3103,47 @@ fn database_routes(
         let id = decoded_path_segment(&path, "/api/skills/", "/rollback");
         let val: Value = serde_json::from_slice(&body_bytes).unwrap_or(json!({}));
         let revision = val.get("revision_id").and_then(Value::as_str).unwrap_or("");
-        let Some(conn) = get_db_conn(&state) else {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Database unavailable"}),
-            ));
-        };
-        let old=conn.query_row("SELECT name,version,description,prompt FROM studio_skill_revisions WHERE revision_id=?1 AND skill_id=?2",params![revision,id.as_str()],|r|Ok(SkillRegistryEntry{id:id.clone(),name:r.get(0)?,version:r.get(1)?,description:r.get(2)?,prompt:r.get(3)?}));
-        if let Err(error) = &old {
-            if !matches!(error, rusqlite::Error::QueryReturnedNoRows) {
-                return Ok(json_response(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    json!({"ok":false,"error":"Database unavailable"}),
-                ));
+        let mut restored = None;
+        let outcome = audited_change(&state, "SKILL_ROLLED_BACK", |tx| {
+            let mut skill = tx
+                .query_row(
+                    "SELECT name,version,description,prompt FROM studio_skill_revisions WHERE revision_id=?1 AND skill_id=?2",
+                    params![revision, id.as_str()],
+                    |r| {
+                        Ok(SkillRegistryEntry {
+                            id: id.clone(),
+                            name: r.get(0)?,
+                            version: r.get(1)?,
+                            description: r.get(2)?,
+                            prompt: r.get(3)?,
+                        })
+                    },
+                )
+                .optional()?
+                .ok_or(Refused::NotFound("Skill revision not found"))?;
+            if let Some(current) = state.skills.read().get(&id).cloned() {
+                tx.execute(
+                    "INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                    params![uuid::Uuid::new_v4().to_string(), id, current.name, current.version, current.description, current.prompt, chrono::Utc::now().timestamp() as f64],
+                )?;
+                skill.version = format!("{}-rollback", skill.version);
             }
-        }
-        let Ok(mut skill) = old else {
-            return Ok(json_response(
-                StatusCode::NOT_FOUND,
-                json!({"ok":false,"error":"Skill revision not found"}),
-            ));
-        };
-        // Recorded before anything changes: without its audit entry the rollback is not made.
-        if !append_persistent_audit_event(
-            &state,
-            "SKILL_ROLLED_BACK",
-            json!({"skill_id":id,"revision_id":revision,"tenant":auth.tenant}),
-        ) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Audit storage unavailable"}),
-            ));
-        }
-        if let Some(current) = state.skills.read().get(&id).cloned() {
-            conn.execute("INSERT INTO studio_skill_revisions(revision_id,skill_id,name,version,description,prompt,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",params![uuid::Uuid::new_v4().to_string(),id,current.name,current.version,current.description,current.prompt,chrono::Utc::now().timestamp() as f64]).ok();
-            skill.version = format!("{}-rollback", skill.version);
-        }
-        if !persist_skill(&state, &skill) {
-            return Ok(json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"ok":false,"error":"Failed to persist rollback"}),
-            ));
-        }
-        state.skills.write().insert(id.clone(), skill.clone());
-        return Ok(json_response(
-            StatusCode::OK,
-            json!({"ok":true,"skill":skill}),
-        ));
+            upsert_skill(tx, &skill)?;
+            restored = Some(skill);
+            Ok(json!({"skill_id":id,"revision_id":revision,"tenant":auth.tenant}))
+        });
+        return Ok(match outcome {
+            Ok(()) => {
+                if let Some(skill) = &restored {
+                    state.skills.write().insert(id.clone(), skill.clone());
+                }
+                json_response(StatusCode::OK, json!({"ok":true,"skill":restored}))
+            }
+            Err(refused) => json_response(
+                refused.status(),
+                json!({"ok":false,"error":refused.message()}),
+            ),
+        });
     }
 
     if path == "/api/skills" && matches!(method, Method::POST | Method::PUT)
@@ -4399,7 +4360,7 @@ fn database_routes(
         }
         let outcome = audited_change(&state, "APPROVAL_RESOLVED", |tx| {
             if !has_table(tx, "snapshots")? {
-                return Err(Refused::NotFound);
+                return Err(Refused::NotFound("Not found"));
             }
             let (raw, revision): (String, i64) = tx
                 .query_row(
@@ -4408,7 +4369,7 @@ fn database_routes(
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
-                .ok_or(Refused::NotFound)?;
+                .ok_or(Refused::NotFound("Not found"))?;
             let claim: Option<String> = tx
                 .query_row(
                     "SELECT status FROM approval_resume_claims WHERE snapshot_id=?1",
@@ -4422,6 +4383,12 @@ fn database_routes(
                 }
                 Some("completed") => {
                     return Err(Refused::Conflict("The approved run was already resumed"))
+                }
+                // An approval would let it run again before what it did is known.
+                Some("uncertain") => {
+                    return Err(Refused::Conflict(
+                        "The resumed run must be reconciled before it is decided again",
+                    ))
                 }
                 _ => {}
             }
