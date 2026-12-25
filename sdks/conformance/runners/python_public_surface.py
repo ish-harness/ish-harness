@@ -108,7 +108,10 @@ def _cancelled_calls(_case: dict) -> dict:
     graph.add_node("after", lambda _state, _cancellation: {})
     graph.add_edge("stop", "after")
     graph.add_edge("after", "END")
-    workflow = code_of(lambda: Workflow("cancelled-calls").run_graph(graph, {}, cancellation=stop_run))
+    runner = Workflow("cancelled-calls")
+    workflow = code_of(lambda: runner.run_graph(graph, {}, cancellation=stop_run))
+    runner.close()
+    graph.close()
     return {"model": model, "workflow": workflow}
 
 

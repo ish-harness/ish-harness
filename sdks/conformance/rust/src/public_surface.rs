@@ -62,9 +62,11 @@ fn cancelled_calls() -> Result<Value, Error> {
     })?;
     graph.add_edge("stop", "after")?;
     graph.add_edge("after", "END")?;
-    let workflow = Workflow::new("cancelled-calls", WorkflowOptions::new())?;
+    let runner = Workflow::new("cancelled-calls", WorkflowOptions::new())?;
     let request = WorkflowGraphRunRequest::new().cancellation(stop_run);
-    let workflow = code_of(workflow.run_graph_with(&graph, json!({}), request).map(drop));
+    let workflow = code_of(runner.run_graph_with(&graph, json!({}), request).map(drop));
+    runner.close()?;
+    graph.close()?;
     Ok(json!({"model": model, "workflow": workflow}))
 }
 
