@@ -42,8 +42,8 @@ jobs:
     name: Validate release request
     # Manual dispatches must come from main. Successful completions of CI and of conformance on main are branch-filtered by
     # workflow_run and validated again below. The release goes on from whichever of the two finishes second.
-    # The commit released is the one that run tested, not the head of main, which may have moved on; scripts/release_guard.py
-    # says when a commit is superseded.
+    # Only the head of main is released: scripts/release_guard.py fails a run whose commit main has moved past, unless there is
+    # nothing to release.
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
@@ -56,27 +56,18 @@ jobs:
       source_sha: ${{ steps.release.outputs.source_sha }}
       already_released: ${{ steps.released.outputs.already_released }}
     steps:
-      # The head of main: the guard script itself, not the commit being released.
+      # The head of main: the guard script.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts
           persist-credentials: false
-      - name: Resolve the commit to release (the one its CI run tested; it must be on main)
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          EVENT_NAME: ${{ github.event_name }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          CI_RUN_ID: ${{ inputs.ci_run_id }}
-        run: python3 scripts/release_guard.py source
       - name: Find the successful CI run and conformance run of the commit
         id: runs
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           GIVEN_CI_RUN_ID: ${{ inputs.ci_run_id }}
         run: |
           set -euo pipefail
@@ -107,7 +98,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           CI_RUN_ID: ${{ steps.runs.outputs.ci_run_id }}
-          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           SOURCE_BRANCH: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_branch || 'main' }}
           CI_CONCLUSION: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion || 'success' }}
           PUBLISH: ${{ github.event_name == 'workflow_run' || inputs.publish }}
@@ -137,7 +128,7 @@ jobs:
             echo "ci_run_id=$CI_RUN_ID"
             echo "source_sha=$SOURCE_SHA"
           } >> "$GITHUB_OUTPUT"
-      - name: End a run that releases nothing (an already tagged version, or a superseded commit)
+      - name: End a run with nothing to release; fail one whose commit is no longer the head of main
         # Otherwise every green push to main would wait at release-approval and hold the release concurrency group. A manual
         # dispatch of a tagged version goes on: it is how a release that failed part-way is finished.
         id: released
@@ -147,7 +138,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           SOURCE_SHA: ${{ steps.release.outputs.source_sha }}
-        run: python3 scripts/release_guard.py state
+          MAIN_SHA: ${{ github.sha }}
+        run: python3 scripts/release_guard.py
 
   prepare:
     name: Prepare packages from tested CI artifacts

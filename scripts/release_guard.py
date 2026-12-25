@@ -1,23 +1,16 @@
 #!/usr/bin/env python3
-"""Which commit a run of release-all.yml releases, and whether that commit is still a release (standard library and `gh`).
+"""Whether a run of release-all.yml has anything to release, and whether its commit may be released (standard library and `gh`).
 
-    release_guard.py source     the commit: the one the triggering run tested (an automatic run), or the one the given CI run
-                                tested (a manual run). It must be on main. Writes `sha=` to $GITHUB_OUTPUT.
-    release_guard.py state      whether the run ends here. Writes `already_released=` to $GITHUB_OUTPUT.
+    release_guard.py     writes `already_released=` to $GITHUB_OUTPUT
 
-Main may move on while CI and conformance of a release commit run. The commit is still released as long as main carries the
-same version. It is superseded when
+Only the head of main is released. An automatic run ends quietly when there is nothing to release: the version of its commit is
+already tagged, or a higher version is. Otherwise a commit that is no longer the head of main fails the run, saying what to do.
 
-  * a higher version than its own is tagged (an automatic run ends with a warning; a manual run fails), or
-  * an automatic run finds that main now carries another version (it ends with a warning; a manual run of the commit's CI
-    run releases it).
-
-Environment: GH_TOKEN, REPOSITORY, EVENT_NAME, HEAD_SHA (automatic run), CI_RUN_ID (manual run), SOURCE_SHA (`state`).
+Environment: GH_TOKEN, REPOSITORY, EVENT_NAME, SOURCE_SHA (the commit CI and conformance tested), MAIN_SHA (the head of main).
 """
 
 from __future__ import annotations
 
-import argparse
 import base64
 import json
 import os
@@ -28,7 +21,6 @@ import tomllib
 from typing import Callable
 
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
-SHA = re.compile(r"[0-9a-f]{40}")
 
 Api = Callable[[str], object]
 
@@ -39,31 +31,6 @@ def gh_api(path: str) -> object:
     if done.returncode != 0:
         raise SystemExit(f"gh api {path} failed: {done.stderr.strip()}")
     return json.loads(done.stdout)
-
-
-def output(line: str) -> None:
-    print(line)
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
-
-
-def source(env: dict, api: Api) -> str:
-    repository = env["REPOSITORY"]
-    if env["EVENT_NAME"] == "workflow_dispatch":
-        run_id = env.get("CI_RUN_ID", "")
-        if not run_id.isdigit():
-            raise SystemExit("ci_run_id must be a numeric GitHub Actions run ID.")
-        sha = api(f"repos/{repository}/actions/runs/{run_id}")["head_sha"]
-    else:
-        sha = env.get("HEAD_SHA", "")
-    if not SHA.fullmatch(sha):
-        raise SystemExit("The source CI run did not provide a full commit SHA.")
-    # main...sha read from the commit's side: `ahead` (main has it and more) or `identical`.
-    status = api(f"repos/{repository}/compare/{sha}...main")["status"]
-    if status not in ("ahead", "identical"):
-        raise SystemExit(f"{sha} is not on main (compare says {status}); only commits of main are released.")
-    return sha
 
 
 def version_at(repository: str, ref: str, api: Api) -> str:
@@ -79,8 +46,8 @@ def number(version: str) -> tuple[int, ...]:
 
 
 def state(env: dict, api: Api) -> bool:
-    """True when this run releases nothing."""
-    repository, sha = env["REPOSITORY"], env["SOURCE_SHA"]
+    """True when this run releases nothing; SystemExit when there is a release it may not make."""
+    repository, sha, head = env["REPOSITORY"], env["SOURCE_SHA"], env["MAIN_SHA"]
     automatic = env["EVENT_NAME"] == "workflow_run"
     version = version_at(repository, sha, api)
     # matching-refs answers with a list, empty when there is no such tag; any failure of the call stops the job.
@@ -94,26 +61,23 @@ def state(env: dict, api: Api) -> bool:
         message = f"v{version} ({sha}) is superseded: v{higher[-1]} is already released."
         if not automatic:
             raise SystemExit(message)
-        print(f"::warning::{message}")
+        print(f"::notice::{message}")
         return True
-    if automatic:
-        current = version_at(repository, "main", api)
-        if current != version:
-            print(f"::warning::v{version} ({sha}) was not released: main has moved on to {current}. "
-                  "To release it anyway, start this workflow by hand with the ID of its CI run.")
-            return True
+    if sha != head:
+        raise SystemExit(
+            f"::error::v{version} was not released: CI and conformance passed for {sha}, but the head of main is now {head}, "
+            "and only the head of main is released. When CI and conformance of the head succeed, their release run releases it. "
+            "If they already have, or no new run starts, run: gh workflow run release-all.yml --ref main "
+            f"-f ci_run_id=<ID of the successful CI run of {head}> -f publish=true")
     return False
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("source", "state"))
-    args = parser.parse_args(argv)
-    env = dict(os.environ)
-    if args.command == "source":
-        output(f"sha={source(env, gh_api)}")
-    else:
-        output(f"already_released={str(state(env, gh_api)).lower()}")
+def main() -> int:
+    line = f"already_released={str(state(dict(os.environ), gh_api)).lower()}"
+    print(line)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
     return 0
 
 

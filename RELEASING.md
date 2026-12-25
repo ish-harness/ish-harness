@@ -12,10 +12,10 @@ during the release, from the same source commit.
 
 Nothing is published unless all of this holds for the exact commit:
 
-1. The CI run is a completed, successful **push** run on `main` of this repository, and its commit is on `main`. Pull
-   request runs, manual CI runs and forks are refused. `main` may have moved on since: the commit is still released while `main`
-   carries the same version. It is superseded, and the run ends with a warning, when `main` carries another version (start the
-   workflow by hand with the CI run ID to release it anyway) or when a higher version is already tagged (never released).
+1. The CI run is a completed, successful **push** run on `main` of this repository, and its commit is the head of `main`. Pull
+   request runs, manual CI runs and forks are refused. When `main` has moved past a commit that passed and its version is not
+   released, the release run fails and says what to run; it ends quietly only when there was nothing to release (the version,
+   or a higher one, is already tagged).
 2. Conformance passed inside that CI run. CI's `conformance` job calls `.github/workflows/parity.yml`: every case in all six SDKs
    on Linux x86-64, Linux ARM64, macOS ARM64 and Windows x86-64, a sample of the fault-injection and mutation pairs, and the
    comparison of the four platform reports. The release looks up each of these jobs by name; a skipped, cancelled, failed or
@@ -121,7 +121,8 @@ its registry holds with those files: identical files are left alone, missing one
 A crate version published from another commit fails too. An unreachable registry is an error, never read as "not published".
 
 To start again from CI's files, use **Actions → Release all packages** on `main`, enter the successful CI run ID, and set `publish`
-to `true`. The same conditions apply, and CI keeps its artifacts for 7 days. The commit released is the one that CI run tested.
+to `true`. The same conditions apply, and CI keeps its artifacts for 7 days. If `main` has moved on, the old commit can no
+longer be released this way: re-run the failed jobs instead.
 
 - **Maven Central**: the job saves the Central deployment ID as the artifact `ish-maven-deployment`. A re-run asks Central about
   that deployment instead of uploading the coordinate again. A new workflow run does not see the artifact: enter the ID (from the

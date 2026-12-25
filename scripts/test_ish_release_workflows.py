@@ -103,9 +103,7 @@ class IshReleaseWorkflowsTest(unittest.TestCase):
     def test_a_release_commit_main_has_moved_past_is_not_skipped(self):
         guard = job(RELEASE, "guard")
         self.assertNotIn("github.event.workflow_run.head_sha == github.sha", guard)
-        self.assertIn("run: python3 scripts/release_guard.py source", guard)
-        self.assertIn("run: python3 scripts/release_guard.py state", guard)
-        self.assertNotIn("|| github.sha }}", guard)
+        self.assertIn("MAIN_SHA: ${{ github.sha }}\n        run: python3 scripts/release_guard.py\n", guard)
 
     def test_maven_remembers_its_deployment_between_attempts(self):
         maven = job(RELEASE, "publish-maven")
