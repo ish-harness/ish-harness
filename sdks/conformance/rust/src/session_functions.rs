@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 use std::collections::VecDeque;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 /// The longest any wait takes before the case fails.
@@ -801,7 +801,10 @@ fn drive_folders(spec: &Value, folder: &str) -> Case<Value> {
 fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
     let observed = Observed::new(spec);
     let [turned, ran, closed] = [(); 3].map(|()| Arc::new(Latch::default()));
+    // The launch tool, once listed: the job's agent carries it too, as every agent of this case does.
+    let listed_tools = Arc::new(OnceLock::<Vec<Value>>::new());
     let worker = {
+        let listed_tools = listed_tools.clone();
         let (observed, tools) = (observed.clone(), spec["tools"].clone());
         let (turned, ran, closed) = (turned.clone(), ran.clone(), closed.clone());
         move |args: Map<String, Value>, _cancel: Cancellation| -> Result<String, Error> {
@@ -809,6 +812,7 @@ fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
             let run = |prompt: &str| -> Result<String, Error> {
                 let agent = observed
                     .agent(None, &tools)
+                    .context_tools(listed_tools.get().into_iter().flatten().cloned())
                     .name("worker")
                     .delegation(delegation.clone());
                 Ok(agent.run(prompt)?.content)
@@ -834,9 +838,10 @@ fn drive_fleet_job(spec: &Value, store: &Persistence) -> Case<Value> {
         let launch = items(&definitions["tools"])
             .iter()
             .filter(|tool| tool["name"] == "launch_subagent");
+        let launch = listed_tools.get_or_init(|| launch.cloned().collect());
         let agent = observed
             .agent(Some(store), &spec["tools"])
-            .context_tools(launch.cloned());
+            .context_tools(launch.iter().cloned());
         let session = agent.start_session_with(session_options(spec))?;
         let mut turns = Turns::new(&observed, &session);
         let answered = turns.all(&spec["prompts"]);
