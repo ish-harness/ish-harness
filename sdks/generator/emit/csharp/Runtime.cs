@@ -693,7 +693,7 @@ internal static class Runtime
         Codec.Decode<UnionVariantReply>(OpenEnvelope(Library.UnionVariant(unionName, Codec.Encode(value)))).Variant ?? HostErrors.Raise<string>("decode_failed", null);
 
     internal static JsonElement DebugText(object value) =>
-        Codec.Decode<DebugTextReply>(OpenEnvelope(Library.UnionVariant("DebugText", Codec.Encode(value)))).Shown;
+        Codec.Decode<DebugTextReply>(OpenEnvelope(Library.UnionVariant(value is IEnumerable<global::Ish.Harness.Types.NameValue> ? "DebugText" : "DebugValues", Codec.Encode(value)))).Shown;
 
     /// <summary>The milliseconds a wait for `timeout` seconds lasts, as Rust decides (an invalid timeout is its invalid_argument error).</summary>
     internal static long WaitMilliseconds(double? timeout) =>

@@ -584,7 +584,7 @@ class Over:
         operation = f"{self._prefix}.{name}"
 
         def method(request: Any = None) -> Any:
-            return call_typed(operation, _kernel.layered(dict(request or {}), {"handle": self.handle_id()}))
+            return call_typed(operation, _kernel.layered(None, dict(request or {}), {"handle": self.handle_id()}))
 
         return method
 

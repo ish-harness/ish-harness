@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -99,7 +100,10 @@ def _model_settings(_case: dict) -> dict:
     model = Model(name, messages=system("from the constructor"), tools=[{"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}}])
     model.generate("first")
     model.generate("second", messages=system("from the call"))
-    return {"timeout": code_of(Model(name, timeout=0.5), "ish-hang-until-cancelled"),
+    started = time.monotonic()
+    failed = code_of(Model(name, timeout=0.5), "ish-hang-until-cancelled")
+    # the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    return {"timeout": failed is not None and time.monotonic() - started < 15,
             "model_config": code_of(Model(name, model_config={"provider": "openai_chat", "name": "gpt-4.1"}), "third")}
 
 

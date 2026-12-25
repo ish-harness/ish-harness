@@ -606,7 +606,8 @@ internal static class UErrors
         }
         JsonNode? nanCode = null;
         JsonNode? nanMessage = null;
-        var nan = Call("events.publish", Js.Obj(("handle", bus), ("topic", "n"), ("payload", Js.Obj(("n", "\u0000ish:NaN\u0000")))));
+        var published = new Dictionary<string, object?> { ["handle"] = Js.Str(bus), ["topic"] = "n", ["payload"] = new Dictionary<string, object?> { ["n"] = double.NaN } };
+        var nan = Host.Envelope(() => { Runtime.NativeCall("events.publish", Codec.Encode(published)); return null; });
         nanCode = Js.Clone(Js.At(nan, "code"));
         nanMessage = Js.Clone(Js.At(nan, "error"));
         Call("handle.close", Js.Obj(("handle", bus)));

@@ -30,6 +30,9 @@ func init() {
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
+// PairsType is []types.NameValue, set by the package types, which imports this one.
+var PairsType reflect.Type
+
 // Redacted is a secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`), read back into the member's
 // own type (a member of a type the answer's text does not fit stays zero). Debug text never fails: a value that cannot be sent shows as zero.
 func Redacted[T any](value T) T {
@@ -37,7 +40,11 @@ func Redacted[T any](value T) T {
 		Shown T `json:"shown"`
 	}
 	if text, err := Encode(value); err == nil {
-		data, _ := wire.UnionAnswer(nil, "DebugText", []byte(text))
+		union := "DebugValues"
+		if reflect.TypeFor[T]() == PairsType {
+			union = "DebugText" // only the SDK's name-value pair shows its name
+		}
+		data, _ := wire.UnionAnswer(nil, union, []byte(text))
 		_ = json.Unmarshal(data, &reply) // a number or a boolean cannot hold the placeholder: it stays zero
 	}
 	return reply.Shown

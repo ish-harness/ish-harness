@@ -33,6 +33,12 @@ fn environment(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
+fn code_of(result: Result<(), Error>) -> Option<String> {
+    result
+        .err()
+        .and_then(|error| error.code().map(str::to_string))
+}
+
 fn model_settings() -> Result<Value, Error> {
     let system = |text: &str| {
         let part = TextPart::new().r#type("text").text(text);
@@ -48,12 +54,12 @@ fn model_settings() -> Result<Value, Error> {
     model.generate("first")?;
     let request = ModelGenerateRequest::new().messages(system("from the call"));
     model.generate_with("second", request)?;
-    let timeout = code_of(
-        Model::new(name)
-            .timeout(0.5)
-            .generate("ish-hang-until-cancelled")
-            .map(drop),
-    );
+    // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    let started = std::time::Instant::now();
+    let failed = Model::new(name)
+        .timeout(0.5)
+        .generate("ish-hang-until-cancelled");
+    let timeout = failed.is_err() && started.elapsed() < Duration::from_secs(15);
     let config = json!({"provider": "openai_chat", "name": "gpt-4.1"});
     let refused = code_of(
         Model::new(name)
@@ -65,11 +71,6 @@ fn model_settings() -> Result<Value, Error> {
 }
 
 fn cancelled_calls() -> Result<Value, Error> {
-    let code_of = |result: Result<(), Error>| {
-        result
-            .err()
-            .and_then(|error| error.code().map(str::to_string))
-    };
     let stop_model = Cancellation::new();
     let timer = {
         let stop_model = stop_model.clone();

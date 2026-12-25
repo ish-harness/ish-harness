@@ -178,12 +178,7 @@ class ClassesMixin:
                        f"impl std::fmt::Debug for {on} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.write_str({json.dumps(on)})\n    }}\n}}\n\n")
         out.append(f"impl {n} {{\n")
         if c.get("constructible"):
-            params, inits = [], []
-            for m in pos:
-                host = m.get("host") or {}
-                p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
-                params.append(f"{p['name']}: {p['sig']}")
-                inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
+            params, inits = self.positional_args(c, pos)
             if opt:
                 params.append(f"opts: {on}")
             inits += [f"{ident(m['name'])}: opts.{ident(m['name'])}" for m in opt]
@@ -200,6 +195,16 @@ class ClassesMixin:
         out.append(f"    /// Whether this object was given (an unset handle member is a default one).\n    pub(crate) fn is_set(&self) -> bool {{\n        !self.held.is_unset()\n    }}\n\n")
         out.append(self.class_handle(c))
         return "".join(out)
+
+    def positional_args(self, c: dict, pos: list) -> tuple[list, list]:
+        """The constructor parameters for the positional members of a class, and the field values they make."""
+        params, inits = [], []
+        for m in pos:
+            host = m.get("host") or {}
+            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
+            params.append(f"{p['name']}: {p['sig']}")
+            inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
+        return params, inits
 
     def class_struct(self, c: dict) -> str:
         if self.is_eager(c):
@@ -221,13 +226,7 @@ class ClassesMixin:
             lazy += "    pub(crate) nodes: Arc<std::sync::Mutex<BTreeMap<String, ToolHandler>>>,\n"
         out = [doc(c["doc"]), f"#[derive(Clone)]\npub struct {n} {{\n{''.join(fields)}{lazy}}}\n\n"]
         # constructor
-        params = []
-        inits = []
-        for m in pos:
-            host = m.get("host") or {}
-            p = self.param_sig({"kind": host["kind"], "item": host.get("item"), "signature": host.get("signature"), **m} if host.get("kind") in ("tools", "subagents", "function") else {"kind": "member", **m})
-            params.append(f"{p['name']}: {p['sig']}")
-            inits.append(f"{ident(m['name'])}: {self.wrap_some(c, m, p['conv'])}")
+        params, inits = self.positional_args(c, pos)
         positional_names = {ident(m["name"]) for m in pos}
         rest = [f"{ident(m['name'])}: {self.initial(c, m)}" for m in members if ident(m["name"]) not in positional_names]
         init_lazy = []
@@ -364,10 +363,12 @@ class ClassesMixin:
         request = m["request"]
         call = m["call"]
         static = self.static_method_head(c, m)
-        rows = []
-        for entry in m.get("carried") or []:
-            member = next(x for x in c["members"] if x["name"] == entry["member"])
-            rows.append(self.row_expr({**member, "key": entry["key"]}, f"self.{ident(member['name'])}"))
+        members = {x["name"]: x for x in c.get("members", [])}
+
+        def rows_of(entries: list) -> str:
+            return "".join(self.row_expr({**members[e["member"]], "key": e["key"]}, f"self.{ident(e['member'])}") for e in entries)
+
+        rows, held = rows_of(m.get("carried", [])), rows_of(m["held"])
         fixed = []
         if not static and call.get("handle_field") and request and self.has_key(request, call["handle_field"]):
             fixed.append(f"{json.dumps(call['handle_field'])}: self.handle_id()?")
@@ -378,17 +379,14 @@ class ClassesMixin:
             return ("        let (agent, host) = self.session_parts()?;\n"
                     f"        payload[{json.dumps(call['members_key'])}] = agent;\n"
                     f"        payload[{json.dumps(call['host_key'])}] = Json::String(host);\n"), "payload"
-        # The members the class holds under an option of the call (`held`) lie beneath the call's.
-        held = "".join(self.row_expr({**next(x for x in c["members"] if x["name"] == e["member"]), "key": e["key"]}, f"self.{ident(e['member'])}") for e in m["held"])
         if not rows and not fixed and not held:
             return "", "payload"
         pre = f"        let fixed = serde_json::json!({{{', '.join(fixed)}}});\n"
         if rows:
             # the class's carried members lay over the request as they are (the description's `carried`): Rust's layering lets the later layer win
-            pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{''.join(rows)}        ])?;\n"
-        if held:
-            pre += f"        let held = crate::runtime::fixed_with(serde_json::json!({{}}), [\n{held}        ])?;\n"
-        return pre, f"crate::runtime::layered(payload, {'held' if held else 'Json::Null'}, fixed)?"
+            pre += f"        let fixed = crate::runtime::fixed_with(fixed, [\n{rows}        ])?;\n"
+        base = f"crate::runtime::fixed_with(serde_json::json!({{}}), [\n{held}        ])?" if held else "Json::Null"
+        return pre, f"crate::runtime::layered(payload, {base}, fixed)?"
 
     @staticmethod
     def sends_agent(c: dict, m: dict) -> bool:

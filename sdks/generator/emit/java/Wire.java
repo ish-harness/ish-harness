@@ -80,11 +80,20 @@ public final class Wire {
   /** A secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`). Debug text never throws: a value that
    * cannot be sent (it refers to itself, holds a date) is hidden whole. */
   public static Object redacted(Object value) {
+    return redacted("DebugValues", value);
+  }
+
+  /** The SDK's own name-value pairs: each shows its name. */
+  public static Object redacted(List<io.github.ishharness.types.NameValue> pairs) {
+    return redacted("DebugText", pairs);
+  }
+
+  private static Object redacted(String union, Object value) {
     if (value == null) {
       return null;
     }
     try {
-      JsonNode shown = readEnvelope(Kernel.load().unionVariant("DebugText", text(tree(value)))).path("shown");
+      JsonNode shown = readEnvelope(Kernel.load().unionVariant(union, text(tree(value)))).path("shown");
       return MAPPER.treeToValue(shown, Object.class);
     } catch (IOException | RuntimeException error) {
       return PLACEHOLDER;

@@ -70,20 +70,24 @@ async function pulls() {
   return { cancelled, texts: events.map((event) => event.data), content };
 }
 
+const codeOf = (call) => call.then(() => null, (error) => error.code);
+
 async function model_settings() {
   const system = (text) => [{ role: "system", content: [{ type: "text", text }] }];
   const name = "openai_chat:gpt-4.1";
   const model = new ish.Model(name, { messages: system("from the constructor"), tools: [{"name": "lookup", "description": "Look up a word", "parameters": {"type": "object"}}] });
   await model.generateAsync("first");
   await model.generateAsync("second", { messages: system("from the call") });
+  const started = Date.now();
+  const failed = await codeOf(new ish.Model(name, { timeout: 0.5 }).generateAsync("ish-hang-until-cancelled"));
   return {
-    timeout: await codeOf(new ish.Model(name, { timeout: 0.5 }).generateAsync("ish-hang-until-cancelled")),
+    // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+    timeout: failed !== null && Date.now() - started < 15000,
     model_config: await codeOf(new ish.Model(name, { model_config: { provider: "openai_chat", name: "gpt-4.1" } }).generateAsync("third")),
   };
 }
 
 async function cancelled_calls() {
-  const codeOf = (call) => call.then(() => null, (error) => error.code);
   const stopModel = new ish.Cancellation();
   setTimeout(() => stopModel.cancel(), 500);
   // the asynchronous form: the timer needs the thread

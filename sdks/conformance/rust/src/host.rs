@@ -112,18 +112,10 @@ fn decode_envelope(text: Option<String>) -> Result<Value, Error> {
     ))
 }
 
-/// The payload as the text Rust reads: a non-finite number travels as the bare token JSON cannot hold (the marked strings of the typed values).
+/// The payload as the text Rust reads: a non-finite number travels as the bare token JSON cannot hold (a string only this runner writes).
 fn encode_text(payload: &Value) -> String {
     let mut text = payload.to_string();
-    for (mark, token) in [
-        ("\"\\u0000ish:NaN\\u0000\"", "NaN"),
-        ("\"\\u0000ish:+Inf\\u0000\"", "Infinity"),
-        ("\"\\u0000ish:-Inf\\u0000\"", "-Infinity"),
-    ] {
-        if text.contains(mark) {
-            text = text.replace(mark, token);
-        }
-    }
+    text = text.replace("\"$runner:NaN\"", "NaN");
     text
 }
 

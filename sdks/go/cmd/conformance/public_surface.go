@@ -54,9 +54,12 @@ func modelSettings() (map[string]any, error) {
 	if _, err := model.GenerateWith("second", types.ModelGenerateRequest{Messages: system("from the call")}); err != nil {
 		return nil, err
 	}
-	_, timeout := ish.Model{Model: name, Timeout: new(0.5)}.Generate("ish-hang-until-cancelled")
+	// the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+	started := time.Now()
+	_, failed := ish.Model{Model: name, Timeout: new(0.5)}.Generate("ish-hang-until-cancelled")
+	timeout := failed != nil && time.Since(started) < 15*time.Second
 	_, refused := ish.Model{Model: name, ModelConfig: map[string]any{"provider": "openai_chat", "name": "gpt-4.1"}}.Generate("third")
-	return map[string]any{"timeout": codeOf(timeout), "model_config": codeOf(refused)}, nil
+	return map[string]any{"timeout": timeout, "model_config": codeOf(refused)}, nil
 }
 
 func cancelledCalls() (map[string]any, error) {

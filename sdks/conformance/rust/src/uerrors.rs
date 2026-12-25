@@ -623,7 +623,7 @@ pub fn cancellation_wait(test_case: &Value) -> Value {
 
 /// `json_numbers`: the case's numbers (integers of any size, a fraction) through untyped members, to Rust and back: as an event
 /// payload, and merged by Rust (`agent.request.layer`) into the request the typed response hands back. A payload with a NaN
-/// (the SDK's non-finite marker, which it sends as a bare NaN).
+/// (this runner's own marker, which it sends as a bare NaN).
 pub fn json_numbers(test_case: &Value) -> Value {
     let integers = test_case["numbers"]["integers"]
         .as_object()
@@ -682,7 +682,7 @@ pub fn json_numbers(test_case: &Value) -> Value {
             );
         }
     }
-    let nan_marker = Value::String("\u{0}ish:NaN\u{0}".to_string());
+    let nan_marker = Value::String("$runner:NaN".to_string());
     let nan = call(
         "events.publish",
         json!({"handle": bus, "topic": "n", "payload": {"n": nan_marker}}),

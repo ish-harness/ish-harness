@@ -59,13 +59,16 @@ internal static class PublicSurface
             }
             return null;
         }
-        static ChatMessage[] System(string text) => [new ChatMessage { Role = "system", Content = [new TextPart { Type = "text", Text = text }] }];
+        static ChatMessage[] SystemMessage(string text) => [new ChatMessage { Role = "system", Content = [new TextPart { Type = "text", Text = text }] }];
         const string name = "openai_chat:gpt-4.1";
         var tool = new { name = "lookup", description = "Look up a word", parameters = new { type = "object" } };
-        var model = new Model(name, messages: System("from the constructor"), tools: [tool]);
+        var model = new Model(name, messages: SystemMessage("from the constructor"), tools: [tool]);
         model.Generate("first");
-        model.Generate("second", messages: System("from the call"));
-        var timeout = CodeOf(() => new Model(name, timeout: 0.5).Generate("ish-hang-until-cancelled"));
+        model.Generate("second", messages: SystemMessage("from the call"));
+        // the provider answers after 20 seconds: only the constructor's timeout ends the call sooner
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var failed = CodeOf(() => new Model(name, timeout: 0.5).Generate("ish-hang-until-cancelled"));
+        var timeout = failed is not null && started.Elapsed < TimeSpan.FromSeconds(15);
         var refused = CodeOf(() => new Model(name, modelConfig: new { provider = "openai_chat", name = "gpt-4.1" }).Generate("third"));
         return Js.Obj(("timeout", timeout), ("model_config", refused));
     }

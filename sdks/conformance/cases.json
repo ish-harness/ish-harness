@@ -25794,8 +25794,8 @@
             "key": "\u0000ish:NaN\u0000"
           },
           "fields": [
-            "entry.key",
-            "entry.value"
+            "exists",
+            "value"
           ]
         },
         {
@@ -25820,8 +25820,8 @@
             "key": "\u0000ish:+Inf\u0000"
           },
           "fields": [
-            "entry.key",
-            "entry.value"
+            "exists",
+            "value"
           ]
         },
         {
@@ -25846,8 +25846,8 @@
             "key": "\u0000ish:-Inf\u0000"
           },
           "fields": [
-            "entry.key",
-            "entry.value"
+            "exists",
+            "value"
           ]
         },
         {
@@ -25872,8 +25872,8 @@
             "key": "\u0000ish:invalid\u0000"
           },
           "fields": [
-            "entry.key",
-            "entry.value"
+            "exists",
+            "value"
           ]
         },
         {
@@ -25898,8 +25898,8 @@
             "key": "1e+9001"
           },
           "fields": [
-            "entry.key",
-            "entry.value"
+            "exists",
+            "value"
           ]
         }
       ],
@@ -25909,40 +25909,40 @@
         "model_calls": 1,
         "operation_sequence_results": {
           "get0": {
-            "entry.key": "\u0000ish:NaN\u0000",
-            "entry.value": {
+            "exists": true,
+            "value": {
               "\u0000ish:NaN\u0000": [
                 "\u0000ish:NaN\u0000"
               ]
             }
           },
           "get1": {
-            "entry.key": "\u0000ish:+Inf\u0000",
-            "entry.value": {
+            "exists": true,
+            "value": {
               "\u0000ish:+Inf\u0000": [
                 "\u0000ish:+Inf\u0000"
               ]
             }
           },
           "get2": {
-            "entry.key": "\u0000ish:-Inf\u0000",
-            "entry.value": {
+            "exists": true,
+            "value": {
               "\u0000ish:-Inf\u0000": [
                 "\u0000ish:-Inf\u0000"
               ]
             }
           },
           "get3": {
-            "entry.key": "\u0000ish:invalid\u0000",
-            "entry.value": {
+            "exists": true,
+            "value": {
               "\u0000ish:invalid\u0000": [
                 "\u0000ish:invalid\u0000"
               ]
             }
           },
           "get4": {
-            "entry.key": "1e+9001",
-            "entry.value": {
+            "exists": true,
+            "value": {
               "1e+9001": [
                 "1e+9001"
               ]
@@ -39658,13 +39658,64 @@
       "expected": {
         "request_temperature": null,
         "content": "ok",
-        "model_calls": 2,
+        "model_calls": 3,
         "public_surface_results": {
-          "timeout": "model_failure",
+          "timeout": true,
           "model_config": "invalid_argument"
         },
-        "request_messages": [],
-        "request_tools": []
+        "request_messages": [
+          [
+            {
+              "role": "system",
+              "content": "Follow the user instruction exactly."
+            },
+            {
+              "role": "user",
+              "content": "Return the expected response."
+            }
+          ],
+          [
+            {
+              "role": "system",
+              "content": "from the constructor"
+            },
+            {
+              "role": "user",
+              "content": "first"
+            }
+          ],
+          [
+            {
+              "role": "system",
+              "content": "from the call"
+            },
+            {
+              "role": "user",
+              "content": "second"
+            }
+          ]
+        ],
+        "request_tools": [
+          [],
+          [
+            {
+              "name": "lookup",
+              "description": "Look up a word",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          ],
+          [
+            {
+              "name": "lookup",
+              "description": "Look up a word",
+              "parameters": {
+                "type": "object"
+              }
+            }
+          ]
+        ]
       }
     },
     {
