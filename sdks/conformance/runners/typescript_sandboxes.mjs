@@ -240,7 +240,22 @@ async function containerSession() {
 /** What a container is refused for before any engine is asked. */
 export async function sandbox_container_options() {
   const refusal = (options) => failure(() => new ish.Sandbox(options));
+  const closedWithoutNetwork = () => {
+    new ish.Sandbox({ container: { image: "img:1" }, network: false }).close();
+    return "accepted";
+  };
+  const commandWithoutNetwork = async () => {
+    const sandbox = new ish.Sandbox({ container: { image: "img:1", network: true } });
+    try {
+      return await failure(() => sandbox.execute("true", { network: false }));
+    } finally {
+      sandbox.close();
+    }
+  };
   return {
+    network_off_with_a_network: await refusal({ container: { image: "img:1", network: true }, network: false }),
+    network_off_without_one: closedWithoutNetwork(),
+    command_network_off: await commandWithoutNetwork(),
     shared_workspace: await refusal({ container: { image: "img:1", scope: "shared", mount_workspace: true } }),
     session: await containerSession(),
     with_root_dir: await refusal({ container: { image: "img:1" }, root_dir: "/x" }),

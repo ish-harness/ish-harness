@@ -1278,7 +1278,7 @@ field ish.Sandbox.Isolated bool `json:"isolated,omitzero"`
 field ish.Sandbox.KernelIsolation bool `json:"kernel_isolation,omitzero"`
 field ish.Sandbox.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field ish.Sandbox.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
-field ish.Sandbox.Network bool `json:"network,omitzero"`
+field ish.Sandbox.Network *bool `json:"network,omitzero"`
 field ish.Sandbox.ProcessSandbox bool `json:"process_sandbox,omitzero"`
 field ish.Sandbox.ReadOnly bool `json:"read_only,omitzero"`
 field ish.Sandbox.RootDir *string `json:"root_dir,omitzero"`
@@ -1303,7 +1303,7 @@ field ish.SandboxOptions.Isolated bool `json:"isolated,omitzero"`
 field ish.SandboxOptions.KernelIsolation bool `json:"kernel_isolation,omitzero"`
 field ish.SandboxOptions.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field ish.SandboxOptions.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
-field ish.SandboxOptions.Network bool `json:"network,omitzero"`
+field ish.SandboxOptions.Network *bool `json:"network,omitzero"`
 field ish.SandboxOptions.ProcessSandbox bool `json:"process_sandbox,omitzero"`
 field ish.SandboxOptions.ReadOnly bool `json:"read_only,omitzero"`
 field ish.SandboxOptions.RootDir *string `json:"root_dir,omitzero"`
@@ -4170,7 +4170,7 @@ field types.SandboxCreateRequest.Isolated bool `json:"isolated,omitzero"`
 field types.SandboxCreateRequest.KernelIsolation bool `json:"kernel_isolation,omitzero"`
 field types.SandboxCreateRequest.MaxCpuSeconds *int `json:"max_cpu_seconds,omitzero"`
 field types.SandboxCreateRequest.MaxMemoryBytes *int `json:"max_memory_bytes,omitzero"`
-field types.SandboxCreateRequest.Network bool `json:"network,omitzero"`
+field types.SandboxCreateRequest.Network *bool `json:"network,omitzero"`
 field types.SandboxCreateRequest.ProcessSandbox bool `json:"process_sandbox,omitzero"`
 field types.SandboxCreateRequest.ReadOnly bool `json:"read_only,omitzero"`
 field types.SandboxCreateRequest.RootDir *string `json:"root_dir,omitzero"`

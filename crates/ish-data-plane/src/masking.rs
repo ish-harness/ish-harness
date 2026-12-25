@@ -199,6 +199,9 @@ pub(crate) fn secret_patterns() -> &'static [(Regex, usize)] {
 struct SecretMaskerInner {
     /// The tokens of values that a text showed to be secret, which nobody registered.
     found: HashSet<String>,
+    /// The values that are [`names_a_value`] and that only a form showed to be secret: each is hidden where
+    /// a form shows it and nowhere else.
+    in_place: HashSet<String>,
     vault: HashMap<String, String>,
     reverse_vault: HashMap<String, String>,
     vault_provenance: HashMap<String, Vec<String>>,
@@ -226,16 +229,22 @@ impl Default for SecretMasker {
     }
 }
 
-/// What `text` shows to be secret by its form, but for what is masked already.
-pub(crate) fn hits(text: &str) -> Vec<&str> {
+/// Whether `value` is the word that names a value (`password = …`). Found as one, it is no telling value:
+/// hidden wherever it stands, it would hide the name too.
+pub(crate) fn names_a_value(value: &str) -> bool {
+    value.eq_ignore_ascii_case("password")
+}
+
+/// What `text` shows to be secret by its form, but for what is masked already, each with where it stands.
+pub(crate) fn hits(text: &str) -> Vec<(usize, &str)> {
     let mut hits = Vec::new();
     for (pattern, group) in secret_patterns() {
         for captures in pattern.captures_iter(text) {
-            let Some(hit) = captures.get(*group).map(|hit| hit.as_str()) else {
+            let Some(hit) = captures.get(*group) else {
                 continue;
             };
-            if !is_masked(hit) {
-                hits.push(hit);
+            if !is_masked(hit.as_str()) {
+                hits.push((hit.start(), hit.as_str()));
             }
         }
     }
@@ -427,6 +436,8 @@ impl SecretMasker {
             provenance
         };
         let mut inner = self.inner.write();
+        // Registered, it is hidden wherever it stands.
+        inner.in_place.remove(secret);
         if let Some(existing) = inner.reverse_vault.get(secret).cloned() {
             if prov != "unknown" {
                 let entry = inner.vault_provenance.entry(existing.clone()).or_default();
@@ -483,7 +494,12 @@ impl SecretMasker {
 
     /// The secrets that were ever registered, also those whose token was revoked: they stay secret.
     pub(crate) fn every_secret(&self) -> Vec<String> {
-        self.inner.read().vault.values().cloned().collect()
+        let inner = self.inner.read();
+        let everywhere = inner
+            .vault
+            .values()
+            .filter(|v| !inner.in_place.contains(*v));
+        everywhere.cloned().collect()
     }
 
     /// Whether both are clones of one masker.
@@ -502,6 +518,7 @@ impl SecretMasker {
         let mut known: Vec<(String, String)> = {
             let inner = self.inner.read();
             let vault = inner.reverse_vault.iter();
+            let vault = vault.filter(|(secret, _)| !inner.in_place.contains(*secret));
             vault.map(|(s, t)| (s.clone(), t.clone())).collect()
         };
         known.retain(|(secret, _)| !secret.is_empty());
@@ -529,8 +546,13 @@ impl SecretMasker {
     /// Register what a text shows to be secret. It is given back only where every registered secret
     /// in it would be.
     fn register_found(&self, value: &str, provenance: &str) -> String {
+        let new = !self.inner.read().reverse_vault.contains_key(value);
         let token = self.register_with_provenance(value, provenance);
-        self.inner.write().found.insert(token.clone());
+        let mut inner = self.inner.write();
+        inner.found.insert(token.clone());
+        if new && names_a_value(value) {
+            inner.in_place.insert(value.to_string());
+        }
         token
     }
 
@@ -546,7 +568,10 @@ impl SecretMasker {
             return Vec::new();
         };
         let within = inner.vault.iter().filter(|(_, secret)| {
-            secret.len() < value.len() && !secret.is_empty() && value.contains(secret.as_str())
+            secret.len() < value.len()
+                && !secret.is_empty()
+                && !inner.in_place.contains(secret.as_str())
+                && value.contains(secret.as_str())
         });
         let mut within: Vec<_> = within
             .map(|(token, secret)| (token.clone(), secret.clone()))
@@ -569,7 +594,8 @@ impl SecretMasker {
             provenance
         };
         // Found in the text as it came: a value may begin with a known one.
-        for hit in hits(text) {
+        let shown = hits(text);
+        for &(_, hit) in &shown {
             if !self.inner.read().reverse_vault.contains_key(hit) {
                 self.register_found(hit, prov);
             }
@@ -577,7 +603,14 @@ impl SecretMasker {
         let places = {
             let inner = self.inner.read();
             // The tokens that stand in the text already are ours: nothing in them is a value.
-            let mut places = spans(text, inner.reverse_vault.keys().map(String::as_str));
+            let everywhere = inner
+                .reverse_vault
+                .keys()
+                .filter(|v| !inner.in_place.contains(*v));
+            let mut places = spans(text, everywhere.map(String::as_str));
+            let there = shown.iter().filter(|(_, v)| inner.in_place.contains(*v));
+            places.extend(there.map(|(at, v)| (*at, at + v.len())));
+            let mut places = joined(places);
             if !places.is_empty() {
                 let tokens: Vec<_> = secret_token_re()
                     .find_iter(text)
@@ -956,6 +989,34 @@ impl SecretMasker {
 #[cfg(test)]
 mod tests {
     use super::SecretMasker;
+
+    #[test]
+    fn a_captured_key_word_is_not_hidden_where_it_names_a_value() {
+        let masker = SecretMasker::default();
+        let masked = masker.mask(r#"password = "password""#);
+        let token = masked
+            .strip_prefix(r#"password = ""#)
+            .and_then(|rest| rest.strip_suffix('"'))
+            .unwrap_or_else(|| panic!("{masked}"));
+        assert!(masker.has_token(token), "{masked}");
+        assert_eq!(masker.mask("password: none"), "password: none");
+        assert_eq!(
+            masker.mask(r#"password="password""#),
+            format!(r#"password="{token}""#)
+        );
+        let arguments = serde_json::json!({"note": "the password"});
+        assert_eq!(masker.with_tokens(&arguments), arguments);
+        let redactor = crate::redact::Redactor::from(&masker);
+        assert_eq!(redactor.mask("password: none"), "password: none");
+    }
+
+    #[test]
+    fn a_registered_key_word_is_hidden_everywhere_also_after_a_text_showed_it() {
+        let masker = SecretMasker::default();
+        masker.mask(r#"password = "password""#);
+        let token = masker.register("password");
+        assert_eq!(masker.mask("password: none"), format!("{token}: none"));
+    }
 
     #[test]
     fn overlapping_known_secrets_use_longest_match_and_round_trip() {
