@@ -53821,10 +53821,9 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it).",
-     "default": false,
-     "plain": true,
-     "render": "plain"
+     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it); omitted: none. false with a container that has a network, or with an application's sandbox, is refused (invalid_argument).",
+     "plain": false,
+     "render": "optional"
     },
     {
      "key": "isolated",
@@ -54919,7 +54918,7 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
+     "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). false on a container that has a network, or on an application's sandbox, is refused (invalid_argument).",
      "plain": false,
      "render": "optional"
     },
@@ -128762,11 +128761,10 @@
      },
      "required": false,
      "nullable": false,
-     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it).",
-     "plain": true,
-     "default": false,
+     "doc": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it); omitted: none. false with a container that has a network, or with an application's sandbox, is refused (invalid_argument).",
+     "plain": false,
      "positional": false,
-     "render": "plain"
+     "render": "optional"
     },
     {
      "key": "isolated",
@@ -129559,7 +129557,7 @@
         },
         "required": false,
         "nullable": false,
-        "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).",
+        "doc": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). false on a container that has a network, or on an application's sandbox, is refused (invalid_argument).",
         "plain": false,
         "render": "optional"
        },
@@ -149834,7 +149832,7 @@
     "The folder a base is in must not let another user swap the base after it was checked. On Unix it belongs to the current user or root, and has the sticky bit (as `/tmp` has) or no group or other write bit. On Windows it belongs to the current user or the system's own accounts (SYSTEM, the Administrators group, TrustedInstaller), and no one else may delete or rename what is in it, rename it, or change its access list or owner; adding to it is allowed (as in `C:\\Windows\\Temp`, which is also accepted when its access list may not be read, as an ordinary user may not). A base in any other folder is refused, and nothing is created in it. The folders further up are not checked.",
     "The cache base is shared with the core, so the loader checks it and never changes its mode or access list; on Windows its list may also allow SYSTEM and the Administrators group. An entry for OWNER RIGHTS counts as one for the owner.",
     "The folders that are the loader's alone (`native`, `<abi>-<sha256>` and the temporary base) are created owner-only; on Windows one whose list allows anyone else is given a protected list with one entry, full access for the owner, which nothing inherited from its parent can widen. On Unix no mode is ever changed.",
-    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; processes that start together never replace a file that holds the bytes."
+    "The sha256 of the bundled bytes is computed once, for the folder name; a file already there is reused when its bytes equal the bundled bytes, else the bytes are written to a temporary file of the process's own and renamed into place; on Unix the rename replaces in one step, so processes that start together never find the file missing; on Windows none replaces a file that holds the bytes. Every start reads the whole extracted file to compare it. A process stopped while it writes leaves its temporary `part-*.tmp` file there, and no later start removes it."
    ],
    "not_found": "when neither step yields a file the lookup fails with library_not_found {path: the platform file name}; the system loader is always handed the absolute path of the file found, never a bare file name it would search for (in the current folder too, on Windows and macOS)",
    "windows": "the loader opens the path with the wide (UTF-16) call, so any folder name loads, and with LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, so the library's dependencies are searched for in its folder, the application's folder and the system folders only, never in the current folder or on PATH",

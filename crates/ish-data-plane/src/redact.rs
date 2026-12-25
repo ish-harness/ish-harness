@@ -11,7 +11,9 @@
 //! masking the whole text gives, wherever the pieces were cut. (One thing no stream can do: a value
 //! first seen bare and only later recognised by its form was already shown the first time.)
 
-use crate::masking::{half_masked, hits, joined, secret_patterns, spans, SecretMasker};
+use crate::masking::{
+    half_masked, hits, joined, names_a_value, secret_patterns, spans, SecretMasker,
+};
 use parking_lot::RwLock;
 use regex::Regex;
 use serde_json::Value;
@@ -176,6 +178,16 @@ impl Redactor {
         replaced(&self.known(), text).0.into_owned()
     }
 
+    /// [`Self::mask`] for a text whose end was cut off: what a secret had begun with there is hidden too, by its
+    /// form or as the start of a known value. Fewer than four bytes are not taken for one.
+    pub fn mask_cut(&self, text: &str) -> String {
+        let begun = begins(&self.known(), text);
+        match text.len() - begun < 4 {
+            true => self.mask(text),
+            false => self.mask(&text[..begun]) + REDACTED,
+        }
+    }
+
     /// Whether [`Self::mask`] would change `text`.
     pub fn finds(&self, text: &str) -> bool {
         replaced(&self.known(), text).0 != text
@@ -219,13 +231,17 @@ impl Redactor {
     /// part shows is added.
     pub fn mask_part(&self, text: &str, found: &mut Vec<String>) -> String {
         let known = self.known();
-        for hit in hits(text) {
-            if !found.iter().any(|one| one == hit) {
+        let mut there = Vec::new();
+        for (at, hit) in hits(text) {
+            if names_a_value(hit) {
+                there.push((at, at + hit.len()));
+            } else if !found.iter().any(|one| one == hit) {
                 found.push(hit.to_string());
             }
         }
         let values = known.iter().chain(found.iter());
         let mut places = spans(text, values.map(String::as_str));
+        places.extend(there);
         places.extend(half_masked(text, known.iter()));
         let mut masked = String::with_capacity(text.len());
         let mut done = 0;
@@ -311,12 +327,8 @@ fn secret_places(known: &[String], text: &str) -> (Vec<(usize, usize)>, Vec<Stri
                 replaced.original(found.start(), false),
                 replaced.original(found.end(), true),
             ));
-            // The word that names a value is no telling one: it is hidden only where it is the value.
             let value = found.as_str();
-            if value.len() >= MIN_KNOWN
-                && !value.contains(REDACTED)
-                && !value.eq_ignore_ascii_case("password")
-            {
+            if value.len() >= MIN_KNOWN && !value.contains(REDACTED) && !names_a_value(value) {
                 values.push(value.to_string());
             }
         }
@@ -642,6 +654,8 @@ mod tests {
         let text = r#"password = "password""#;
         let masked = r#"password = "[redacted]""#;
         assert_eq!(Redactor::default().mask(text), masked);
+        let in_place = Redactor::default().mask_in_place(text);
+        assert_eq!(in_place, r#"password = "********""#);
         assert_eq!(after_a_pause("password", r#" = "password""#), masked);
         let wide = after_a_pause("password\u{2003}=", r#" "password""#);
         assert_eq!(wide, "password\u{2003}= \"[redacted]\"");

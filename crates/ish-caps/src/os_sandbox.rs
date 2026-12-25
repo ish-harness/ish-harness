@@ -241,6 +241,7 @@ pub struct SandboxExecutionRequest {
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     pub working_directory: Option<String>,
+    /// The standard input of the program, for the worker to give it: ish starts none for this request.
     #[serde(default)]
     pub stdin: Vec<u8>,
 }

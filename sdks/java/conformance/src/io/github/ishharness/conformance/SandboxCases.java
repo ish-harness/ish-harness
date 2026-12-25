@@ -389,6 +389,13 @@ final class SandboxCases {
   /** What a container is refused for before any engine is asked. */
   static JsonNode containerOptions(JsonNode testCase) {
     ObjectNode out = obj();
+    out.set("network_off_with_a_network", refusal(new ContainerOptions().withImage("img:1").withNetwork(true), new SandboxOptions().withNetwork(false)));
+    try (Sandbox closed = new Sandbox(new SandboxOptions().withContainer(new ContainerOptions().withImage("img:1")).withNetwork(false))) {
+      out.put("network_off_without_one", "accepted");
+    }
+    try (Sandbox open = new Sandbox(new SandboxOptions().withContainer(new ContainerOptions().withImage("img:1").withNetwork(true)))) {
+      out.set("command_network_off", failure(() -> open.execute("true", new SandboxExecuteRequest().withNetwork(false))));
+    }
     out.set("shared_workspace", refusal(new ContainerOptions().withImage("img:1").withScope(SandboxScope.SHARED).withMountWorkspace(true), new SandboxOptions()));
     out.set("session", containerSession());
     out.set("with_root_dir", refusal(new ContainerOptions().withImage("img:1"), new SandboxOptions().withRootDir("/x")));

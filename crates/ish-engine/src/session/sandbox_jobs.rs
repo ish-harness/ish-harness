@@ -144,6 +144,47 @@ impl SandboxJobs {
     }
 }
 
+impl SandboxJobs {
+    /// Takes on the recorded `jobs`, each in the sandbox that has it; the ids of those that still run. The place a
+    /// sandbox had in the agent's list does not name it: an application may list them in another order next time, so
+    /// each is asked. A job no sandbox has while one gives no answer may be in that one.
+    async fn adopt_apart(&self, session_id: &str, mut jobs: Vec<&JobRecord>) -> Vec<String> {
+        let mut found: Vec<Vec<&JobRecord>> = vec![Vec::new(); self.sandboxes.len()];
+        if self.sandboxes.len() > 1 {
+            let mut mute = Vec::new();
+            for (at, sandbox) in self.sandboxes.iter().enumerate() {
+                if jobs.is_empty() {
+                    break;
+                }
+                let ids: Vec<String> = jobs.iter().map(|job| job.job_id.clone()).collect();
+                let Some(running) = sandbox.running_jobs(session_id, &ids).await else {
+                    mute.push(at);
+                    continue;
+                };
+                let (here, rest) =
+                    (jobs.into_iter()).partition::<Vec<_>, _>(|job| running.contains(&job.job_id));
+                (found[at], jobs) = (here, rest);
+            }
+            for job in jobs {
+                let noted = (mute.iter()).find(|at| sandbox_of(job) == Some(**at as u64));
+                if let Some(at) = noted.or(mute.first()) {
+                    found[*at].push(job);
+                }
+            }
+        } else if let Some(only) = found.first_mut() {
+            *only = jobs;
+        }
+        let mut alive = Vec::new();
+        for (sandbox, jobs) in self.sandboxes.iter().zip(found) {
+            if !jobs.is_empty() {
+                let jobs = jobs.iter().map(|job| recorded_job(session_id, job));
+                alive.extend(sandbox.adopt_jobs(session_id, jobs.collect()).await);
+            }
+        }
+        alive
+    }
+}
+
 impl JobHost for SandboxJobs {
     fn subscribe(&self) -> broadcast::Receiver<JobNotice> {
         self.machine.subscribe()
@@ -252,17 +293,8 @@ impl JobHost for SandboxJobs {
         if separate.is_empty() {
             return checked;
         }
-        let mut alive = Vec::new();
-        for (at, sandbox) in self.sandboxes.iter().enumerate() {
-            let jobs: Vec<CapsJob> = separate
-                .iter()
-                .filter(|job| job.state != "exited" && sandbox_of(job) == Some(at as u64))
-                .map(|job| recorded_job(session_id, job))
-                .collect();
-            if !jobs.is_empty() {
-                alive.extend(block(async { sandbox.adopt_jobs(session_id, jobs).await }));
-            }
-        }
+        let open = separate.iter().filter(|job| job.state != "exited");
+        let alive = block(self.adopt_apart(session_id, open.collect()));
         checked.extend(separate.into_iter().map(|mut record| {
             let runs = alive.contains(&record.job_id);
             record.state = if runs { "orphaned" } else { "exited" }.into();
@@ -279,7 +311,10 @@ mod tests {
         FnSessionFactory, LoadOptions, SessionFiles, SessionHost, SessionHostConfig,
         SessionOptions, SessionStore, SettingsChange,
     };
-    use ish_caps::backend::{ContainerOptions, ContainerPlaces, SeparateSettings};
+    use ish_caps::backend::{
+        BackendCommand, BackendError, BackendOutput, ContainerOptions, ContainerPlaces, FileError,
+        SandboxBackend, SandboxPlaces, SeparateSettings, Upload,
+    };
 
     /// The sandbox of a session has the folders the session has: from its start on, and other ones after a load that
     /// names them. No container is started for it.
@@ -348,5 +383,106 @@ mod tests {
         host.close_session(session.id()).await.unwrap();
         host.load_session_with(session.id(), moved).await.unwrap();
         assert_eq!(has(), [folder("bb"), folder("ccc")]);
+    }
+
+    /// A sandbox of the application that runs the calls `0`; `None`: it gives no answer.
+    #[derive(Debug)]
+    struct Holds(Option<&'static [&'static str]>);
+
+    #[async_trait::async_trait]
+    impl SandboxBackend for Holds {
+        async fn execute(&self, asked: BackendCommand) -> Result<BackendOutput, BackendError> {
+            let Some(calls) = self.0 else {
+                return Err(BackendError::Failed("no answer".into()));
+            };
+            let from = asked.command.find("#ISH-").unwrap();
+            let mark = asked.command[from..].split(' ').next().unwrap();
+            let held = calls.iter().filter(|call| asked.command.contains(*call));
+            let mut output: String = held
+                .map(|call| format!("{mark} alive {call} 5\n"))
+                .collect();
+            output.push_str(&format!("{mark} end\n"));
+            Ok(BackendOutput {
+                output,
+                exit_code: 0,
+                truncated: false,
+            })
+        }
+
+        async fn upload_files(
+            &self,
+            _: Vec<Upload>,
+        ) -> Result<Vec<Result<(), FileError>>, BackendError> {
+            Ok(Vec::new())
+        }
+
+        async fn download_files(
+            &self,
+            _: Vec<String>,
+        ) -> Result<Vec<Result<Vec<u8>, FileError>>, BackendError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[derive(Debug)]
+    struct Places(Arc<Holds>);
+
+    #[async_trait::async_trait]
+    impl SandboxPlaces for Places {
+        fn place(&self, _: Option<&str>) -> Arc<dyn SandboxBackend> {
+            self.0.clone()
+        }
+        fn per_session(&self) -> bool {
+            true
+        }
+        async fn close_session(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+        async fn rest_session(&self, _: &str) {}
+        async fn close(&self) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// An application may list its sandboxes in another order after a restart: a job is looked for in each, not at the
+    /// place its record names.
+    #[test]
+    fn a_job_is_taken_over_in_the_sandbox_that_has_it() {
+        let sandbox = |held| {
+            let settings = SeparateSettings {
+                working_dir: "/workspace".into(),
+                default_timeout: None,
+                folders: Vec::new(),
+            };
+            SeparateSandbox::new(Arc::new(Places(Arc::new(Holds(held)))), settings).unwrap()
+        };
+        let record = |call: &str, at: u64| JobRecord {
+            job_id: format!("job-{call}"),
+            pid: 5,
+            command: "sleep 9".into(),
+            started_at: 0,
+            start_token: None,
+            state: "running".into(),
+            exit_code: None,
+            signal: None,
+            tracking: None,
+            control: Some(json!({SEPARATE: at})),
+            procs: Vec::new(),
+            log_path: None,
+        };
+        let states = |sandboxes: Vec<SeparateSandbox>, records: &[JobRecord]| -> Vec<String> {
+            let host = SandboxJobs::new(SupervisedJobs::new(), sandboxes);
+            let checked = host.adopt("s", records);
+            checked.into_iter().map(|record| record.state).collect()
+        };
+        let moved = [record("aaaa", 0), record("bbbb", 1), record("cccc", 0)];
+        let listed = vec![sandbox(Some(&["bbbb"])), sandbox(Some(&["aaaa"]))];
+        assert_eq!(states(listed, &moved), ["orphaned", "orphaned", "exited"]);
+        // One gives no answer: a job no other has may be in it.
+        let listed = vec![sandbox(None), sandbox(Some(&["aaaa"]))];
+        assert_eq!(states(listed, &moved[..2]), ["orphaned", "orphaned"]);
+        // Fewer sandboxes than before.
+        let listed = vec![sandbox(Some(&["bbbb"]))];
+        assert_eq!(states(listed, &moved[1..2]), ["orphaned"]);
     }
 }

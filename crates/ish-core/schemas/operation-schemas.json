@@ -31541,8 +31541,7 @@
           },
           "network": {
             "type": "boolean",
-            "default": false,
-            "description": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it)."
+            "description": "Network access of kernel-isolated commands, localhost included (sandbox.execute's network overrides it); omitted: none. false with a container that has a network, or with an application's sandbox, is refused (invalid_argument)."
           },
           "isolated": {
             "type": "boolean",
@@ -31934,7 +31933,7 @@
           },
           "network": {
             "type": "boolean",
-            "description": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create)."
+            "description": "Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). false on a container that has a network, or on an application's sandbox, is refused (invalid_argument)."
           },
           "max_cpu_seconds": {
             "type": [
