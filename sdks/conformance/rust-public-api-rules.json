@@ -596,6 +596,14 @@
     },
     {
       "crate": "ish_storage",
+      "source": "upgrade.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "persistence."
+      }
+    },
+    {
+      "crate": "ish_storage",
       "source": "connector.rs",
       "link": {
         "kind": "operation_group",
