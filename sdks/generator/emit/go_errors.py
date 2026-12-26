@@ -126,9 +126,8 @@ func NewError(message string, code *string, details map[string]any, cause error)
 		return base
 	}}
 	wrap := errorClasses[*code]
-	if wrap == nil {{ // a code outside the catalogue is the catalogue's malformed envelope, never a silent base error
-		malformed := "envelope_malformed"
-		return errorClasses[malformed](&Error{{code: &malformed, message: "the native answer is not a valid ISH envelope", Details: orEmpty(nil), cause: base}})
+	if wrap == nil {{
+		return base
 	}}
 	return wrap(base)
 }}

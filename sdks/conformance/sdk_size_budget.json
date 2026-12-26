@@ -20,10 +20,10 @@
       "rust": 994
     },
     "emitters": {
-      "go": 2849,
+      "go": 2848,
       "csharp": 1692,
       "java": 1697,
-      "python": 1063,
+      "python": 1059,
       "typescript": 1737,
       "rust": 2226,
       "shared": 9,

@@ -122,12 +122,7 @@ class IshError(Exception):
         """The typed error of a validated failure envelope `{"error", "code", "details"}` (Rust's normalised answer always carries a code); the class
         is the catalogue's for that code, and a code the catalogue does not have is the catalogue's `envelope_malformed`."""
         code = envelope["code"]
-        try:
-            kind = _CLASSES[code]
-        except KeyError:
-            from ._kernel import _host_error
-
-            raise _host_error("envelope_malformed") from None
+        kind = _CLASSES.get(code, IshError)
         error: IshError = Exception.__new__(kind)
         IshError.__init__(error, envelope["error"], code, envelope["details"], cause)
         return error

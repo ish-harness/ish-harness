@@ -299,10 +299,10 @@ public static class SdkTests
     }
 
     [Test]
-    public static void ACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope()
+    public static void AnUnknownCodeInADirectEnvelopeUsesTheBaseError()
     {
-        var unknown = Check.Throws<NativeCallError>(() => ErrorTable.Raise<int>(ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "not_in_the_catalogue" }, null)), "unknown code");
-        Check.Equal("envelope_malformed", unknown.Code, "the catalogue's code");
+        var unknown = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "not_in_the_catalogue" }, null);
+        Check.That(unknown.GetType() == typeof(IshException) && unknown.Code == "not_in_the_catalogue" && unknown.Message == "x", "base error");
         var known = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "invalid_argument" }, null);
         Check.That(known.Code == "invalid_argument" && known.Message == "x", "a known code keeps its text");
     }

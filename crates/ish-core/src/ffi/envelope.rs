@@ -69,6 +69,12 @@ pub(crate) fn normalize(raw: &str) -> Value {
     }
     let mut envelope = Value::Object(envelope);
     finish_failure(&mut envelope);
+    let code = envelope["code"].as_str().unwrap_or(UNCLASSIFIED);
+    let known = catalogue()["codes"].get(code).is_some()
+        || catalogue()["host_codes"].get(code).is_some();
+    if !known {
+        envelope["code"] = json!(UNCLASSIFIED);
+    }
     envelope
 }
 
@@ -324,6 +330,10 @@ mod tests {
         assert_eq!(
             normalize(r#"{"ok":false,"error":"x","code":"budget_exceeded","details":{"k":1}}"#),
             json!({"ok": false, "error": "x", "code": "budget_exceeded", "details": {"k": 1}})
+        );
+        assert_eq!(
+            normalize(r#"{"ok":false,"error":"x","code":"not_in_the_catalogue","details":{"k":1}}"#),
+            json!({"ok":false,"error":"x","code":UNCLASSIFIED,"details":{"k":1}})
         );
         for bad in [
             "not json",

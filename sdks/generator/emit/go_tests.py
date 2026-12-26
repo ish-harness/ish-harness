@@ -104,15 +104,14 @@ func TestAMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent(t *te
 		t.Fatalf("an absent member written back = %q, %v", written, err)
 	}}
 }}
-// An error code outside the catalogue is the catalogue's envelope_malformed host error, never a silent base-class error.
-func TestACodeOutsideTheCatalogueIsTheCataloguesMalformedEnvelope(t *testing.T) {{
-	for _, code := range []*string{{new("not_in_the_catalogue")}} {{
-		raised := isherrors.NewError("boom", code, nil, nil)
-		var native *isherrors.NativeCallError
-		if !errors.As(raised, &native) || native.Code() == nil || *native.Code() != "envelope_malformed" {{
-			t.Fatalf("code %v raised %T %v, want envelope_malformed", code, raised, raised)
-		}}
-	}}
+// A directly constructed error with an unknown code retains its base fields.
+func TestAnUnknownCodeUsesTheBaseError(t *testing.T) {{
+    code := "not_in_the_catalogue"
+    raised := isherrors.NewError("boom", &code, nil, nil)
+    var base *isherrors.Error
+    if !errors.As(raised, &base) || base.Code() == nil || *base.Code() != code || base.Message() != "boom" {{
+        t.Fatalf("unexpected error: %T %v", raised, raised)
+    }}
 }}
 
 // TestLoaderNulByteWorksBeforeLibraryLoads verifies the loader renders nul_byte locally without a loaded library.

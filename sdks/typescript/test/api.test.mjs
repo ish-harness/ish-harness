@@ -46,10 +46,12 @@ test("a member rust sent as null is written back as null and an absent one stays
   assert.equal(encodeShape(set, ref).text, "x");
 });
 
-test("a code outside the catalogue is the catalogues malformed envelope", async () => {
+test("an unknown code in a directly constructed error uses the base class", async () => {
   const { fromEnvelope } = await import("../dist/error-core.js");
   const unknown = fromEnvelope({ error: "x", code: "not_in_the_catalogue", details: {} });
-  assert.equal(unknown.code, "envelope_malformed");
+  assert.equal(unknown.code, "not_in_the_catalogue");
+  assert.equal(unknown.message, "x");
+  assert.equal(unknown.type, "Ish");
   const known = fromEnvelope({ error: "x", code: "invalid_argument", details: {} });
   assert.equal(known.code, "invalid_argument");
   assert.equal(known.message, "x");

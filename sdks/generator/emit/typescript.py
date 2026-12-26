@@ -213,7 +213,7 @@ class Emitter(ClassesMixin):
         out.append("const FACTORIES: { [code: string]: Factory } = {\n" + "".join(factories) + "};\n\n"
                    "/** The codes whose error class types its details. */\nconst DETAILED = new Set<string>(" + json.dumps(coded) + ");\n\n"
                    "/** The error of a code: the catalogue class of the code; a code outside the catalogue is the catalogue's malformed envelope (no fallback class). */\n"
-                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  const factory = FACTORIES[code];\n  return factory === undefined ? hostError(\"envelope_malformed\", {}, new Error(`code ${code} is not in the catalogue`)) : factory(message, details);\n}\n\n"
+                   "function errorOf(message: string, code: string, details: JsonObject): IshError {\n  const factory = FACTORIES[code];\n  return factory === undefined ? new IshError(message, code, details) : factory(message, details);\n}\n\n"
                    "/** The `cause` member of an error: the failure it came from, when there is one. */\nfunction causeMember(cause: unknown): { cause?: unknown } {\n  return cause === undefined ? {} : { cause };\n}\n\n"
                    "/** The typed error of a failure envelope Rust normalised: the class of its code (the catalogue's malformed envelope for a code outside the catalogue), Rust's message verbatim. */\n"
                    "export function fromEnvelope(envelope: Failure, cause?: unknown): IshError {\n"

@@ -21,6 +21,7 @@ CASES: list[tuple[str, str | None, str, str | None]] = [
     ("a_failure_whose_error_is_not_a_string", '{"ok":false,"error":5}', "envelope_malformed", None),
     ("details_that_are_not_an_object", '{"ok":false,"error":"x","code":"a","details":[1]}', "envelope_malformed", None),
     ("a_failure_without_a_code", '{"ok":false,"error":"x"}', "unclassified_error", "x"),
+    ("a_failure_with_an_unknown_code", '{"ok":false,"error":"x","code":"not_in_the_catalogue"}', "unclassified_error", "x"),
     ("a_failure_with_an_empty_code", '{"ok":false,"error":"x","code":""}', "unclassified_error", "x"),
 ]
 SUCCESS_WITHOUT_DATA = '{"ok":true}'

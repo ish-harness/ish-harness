@@ -59,7 +59,7 @@ internal static class ErrorTable
     internal static IshException FromEnvelope(Envelope envelope, Session? session) =>
         Has(envelope.Code)
             ? Create(envelope.Code!, envelope.Error!, envelope.Details, session?.Failure(envelope.Details))
-            : HostErrors.Make("envelope_malformed", session?.Failure(envelope.Details));
+            : new IshException(envelope.Error!, envelope.Code, envelope.Details!, session?.Failure(envelope.Details));
 }
 
 /// <summary>The failures the SDK raises itself: Rust builds each one (`ish_ffi_host_error`: the catalogue's code and message with the details
