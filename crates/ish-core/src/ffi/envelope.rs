@@ -591,6 +591,17 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_selects_only_unsigned_callback_ids() {
+        assert_eq!(
+            answer("WireSelectedId:id", r#"{"id":42}"#)["data"]["key"],
+            42
+        );
+        for value in [r#"{"id":-1}"#, r#"{"id":"42"}"#, "null", "{}"] {
+            assert!(answer("WireSelectedId:id", value)["data"]["key"].is_null());
+        }
+    }
+
+    #[test]
     fn rust_tracks_explicit_nulls_only() {
         assert_eq!(
             answer(r#"WireNulls:["a","b","c"]"#, r#"{"a":null,"b":0}"#)["data"],

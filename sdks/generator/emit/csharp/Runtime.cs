@@ -486,35 +486,9 @@ internal static class Codec
     /// <summary>The open enum `T` of a text (null stays null).</summary>
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
 
-    /// <summary>The value read as a `T` that a JSON of another type does not hold: such a value is absent (default).</summary>
-    internal static T? Lenient<T>(JsonElement element)
-    {
-        try
-        {
-            return element.Deserialize<T>(Options);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
-        {
-            return default;
-        }
-    }
-
-    /// <summary>The member `name` of an object read as a `T` (absent when there is no such member or it holds another type).</summary>
-    internal static T? Member<T>(IReadOnlyDictionary<string, JsonElement>? members, string name) =>
-        members is not null && members.TryGetValue(name, out var value) ? Lenient<T>(value) : default;
-
-    /// <summary>The text read as a `T` (absent when it is no such JSON).</summary>
-    internal static T? Lenient<T>(string? text)
-    {
-        try
-        {
-            return text is null ? default : JsonSerializer.Deserialize<T>(text, Options);
-        }
-        catch (JsonException)
-        {
-            return default;
-        }
-    }
+    /// <summary>Reads the named text or unsigned callback identifier from a host message.</summary>
+    internal static JsonElement Selected(string field, string text, bool id = false) =>
+        Runtime.OpenEnvelope(Library.UnionVariant((id ? "WireSelectedId:" : "WireSelected:") + field, text)).GetProperty("key");
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
@@ -621,13 +595,6 @@ internal sealed record HandleReply
 {
     [JsonPropertyName("handle")]
     public string? Handle { get; set; }
-}
-
-/// <summary>The notice that cancels one host request.</summary>
-internal sealed record CancelNotice
-{
-    [JsonPropertyName("id")]
-    public ulong? Id { get; set; }
 }
 
 /// <summary>Streams the chunks of a host model's answer to Rust.</summary>
@@ -770,7 +737,7 @@ internal static class Runtime
         {
             try
             {
-                CloseHandle(Codec.Lenient<HandleReply>(data)?.Handle);
+                CloseHandle(Codec.Selected("handle", data.GetRawText()).GetString());
             }
             catch
             {
@@ -844,7 +811,7 @@ internal sealed unsafe class Session
 
     /// <summary>The host error of a failed request, for the cause of the call's error.</summary>
     internal Exception? Failure(IReadOnlyDictionary<string, JsonElement>? details) =>
-        Codec.Member<ulong?>(details, "callback_id") is { } number && _failures.TryRemove(number, out var error) ? error : null;
+        JsonSerializer.Deserialize<ulong?>(Codec.Selected("callback_id", Codec.Encode(details), true).GetRawText()) is { } number && _failures.TryRemove(number, out var error) ? error : null;
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
@@ -902,7 +869,7 @@ internal sealed unsafe class Session
 
     private void Cancel(string? arguments)
     {
-        var id = Codec.Lenient<CancelNotice>(arguments)?.Id;
+        var id = JsonSerializer.Deserialize<ulong?>(Codec.Selected("id", arguments ?? "null", true).GetRawText());
         if (id is not null && _pending.TryGetValue(id.Value, out var cancel)) Task.Run(cancel.Cancel);
     }
 

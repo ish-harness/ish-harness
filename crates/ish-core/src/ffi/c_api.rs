@@ -602,6 +602,14 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 },
             );
         }
+        if let Some(field) = name.strip_prefix("WireSelectedId:") {
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            let key = value
+                .as_ref()
+                .and_then(|v| v.get(field))
+                .and_then(Value::as_u64);
+            return answer_text(json!({"ok": true, "data": {"key": key}}));
+        }
         if let Some(field) = name.strip_prefix("WireSelected:") {
             let value = serde_json::from_str::<Value>(&raw).ok();
             let key = value
