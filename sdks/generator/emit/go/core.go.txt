@@ -1666,14 +1666,8 @@ func (e *Extra) Opening(request any) (map[string]json.RawMessage, error) {
 // them (`agent.request.layer`), as in every SDK; a call that fixes none has nothing to layer.
 func (e *Extra) Payload(request any) (any, error) {
 	given, err := e.request(request)
-	if err != nil || len(e.Members) == 0 {
-		return given, err
-	}
-	top, err := WithMembers(nil, e.Members)
-	if err != nil {
-		return nil, err
-	}
-	return Layer(nil, given, top)
+	if err != nil { return nil, err }
+	return Layer(nil, given, e.Members)
 }
 
 // Carried lays the carried members of a value class (restricted to keys), the request and the members added over each other, or is the first failure.
