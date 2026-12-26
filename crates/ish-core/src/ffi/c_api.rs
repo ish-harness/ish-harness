@@ -410,6 +410,12 @@ const INTERRUPT_CHECK_MS: u64 = 50;
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
+        "CallEnvelope" => Some(decode().and_then(|value| {
+            let operation = value[0].as_str().ok_or("operation must be text")?;
+            let payload = value[1].as_str().ok_or("payload must be text")?;
+            let body = super::parse_request_json(payload)?;
+            Ok(json!({"text": json!({"operation": operation, "payload": body}).to_string()}))
+        })),
         "JsonNumber" => Some(
             decode()
                 .and_then(|value| json_number_kind(&value))
@@ -8833,5 +8839,24 @@ mod wire_codec_tests {
         for invalid in ["Zg", "Zh==", "Zg==\n", "!!!!"] {
             assert!(decode_base64(invalid).is_err(), "{invalid:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod call_envelope_tests {
+    use super::host_value_answer;
+    use serde_json::json;
+
+    #[test]
+    fn call_envelope_preserves_payload_and_quotes_operation() {
+        let data = host_value_answer("CallEnvelope", r#"["a\"b", "{\"n\":42}"]"#)
+            .unwrap()
+            .unwrap();
+        let request: serde_json::Value =
+            serde_json::from_str(data["text"].as_str().unwrap()).unwrap();
+        assert_eq!(request, json!({"operation": "a\"b", "payload": {"n": 42}}));
+        assert!(host_value_answer("CallEnvelope", r#"["op", "not JSON"]"#)
+            .unwrap()
+            .is_err());
     }
 }

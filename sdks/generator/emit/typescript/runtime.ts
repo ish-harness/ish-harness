@@ -41,6 +41,11 @@ function bareTokens(text: string): string {
   return text.includes("e+900") ? (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text : text;
 }
 
+/** The operation envelope used by Rust's completion entry. */
+function callEnvelope(operation: string, payload: string): string {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("CallEnvelope", JSON.stringify([operation, payload])) as string | null) as { text: string }).text;
+}
+
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
 export function encode(value: unknown): string {
   try {
@@ -832,7 +837,7 @@ export class Core {
   }
 
   private operationCall(operation: string, payload: string): Call {
-    return { entry: "ish_ffi_call", payload: `{"operation":${JSON.stringify(operation)},"payload":${payload}}`, session: new Session(this, new Map(), undefined, []), mask: 0, events: false };
+    return { entry: "ish_ffi_call", payload: callEnvelope(operation, payload), session: new Session(this, new Map(), undefined, []), mask: 0, events: false };
   }
 
   /** Runs a call to its end on this thread, serving its callbacks as they come. */
@@ -1062,7 +1067,7 @@ export class StreamPump {
 
   /** Spawns one operation on the pump and returns its call number. */
   private spawnCall(operation: string, request: object, cancellation?: Cancellation): number {
-    const payload = `{"operation":${JSON.stringify(operation)},"payload":${encode(request)}}`;
+    const payload = callEnvelope(operation, encode(request));
     const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, tokenIdOf(cancellation), 0, 0) as number;
     if (status !== 0) spawnFailed(this.core, this.call.session, status);
     return ++this.calls;

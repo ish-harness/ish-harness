@@ -678,7 +678,7 @@ internal static class Runtime
     internal static JsonElement NativeCall(string operation, string payload, Cancellation? cancel = null, Session? session = null)
     {
         if (cancel is null) return OpenEnvelope(Library.Call(operation, payload), session);
-        var request = $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
+        var request = OpenEnvelope(Library.UnionVariant("CallEnvelope", Codec.Encode(new[] { operation, payload }))).GetProperty("text").GetString()!;
         return OpenEnvelope(RunEntry("ish_ffi_call", request, new Session(null, null), cancel, 0), session);
     }
 
