@@ -191,12 +191,12 @@ public final class Native {
     return pointer.reinterpret(Long.MAX_VALUE).getString(0);
   }
 
-  private static MemorySegment cString(Arena scope, String value) {
+  private MemorySegment cString(Arena scope, String value) {
     if (value == null) {
       return MemorySegment.NULL;
     }
     if (value.indexOf(0) >= 0) {
-      throw HostErrors.raise("nul_byte", Map.of(), null);
+      throw Errors.fromEnvelope(Wire.parse(hostError("nul_byte", "{}")));
     }
     return scope.allocateFrom(value);
   }

@@ -576,4 +576,9 @@ class GlueTest {
       }
     }
   }
+  @Test
+  void nulInNativeArgumentUsesCatalogueError() {
+    var error = assertThrows(IshError.class, () -> io.github.ishharness.internal.Kernel.load().call("bad\0name", "{}"));
+    assertEquals("nul_byte", error.getCode());
+  }
 }
