@@ -1259,28 +1259,34 @@ func RegisterEntries[T any](handle func() (string, error), operation, kind strin
 
 func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, names []string, allowAsync bool) (R, error) {
 	var zero R
-	members, err := WithMembers(payload, map[string]any{field: names})
-	if err != nil {
-		return zero, err
-	}
-	return RunEntryAs[R](cancellation, "ish_ffi_call_with_completion_handlers", map[string]any{"operation": operation, "payload": members}, nil, routes, allowAsync, 0)
+	request, err := Encode(payload)
+	if err != nil { return zero, err }
+	text, err := registeredText("CallEnvelope", operation, request, map[string]any{"field": field, "names": names})
+	if err != nil { return zero, err }
+	data, err := RunEntry(cancellation, "ish_ffi_call_with_completion_handlers", text, NewSession(cancellation, routes, nil, allowAsync, nil), 0)
+	if err != nil { return zero, err }
+	return DecodeAs[R](data)
 }
 
-// Registered lays the names of the registered handlers over a request Rust layered.
+// registeredText asks Rust to place the registered names in the request.
+func registeredText(kind string, args ...any) (string, error) {
+	input, err := Encode(args)
+	if err != nil { return "", err }
+	raw, err := UnionAnswer(kind, []byte(input))
+	if err != nil { return "", err }
+	answer, err := DecodeAs[struct { Text string `json:"text"` }](raw)
+	return answer.Text, err
+}
+
 func Registered(payload any, field string, names []string) (any, error) {
-	members, err := WithMembers(payload, map[string]any{field: names})
-	if err != nil {
-		return nil, err
-	}
-	return members, nil
+	return RegisteredWhen(true, payload, field, names)
 }
 
-// RegisteredWhen is Registered when `when` holds, else the payload as it is.
 func RegisteredWhen(when bool, payload any, field string, names []string) (any, error) {
-	if !when {
-		return payload, nil
-	}
-	return Registered(payload, field, names)
+	request, err := Encode(payload)
+	if err != nil { return nil, err }
+	text, err := registeredText("HostRegisteredBody", request, map[string]any{"field": field, "names": names, "omit": !when})
+	return json.RawMessage(text), err
 }
 
 // NewChunks is the sink of the partial answers of the model request `id`.
