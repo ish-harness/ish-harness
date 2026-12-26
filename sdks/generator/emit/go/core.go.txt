@@ -919,6 +919,11 @@ func Preflight(value any) error {
     return err
 }
 
+func OpenPreflightOn[R any](open func(string, uintptr, uint32) (string, bool), options, request any, session func() *Session) (R, error) {
+    if err := Preflight(request); err != nil { var zero R; return zero, err }
+    return OpenOn[R](open, options, session())
+}
+
 // unionAnswer is Rust's answer to which variant of the union the JSON value is.
 func UnionAnswer(unionName string, raw []byte) ([]byte, error) {
 	if err := RefuseNul(unionName, string(raw)); err != nil {

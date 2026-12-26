@@ -133,7 +133,7 @@ class CallsMixin:
             "    if (function != null) {\n      routes.put(name, route);\n      names.add(name);\n    }\n  }\n\n"
             "  /** The connector names chosen by Rust. */\n  static JsonNode storagePlan() {\n    return Wire.readEnvelope(Ish.library().unionVariant(\"HostStorage\", \"{}\"));\n  }\n\n"
             "  /** Reports the close hook's failure to Rust. */\n  static void storageClosed(Runnable function) {\n"
-            "    try { function.run(); } catch (Throwable error) { Wire.readEnvelope(Ish.library().unionVariant(\"HostStorage\", Wire.text(Wire.object().put(\"error\", Errors.report(error).path(\"message\").asText())))); }\n  }\n\n"
+            "    try { function.run(); } catch (Throwable error) { Wire.readEnvelope(Ish.library().unionVariant(\"HostStorage\", Wire.text(Errors.report(error)))); }\n  }\n\n"
             "  /** The route that serves every callback name from a table (a name not in the table is not registered). */\n  static Session.Route table(Map<String, Session.Route> routes) {\n"
             "    return (name, arguments, cancel, id) -> Optional.ofNullable(routes.get(name)).orElseThrow(() -> Ish.require(\"handler\", \"not_registered\", name)).serve(name, arguments, cancel, id);\n  }\n\n"
             "  /** The route of one reserved callback name whose requests pick the function by the member `field` of their arguments. */\n"
