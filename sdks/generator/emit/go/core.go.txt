@@ -513,13 +513,13 @@ func (s *Session) release() {
 }
 
 func (s *Session) routeOf(name string) Route {
-	if found, ok := s.routes[name]; ok {
-		return found
-	}
-	if s.fallback != nil {
-		return s.fallback
-	}
-	return MissingRoute
+    input, _ := json.Marshal(map[string]any{"name": name, "names": Names(s.routes), "fallback": s.fallback != nil})
+    raw, err := UnionAnswer("HostDispatch", input)
+    var choice struct { Route string `json:"route"` }
+    if err == nil { err = json.Unmarshal(raw, &choice) }
+    if err != nil { return MissingRoute }
+    switch choice.Route { case "named": return s.routes[name]; case "fallback": return s.fallback }
+    return MissingRoute
 }
 
 func Dispatch(user uintptr, id uint64, name, args string) {

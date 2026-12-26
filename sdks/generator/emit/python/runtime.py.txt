@@ -630,7 +630,8 @@ class Session:
             cancel._release()
 
     def outcome(self, rid: int, name: str, args: str, cancel: Cancellation) -> Any:
-        route = self.routes.get(name) or self.fallback
+        choice = native_union_answer("HostDispatch", {"name": name, "names": list(self.routes), "fallback": self.fallback is not None})["route"]
+        route = self.routes[name] if choice == "named" else self.fallback if choice == "fallback" else None
         if route is None:
             error = require("handler", "not_registered", name)
             raise error

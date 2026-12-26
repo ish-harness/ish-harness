@@ -950,7 +950,7 @@ internal sealed unsafe class Session
     }
 
     private Route RouteOf(string name) =>
-        _routes.TryGetValue(name, out var found) ? found : _fallback ?? Runtime.Require<Route>("handler", "not_registered", name);
+        Runtime.OpenEnvelope(Library.UnionVariant("HostDispatch", Codec.Encode(new { name, names = _routes.Keys, fallback = _fallback is not null }))).GetProperty("route").GetString() switch { "named" => _routes[name], "fallback" => _fallback!, _ => Runtime.Require<Route>("handler", "not_registered", name) };
 
     /// <summary>Answers a request, once its work has ended. A handler registered as asynchronous is invoked only when Rust says that its call waits
     /// for it (0); any other answer means that Rust ended the request.</summary>

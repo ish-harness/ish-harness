@@ -16,7 +16,6 @@ final class PullQueue<T> {
   private final String operation;
   private final HandleCell stream;
   private final Function<JsonNode, T> decode;
-  private CompletableFuture<Void> last = CompletableFuture.completedFuture(null);
 
   PullQueue(String operation, HandleCell stream, Function<JsonNode, T> decode) {
     this.operation = operation;

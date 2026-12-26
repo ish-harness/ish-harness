@@ -1856,3 +1856,15 @@ test("a date is refused by the core", async () => {
   const { encode } = await import("../dist/runtime.js");
   assert.throws(() => encode(new Date(0)), (error) => error.code === "encode_failed");
 });
+
+test("a graph's named node takes precedence over its fallback", { timeout: TEST_TIMEOUT_MS }, async () => {
+  const graph = new ish.Graph({ entry: "a" });
+  const calls = [];
+  graph.addNode("a", () => { calls.push("named"); return { seen: true }; });
+  graph.addEdge("a", "END");
+  const workflow = new ish.Workflow("graph-dispatch");
+  const options = { fallback: () => { calls.push("fallback"); return {}; } };
+  workflow.runGraph(graph, {}, options);
+  await workflow.runGraphAsync(graph, {}, options);
+  assert.deepEqual(calls, ["named", "named"]);
+});

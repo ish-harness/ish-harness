@@ -855,7 +855,11 @@ fn encode_report(error: &Error) -> String {
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
 fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: &Cancellation) -> Work {
     let parsed = serde_json::from_str::<Json>(args).map_err(decode_failed);
-    let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
+    let entries: Vec<_> = session.routes.iter().collect();
+    let bindings: Vec<_> = entries.iter().map(|(_, route)| *route).chain(session.fallback.iter()).collect();
+    let route = union_answer("HostDispatch", &serde_json::json!({"name": name, "names": entries.iter().map(|(name, _)| name).collect::<Vec<_>>(), "fallback": session.fallback.is_some()}).to_string())
+        .and_then(|choice| decode::<Option<usize>>(choice["index"].clone()))
+        .and_then(|index| index.and_then(|index| bindings.get(index).copied()).ok_or_else(|| require("handler", "not_registered", Some(name))));
     match (parsed, route) {
         (Ok(value), Ok(route)) => route(name, value, cancel, id),
         (Err(e), _) | (_, Err(e)) => Work::Ready(Err(e)),

@@ -181,7 +181,8 @@ final class Session implements Native.Sink {
   }
 
   private Route route(String name) {
-    return Optional.ofNullable(routes.get(name)).or(() -> Optional.ofNullable(fallback)).orElseThrow(() -> Ish.require("handler", "not_registered", name));
+    var choice = Wire.readEnvelope(io.github.ishharness.internal.Kernel.load().unionVariant("HostDispatch", Wire.text(Wire.fromPlain(Map.of("name", name, "names", routes.keySet(), "fallback", fallback != null))))).path("route").asText();
+    return Optional.ofNullable(choice.equals("named") ? routes.get(name) : choice.equals("fallback") ? fallback : null).orElseThrow(() -> Ish.require("handler", "not_registered", name));
   }
 
   private void serve(long id, String name, String arguments, Cancellation cancel) {

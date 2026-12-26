@@ -613,7 +613,8 @@ export class Session {
   work(name: string, args: unknown, id: Id): Work {
     const cancellation = requestCancellation(this.callToken);
     this.pending.set(String(id), cancellation);
-    const route = this.routes.get(name) ?? this.fallback;
+    const choice = (openEnvelope(this.core.native.ish_ffi_union_variant("HostDispatch", encode({ name, names: [...this.routes.keys()], fallback: this.fallback !== undefined })) as string | null) as JsonObject).route;
+    const route = choice === "named" ? this.routes.get(name) : choice === "fallback" ? this.fallback : undefined;
     return route === undefined ? requireState(this.core.native, "handler", "not_registered", name) : route({ name, args, cancellation, id, core: this.core }, name);
   }
 
