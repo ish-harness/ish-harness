@@ -512,6 +512,18 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_partitions_open_fields_and_rejects_null() {
+        assert_eq!(
+            answer("WireFields", r#"{"keys":["id","other"],"known":["id"]}"#),
+            json!({"ok": true, "data": ["other"]})
+        );
+        assert_eq!(
+            answer("WireFields", r#"{"keys":null,"known":[]}"#)["code"],
+            "decode_failed"
+        );
+    }
+
+    #[test]
     fn rust_classifies_every_json_number_literal() {
         for (literal, kind) in [
             ("150", "Integer53"),

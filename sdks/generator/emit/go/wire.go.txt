@@ -947,7 +947,7 @@ func ExactMap(value reflect.Value, walk func(reflect.Value) error) error {
 func DecodeAs[R any](raw []byte) (R, error) {
 	var out R
 	if reflect.TypeFor[R]().Kind() == reflect.Struct && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return out, &Failure{Code: "decode_failed"}
+		_, err := ObjectFields(raw, nil); return out, err
 	}
 	if err := DecodeInto(raw, &out); err != nil {
 		return out, &Failure{Code: "decode_failed", Cause: err}
@@ -970,23 +970,17 @@ func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
 	if err != nil || len(kept) == 0 {
 		return base, err
 	}
-	return besideKept(base, kept)
-}
-
-// besideKept is the written value `base` with the kept members beside its own.
-func besideKept(base []byte, kept map[string]any) ([]byte, error) {
 	members := map[string]json.RawMessage{}
 	if err := json.Unmarshal(base, &members); err != nil {
 		return nil, err
 	}
-	members, err := keptMembers(members, kept)
+	members, err = keptMembers(members, kept)
 	if err != nil {
 		return nil, err
 	}
 	return EncodePlain(members)
 }
 
-// keptMembers is members with every kept member added as it was.
 func keptMembers(members map[string]json.RawMessage, kept map[string]any) (map[string]json.RawMessage, error) {
 	for key, value := range kept {
 		raw, err := EncodeMarked(value)
@@ -1013,19 +1007,26 @@ func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
 	return EncodePlain(members)
 }
 
+func ObjectFields(raw []byte, known []string) (map[string]any, error) {
+	var fields map[string]any
+	if err := DecodeInto(raw, &fields); err != nil { return nil, err }
+	var keys []string
+	if fields != nil { keys = make([]string, 0, len(fields)) }
+	for key := range fields { keys = append(keys, key) }
+	input, _ := json.Marshal(map[string]any{"keys": keys, "known": append([]string{}, known...)})
+	data, err := UnionAnswer(nil, "WireFields", input)
+	if err != nil { return nil, err }
+	var remaining []string
+	if err = json.Unmarshal(data, &remaining); err != nil { return nil, err }
+	extra := make(map[string]any, len(remaining))
+	for _, key := range remaining { extra[key] = fields[key] }
+	return extra, nil
+}
+
 func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {
-	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		return nil, &Failure{Code: "decode_failed"}
-	}
-	if err := DecodeInto(raw, plain); err != nil {
-		return nil, err
-	}
-	var members map[string]any
-	_ = DecodeInto(raw, &members)
-	for _, key := range known {
-		delete(members, key)
-	}
-	return members, nil
+	members, err := ObjectFields(raw, known)
+	if err != nil { return nil, err }
+	return members, DecodeInto(raw, plain)
 }
 
 // ---- Rust's classification of a JSON value ---------------------------------------------------------------------------

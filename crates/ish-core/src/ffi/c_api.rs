@@ -15,7 +15,9 @@ pub fn typed_error_details(code: Option<&str>, details: &Value) -> Value {
 
 /// A typed error's members, or the catalogue's malformed-envelope answer.
 pub fn typed_error_details_required(code: Option<&str>, details: &Value) -> Value {
-    match code.and_then(|code| super::envelope::typed_members(code, details).map(|(members, _)| members)) {
+    match code
+        .and_then(|code| super::envelope::typed_members(code, details).map(|(members, _)| members))
+    {
         Some(value) => json!({"ok": true, "data": value}),
         None => super::host_failure::host_code_envelope("envelope_malformed", json!({})),
     }
@@ -28,7 +30,9 @@ pub fn float_marker(value: f64) -> Option<&'static str> {
 
 /// The message of a Rust host callback panic, including non-string payloads.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload.downcast_ref::<&str>().map(|s| (*s).to_string())
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| (*s).to_string())
         .or_else(|| payload.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "unknown panic".to_string())
 }
@@ -36,11 +40,17 @@ pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
 /// The wire report of a host callback failure. The host supplies the text it can read and
 /// its type name as a fallback. Only a coded error carries typed details.
 pub fn host_failure_report(input: &Value) -> Value {
-    let message = input.get("message").and_then(Value::as_str)
+    let message = input
+        .get("message")
+        .and_then(Value::as_str)
         .or_else(|| input.get("fallback").and_then(Value::as_str))
         .unwrap_or("host callback failed");
     let mut report = json!({"type": "HostError", "message": message});
-    if let Some(code) = input.get("code").and_then(Value::as_str).filter(|code| !code.is_empty()) {
+    if let Some(code) = input
+        .get("code")
+        .and_then(Value::as_str)
+        .filter(|code| !code.is_empty())
+    {
         report["code"] = json!(code);
         report["details"] = input.get("details").cloned().unwrap_or(Value::Null);
     }
@@ -468,17 +478,49 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
         if name == "FloatMark" {
-            let mark = serde_json::from_str::<String>(&raw).ok().and_then(|s| s.parse::<f64>().ok()).and_then(float_marker);
-            return answer_text(match mark.and_then(|mark| super::non_finite::token(mark).map(|token| (mark, token))) {
-                Some((mark, token)) => json!({"ok": true, "data": {"marker": mark, "token": token}}),
-                None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            let mark = serde_json::from_str::<String>(&raw)
+                .ok()
+                .and_then(|s| s.parse::<f64>().ok())
+                .and_then(float_marker);
+            return answer_text(
+                match mark
+                    .and_then(|mark| super::non_finite::token(mark).map(|token| (mark, token)))
+                {
+                    Some((mark, token)) => {
+                        json!({"ok": true, "data": {"marker": mark, "token": token}})
+                    }
+                    None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+                },
+            );
+        }
+        if name == "WireFields" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            let keys = input
+                .as_ref()
+                .and_then(|v| v.get("keys"))
+                .and_then(Value::as_array);
+            let known = input
+                .as_ref()
+                .and_then(|v| v.get("known"))
+                .and_then(Value::as_array);
+            return answer_text(match (keys, known) {
+                (Some(keys), Some(known)) => {
+                    json!({"ok": true, "data": keys.iter().filter(|key| !known.contains(key)).collect::<Vec<_>>()})
+                }
+                _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
             });
         }
         if name == "WireInvalidText" {
-            return answer_text(error_envelope(super::parse_request_json(r#""\ud800""#).unwrap_err()));
+            return answer_text(error_envelope(
+                super::parse_request_json(r#""\ud800""#).unwrap_err(),
+            ));
         }
         if name == "WireDate" || name == "WireDateRead" {
-            let code = if name == "WireDate" { "encode_failed" } else { "decode_failed" };
+            let code = if name == "WireDate" {
+                "encode_failed"
+            } else {
+                "decode_failed"
+            };
             return answer_text(super::host_failure::host_code_envelope(code, json!({})));
         }
         if name == "HostFailureReport" {
@@ -586,14 +628,20 @@ pub unsafe extern "C" fn ish_ffi_error_details(
     } else {
         let code = CStr::from_ptr(code).to_string_lossy();
         let raw = CStr::from_ptr(details_json).to_string_lossy();
-        serde_json::from_str::<Value>(&raw).ok().and_then(|details| super::envelope::typed_members(&code, &details))
+        serde_json::from_str::<Value>(&raw)
+            .ok()
+            .and_then(|details| super::envelope::typed_members(&code, &details))
     };
-    let typed = members.as_ref().and_then(|(value, complete)| complete.then_some(value.clone()));
+    let typed = members
+        .as_ref()
+        .and_then(|(value, complete)| complete.then_some(value.clone()));
     let required = match &members {
         Some((value, _)) => json!({"ok": true, "data": value}),
         None => super::host_failure::host_code_envelope("envelope_malformed", json!({})),
     };
-    answer_text(json!({"ok": true, "data": {"details": typed, "members": members.map(|(value, _)| value).unwrap_or_else(|| json!({})), "required": required}}))
+    answer_text(
+        json!({"ok": true, "data": {"details": typed, "members": members.map(|(value, _)| value).unwrap_or_else(|| json!({})), "required": required}}),
+    )
 }
 
 /// The failure envelope of a host-side error the catalogue defines (`host_codes` in `schemas/error-codes.json`):
