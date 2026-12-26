@@ -158,7 +158,17 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
         let response = command.get("response").cloned().unwrap_or(Value::Null);
         let handle = command["handle"]
             .as_str()
-            .map(|id| HostHandle::new(Some(Open { id: id.to_owned(), response }), "handle", None, false))
+            .map(|id| {
+                HostHandle::new(
+                    Some(Open {
+                        id: id.to_owned(),
+                        response,
+                    }),
+                    "handle",
+                    None,
+                    false,
+                )
+            })
             .unwrap_or_else(HostHandle::unset);
         let owned = command["owned"].as_bool().ok_or("missing ownership")?;
         let cell = Foreign { handle, owned };
@@ -167,7 +177,7 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
         return Ok(serde_json::json!({"id": key}));
     }
     let key = command["id"].as_u64().ok_or("missing cell id")?;
-    let cell = if action == "dispose" {
+    let cell = if matches!(action, "dispose" | "dispose_native") {
         cells.lock().remove(&key)
     } else {
         cells.lock().get(&key).cloned()
@@ -190,12 +200,19 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
         "member" | "close_member" => {
             let field = command["field"].as_str().ok_or("missing field")?;
             let response = if action == "member" {
-                cell.handle.read().map(|(_, response)| response).unwrap_or(Value::Null)
+                cell.handle
+                    .read()
+                    .map(|(_, response)| response)
+                    .unwrap_or(Value::Null)
             } else {
                 cell.handle.close_answer()
             };
-            Ok(response.get(field).filter(|value| !value.is_null()).cloned()
-                .or_else(|| command.get("fallback").cloned()).unwrap_or(Value::Null))
+            Ok(response
+                .get(field)
+                .filter(|value| !value.is_null())
+                .cloned()
+                .or_else(|| command.get("fallback").cloned())
+                .unwrap_or(Value::Null))
         }
         "close" | "dispose" => {
             let mut handle = None;
@@ -205,6 +222,38 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
                 }
             });
             Ok(serde_json::json!({"handle": handle}))
+        }
+        "close_native" | "dispose_native" => {
+            let mut handle = None;
+            cell.handle.release(|id| {
+                if cell.owned && !id.is_empty() {
+                    handle = Some(id.to_owned());
+                }
+            });
+            let Some(handle) = handle else {
+                return Ok(serde_json::json!({"ok": true, "data": null})
+                    .to_string()
+                    .into());
+            };
+            let operation = if action == "close_native" {
+                "handle.close"
+            } else {
+                "handle.release"
+            };
+            let answer = super::ish_invoke_json(
+                operation,
+                &serde_json::json!({"handle": handle}).to_string(),
+            );
+            if action == "close_native" {
+                if let Ok(envelope) = serde_json::from_str::<Value>(&answer) {
+                    if envelope["ok"] == true {
+                        cell.handle.answered(envelope["data"].clone());
+                    }
+                }
+                Ok(Value::String(answer))
+            } else {
+                Ok(Value::Null)
+            }
         }
         "dispose_close" => {
             let _ = cell.handle.close::<()>(|id| {
@@ -236,12 +285,30 @@ mod command_tests {
     use serde_json::json;
 
     #[test]
+    fn native_close_releases_the_cell_once() {
+        let key = command(json!({"action":"new","handle":"missing-handle","owned":true})).unwrap()["id"].clone();
+        let close = || command(json!({"action":"close_native","id":key})).unwrap();
+        let first: serde_json::Value = serde_json::from_str(close().as_str().unwrap()).unwrap();
+        assert_eq!(first["ok"], true);
+        assert_eq!(command(json!({"action":"answer","id":key})).unwrap(), first["data"]);
+        let repeated: serde_json::Value = serde_json::from_str(close().as_str().unwrap()).unwrap();
+        assert_eq!(repeated, json!({"ok":true,"data":null}));
+        command(json!({"action":"dispose_native","id":key})).unwrap();
+        assert!(command(json!({"action":"read","id":key})).is_err());
+    }
+
+    #[test]
     fn foreign_members_follow_creator_and_close_answers() {
         let key = command(json!({"action":"new","handle":"h","owned":true,
-            "response":{"value":7,"empty":null}})).unwrap()["id"].clone();
-        let member = |action: &str, field: &str| command(json!({
-            "action":action,"id":key,"field":field,"fallback":3
-        })).unwrap();
+            "response":{"value":7,"empty":null}}))
+        .unwrap()["id"]
+            .clone();
+        let member = |action: &str, field: &str| {
+            command(json!({
+                "action":action,"id":key,"field":field,"fallback":3
+            }))
+            .unwrap()
+        };
         assert_eq!(member("member", "value"), 7);
         assert_eq!(member("member", "empty"), 3);
         assert_eq!(member("member", "missing"), 3);

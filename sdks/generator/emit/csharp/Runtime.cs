@@ -692,13 +692,7 @@ internal static class Runtime
     /// <summary>The Rust core's own error for a state the host found (client closed, handler not registered, ...).</summary>
     internal static T Require<T>(string subject, string state, string? name)
     {
-        var payload = name is null ? $"{{\"subject\":{Codec.Encode(subject)},\"state\":{Codec.Encode(state)}}}"
-            : $"{{\"subject\":{Codec.Encode(subject)},\"state\":{Codec.Encode(state)},\"name\":{Codec.Encode(name)}}}";
-        try
-        {
-            NativeCall("host.state.require", payload);
-        }
-        catch (IshException error) { return ErrorTable.Raise<T>(error); }
+        NativeCall("host.state.require", Codec.Encode(new { subject, state, name }));
         return HostErrors.StateUnexpected<T>(subject, state);
     }
 
@@ -979,13 +973,7 @@ internal sealed class HandleCell
     internal string Id() => Read("handle");
     internal string OpenStream() => Read("stream");
 
-    internal void Close()
-    {
-        var handle = Call(new { action = "close", id = _key }).GetProperty("handle").GetString();
-        if (handle is null) return;
-        var answer = Runtime.NativeCall("handle.close", Codec.Encode(new { handle }));
-        Call(new { action = "answered", id = _key, answer });
-    }
+    internal void Close() => Runtime.OpenEnvelope(Call(new { action = "close_native", id = _key }).GetString());
 
     internal T Member<T>(string field, T fallback = default!)
     {
@@ -1000,15 +988,9 @@ internal sealed class HandleCell
 
     internal void Dispose() => Call(new { action = "dispose_close", id = _key });
 
-    internal JsonElement? CloseAnswer => JsonSerializer.Deserialize<JsonElement?>(Call(new { action = "answer", id = _key }).GetRawText());
-
     ~HandleCell()
     {
-        try
-        {
-            var handle = Call(new { action = "dispose", id = _key }).GetProperty("handle").GetString();
-            if (handle is not null) Runtime.NativeCall("%%handle_release%%", Codec.Encode(new { handle }));
-        }
+        try { Call(new { action = "dispose_native", id = _key }); }
         catch { }
     }
 }
