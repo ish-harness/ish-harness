@@ -573,6 +573,7 @@ mod host_failure;
 mod host_ops;
 mod host_envelope;
 mod host_handle;
+mod host_routing;
 mod host_listeners;
 pub use host_listeners::HostListeners;
 pub use host_handle::{HostHandle, HostHandleClosed};

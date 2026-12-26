@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Worker } from "node:worker_threads";
+import { Worker, threadId } from "node:worker_threads";
 import * as ish from "../dist/index.js";
 
 // Every test here needs the native library and none is skipped: a library that cannot be loaded (ISH_NATIVE_LIBRARY naming a missing
@@ -63,7 +63,7 @@ test("koffi stays on 3.3.x: 3.4 crashes and 3.5 drops string arguments in host c
 
 import { setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
-import { CELL, HANDLE, Pulls, Session, StreamPump, callOp, core, releaseCancellation, requestCancellation } from "../dist/runtime.js";
+import { CELL, HANDLE, Pulls, Session, StreamPump, callOp, core, openEnvelope, releaseCancellation, requestCancellation } from "../dist/runtime.js";
 
 setFlagsFromString("--expose-gc");
 const collect = runInNewContext("gc");
@@ -233,10 +233,11 @@ test("a session prompted after its agent and context are unreachable still works
 
 test("an agent without functions routes nothing, and one with functions is served", { timeout: TEST_TIMEOUT_MS }, async () => {
   const native = core();
+  const plainMode = () => openEnvelope(native.native.ish_ffi_union_variant("HostRouting", JSON.stringify({ action: "mode", loop: threadId + 1 }))).plain;
   const plain = new ish.Agent({ model_config: { provider: "openai_chat", name: "m", api_key: "k" } }).startSession();
-  assert.ok(!native.host.routing(), "a blocking call would serve a session that calls nothing");
+  assert.ok(plainMode(), "a blocking call would serve a session that calls nothing");
   const serving = new ish.Agent({ model_handler: model }).startSession();
-  assert.ok(native.host.routing());
+  assert.ok(!plainMode());
   serving.close();
   plain.close();
 
@@ -1691,9 +1692,11 @@ for (const operation of ["agent.stream.advance", "session.events.advance"]) {
       next: () => ({ name: "__ish_done", call: 2, args: JSON.stringify({ ok: true, data: pumped.answer }) }),
     });
     const undecodable = { code: "decode_failed" };
+    const call = native.call.bind(native);
+    const callAsync = native.callAsync.bind(native);
     try {
-      native.call = (_operation, request) => answer(request);
-      native.callAsync = async (_operation, request) => answer(request);
+      native.call = (op, request, ...rest) => op === operation ? answer(request) : call(op, request, ...rest);
+      native.callAsync = async (op, request, ...rest) => op === operation ? answer(request) : callAsync(op, request, ...rest);
       assert.throws(() => pulls.next(), undecodable);
       await assert.rejects(pulls.nextAsync(), undecodable);
       const request = pulls.request();

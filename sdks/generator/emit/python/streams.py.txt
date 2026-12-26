@@ -14,27 +14,22 @@ class AgentStream:
 
     _stream: HandleCell
     _session: Session | None
-    _ended: bool
     _pulls: Pulls
 
     @classmethod
     def _start(cls, stream: str, session: Session | None = None) -> AgentStream:
         started = cls.__new__(cls)
-        started._stream, started._session, started._ended = HandleCell(stream, True, "", "stream"), session, False
+        started._stream, started._session = HandleCell(stream, True, "", "stream"), session
         started._pulls = Pulls(_ops.AGENT_STREAM_ADVANCE, started._stream)
         return started
 
     def next(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
         """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (a failed run too: `result()` reports its failure). Cancelling a pull (`cancellation`) ends only the wait."""
-        return self._read(self._pulls.next(types.AgentStreamAdvanceResponse, cancellation))
+        return self._pulls.next(types.AgentStreamAdvanceResponse, cancellation)
 
     async def next_async(self, *, cancellation: Cancellation | None = None) -> StreamEvent | None:
         """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
-        return self._read(await self._pulls.next_async(types.AgentStreamAdvanceResponse, cancellation))
-
-    def _read(self, event: StreamEvent | None) -> StreamEvent | None:
-        self._ended = event is None
-        return event
+        return await self._pulls.next_async(types.AgentStreamAdvanceResponse, cancellation)
 
     def demand(self, n: int, /) -> types.AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
@@ -55,11 +50,7 @@ class AgentStream:
 
     def close(self) -> None:
         """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
-        try:
-            if not self._stream.closed:
-                native_call(_ops.AGENT_STREAM_CLOSE, encode({"stream": self._stream.id()}))
-        finally:
-            self._stream.close()
+        self._stream.close()
 
     async def close_async(self) -> None:
         """The async version of `close`."""
@@ -80,14 +71,14 @@ class AgentStream:
     def __iter__(self) -> Iterator[StreamEvent]:
         """The events until the end; leaving the loop before the end closes the stream (which cancels an agent's run; a session's turn goes on)."""
         try:
-            while (event := None if self._ended else self.next()) is not None:
+            while (event := None if self._pulls.ended() else self.next()) is not None:
                 yield event
         finally:
-            if not self._ended:
+            if not self._pulls.ended():
                 self.close()
 
     def __next__(self) -> StreamEvent:
-        event = None if self._ended else self.next()
+        event = None if self._pulls.ended() else self.next()
         if event is None:
             raise StopIteration
         return event
@@ -98,14 +89,14 @@ class AgentStream:
 
     async def _events_async(self) -> AsyncIterator[StreamEvent]:
         try:
-            while (event := None if self._ended else await self.next_async()) is not None:
+            while (event := None if self._pulls.ended() else await self.next_async()) is not None:
                 yield event
         finally:
-            if not self._ended:
+            if not self._pulls.ended():
                 await self.close_async()
 
     async def __anext__(self) -> StreamEvent:
-        event = None if self._ended else await self.next_async()
+        event = None if self._pulls.ended() else await self.next_async()
         if event is None:
             raise StopAsyncIteration
         return event
@@ -115,27 +106,22 @@ class SessionEventStream:
     """The pull stream of a session's event log (`AgentSession.events`): iterate it; it ends when the session closes. `close()` releases it."""
 
     _stream: HandleCell
-    _ended: bool
     _pulls: Pulls
 
     @classmethod
     def _start(cls, stream: str) -> SessionEventStream:
         started = cls.__new__(cls)
-        started._stream, started._ended = HandleCell(stream, True, "", "stream"), False
+        started._stream = HandleCell(stream, True, "", "stream")
         started._pulls = Pulls(_ops.SESSION_EVENTS_ADVANCE, started._stream)
         return started
 
     def next(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
         """Takes the next event (`session.events.advance`), waiting for a live one. None once the session has closed. Cancelling a pull (`cancellation`) ends only the wait."""
-        return self._read(self._pulls.next(types.SessionEventsAdvanceResponse, cancellation))
+        return self._pulls.next(types.SessionEventsAdvanceResponse, cancellation)
 
     async def next_async(self, *, cancellation: Cancellation | None = None) -> types.CoreEvent | None:
         """The async version of `next`; a cancelled or timed out pull loses no event, the next pull takes it."""
-        return self._read(await self._pulls.next_async(types.SessionEventsAdvanceResponse, cancellation))
-
-    def _read(self, event: types.CoreEvent | None) -> types.CoreEvent | None:
-        self._ended = event is None
-        return event
+        return await self._pulls.next_async(types.SessionEventsAdvanceResponse, cancellation)
 
     def close(self) -> None:
         """Releases the stream (`handle.close`). Idempotent."""
@@ -160,14 +146,14 @@ class SessionEventStream:
     def __iter__(self) -> Iterator[types.CoreEvent]:
         """The events until the session closes; leaving the loop before the end closes the stream."""
         try:
-            while (event := None if self._ended else self.next()) is not None:
+            while (event := None if self._pulls.ended() else self.next()) is not None:
                 yield event
         finally:
-            if not self._ended:
+            if not self._pulls.ended():
                 self.close()
 
     def __next__(self) -> types.CoreEvent:
-        event = None if self._ended else self.next()
+        event = None if self._pulls.ended() else self.next()
         if event is None:
             raise StopIteration
         return event
@@ -178,14 +164,14 @@ class SessionEventStream:
 
     async def _events_async(self) -> AsyncIterator[types.CoreEvent]:
         try:
-            while (event := None if self._ended else await self.next_async()) is not None:
+            while (event := None if self._pulls.ended() else await self.next_async()) is not None:
                 yield event
         finally:
-            if not self._ended:
+            if not self._pulls.ended():
                 await self.close_async()
 
     async def __anext__(self) -> types.CoreEvent:
-        event = None if self._ended else await self.next_async()
+        event = None if self._pulls.ended() else await self.next_async()
         if event is None:
             raise StopAsyncIteration
         return event

@@ -157,10 +157,10 @@ internal static class Bridge
     public static AgentHosts AgentHosts(AgentHandlers handlers)
     {
         var hosts = new AgentHosts();
-        if (handlers.Stream is not null) hosts.AddFunction("on_event", "__ish_event", 32u, handlers.Stream.AsRoute(), null);
-        if (handlers.Lifecycle is not null) hosts.AddFunction("on_lifecycle", "__ish_lifecycle", 2u, handlers.Lifecycle.AsRoute(), null);
-        if (handlers.Model is not null) hosts.AddFunction("model_handler", "__ish_model", 4u, handlers.Model.AsRoute(), "model_provider");
-        if (handlers.PolicyDecision is not null) hosts.AddFunction("policy_handler", "__ish_policy_decision", 1u, handlers.PolicyDecision.AsRoute(), null);
+        if (handlers.Stream is not null) hosts.AddFunction("on_event", "__ish_event", handlers.Stream.AsRoute(), false);
+        if (handlers.Lifecycle is not null) hosts.AddFunction("on_lifecycle", "__ish_lifecycle", handlers.Lifecycle.AsRoute(), false);
+        if (handlers.Model is not null) hosts.AddFunction("model_handler", "__ish_model", handlers.Model.AsRoute(), true);
+        if (handlers.PolicyDecision is not null) hosts.AddFunction("policy_handler", "__ish_policy_decision", handlers.PolicyDecision.AsRoute(), false);
         return hosts;
     }
 

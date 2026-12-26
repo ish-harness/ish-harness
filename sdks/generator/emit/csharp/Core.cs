@@ -121,36 +121,17 @@ internal static class Redacted
 }
 
 /// <summary>The turn of one pull: over when `Mine` completes, which is never before the pulls made before it are over.</summary>
-internal sealed record Turn(Task Before, TaskCompletionSource Mine)
+internal sealed record Turn(string Stream, ulong Ticket, bool Ready)
 {
-    /// <summary>Waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull).</summary>
-    internal void Wait(Cancellation? cancellation)
-    {
-        var fired = new TaskCompletionSource();
-        var unlink = cancellation?.OnCancel(() => fired.TrySetResult());
-        Task.WaitAny(Before, fired.Task);
-        unlink?.Invoke();
-    }
-
-    internal void Leave() => Before.ContinueWith(_ => Mine.TrySetResult(), TaskContinuationOptions.ExecuteSynchronously);
+    internal void Leave() => Pulls.Cursor(new { action = "leave", stream = Stream, ticket = Ticket });
 }
 
-/// <summary>The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what
-/// Rust needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).</summary>
 internal sealed class Pulls(string operation, HandleCell stream)
 {
-    private readonly object _lock = new();
-    private Task _last = Task.CompletedTask;
-
-    internal Turn Enter()
-    {
-        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_lock)
-        {
-            var turn = new Turn(_last, mine);
-            _last = mine.Task;
-            return turn;
-        }
+    internal Turn Enter() {
+        var id = stream.OpenStream();
+        var turn = Cursor(new { action = "enter", stream = id });
+        return new Turn(id, turn.GetProperty("ticket").GetUInt64(), turn.GetProperty("ready").GetBoolean());
     }
 
     /// <summary>The event behind the last one handed out; null at the end. It is handed out even when it cannot be decoded: its error is raised
@@ -159,7 +140,7 @@ internal sealed class Pulls(string operation, HandleCell stream)
     {
         try
         {
-            turn.Wait(cancellation);
+            if (!turn.Ready) Runtime.OpenEnvelope(Runtime.RunEntry("ish_ffi_host_stream_wait", Codec.Encode(new { stream = turn.Stream, ticket = turn.Ticket }), new Session(null, null), cancellation, 0));
             var id = stream.OpenStream();
             var request = Cursor(new { action = "request", stream = id });
             var answer = Core.Call<JsonElement>(operation, request, cancellation);
@@ -173,7 +154,7 @@ internal sealed class Pulls(string operation, HandleCell stream)
         }
     }
 
-    private static JsonElement Cursor(object command) => Runtime.OpenEnvelope(Library.UnionVariant("HostStream", Codec.Encode(command)));
+    internal static JsonElement Cursor(object command) => Runtime.OpenEnvelope(Library.UnionVariant("HostStream", Codec.Encode(command)));
 
     private static JsonElement? Member(JsonElement answer, string name) =>
         answer.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;

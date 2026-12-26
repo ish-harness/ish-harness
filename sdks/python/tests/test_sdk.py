@@ -1950,7 +1950,8 @@ from ish import Agent
 
 session = Agent(model_config=json.loads(sys.argv[1])).start_session()
 events = session.events()
-ahead = events._pulls._enter(None)  # the turn of a pull made before: a real one could end at once, with an event of the session's start
+stream = events._stream.id()
+ahead = events._pulls._turn("enter", stream)["ticket"]  # a pull made before this one
 timer = threading.Timer(1.0, _thread.interrupt_main)
 timer.start()
 started = time.monotonic()
@@ -1960,7 +1961,7 @@ except KeyboardInterrupt:
     early = time.monotonic() - started < 30
     for _event in session.prompt("x"):
         pass
-    events._pulls._leave(ahead)
+    events._pulls._turn("leave", stream, ahead)
     fresh = session.events()
     print("interrupted", early, [events.next().sequence, events.next().sequence] == [fresh.next().sequence, fresh.next().sequence])
 """

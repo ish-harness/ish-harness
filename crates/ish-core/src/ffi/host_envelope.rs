@@ -34,8 +34,12 @@ pub(super) fn nested_member(input: Value) -> Result<Value, String> {
         .as_object()
         .cloned()
         .ok_or("request must be an object")?;
-    let parent = input[1].as_str().ok_or("parent must be text")?;
     let key = input[2].as_str().ok_or("member must be text")?;
+    if input[1].is_null() {
+        body.insert(key.to_owned(), input[3].clone());
+        return Ok(json!({"request": body}));
+    }
+    let parent = input[1].as_str().ok_or("parent must be text")?;
     if !input[3].is_null() {
         body.entry(parent.to_string())
             .or_insert_with(|| json!({}))

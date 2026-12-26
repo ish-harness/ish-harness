@@ -1407,45 +1407,31 @@ func Opened[T any](raw Raw, field string, into **T) (string, error) {
 // Rust needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
 type Pulls struct {
 	operation string
-	stream    *HandleCell
-	mu        sync.Mutex
-	last      <-chan struct{}
+	stream *HandleCell
 }
 
-// NewPulls are the pulls of the stream, made with the operation.
 func NewPulls(operation string, stream *HandleCell) *Pulls {
-	none := make(chan struct{})
-	close(none)
-	return &Pulls{operation: operation, stream: stream, last: none}
+	return &Pulls{operation: operation, stream: stream}
 }
 
-// Turn is the turn of one pull: over when mine is closed, which is never before the pulls made before it are over.
 type Turn struct {
-	before <-chan struct{}
-	mine   chan struct{}
+	stream string
+	ticket uint64
+	ready bool
+	err error
 }
 
-// Turn queues a pull.
 func (p *Pulls) Turn() Turn {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	turn := Turn{before: p.last, mine: make(chan struct{})}
-	p.last = turn.mine
-	return turn
+	id, err := p.stream.ID()
+	if err != nil { return Turn{err: err} }
+	raw, err := streamCursor(map[string]any{"action": "enter", "stream": id})
+	var answer struct { Ticket uint64 `json:"ticket"`; Ready bool `json:"ready"` }
+	if err == nil { err = json.Unmarshal(raw, &answer) }
+	return Turn{stream: id, ticket: answer.Ticket, ready: answer.Ready, err: err}
 }
 
-// leave ends the turn: now, or for a pull cancelled while it waited, once the pulls before it are over.
 func (t Turn) leave() {
-	select {
-	case <-t.before:
-		close(t.mine)
-	default:
-		Spawn(func() (any, error) {
-			<-t.before
-			close(t.mine)
-			return nil, nil
-		})
-	}
+	if t.err == nil { _, _ = streamCursor(map[string]any{"action": "leave", "stream": t.stream, "ticket": t.ticket}) }
 }
 
 // pulledEvent is an answer of Rust to a pull, its event not decoded yet.
@@ -1471,9 +1457,8 @@ func NextEvent[T any](p *Pulls, turn Turn, cancellation *Cancellation, allowAsyn
 
 // ask waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull), and takes the event of Rust's answer.
 func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (json.RawMessage, error) {
-	done, unlink := cancellation.doneChan()
-	defer unlink()
-	either(turn.before, done)
+	if turn.err != nil { return nil, turn.err }
+	if !turn.ready { _, err := RunEntryAs[json.RawMessage](cancellation, "ish_ffi_host_stream_wait", map[string]any{"stream": turn.stream, "ticket": turn.ticket}, nil, nil, allowAsync, 0); if err != nil { return nil, err } }
 	id, err := p.stream.ID()
 	if err != nil {
 		return nil, err

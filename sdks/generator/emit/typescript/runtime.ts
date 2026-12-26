@@ -599,9 +599,6 @@ export type Route = (ctx: Ctx, name: string) => Work;
 export class Session {
   readonly id: number;
   readonly pending = new Map<string, Cancellation>();
-  /** The keys of the host failures this session raised in `Host.failures`; they are forgotten when its call ends. */
-  private raised = new Set<string>();
-  /** The failures of a stream that reached its end: they left `Host.failures`, and its result still finds its cause here. */
   private readonly kept = new Map<string, unknown>();
   done: ((text: string) => void) | undefined;
   onClosed: (() => void) | undefined;
@@ -612,11 +609,6 @@ export class Session {
     this.id = Number(core.native.ish_ffi_session_id()); // Rust's, so no other environment of the process gives one of its own
   }
 
-  /** Whether Rust can send this session a request. */
-  serves(): boolean {
-    return this.routes.size > 0 || this.fallback !== undefined;
-  }
-
   /** Starts one request: its cancellation primitive and the route's answer. */
   work(name: string, args: unknown, id: Id): Work {
     const cancellation = requestCancellation(this.callToken);
@@ -625,49 +617,50 @@ export class Session {
     return route === undefined ? requireState(this.core.native, "handler", "not_registered", name) : route({ name, args, cancellation, id, core: this.core }, name);
   }
 
-  /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
+  private cause(action: string, id?: Id): JsonObject {
+    return openEnvelope(this.core.native.ish_ffi_union_variant("HostCauses", encode({ action, session: this.id, id: id === undefined ? undefined : String(id) })) as string | null) as JsonObject;
+  }
+
+  /** The host error named by an error envelope. */
   causeOf(details: JsonObject): unknown {
     const id = (openEnvelope(this.core.native.ish_ffi_union_variant("WireSelectedId:callback_id", encode(details)) as string | null) as { key: Id | null }).key;
     if (id === null) return undefined;
-    const cause = this.core.host.failures.get(String(id)) ?? this.kept.get(String(id));
-    this.drop(id);
-    return cause;
+    const state = this.cause("take", id);
+    const error = state.found ? (state.remove ? this.core.host.failures : this.kept).get(String(id)) : undefined;
+    if (state.remove) this.core.host.failures.delete(String(id));
+    return error;
   }
 
   keep(id: Id, error: unknown): void {
+    this.cause("keep", id);
     this.core.host.failures.set(String(id), error);
-    this.raised.add(String(id));
   }
 
-  /** Forgets the failure of one request: the one error that names it took it, or Rust said that none will. */
   drop(id: Id): void {
-    this.core.host.failures.delete(String(id));
-    this.raised.delete(String(id));
+    if (this.cause("drop", id).remove) this.core.host.failures.delete(String(id));
   }
 
-  /** Ends a request: forgets its Cancellation and releases that Cancellation's Rust token. */
+  /** Ends a request's cancellation token. */
   settle(id: Id): void {
     const cancellation = this.pending.get(String(id));
     this.pending.delete(String(id));
     cancellation !== undefined && releaseCancellation(cancellation);
   }
 
-  /** The end of a stream: the failures this session raised move from `Host.failures` to the session. */
+  /** Retains the causes a finished stream can still report. */
   retire(): void {
-    const failures = this.core.host.failures;
-    this.raised.forEach((key) => failures.has(key) && this.kept.set(key, failures.get(key)));
-    this.release();
+    for (const id of this.cause("retire").retired as string[]) {
+      this.kept.set(id, this.core.host.failures.get(id));
+      this.core.host.failures.delete(id);
+    }
   }
 
-  /** Forgets the failures this session raised (its call ended, or it was released or closed). */
+  /** Releases this session's causes. */
   forget(): void {
-    this.kept.clear();
-    this.release();
-  }
-
-  private release(): void {
-    this.raised.forEach((key) => this.core.host.failures.delete(key));
-    this.raised.clear();
+    for (const id of this.cause("forget").remove as string[]) {
+      this.kept.delete(id);
+      this.core.host.failures.delete(id);
+    }
   }
 }
 
@@ -684,8 +677,6 @@ export class Host {
    * JavaScript callback, so an environment that ends (a worker thread) has none left in it; Node releases the pump with it.
    */
   readonly shared: unknown;
-  /** The sessions that serve requests now. */
-  private readonly serving = new Set<Session>();
   private waiting = 0;
   /** What waits for a started call now; it is kept reachable meanwhile. */
   private readonly held = new Set<object>();
@@ -699,18 +690,13 @@ export class Host {
     if (status !== 0) throw hostError("spawn_failed", { status });
   }
 
-  /** Whether a session serves requests: a blocking call then runs on a Rust thread and serves it. */
-  routing(): boolean {
-    return this.serving.size > 0;
-  }
-
   route(session: Session): void {
     this.native.ish_ffi_pump_route(this.shared, this.notify, session.id);
-    session.serves() && this.serving.add(session);
+    hostRouting(this.native, { action: "route", loop: EVENT_LOOP, session: session.id, names: [...session.routes.keys()], fallback: session.fallback !== undefined });
   }
 
   unroute(session: Session): void {
-    this.serving.delete(session);
+    hostRouting(this.native, { action: "unroute", loop: EVENT_LOOP, session: session.id });
     this.native.ish_ffi_pump_route(0, this.notify, session.id);
   }
 
@@ -833,6 +819,10 @@ function awaitLater(host: Host, session: Session, id: Id, work: Work, end: () =>
 
 // ---- the process core -----------------------------------------------------------------------------------------------
 
+function hostRouting(native: Native, command: JsonObject): JsonObject {
+  return openEnvelope(native.ish_ffi_union_variant("HostRouting", encode(command)) as string | null) as JsonObject;
+}
+
 /** What every class of the process shares: the loaded library, the host and the retained sessions. There is no client. */
 export class Core {
   readonly host: Host;
@@ -852,7 +842,7 @@ export class Core {
    */
   call(operation: string, request: unknown, cancellation?: Cancellation, causeSession?: Session): unknown {
     const payload = encode(request);
-    const plain = !this.host.routing() && cancellation === undefined;
+    const plain = hostRouting(this.native, { action: "mode", loop: EVENT_LOOP, cancellable: cancellation !== undefined }).plain;
     return plain ? openEnvelope(this.native.ish_ffi_call(operation, payload), causeSession) : this.runBlocking(this.operationCall(operation, payload), cancellation, causeSession);
   }
 
@@ -1137,15 +1127,12 @@ export class StreamPump {
  * The pulls of one stream. Each names in `after` the last event handed out, which is what Rust needs to answer the event behind it (and the same
  * event again after a pull that was cancelled). Asynchronous pulls run one at a time, in the order they were made.
  */
-export class Pulls {
-  private last: Promise<unknown> = Promise.resolve();
-  private open = 0;
-
-  constructor(private readonly operation: string, private readonly stream: () => string) {}
-
-function streamCursor(action: string, fields: JsonObject): JsonObject {
+export function streamCursor(action: string, fields: JsonObject): JsonObject {
   return openEnvelope(loadNative().ish_ffi_union_variant("HostStream", encode({ action, ...fields })) as string | null) as JsonObject;
 }
+
+export class Pulls {
+  constructor(private readonly operation: string, private readonly stream: () => string) {}
 
   request(): JsonObject { return streamCursor("request", { stream: this.stream() }); }
 
@@ -1163,13 +1150,18 @@ function streamCursor(action: string, fields: JsonObject): JsonObject {
   }
 
   nextAsync(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
-    const before = this.last;
-    const pull = () => this.fresh(cancellation, pumped);
-    const mine = this.open++ === 0 ? pull() : turn(before, cancellation).then(pull);
-    const over = () => void (this.open -= 1);
-    mine.then(over, over);
-    this.last = Promise.allSettled([before, mine]).then(() => undefined);
-    return mine;
+    const stream = this.stream();
+    const turn = streamCursor("enter", { stream });
+    return this.ordered(stream, turn.ticket, turn.ready, cancellation, pumped);
+  }
+
+  private async ordered(stream: string, ticket: unknown, ready: unknown, cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
+    try {
+      if (!ready) await core().runAsync({ entry: "ish_ffi_host_stream_wait", payload: encode({ stream, ticket }), session: new Session(core(), new Map(), undefined, []), mask: 0, events: false }, cancellation);
+      return await this.fresh(cancellation, pumped);
+    } finally {
+      streamCursor("leave", { stream, ticket });
+    }
   }
 
   private async fresh(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
@@ -1183,14 +1175,6 @@ function streamCursor(action: string, fields: JsonObject): JsonObject {
     } while (!accepted);
     return this.event(answer);
   }
-}
-
-/** Settles when `before` has, or when the cancellation fires. */
-async function turn(before: Promise<unknown>, cancellation?: Cancellation): Promise<void> {
-  let unlink: (() => void) | undefined;
-  const fired = new Promise<void>((resolve) => (unlink = cancellation?.onCancel(resolve)));
-  await Promise.race([before, fired]);
-  unlink?.();
 }
 
 // ---- classes' handles ------------------------------------------------------------------------------------------------
@@ -1434,21 +1418,22 @@ export function hideSecrets(type: { prototype: object }, secret: readonly string
 
 type MemberRows = readonly (readonly [name: string, key: string, parent?: string])[];
 
-function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): void {
+function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): JsonObject {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (given(value)) setNested(request, parent, key, value);
+    if (given(value)) request = setNested(request, parent, key, value);
   }
+  return request;
 }
 
 /** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
-export function setGiven(request: JsonObject, from: object | undefined, members: MemberRows): void {
-  setWhere(request, from, members, (value) => value != null);
+export function setGiven(request: JsonObject, from: object | undefined, members: MemberRows): JsonObject {
+  return setWhere(request, from, members, (value) => value != null);
 }
 
 /** The plain text members of `from` that are given (`empty_unset` in api.json: the empty string is not set, like undefined and null), set like `setGiven`. */
-export function setGivenText(request: JsonObject, from: object | undefined, members: MemberRows): void {
-  setWhere(request, from, members, (value) => value != null && value !== "");
+export function setGivenText(request: JsonObject, from: object | undefined, members: MemberRows): JsonObject {
+  return setWhere(request, from, members, (value) => value != null && value !== "");
 }
 
 /** The handle members of `from` that are given, set in `request` as the ids of their objects (a list as a list of ids). */
@@ -1468,8 +1453,8 @@ export async function setHandlesAsync(request: JsonObject, from: object | undefi
 }
 
 /** Set a member at the location Rust describes. */
-export function setNested(request: JsonObject, parent: string | undefined, key: string, value: unknown): void {
-  if (parent === undefined) request[key] = value; else Object.assign(request, (openEnvelope(loadNative().ish_ffi_union_variant("HostNestedMember", encode([request, parent, key, value])) as string | null) as { request: JsonObject }).request);
+export function setNested(request: JsonObject, parent: string | undefined, key: string, value: unknown): JsonObject {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("HostNestedMember", encode([request, parent ?? null, key, value])) as string | null) as { request: JsonObject }).request;
 }
 
 /** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */

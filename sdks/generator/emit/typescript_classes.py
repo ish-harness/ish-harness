@@ -53,7 +53,7 @@ class ClassesMixin(AgentMixin):
         if m.get("null_sent"):
             value = f"{value} ?? null"  # a required any-JSON member: undefined, like null, is sent as JSON null (runtime.json json_codec)
         parent = m.get("wire_parent")
-        line = (f"setNested(request, {lit(parent)}, {lit(m['key'])}, {value});" if parent
+        line = (f"request = setNested(request, {lit(parent)}, {lit(m['key'])}, {value});" if parent
                 else self.set_request(m["key"], value))
         return f"{indent}{line}\n" if required else f"{indent}if ({src} !== undefined) {line}\n"
 
@@ -72,7 +72,7 @@ class ClassesMixin(AgentMixin):
         out = ""
         for function, chosen in (("setGiven", [r for r in rows if not r[3].get("empty_unset")]), ("setGivenText", [r for r in rows if r[3].get("empty_unset")])):
             text = ", ".join(f"[{lit(name)}, {lit(key)}" + (f", {lit(parent)}" if parent else "") + "]" for name, key, parent, _ in chosen)
-            out += f"{indent}{function}({target}, {root}, [{text}]);\n" if chosen else ""
+            out += f"{indent}{target} = {function}({target}, {root}, [{text}]);\n" if chosen else ""
         return out
 
     def host_param_ty(self, p: dict) -> str:
@@ -286,8 +286,8 @@ class ClassesMixin(AgentMixin):
         pinned.append(self.carried_lines(c, m, is_async))
         text = "".join(pinned)
         if text.strip():
-            text = text.replace("request[", "pinned[").replace("setGiven(request,", "setGiven(pinned,").replace("setGivenText(request,", "setGivenText(pinned,")
-            out.append("    const pinned: JsonObject = {};\n" + text + "    request = layer(request, null, pinned);\n")
+            text = text.replace("request[", "pinned[").replace("request = ", "pinned = ").replace("(request,", "(pinned,")
+            out.append("    let pinned: JsonObject = {};\n" + text + "    request = layer(request, null, pinned);\n")
         return "".join(out)
 
     def carried_lines(self, c: dict, m: dict, is_async: bool) -> str:
@@ -489,7 +489,7 @@ class ClassesMixin(AgentMixin):
         return "{ " + fields + "}"
 
     def creator_request(self, c: dict, is_async: bool) -> str:
-        lines = ["    const request: JsonObject = {};\n"]
+        lines = ["    let request: JsonObject = {};\n"]
         lines.append(self.assign_group([m for m in c.get("members", []) if not (m.get("host") or m.get("carried_only"))], "this.m", is_async))
         return "".join(lines)
 
@@ -658,7 +658,7 @@ class ClassesMixin(AgentMixin):
         fn = next(m for m in members if m.get("host") and m["host"]["kind"] == "function")
         data = [m for m in members if not m.get("host")]
         kind = self.d["runtime"]["functions"]["kinds"][fn["host"]["signature"]]["handler_kind"]
-        return (f"  /** The descriptor Rust is given: every member that is set. */\n  [DESCRIPTOR](): JsonObject {{\n    const descriptor: JsonObject = {{}};\n"
+        return (f"  /** The descriptor Rust is given: every member that is set. */\n  [DESCRIPTOR](): JsonObject {{\n    let descriptor: JsonObject = {{}};\n"
                 + self.set_given("descriptor", "this", [(m["name"], m["key"], None, m) for m in data], "    ")
                 + f"    return descriptor;\n  }}\n\n"
                 f"  /** The handler that serves the function: asynchronous when the function is. */\n  [HANDLER](): {pascal(kind)}Handler {{\n"

@@ -40,8 +40,8 @@ class AgentMixin:
                 else f"function agentWire(agent: Agent, prompt: string | undefined, options: AgentRunOptions | undefined): JsonObject {{\n")
         own_head = (f"async function agentOwnAsync(agent: Agent): Promise<JsonObject> {{\n" if is_async else f"function agentOwn(agent: Agent): JsonObject {{\n")
         own = (f"/** The agent's own members as Rust's request takes them: the lower layer of a run, the only one of a session. */\n" + own_head
-               + "  const own: JsonObject = {};\n" + self.set_given("own", "agent", own_rows, "  ") + f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n  return own;\n}}\n\n")
-        return (own + head + "  const over: JsonObject = {};\n" + "".join(lines)
+               + "  let own: JsonObject = {};\n" + self.set_given("own", "agent", own_rows, "  ") + f"  {aw}setHandles{suffix}(own, agent, [{handles}]);\n  return own;\n}}\n\n")
+        return (own + head + "  let over: JsonObject = {};\n" + "".join(lines)
                 + f"  return layer(over, own, prompt === undefined ? null : {{ {prop(prompt_key)}: prompt }});\n}}\n\n")
 
     def agent_run_call(self, c: dict) -> dict | None:
@@ -273,7 +273,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         opts = m.get("options") or {}
         allowed = [o["name"] for o in opts.get("host", [])] + [o["name"] for o in opts.get("members", [])]
         sessions = self.d["runtime"]["agent"]["sessions"]
-        out = self.compose_lines("undefined", "{}", is_async) + "    const request: JsonObject = {};\n"
+        out = self.compose_lines("undefined", "{}", is_async) + "    let request: JsonObject = {};\n"
         for p in m["params"]:
             if p["kind"] == "member":
                 out += self.assign_member(p, self.ident(p["name"]), is_async, True)
@@ -307,7 +307,6 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
 /** One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `result` and `close`. */
 export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{stream_event}> {{
     private readonly cell: HandleCell;
-  private ended = false;
   private readonly pulls = new Pulls("agent.stream.advance", () => this.cell.id());
 
   private constructor(
@@ -321,7 +320,6 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
 
   /** The end of the stream; a failed run ends it too (`result()` reports the failure), so the run's envelope is not opened here. */
   private finish(): undefined {{
-    this.ended = true;
     this.call?.session.retire();
     return undefined;
   }}
@@ -365,7 +363,6 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private async settled(): Promise<undefined> {{
-    this.ended = true;
     if (this.run !== undefined) {{
       const done = this.run;
       this.run = undefined;
@@ -410,7 +407,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     try {{
       for (let event = this.pull(); event !== undefined; event = this.pull()) yield event as {stream_event};
     }} finally {{
-      this.ended || this.close();
+      this.cell.closed() || streamCursor("ended", {{ stream: this.cell.id() }}).ended === true || this.close();
     }}
   }}
 
@@ -419,7 +416,7 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
     try {{
       for (let event = await this.pullAsync(); event !== undefined; event = await this.pullAsync()) yield event as {stream_event};
     }} finally {{
-      this.ended || (await this.closeAsync());
+      this.cell.closed() || streamCursor("ended", {{ stream: this.cell.id() }}).ended === true || (await this.closeAsync());
     }}
   }}
 
@@ -453,9 +450,8 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */
   close(): void {{
     try {{
-      this.cell.closed() || callOp("agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call?.session);
-    }} finally {{
       this.abandon();
+    }} finally {{
       this.cell.close();
     }}
   }}
@@ -463,9 +459,8 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   /** The asynchronous counterpart of `close`. */
   async closeAsync(): Promise<void> {{
     try {{
-      this.cell.closed() || (await callOpAsync("agent.stream.close", {{ stream: this.cell.id() }}, undefined, this.call?.session));
-    }} finally {{
       this.abandon();
+    }} finally {{
       await this.cell.closeAsync();
     }}
   }}
@@ -473,7 +468,6 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   private abandon(): void {{
     this.pumped?.release();
     this.pumped = undefined;
-    this.ended = true;
     this.call?.session.forget();
   }}
 
@@ -529,24 +523,17 @@ function releaseOpened(cell: HandleCell): void {{
 
 {doc(c.get("doc", ""))}export class SessionEventStream implements Iterable<{item}>, AsyncIterable<{item}> {{
   private readonly cell: HandleCell;
-  private ended = false;
   private readonly pulls = new Pulls("session.events.advance", () => this.cell.id());
 
   private constructor(cell: HandleCell) {{
     this.cell = cell;
   }}
 
-  /** An event as it is handed out; the end is remembered. */
-  private read(event: unknown): {item} | undefined {{
-    this.ended ||= event === undefined;
-    return event as {item} | undefined;
-  }}
-
   /** Takes the next event (`session.events.advance`); undefined once the session is closed. Cancelling the call ends only the wait. */
   next(options?: SessionEventStreamNextOptions): {item} | undefined {{
     rejectUnknown(options, ["cancellation"]);
     this.cell.id();
-    return this.ended ? undefined : this.read(this.pulls.next(options?.cancellation));
+    return streamCursor("ended", {{ stream: this.cell.id() }}).ended === true ? undefined : this.pulls.next(options?.cancellation) as {item} | undefined;
   }}
 
   /** The asynchronous counterpart of `next`. Calls run one at a time, in the order they are made, and each gets an event of its own: a promise that is
@@ -554,7 +541,7 @@ function releaseOpened(cell: HandleCell): void {{
   async nextAsync(options?: SessionEventStreamNextOptions): Promise<{item} | undefined> {{
     rejectUnknown(options, ["cancellation"]);
     this.cell.id();
-    return this.ended ? undefined : this.read(await this.pulls.nextAsync(options?.cancellation));
+    return streamCursor("ended", {{ stream: this.cell.id() }}).ended === true ? undefined : await this.pulls.nextAsync(options?.cancellation) as {item} | undefined;
   }}
 
   /** The events of the session, until it closes; leaving the loop before the end closes the stream. */
@@ -562,7 +549,7 @@ function releaseOpened(cell: HandleCell): void {{
     try {{
       for (let event = this.next(); event !== undefined; event = this.next()) yield event;
     }} finally {{
-      this.ended || this.close();
+      this.cell.closed() || streamCursor("ended", {{ stream: this.cell.id() }}).ended === true || this.close();
     }}
   }}
 
@@ -571,19 +558,17 @@ function releaseOpened(cell: HandleCell): void {{
     try {{
       for (let event = await this.nextAsync(); event !== undefined; event = await this.nextAsync()) yield event;
     }} finally {{
-      this.ended || (await this.closeAsync());
+      this.cell.closed() || streamCursor("ended", {{ stream: this.cell.id() }}).ended === true || (await this.closeAsync());
     }}
   }}
 
   /** Releases the stream (`handle.close`). Idempotent. */
   close(): void {{
-    this.ended = true;
     this.cell.close();
   }}
 
   /** The asynchronous counterpart of `close`. */
   async closeAsync(): Promise<void> {{
-    this.ended = true;
     await this.cell.closeAsync();
   }}
 

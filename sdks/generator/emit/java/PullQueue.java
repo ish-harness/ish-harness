@@ -24,19 +24,23 @@ final class PullQueue<T> {
     this.decode = decode;
   }
 
-  /** Queues a pull that is over when `mine` completes; the future of the end of the pulls made before it. */
-  private synchronized CompletableFuture<Void> enter(CompletableFuture<Void> mine) {
-    CompletableFuture<Void> before = last;
-    last = CompletableFuture.allOf(before, mine);
-    return before;
+  private record Turn(String stream, long ticket, boolean ready) {
+    void leave() { cursor("leave", stream, ticket, null); }
+  }
+
+  private Turn enter() {
+    String id = stream.id();
+    var turn = cursor("enter", id, 0, null);
+    return new Turn(id, turn.path("ticket").longValue(), turn.path("ready").booleanValue());
   }
 
   private record Answered(JsonNode request, JsonNode answer) {}
 
-  private JsonNode cursor(String action, Answered delivered) {
+  private static JsonNode cursor(String action, String stream, long ticket, Answered delivered) {
     ObjectNode command = Wire.object();
     command.put("action", action);
-    command.put("stream", stream.id());
+    command.put("stream", stream);
+    command.put("ticket", ticket);
     if (delivered != null) {
       command.set("request", delivered.request());
       command.set("answer", delivered.answer());
@@ -45,38 +49,34 @@ final class PullQueue<T> {
   }
 
   /** Rust's answer, asked for when earlier pulls finish or cancellation fires. */
-  private Answered ask(CompletableFuture<Void> before, Cancellation cancel) {
-    CompletableFuture<Void> fired = new CompletableFuture<>();
-    Optional<Runnable> unlink = Optional.ofNullable(cancel).map(token -> token.onCancel(() -> fired.complete(null)));
-    CompletableFuture.anyOf(before, fired).join();
-    unlink.ifPresent(Runnable::run);
-    JsonNode request = cursor("request", null);
+  private Answered ask(Turn turn, Cancellation cancel) {
+    var wait = Wire.object().put("stream", turn.stream()).put("ticket", turn.ticket());
+    if (!turn.ready()) Calls.run("ish_ffi_host_stream_wait", wait, new Session(java.util.Map.of(), null, false, java.util.List.of()), cancel, 0);
+    JsonNode request = cursor("request", turn.stream(), turn.ticket(), null);
     return new Answered(request, Ish.call(operation, request, cancel));
   }
 
   /** Record delivery before decoding, even when decoding fails. */
   private T hand(Answered delivered) {
-    cursor("receive", delivered);
+    cursor("receive", delivered.request().path("stream").textValue(), 0, delivered);
     return decode.apply(delivered.answer());
   }
 
   T next(Cancellation cancel) {
-    CompletableFuture<Void> mine = new CompletableFuture<>();
-    CompletableFuture<Void> before = enter(mine);
+    Turn turn = enter();
     try {
-      return hand(ask(before, cancel));
+      return hand(ask(turn, cancel));
     } finally {
-      mine.complete(null);
+      turn.leave();
     }
   }
 
   CompletableFuture<T> nextAsync(Cancellation cancel) {
-    CompletableFuture<Void> mine = new CompletableFuture<>();
-    CompletableFuture<Void> before = enter(mine);
+    Turn turn = enter();
     Cancellation token = new Cancellation();
     Optional<Runnable> unlink = Optional.ofNullable(cancel).map(given -> given.onCancel(token::cancel));
-    Pull pull = new Pull(token, mine);
-    Ish.async(() -> ask(before, token)).whenComplete((answer, error) -> {
+    Pull pull = new Pull(token, turn);
+    Ish.async(() -> ask(turn, token)).whenComplete((answer, error) -> {
       unlink.ifPresent(Runnable::run);
       pull.finish(answer, error);
     });
@@ -86,10 +86,10 @@ final class PullQueue<T> {
   /** The future a caller holds. Whoever completes it first claims it; when that is the caller (`cancel`, `orTimeout`), the call is cancelled and its answer, if one still comes, is not handed out. */
   private final class Pull extends CompletableFuture<T> {
     private final Cancellation token;
-    private final CompletableFuture<Void> turn;
+    private final Turn turn;
     private final AtomicBoolean claimed = new AtomicBoolean();
 
-    Pull(Cancellation token, CompletableFuture<Void> turn) {
+    Pull(Cancellation token, Turn turn) {
       this.token = token;
       this.turn = turn;
     }
@@ -98,14 +98,14 @@ final class PullQueue<T> {
       boolean first = claimed.compareAndSet(false, true);
       if (first) {
         token.cancel();
-        turn.complete(null);
+
       }
       return first;
     }
 
     /** The turn ends before the caller is told: a callback of the future may pull again. */
     private void settle(T value, Throwable error) {
-      turn.complete(null);
+      turn.leave();
       Optional.ofNullable(error).ifPresentOrElse(super::completeExceptionally, () -> super.complete(value));
     }
 
@@ -113,6 +113,8 @@ final class PullQueue<T> {
       if (claimed.compareAndSet(false, true)) {
         CompletableFuture<Answered> answered = error == null ? CompletableFuture.completedFuture(answer) : CompletableFuture.failedFuture(error);
         answered.thenApply(PullQueue.this::hand).whenComplete(this::settle);
+      } else {
+        turn.leave();
       }
     }
 

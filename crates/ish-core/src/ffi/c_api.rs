@@ -476,6 +476,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "HostCauses" => Some(decode().and_then(super::host_causes::command)),
         "HostAwait" => Some(decode().and_then(super::host_await::host_await)),
         "HostListeners" => Some(decode().and_then(super::host_listeners::listener_command)),
+        "HostRouting" => Some(decode().and_then(super::host_routing::command)),
         "HostStream" => Some(decode().and_then(super::foreign_stream::command)),
         "ChildToken" => Some(decode().and_then(|value| {
             let parent = value.as_u64().ok_or("invalid parent token")?;
@@ -5072,6 +5073,33 @@ unsafe fn serving(
     out
 }
 
+/// Wait for a stream consumer's turn under the supplied cancellation token.
+/// The notification callback is unused. The response is an ordinary JSON envelope.
+///
+/// # Safety
+/// `request_json` must be a NUL-terminated UTF-8 string. The token, if
+/// supplied, must remain live until this call returns. Release the answer with
+/// `ish_ffi_free`.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_host_stream_wait(
+    request_json: *const c_char,
+    _notify: Option<IshCompletionCallback>,
+    _user_data: *mut c_void,
+    token: *const IshCancellationToken,
+) -> *mut c_char {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if request_json.is_null() { return Err(invalid_argument("request_json is required")); }
+        let text = CStr::from_ptr(request_json).to_str().map_err(|error| invalid_argument(error.to_string()))?;
+        let input = super::parse_request_json(text)?;
+        let cancellation = token_arg(token).map(|token| token.token.clone());
+        super::with_call_cancellation(cancellation, || super::foreign_stream::wait(&input))
+    })).unwrap_or_else(|_| Err("Rust core panicked during stream wait".into()));
+    answer_text(match result {
+        Ok(data) => super::success_envelope(data),
+        Err(error) => error_envelope(error),
+    })
+}
+
 /// The host pointers of a spawned call, moved to the thread that runs it. The caller of
 /// `ish_ffi_spawn_completion` keeps them valid until the `__ish_done` notification.
 struct SpawnedCall {
@@ -5121,6 +5149,7 @@ impl SpawnedCall {
             "ish_ffi_call_with_completion_handlers" => {
                 ish_ffi_call_with_completion_handlers(p, n, u, t)
             }
+            "ish_ffi_host_stream_wait" => ish_ffi_host_stream_wait(p, n, u, t),
             _ => {
                 let request = payload
                     .to_str()
@@ -5149,7 +5178,7 @@ impl SpawnedCall {
     }
 }
 
-const SPAWN_ENTRIES: [&str; 8] = [
+const SPAWN_ENTRIES: [&str; 9] = [
     "ish_ffi_agent_run_completion_v2",
     "ish_ffi_agent_stream_completion_v2",
     "ish_ffi_workflow_graph_run_completion",
@@ -5158,6 +5187,7 @@ const SPAWN_ENTRIES: [&str; 8] = [
     "ish_ffi_transactional_side_effect_run_completion",
     "ish_ffi_call",
     "ish_ffi_call_with_completion_handlers",
+    "ish_ffi_host_stream_wait",
 ];
 
 /// Starts a completion entry point on a new Rust thread and returns at once, so a host whose
@@ -5166,7 +5196,7 @@ const SPAWN_ENTRIES: [&str; 8] = [
 /// `ish_ffi_workflow_graph_run_completion`, `ish_ffi_workflow_callback_step_run_completion`,
 /// `ish_ffi_transactional_side_effect_run_completion`, `ish_ffi_call` (then `payload_json` is
 /// `{"operation", "payload"}`) or `ish_ffi_call_with_completion_handlers` (its request; the named
-/// handlers are requested through `notify`); the other arguments go to it as it takes them (`on_event` to the
+/// handlers are requested through `notify`), or `ish_ffi_host_stream_wait` (a stream turn); the other arguments go to it as it takes them (`on_event` to the
 /// stream only; the token, `callback_timeout_ms` and `handlers` where it has them). A host's blocking call also
 /// sets bit 31 of `handlers` (`SPAWN_BLOCKING_CALL`, stripped before the entry point): Rust then serves the call's
 /// handlers one at a time (`BLOCKING_HANDLER_BOUND`), so a blocking call never overlaps two handlers in any SDK;

@@ -899,56 +899,40 @@ class Pulls:
 
     def __init__(self, operation: str, stream: HandleCell) -> None:
         self._operation, self._stream = operation, stream
-        self._lock, self._busy, self._waiting = threading.Lock(), False, deque[concurrent.futures.Future[None]]()
+    def _turn(self, action: str, stream: str, ticket: int = 0) -> Any:
+        return native_union_answer("HostStream", {"action": action, "stream": stream, "ticket": ticket})
 
-    def _enter(self, cancellation: Cancellation | None) -> concurrent.futures.Future[None]:
-        """A pull's turn: done when the pulls made before it are over, or when its cancellation fires (Rust then refuses the pull)."""
-        turn: concurrent.futures.Future[None] = concurrent.futures.Future()
-        turn.add_done_callback(lambda _turn, unlink=_noop if cancellation is None else cancellation.on_cancel(turn.cancel): unlink())
-        with self._lock:
-            self._waiting.append(turn)
-            self._busy or self._grant()
-        return turn
+    def _wait(self, stream: str, ticket: int, cancel: Cancellation | None, loop: Any) -> None:
+        run_entry("ish_ffi_host_stream_wait", encode({"stream": stream, "ticket": ticket}), Session({}, None, loop), cancel)
 
-    def _grant(self) -> None:
-        """Gives the turn to the first pull that still waits for it."""
-        self._busy = False
-        while self._waiting and not self._busy:
-            turn = self._waiting.popleft()
-            if turn.set_running_or_notify_cancel():
-                self._busy = True
-                turn.set_result(None)
-
-    def _leave(self, turn: concurrent.futures.Future[None]) -> None:
-        if not turn.cancel():  # a pull given up while it waited had no turn to pass on
-            with self._lock:
-                self._grant()
+    def ended(self) -> bool:
+        return self._stream.closed or native_union_answer("HostStream", {"action": "ended", "stream": self._stream.id()})["ended"]
 
     def _event(self, hint: Any, request: Any, answer: Any) -> Any:
         delivered = native_union_answer("HostStream", {"action": "receive", "stream": request["stream"], "request": request, "answer": answer})
         return decode(hint, delivered["answer"]).event
 
     def next(self, hint: Any, cancellation: Cancellation | None) -> Any:
-        self._stream.id()
-        turn = self._enter(cancellation)
+        stream = self._stream.id()
+        turn = self._turn("enter", stream)
+        ticket = turn["ticket"]
         try:
-            granted = threading.Event()
-            turn.add_done_callback(lambda _turn: granted.set())
-            until(granted)
+            if not turn["ready"]: self._wait(stream, ticket, cancellation, None)
             request = native_union_answer("HostStream", {"action": "request", "stream": self._stream.id()})
             return self._event(hint, request, run_operation(self._operation, request, cancellation, None))
         finally:
-            self._leave(turn)
+            self._turn("leave", stream, ticket)
 
     async def next_async(self, hint: Any, cancellation: Cancellation | None) -> Any:
-        self._stream.id()
-        turn = self._enter(cancellation)
+        stream = self._stream.id()
+        turn = self._turn("enter", stream)
+        ticket = turn["ticket"]
         try:
-            await asyncio.wait([asyncio.wrap_future(turn)])
+            if not turn["ready"]: await offload(cancellation, self._wait, stream, ticket)
             request = native_union_answer("HostStream", {"action": "request", "stream": self._stream.id()})
             return self._event(hint, request, await offload(cancellation, run_operation, self._operation, request))
         finally:
-            self._leave(turn)
+            self._turn("leave", stream, ticket)
 
 
 def settle_sync(result: Any) -> Any:
