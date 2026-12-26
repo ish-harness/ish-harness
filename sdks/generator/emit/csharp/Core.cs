@@ -106,7 +106,7 @@ internal static class Redacted
     {
         try
         {
-            return value is null ? "" : Show(Runtime.DebugText(value, union));
+            return Runtime.DebugText(value, union);
         }
         catch (Exception)
         {
@@ -114,12 +114,7 @@ internal static class Redacted
         }
     }
 
-    private static string Show(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Object => $"{{{string.Join(", ", value.EnumerateObject().Select(member => $"{member.Name} = {Show(member.Value)}"))}}}",
-        JsonValueKind.Array => $"[{string.Join(", ", value.EnumerateArray().Select(Show))}]",
-        _ => value.ToString(),
-    };
+
 }
 
 /// <summary>The turn of one pull: over when `Mine` completes, which is never before the pulls made before it are over.</summary>

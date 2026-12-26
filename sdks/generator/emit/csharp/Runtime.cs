@@ -608,7 +608,7 @@ internal sealed record UnionVariantReply
 /// <summary>The answer of `ish_ffi_union_variant("DebugText", ..)`: what debug text shows.</summary>
 internal sealed record DebugTextReply
 {
-    [JsonPropertyName("shown")] public JsonElement Shown { get; set; }
+    [JsonPropertyName("text")] public string Text { get; set; } = "";
 }
 
 /// <summary>The answer of `ish_ffi_union_variant("WaitTimeout", ..)`: the milliseconds a wait lasts.</summary>
@@ -691,8 +691,8 @@ internal static class Runtime
     internal static string UnionVariant(string unionName, JsonElement value) =>
         Codec.Decode<UnionVariantReply>(OpenEnvelope(Library.UnionVariant(unionName, Codec.Encode(value)))).Variant ?? HostErrors.Raise<string>("decode_failed", null);
 
-    internal static JsonElement DebugText(object value, string union) =>
-        Codec.Decode<DebugTextReply>(OpenEnvelope(Library.UnionVariant(union, Codec.Encode(value)))).Shown;
+    internal static string DebugText(object? value, string union) =>
+        Codec.Decode<DebugTextReply>(OpenEnvelope(Library.UnionVariant(union, Codec.Encode(value)))).Text;
 
     /// <summary>The milliseconds a wait for `timeout` seconds lasts, as Rust decides (an invalid timeout is its invalid_argument error).</summary>
     internal static long WaitMilliseconds(double? timeout) =>

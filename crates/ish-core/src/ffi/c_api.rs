@@ -382,11 +382,12 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         )),
         // The text is read as a host's answer is (a non-finite number is allowed): debug text shows its names all the same.
         // `DebugValues` is for a host that knows the value is not a list of its name-value pairs: no name of a pair is shown.
-        "DebugText" | "DebugValues" => Some(Ok(match super::parse_host_json(raw) {
-            Ok(value) => {
-                json!({"variant": name, "shown": super::debug_text::shown(&value, name == "DebugText")})
-            }
-            Err(_) => json!({"variant": name, "shown": "<redacted>"}),
+        "DebugText" | "DebugValues" => Some(Ok({
+            let shown = super::parse_host_json(raw).map_or_else(
+                |_| json!("<redacted>"),
+                |value| super::debug_text::shown(&value, name == "DebugText"),
+            );
+            json!({"variant": name, "text": super::debug_text::display(&shown), "shown": shown})
         })),
         "BareTokens" => Some(Ok(
             json!({"variant": "BareTokens", "text": super::non_finite::bare_tokens(raw)}),
