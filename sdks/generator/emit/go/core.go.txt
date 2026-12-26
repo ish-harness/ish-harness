@@ -358,8 +358,12 @@ func NewHandleCell(id string, owned bool, label string) *HandleCell {
 }
 
 func NewSubjectCell(id string, owned bool, label *string, subject string) *HandleCell {
+	return newSubjectCell(id, owned, label, subject, nil)
+}
+
+func newSubjectCell(id string, owned bool, label *string, subject string, response any) *HandleCell {
 	state := &HandleState{}
-	raw, err := state.command("new", map[string]any{"handle": id, "owned": owned})
+	raw, err := state.command("new", map[string]any{"handle": id, "owned": owned, "response": response})
 	var answer struct { ID uint64 `json:"id"` }
 	if err == nil { err = json.Unmarshal(raw, &answer) }
 	state.key, state.failure = answer.ID, err
@@ -402,6 +406,34 @@ func (s *HandleState) close() error {
 	if err != nil { return err }
 	_, err = s.command("answered", map[string]any{"answer": answer})
 	return err
+}
+
+// CreatedCell retains the creator's response in the core.
+func CreatedCell(raw Raw, err error, field, label string) (*HandleCell, error) {
+	if err != nil { return nil, err }
+	id, err := HandleField(raw, field)
+	if err != nil { return nil, err }
+	return newSubjectCell(id, true, &label, "handle", json.RawMessage(raw)), nil
+}
+
+// CreatedMember reads a member of the creator's response.
+func CreatedMember[T any](cell *HandleCell, field string) (T, error) {
+	var zero T
+	if _, err := cell.ID(); err != nil { return zero, err }
+	return handleMember[T](cell, "member", field)
+}
+
+// CloseMember reads a member of the close response.
+func CloseMember[T any](cell *HandleCell, field string) (T, error) {
+	return handleMember[T](cell, "close_member", field)
+}
+
+func handleMember[T any](cell *HandleCell, action, field string) (T, error) {
+	var zero T
+	if !cell.bound() { return zero, nil }
+	raw, err := cell.state.command(action, map[string]any{"field": field, "fallback": zero})
+	if err != nil { return zero, err }
+	return DecodeAs[T](raw)
 }
 
 func (c *HandleCell) CloseAnswer() json.RawMessage {

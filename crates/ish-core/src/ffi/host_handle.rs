@@ -155,9 +155,10 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
     let cells = CELLS.get_or_init(Default::default);
     let action = command["action"].as_str().ok_or("missing action")?;
     if action == "new" {
+        let response = command.get("response").cloned().unwrap_or(Value::Null);
         let handle = command["handle"]
             .as_str()
-            .map(|id| HostHandle::of_subject(id.to_owned(), "handle"))
+            .map(|id| HostHandle::new(Some(Open { id: id.to_owned(), response }), "handle", None, false))
             .unwrap_or_else(HostHandle::unset);
         let owned = command["owned"].as_bool().ok_or("missing ownership")?;
         let cell = Foreign { handle, owned };
@@ -186,6 +187,16 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
         }
         "read" => Ok(serde_json::json!({"handle": cell.handle.open_id()})),
         "closed" => Ok(Value::Bool(cell.handle.open_id().is_none())),
+        "member" | "close_member" => {
+            let field = command["field"].as_str().ok_or("missing field")?;
+            let response = if action == "member" {
+                cell.handle.read().map(|(_, response)| response).unwrap_or(Value::Null)
+            } else {
+                cell.handle.close_answer()
+            };
+            Ok(response.get(field).filter(|value| !value.is_null()).cloned()
+                .or_else(|| command.get("fallback").cloned()).unwrap_or(Value::Null))
+        }
         "close" | "dispose" => {
             let mut handle = None;
             cell.handle.release(|id| {
@@ -223,6 +234,22 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
 mod command_tests {
     use super::host_handle_command as command;
     use serde_json::json;
+
+    #[test]
+    fn foreign_members_follow_creator_and_close_answers() {
+        let key = command(json!({"action":"new","handle":"h","owned":true,
+            "response":{"value":7,"empty":null}})).unwrap()["id"].clone();
+        let member = |action: &str, field: &str| command(json!({
+            "action":action,"id":key,"field":field,"fallback":3
+        })).unwrap();
+        assert_eq!(member("member", "value"), 7);
+        assert_eq!(member("member", "empty"), 3);
+        assert_eq!(member("member", "missing"), 3);
+        command(json!({"action":"close","id":key})).unwrap();
+        command(json!({"action":"answered","id":key,"answer":{"warnings":[1]}})).unwrap();
+        assert_eq!(member("close_member", "warnings"), json!([1]));
+        command(json!({"action":"dispose","id":key})).unwrap();
+    }
 
     #[test]
     fn foreign_handles_close_once_and_dispose() {

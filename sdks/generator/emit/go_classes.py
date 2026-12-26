@@ -188,8 +188,8 @@ class ClassesMixin:
         op = creator.get("op") or creator.get("completion_entry", "")
         out += (f"// New{n} builds the {n}: Rust creates it now (`{op}`), so an invalid configuration fails here with Rust's error.\n"
                 f"func New{n}({', '.join(params)}) (*{n}, error) {{\n\tc := &{n}{{}}\n{''.join(sets)}"
-                f"\tid, err := c.create()\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n"
-                f"\tc.cell = core.NewHandleCell(id, true, {json.dumps(n)})\n\treturn c, nil\n}}\n\n")
+                f"\tcell, err := c.create()\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n"
+                f"\tc.cell = cell\n\treturn c, nil\n}}\n\n")
         return out
 
     def class_of_kind(self, handle_kind: str) -> str:
@@ -210,7 +210,7 @@ class ClassesMixin:
         alternatives = creator.get("alternatives") or []
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{a}\n" for a in assigns)
                 + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n" + extra_lines
-                + f"\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {{\n\t\t\treturn \"\", err\n\t\t}}\n"
+                + f"\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {{\n\t\t\treturn nil, err\n\t\t}}\n"
                 + f"\t\traw, err := core.Call[core.Raw]({json.dumps(creator['op'])}, payload)\n"
                 + self.handle_of_response(c, response, creator))
         methods = ""
@@ -219,7 +219,7 @@ class ClassesMixin:
             methods += method
             body = call + body
         return (f"// create runs `{creator['op']}` with the members of this {n} and answers the handle id.\n"
-                f"func (c *{n}) create() (string, error) {{\n{body}}}\n\n" + methods)
+                f"func (c *{n}) create() (*core.HandleCell, error) {{\n{body}}}\n\n" + methods)
 
     def alternative_go(self, c: dict, alt: dict) -> tuple[str, str]:
         """The second creator of a class (`Persistence(storage=...)`): when the member naming it is set Rust opens the object through the alternative's entry and calls the host functions until the closed notice.
@@ -242,23 +242,22 @@ class ClassesMixin:
         opener = "open" + field
         body = (f"\trequest := types.{request}{{}}\n" + "".join(f"\t{a}\n" for a in assigns)
                 + "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n" + extras
-                + "\tpayload, err := extra.Opening(request)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
-                + "\tlibrary, err := core.LoadedLibrary()\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n"
+                + "\tpayload, err := extra.Opening(request)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
+                + "\tlibrary, err := core.LoadedLibrary()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
                 + f"\tsession := core.NewSession(nil, map[string]core.Route{{}}, {route.replace(chr(10) + chr(9), chr(10))}, true, []string{{{json.dumps(alt['close_notice'])}}})\n"
                 + close_code
                 + f"\traw, err := core.OpenOn[core.Raw](library.{method}, payload, session)\n"
-                + self.handle_of_response(None, response, alt, "\t"))
+                + self.handle_of_response(c, response, alt, "\t"))
         doc_line = f"// {opener} opens the {n} through `{alt['completion_entry']}` (the {member['name']} member is set) and calls the host functions until its closed notice.\n"
         choice_format = json.dumps('[{"name":%q,"present":%t}]')
-        return (doc_line + f"func (c *{n}) {opener}() (string, error) {{\n{body}}}\n\n",
+        return (doc_line + f"func (c *{n}) {opener}() (*core.HandleCell, error) {{\n{body}}}\n\n",
                 f'\t\tchoice{field}, err := core.UnionVariant("CreatorChoice", []byte(fmt.Sprintf({choice_format}, {json.dumps(member["name"])}, c.{field} != nil)))\n'
-                f'\t\tif err != nil {{ return "", err }}\n\t\tif choice{field} == {json.dumps(member["name"])} {{\n\t\t\treturn c.{opener}()\n\t\t}}\n')
+                f'\t\tif err != nil {{ return nil, err }}\n\t\tif choice{field} == {json.dumps(member["name"])} {{\n\t\t\treturn c.{opener}()\n\t\t}}\n')
 
     def handle_of_response(self, c: dict | None, response: str, creator: dict, indent: str = "\t\t") -> str:
         """The statement after a creator's call (`raw, err` is Rust's answer): the full answer kept when the class has properties, then the handle id."""
         field = creator.get("handle_response_field", "handle")
-        keep = f"func() any {{\n{indent}\tc.created = new(types.{response})\n{indent}\treturn c.created\n{indent}}}" if c is not None and (c.get("properties") or c.get("shadowed_properties")) else "nil"
-        return f"{indent}return core.Created(raw, err, {keep}, {json.dumps(field)})\n"
+        return f"{indent}return core.CreatedCell(raw, err, {json.dumps(field)}, {json.dumps(c['name'])})\n"
 
     def handle_extra(self, m: dict, request: str, indent: str = "\t\t") -> str:
         """The statement adding the handle id of an object member under its wire key."""
@@ -300,13 +299,13 @@ class ClassesMixin:
         method = pascal_words(creator["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         body = (f"\t\trequest := types.{request}{{}}\n" + "".join(f"\t\t{x}\n" for x in assigns)
                 + "\t\textra := core.NewExtra()\n\t\tdefer extra.KeepAlive()\n\t\troutes := map[string]core.Route{}\n" + extras + "".join(lines)
-                + "\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
-                + "\t\tlibrary, err := core.LoadedLibrary()\n\t\tif err != nil {\n\t\t\treturn \"\", err\n\t\t}\n"
+                + "\t\tpayload, err := extra.Opening(request)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n"
+                + "\t\tlibrary, err := core.LoadedLibrary()\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n"
                 + f"\t\tsession := core.NewSession(nil, routes, nil, true, []string{{{json.dumps(creator['close_notice'])}}})\n"
                 + f"\t\traw, err := core.OpenOn[core.Raw](library.{method}, payload, session)\n"
                 + self.handle_of_response(c, response, creator))
         return (f"// create opens the {n} through `{creator['completion_entry']}` and answers its handle id; Rust calls the host functions until its closed notice.\n"
-                f"func (c *{n}) create() (string, error) {{\n{body}}}\n\n")
+                f"func (c *{n}) create() (*core.HandleCell, error) {{\n{body}}}\n\n")
 
     def property_go(self, c: dict, p: dict, creator: dict, prefix: str = "") -> str:
         n = c["name"]
@@ -315,17 +314,15 @@ class ClassesMixin:
         ty, _ = self.field_ty(self.T[response], f)
         ty = self.qualify(ty)
         name = prefix + pascal_words(p["name"])
-        return (f"// {name} is `{p['field']}` of the creator's answer, read at construction; a closed {n} answers Rust's closed-handle error.\n"
-                f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\tif _, err := c.handleID(); err != nil {{\n\t\treturn zero, err\n\t}}\n"
-                f"\tif c.created == nil {{ // the other creator (the storage connector) answers no such member\n\t\treturn zero, nil\n\t}}\n\treturn c.created.{self.go_field(f['name'])}, nil\n}}\n\n")
+        return (f"// {name} is `{p['field']}` of the creator's answer.\n"
+                f"func (c *{n}) {name}() ({ty}, error) {{\n\treturn core.CreatedMember[{ty}](c.cell, {json.dumps(p['field'])})\n}}\n\n")
 
     def close_property_go(self, c: dict, p: dict) -> str:
         n, response, name = c["name"], p["response"], pascal_words(p["name"])
         f = self.struct_field(response, p["field"])
         ty = self.qualify(self.field_ty(self.T[response], f)[0])
-        return (f"// {name} is `{p['field']}` of Rust's answer to Close; empty before it, and when it holds none.\n"
-                f"func (c *{n}) {name}() ({ty}, error) {{\n\tvar zero {ty}\n\traw := c.cell.CloseAnswer()\n\tif raw == nil {{\n\t\treturn zero, nil\n\t}}\n"
-                f"\tanswer, err := core.DecodeAs[types.{response}](raw)\n\treturn answer.{self.go_field(f['name'])}, err\n}}\n\n")
+        return (f"// {name} is `{p['field']}` of Rust's answer to Close.\n"
+                f"func (c *{n}) {name}() ({ty}, error) {{\n\treturn core.CloseMember[{ty}](c.cell, {json.dumps(p['field'])})\n}}\n\n")
 
     # ---- the struct of a class ----
     def class_struct_go(self, c: dict) -> str:
@@ -341,8 +338,6 @@ class ClassesMixin:
             fields.append("\tstored core.Routes\n")
         if kind == "handle":
             fields.append("\tcell *core.HandleCell\n")
-            if (c.get("properties") or c.get("shadowed_properties")) and (c.get("creator") or {}).get("kind") in ("operation", "entry"):
-                fields.append(f"\tcreated *types.{c['creator']['response']}\n")
         secret = [(self.stored_field(c, m), bool(m.get("secret")), bool(m.get("pairs"))) for m in c.get("members", [])]
         return doc(c.get("doc") or f"{n} is the {n} class.") + f"type {n} struct {{\n{''.join(fields)}}}\n\n" + redacting_format(n, secret)
 

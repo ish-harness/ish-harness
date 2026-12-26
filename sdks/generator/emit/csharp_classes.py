@@ -283,8 +283,7 @@ class ClassesMixin:
         ty = self.opt(self.host_ty(m["host"]) if m.get("host") else self.member_ty(m))
         field = "_" + camel(m["name"])
         shadow = p["name"] in {x["name"] for x in c.get("shadowed_properties", [])}
-        read = (f"_created?.{member(pr['name'], cr['response'])}" if shadow
-                else f"_created is null ? {field} : _created.{member(pr['name'], cr['response'])}{'' if pr.get('render') == 'required' else ' ?? ' + field}")
+        read = f"_cell.Member<{ty}>({lit(p['field'])}{'' if shadow or c.get('constructible') is False else ', ' + field})"
         return (doc(m["doc"], "    ") + f"    public {ty} {pname} => {read};\n\n"
                 f"    private readonly {ty} {field};\n\n")
 
@@ -562,7 +561,7 @@ class ClassesMixin:
 
         def given(m):
             """What the request carries: the value the caller gave (the backing field of a member the creator's answer shadows)."""
-            return "_" + camel(m["name"]) if m["name"] in shadowed else names[m["name"]]
+            return "_" + camel(m["name"]) if m["name"] in {p["name"] for p in c.get("properties", [])} else names[m["name"]]
 
         for m in c.get("members", []):
             if m.get("host") or m["name"] == "is_async":
@@ -601,10 +600,6 @@ class ClassesMixin:
             out.append("    private readonly HandleCell _cell;\n")
             if any(p.get("registers") for m in c["methods"] for p in m["params"]):
                 out.append("    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Route> served_ = new();\n")
-            if adopted:
-                out.extend(f"    private readonly {self.opt(self.cs(p['type']))} _{camel(p['name'])};\n" for p in c["properties"])
-            elif c.get("properties"):
-                out.append(f"    private {self.qn(cr['response'])}? _created;\n")
             if pulled:
                 out.append("    private int _ended;\n    private readonly Pulls _pulls;\n")
             out.append("\n")
@@ -616,11 +611,10 @@ class ClassesMixin:
         if has_handle and ckind != "borrowed":
             if adopted:
                 given = [(self.opt(self.cs(p["type"])), camel(p["name"])) for p in c["properties"]]
-                out.append(f"    private {name}(HandleCell cell, {', '.join(t + ' ' + n for t, n in given)})\n    {{\n        _cell = cell;\n"
-                           + "".join(f"        _{n} = {n};\n" for _, n in given) + "    }\n\n"
-                           f"    /// <summary>A {name} over a handle Rust created (it releases the handle when closed), with the values its answer carried.</summary>\n"
-                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}), {', '.join(n for _, n in given)});\n\n"
-)
+                values = ", ".join(f"[{lit(p['field'])}] = {camel(p['name'])}" for p in c["properties"])
+                out.append(f"    private {name}(HandleCell cell) {{ _cell = cell; }}\n\n"
+                           f"    /// <summary>A {name} over a handle Rust created, with the values its answer carried.</summary>\n"
+                           f"    internal static {name} Adopt(string handle, {', '.join(t + ' ' + n for t, n in given)}) => new(new HandleCell(handle, true, {lit(name)}, new Dictionary<string, object?> {{ {values} }}));\n\n")
             else:
                 pulls = f"        _pulls = new Pulls({lit(next(m for m in c['methods'] if m['name'] == 'next')['call']['op'])}, cell);\n" if pulled else ""
                 out.append(f"    private {name}(HandleCell cell)\n    {{\n        _cell = cell;\n{pulls}    }}\n\n"
@@ -644,7 +638,7 @@ class ClassesMixin:
             rs = self.qn(cr["response"])
             hf = next(f for f in self.T[cr["response"]]["fields"] if f["key"] == cr.get("handle_response_field", "handle"))
             hm = member(hf["name"], cr["response"])
-            keep = f"        _created = response;\n" if c.get("properties") else ""
+            keep = ""
             if c.get("constructible") is False:
                 out.append("    internal HandleCell Cell() => _cell!;\n\n    internal string Handle() => Cell().Id();\n\n")
             else:
@@ -654,7 +648,7 @@ class ClassesMixin:
               out.append(f"    internal HandleCell Cell() => _cell;\n\n"
                        f"    private HandleCell Create()\n    {{\n{alt}        var body = new Dictionary<string, object?>();\n{self.creator_puts(c, names, cr['request'])}"
                        f"        var response = Core.Call<{rs}>({lit(cr['op'])}, body);\n{keep}"
-                       f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)});\n    }}\n\n"
+                       f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)}, response);\n    }}\n\n"
                        f"    internal string Handle() => Cell().Id();\n\n")
         elif ckind == "entry":
             out.append(self.entry_creator_cs(name, c, names))
@@ -670,12 +664,12 @@ class ClassesMixin:
             pr = self.fld(cr["response"], p["field"])
             ty = self.opt(self.cs(p["type"]))
             pn = member(p["name"], name)
-            read = f"_{camel(p['name'])}" if adopted else f"_created?.{member(pr['name'], cr['response'])}"
+            read = f"_cell.Member<{ty}>({lit(p['field'])})"
             out.append(f"    /// <summary>`{p['field']}` of the creator's answer, or none.</summary>\n    public {ty} {pn}()\n    {{\n        return {read};\n    }}\n\n")
         for p in c.get("close_properties", []):
             pr = self.fld(p["response"], p["field"])
             out.append(f"    /// <summary>`{p['field']}` of Rust's answer to the close; none before it, and when it holds none.</summary>\n"
-                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseAnswer.HasValue ? Codec.Decode<Ish.Harness.Types.{p['response']}>(_cell.CloseAnswer.Value).{member(pr['name'], p['response'])} : null;\n    }}\n\n")
+                       f"    public {self.opt(self.cs(p['type']))} {member(p['name'], name)}()\n    {{\n        return _cell.CloseMember<{self.opt(self.cs(p['type']))}>({lit(p['field'])});\n    }}\n\n")
         if closable:
             out.append(self.close_cs(name, noop=ckind == "borrowed" or not has_handle))
         for m in c["methods"]:
@@ -732,8 +726,8 @@ class ClassesMixin:
                 f"        body[{lit(h['names_field'])}] = table.Keys.Select(n => {wrap}).ToList();\n"
                 f"        var session = new Session(null, ToolHandler.Table(table), {lit(cr['close_notice'])});\n"
                 f"        var response = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(cr['completion_entry'])}, Codec.Encode(body), session), session);\n"
-                f"{'        _created = response;' + chr(10) if c.get('properties') else ''}"
-                f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)});\n    }}\n\n"
+                f""
+                f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)}, response);\n    }}\n\n"
                 f"    internal string Handle() => Cell().Id();\n\n")
 
 
@@ -1019,7 +1013,7 @@ class AgentMixin:
         dret = self.qn(dem["response"])
         demand_call = f"Core.Call<{dret}>(\"agent.stream.demand\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream(), [\"n\"] = n }})"
         result_call = f"Core.Call<{self.qn(res['response'])}>(\"agent.stream.result\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.OpenStream() }}, session: _session)"
-        close_call = f"Core.Call<{self.qn(close['response'])}>(\"agent.stream.close\", new Dictionary<string, object?> {{ [\"stream\"] = _stream.Id() }})"
+
         return doc(c["doc"]) + f'''public sealed class AgentStream : IEnumerable<StreamEvent>, IAsyncEnumerable<StreamEvent>, IDisposable, IAsyncDisposable
 {{
     private readonly HandleCell _stream;

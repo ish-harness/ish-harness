@@ -957,9 +957,9 @@ internal sealed class HandleCell
     private readonly ulong _key;
     private readonly string _label;
 
-    internal HandleCell(string id, bool owned, string label)
+    internal HandleCell(string id, bool owned, string label, object? response = null)
     {
-        _key = Call(new { action = "new", handle = id, owned }).GetProperty("id").GetUInt64();
+        _key = Call(new { action = "new", handle = id, owned, response }).GetProperty("id").GetUInt64();
         _label = label;
     }
 
@@ -984,6 +984,17 @@ internal sealed class HandleCell
         var answer = Runtime.NativeCall("handle.close", Codec.Encode(new { handle }));
         Call(new { action = "answered", id = _key, answer });
     }
+
+    internal T Member<T>(string field, T fallback = default!)
+    {
+        Id();
+        return ReadMember("member", field, fallback);
+    }
+
+    internal T CloseMember<T>(string field) => ReadMember("close_member", field, default(T)!);
+
+    private T ReadMember<T>(string action, string field, T fallback) =>
+        JsonSerializer.Deserialize<T>(Call(new { action, id = _key, field, fallback }).GetRawText(), Codec.Options)!;
 
     internal void Dispose() => Call(new { action = "dispose_close", id = _key });
 
