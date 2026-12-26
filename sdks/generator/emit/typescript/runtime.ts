@@ -439,8 +439,12 @@ export function requireState(native: Native, subject: string, state: string, nam
 // ---- the process: one library, one pump ----------------------------------------------------------------
 
 /** Releases the Rust token of a Cancellation that is collected without having been released. */
-const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ native, id }) => {
+function listenerCommand<T>(native: Native, action: string, fields: JsonObject): T {
+  return openEnvelope(native.ish_ffi_union_variant("HostListeners", encode({ action, ...fields })) as string | null) as T;
+}
+const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id; listeners: Id }>(({ native, id, listeners }) => {
   try {
+    listenerCommand(native, "dispose", { id: listeners });
     native.ish_ffi_cancellation_token_release(id);
   } catch {
     // a finalizer never raises
@@ -456,18 +460,22 @@ const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ n
 export class Cancellation {
   private readonly native: Native = loadNative();
   private token: Id = this.native.ish_ffi_cancellation_token_create() as Id;
-  private listeners = new Set<() => void>();
+  private listeners: Id;
+  private callbacks = new Map<Id, () => void>();
 
   constructor() {
-    tokenFinalizer.register(this, { native: this.native, id: this.token }, this);
+    this.listeners = listenerCommand<{ id: Id }>(this.native, "new", { token: this.token }).id;
+    tokenFinalizer.register(this, { native: this.native, id: this.token, listeners: this.listeners }, this);
   }
 
   /** Fires the cancellation; every registered callback runs once. Idempotent. */
   cancel(): void {
-    this.native.ish_ffi_cancellation_token_cancel_id(this.token);
-    const current = [...this.listeners];
-    this.listeners.clear();
-    for (const cb of current) cb();
+    const { subscriptions } = listenerCommand<{ subscriptions: Id[] }>(this.native, "cancel", { id: this.listeners });
+    for (const id of subscriptions) {
+      const callback = this.callbacks.get(id)!;
+      this.callbacks.delete(id);
+      callback();
+    }
   }
 
   /** Whether the cancellation fired (Rust's token state). */
@@ -477,13 +485,12 @@ export class Cancellation {
 
   /** Runs `cb` when cancelled (at once when already cancelled); returns an unsubscribe function. */
   onCancel(cb: () => void): () => void {
-    if (this.isCancelled()) {
-      cb();
-      return () => undefined;
-    }
-    this.listeners.add(cb);
+    const { subscription } = listenerCommand<{ subscription: Id | null }>(this.native, "add", { id: this.listeners });
+    if (subscription === null) { cb(); return () => undefined; }
+    this.callbacks.set(subscription, cb);
     return () => {
-      this.listeners.delete(cb);
+      listenerCommand(this.native, "remove", { id: this.listeners, subscription });
+      this.callbacks.delete(subscription);
     };
   }
 
@@ -518,20 +525,21 @@ export function tokenIdOf(cancellation: Cancellation | undefined): Id {
 export function requestCancellation(callToken: Id | undefined): Cancellation {
   const cancellation = new Cancellation();
   if (callToken !== undefined) {
-    const state = cancellation as unknown as { native: Native; token: Id };
+    const state = cancellation as unknown as { native: Native; token: Id; listeners: Id };
     const child = (openEnvelope(state.native.ish_ffi_union_variant("ChildToken", String(callToken)) as string | null) as { id: Id }).id;
-    tokenFinalizer.unregister(cancellation);
-    state.native.ish_ffi_cancellation_token_release(state.token);
+    releaseCancellation(cancellation);
     state.token = child;
-    tokenFinalizer.register(cancellation, { native: state.native, id: child }, cancellation);
+    state.listeners = listenerCommand<{ id: Id }>(state.native, "new", { token: child }).id;
+    tokenFinalizer.register(cancellation, { native: state.native, id: child, listeners: state.listeners }, cancellation);
   }
   return cancellation;
 }
 
 /** Releases the Rust token of a Cancellation now (a handler's, when its request ends). */
 export function releaseCancellation(cancellation: Cancellation): void {
-  const { native, token } = cancellation as unknown as { native: Native; token: Id };
+  const { native, token, listeners } = cancellation as unknown as { native: Native; token: Id; listeners: Id };
   tokenFinalizer.unregister(cancellation);
+  listenerCommand(native, "dispose", { id: listeners });
   native.ish_ffi_cancellation_token_release(token);
 }
 

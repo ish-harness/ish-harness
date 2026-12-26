@@ -3,7 +3,6 @@ package core
 import (
 	"errors"
 	"reflect"
-	"context"
 	stderrors "errors"
 	"fmt"
 	"runtime"
@@ -44,154 +43,113 @@ func Redacted[T any](value T, union string) T {
 // ish_ffi_cancellation_token_is_cancelled_id. A call given a Cancellation runs under that token; the Cancellation a handler receives owns the token of
 // its request (Rust's __ish_cancel notice cancels it) and also reads the token of its call.
 type Cancellation struct {
-	once      sync.Once
-	done      chan struct{}
-	mu        sync.Mutex
-	next      int
-	callbacks map[int]func()
-	token     *TokenState
-	parent    uint64
-	local     atomic.Bool
+	mu sync.Mutex
+	token *TokenState
+	parent uint64
+	callbacks map[uint64]func()
 }
 
-// tokenState is one Rust token a Cancellation owns.
 type TokenState struct {
-	id   uint64
+	id uint64
+	listeners uint64
 	once sync.Once
 }
 
-// identity is the id of the Rust token; 0 for none.
-func (t *TokenState) identity() uint64 {
-	if t == nil {
-		return 0
-	}
-	return t.id
+type listenerReply struct {
+	ID uint64 `json:"id"`
+	Subscription *uint64 `json:"subscription"`
+	Subscriptions []uint64 `json:"subscriptions"`
+}
+
+func listenerCommand(action string, id uint64, members map[string]any) (json.RawMessage, error) {
+	members["action"], members["id"] = action, id
+	raw, err := json.Marshal(members)
+	if err != nil { return nil, err }
+	return UnionAnswer("HostListeners", raw)
+}
+
+func (t *TokenState) command(action string, members map[string]any) (json.RawMessage, error) {
+	return listenerCommand(action, t.listeners, members)
 }
 
 func (t *TokenState) release() {
 	t.once.Do(func() {
-		if lib := native.Loaded(); lib != nil {
-			lib.TokenRelease(t.id)
-		}
+		_, _ = t.command("dispose", map[string]any{})
+		if lib := native.Loaded(); lib != nil { lib.TokenRelease(t.id) }
 	})
 }
 
 func ReleaseTokenState(t *TokenState) { t.release() }
 
 // NewCancellation returns a new, uncancelled Cancellation.
-func NewCancellation() *Cancellation {
-	return &Cancellation{done: make(chan struct{})}
-}
+func NewCancellation() *Cancellation { return &Cancellation{} }
 
-// nativeID is the id of the Rust token of the Cancellation, made on first use; 0 for none (no Cancellation, or no native library).
 func (c *Cancellation) nativeID() uint64 {
-	if c == nil {
-		return 0
-	}
+	if c == nil { return 0 }
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.token == nil {
-		c.token = c.mint()
-	}
-	return c.token.identity()
+	return c.mint().id
 }
 
-// mint makes the Rust token of the Cancellation; nil when there is no native library.
-func childToken(parent uint64) (uint64, error) {
-	data, err := UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", parent)))
-	if err != nil {
-		return 0, err
-	}
-	var child struct {
-		ID uint64 `json:"id"`
-	}
-	err = json.Unmarshal(data, &child)
-	return child.ID, err
+func listenerResult(raw []byte, err error) (listenerReply, error) {
+	var reply listenerReply
+	if err != nil { return reply, err }
+	err = json.Unmarshal(raw, &reply)
+	return reply, err
 }
 
 func (c *Cancellation) mint() *TokenState {
-	id, err := childToken(c.parent)
-	if err != nil {
-		return nil
-	}
-	token := &TokenState{id: id}
-	runtime.AddCleanup(c, ReleaseTokenState, token)
-	return token
+	if c.token != nil { return c.token }
+	child, err := listenerResult(UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", c.parent))))
+	if err != nil { return &TokenState{} }
+	listeners, err := listenerResult(listenerCommand("new", 0, map[string]any{"token": child.ID}))
+	if err != nil { native.Loaded().TokenRelease(child.ID); return &TokenState{} }
+	c.token = &TokenState{id: child.ID, listeners: listeners.ID}
+	c.callbacks = make(map[uint64]func())
+	runtime.AddCleanup(c, ReleaseTokenState, c.token)
+	return c.token
 }
 
-// releaseToken releases the Rust token now (a handler's request ended).
-func (c *Cancellation) releaseToken() {
-	c.mu.Lock()
-	token := c.token
-	c.mu.Unlock()
-	if token != nil {
-		token.release()
-	}
-}
-
-// retire ends the Cancellation of a handler whose request was answered: its callbacks are dropped without being called (a normal return is not a
-// cancel) and its Rust token is released.
 func (c *Cancellation) retire() {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.callbacks = nil
-	c.mu.Unlock()
-	c.releaseToken()
+	if c.token != nil { _, _ = c.token.command("retire", map[string]any{}); c.token.release() }
 }
 
-// Cancel cancels the Rust token of the Cancellation and invokes any registered callbacks. Idempotent.
+// Cancel cancels the Rust token and invokes its registered callbacks.
 func (c *Cancellation) Cancel() {
-	if c == nil {
-		return
+	if c == nil { return }
+	c.mu.Lock()
+	token := c.mint()
+	reply, _ := listenerResult(token.command("cancel", map[string]any{}))
+	var callbacks []func()
+	for _, id := range reply.Subscriptions {
+		callbacks = append(callbacks, c.callbacks[id])
+		delete(c.callbacks, id)
 	}
-	c.once.Do(func() {
-		if id := c.nativeID(); id != 0 {
-			native.Loaded().TokenCancelID(id)
-		} else {
-			c.local.Store(true)
-		}
-		close(c.signal())
-		c.mu.Lock()
-		callbacks := c.callbacks
-		c.callbacks = nil
-		c.mu.Unlock()
-		for _, fn := range callbacks {
-			fn()
-		}
-	})
+	c.mu.Unlock()
+	for _, callback := range callbacks { callback() }
 }
 
-// IsCancelled reports whether Rust's token of this Cancellation (or of the call it belongs to) is cancelled.
+// IsCancelled reports whether the Rust token is cancelled.
 func (c *Cancellation) IsCancelled() bool {
-	if c == nil {
-		return false
-	}
+	if c == nil { return false }
 	id := c.nativeID()
-	return (id != 0 && native.Loaded().TokenIsCancelledID(id) != 0) || c.local.Load()
+	return id != 0 && native.Loaded().TokenIsCancelledID(id) != 0
 }
 
-// Wait blocks until cancelled or until timeout seconds elapse (nil: the longest wait); reports whether cancelled. Rust decides how long the
-// wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument error and a timeout beyond
-// the longest delay a host timer accepts waits that long.
+// Wait blocks until cancelled or until timeout seconds elapse.
 func (c *Cancellation) Wait(timeout *float64) (bool, error) {
 	limit, err := WaitLimit(timeout)
-	if err != nil {
-		return false, err
-	}
-	return c.waitFor(limit), nil
-}
-
-// waitFor blocks until cancelled or the limit passes; reports whether cancelled.
-func (c *Cancellation) waitFor(limit time.Duration) bool {
-	if c == nil {
-		return false
-	}
-	if c.IsCancelled() {
-		return true
-	}
-	deadline, release := context.WithTimeout(context.Background(), limit)
-	defer release()
-	either(c.signal(), deadline.Done())
-	return c.IsCancelled()
+	if err != nil || c == nil { return false, err }
+	c.mu.Lock()
+	token := c.mint()
+	c.mu.Unlock()
+	raw, err := token.command("wait", map[string]any{"milliseconds": limit.Milliseconds()})
+	var cancelled bool
+	if err == nil { err = json.Unmarshal(raw, &cancelled) }
+	return cancelled, err
 }
 
 // either blocks until one of the two channels is closed.
@@ -202,77 +160,43 @@ func either(first, second <-chan struct{}) {
 	}
 }
 
-// waitLimit is how long Wait lasts: the milliseconds Rust answers for the caller's timeout.
+// WaitLimit is how long Wait lasts: the milliseconds Rust answers for the caller's timeout.
 func WaitLimit(timeout *float64) (time.Duration, error) {
 	raw, err := Encode(timeout)
-	if err != nil {
-		return 0, err
-	}
+	if err != nil { return 0, err }
 	data, err := UnionAnswer("WaitTimeout", []byte(raw))
-	if err != nil {
-		return 0, err
-	}
-	limit, err := DecodeAs[struct {
-		Milliseconds int64 `json:"milliseconds"`
-	}](data)
+	if err != nil { return 0, err }
+	limit, err := DecodeAs[struct { Milliseconds int64 `json:"milliseconds"` }](data)
 	return time.Duration(limit.Milliseconds) * time.Millisecond, err
 }
 
-// OnCancel registers fn to be called when cancelled (at once if already cancelled) and returns the function that unregisters it.
+// OnCancel registers a host callback and returns its unsubscribe function.
 func (c *Cancellation) OnCancel(fn func()) func() {
-	if c == nil || fn == nil {
-		return func() {}
-	}
-	return c.registerCancel(fn)
+	if c == nil || fn == nil { return func() {} }
+	return c.subscribe(fn)
 }
 
-func (c *Cancellation) registerCancel(fn func()) func() {
-	key := c.hold(fn)
-	// A cancel that took the callbacks before this one was added would miss it: look after adding.
-	if c.IsCancelled() && c.drop(key) {
-		fn()
-		return func() {}
-	}
-	return func() { c.drop(key) }
-}
-
-// hold stores fn among the callbacks and answers its key.
-func (c *Cancellation) hold(fn func()) int {
+func (c *Cancellation) subscribe(fn func()) func() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	key := c.next
-	c.next++
-	if c.callbacks == nil {
-		c.callbacks = map[int]func(){}
-	}
-	c.callbacks[key] = fn
-	return key
-}
-
-// drop removes the callback of key; reports whether it was still held.
-func (c *Cancellation) drop(key int) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	_, held := c.callbacks[key]
-	delete(c.callbacks, key)
-	return held
-}
-
-func (c *Cancellation) signal() chan struct{} {
-	c.mu.Lock()
-	if c.done == nil {
-		c.done = make(chan struct{})
-	}
-	ch := c.done
+	token := c.mint()
+	reply, err := listenerResult(token.command("add", map[string]any{}))
+	if err != nil { c.mu.Unlock(); return func() {} }
+	if reply.Subscription == nil { c.mu.Unlock(); fn(); return func() {} }
+	id := *reply.Subscription
+	c.callbacks[id] = fn
 	c.mu.Unlock()
-	return ch
+	return func() {
+		c.mu.Lock()
+		_, _ = token.command("remove", map[string]any{"subscription": id})
+		delete(c.callbacks, id)
+		c.mu.Unlock()
+	}
 }
 
-func (c *Cancellation) doneChan() <-chan struct{} {
-	if c == nil {
-		return nil
-	}
-	return c.signal()
+func (c *Cancellation) doneChan() (<-chan struct{}, func()) {
+	done := make(chan struct{})
+	unlink := c.OnCancel(func() { close(done) })
+	return done, unlink
 }
 
 // ---- the native call -----------------------------------------------------------------------------------------------
@@ -554,7 +478,7 @@ func Dispatch(user uintptr, id uint64, name, args string) {
 	s := cgo.Handle(user).Value().(*Session)
 	if id != 0 {
 		// Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
-		reqCancel := &Cancellation{done: make(chan struct{}), parent: s.callToken}
+		reqCancel := &Cancellation{parent: s.callToken}
 		s.track(id, reqCancel)
 		go s.serve(id, name, args, reqCancel)
 		return
@@ -1490,7 +1414,9 @@ func NextEvent[T any](p *Pulls, turn Turn, cancellation *Cancellation, allowAsyn
 
 // ask waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull), and takes the event of Rust's answer.
 func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (json.RawMessage, error) {
-	either(turn.before, cancellation.doneChan())
+	done, unlink := cancellation.doneChan()
+	defer unlink()
+	either(turn.before, done)
 	id, err := p.stream.ID()
 	if err != nil {
 		return nil, err

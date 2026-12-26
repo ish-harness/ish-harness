@@ -2090,8 +2090,17 @@ def test_an_interrupt_as_the_call_starts_does_not_leave_the_run_going(monkeypatc
 
 def test_a_wait_during_which_the_cancelled_call_ends_reports_the_cancel(monkeypatch):
     """The call can end, and its token be released, right after `wait` read it as cancelled: `wait` does not take the answer back."""
-    cancellation, answers = Cancellation(), iter([True])
-    monkeypatch.setattr(cancellation, "is_cancelled", lambda: next(answers, False))
+    cancellation = Cancellation()
+    cancellation.cancel()
+    native = _kernel.native_union_answer
+
+    def release_after_wait(name, value):
+        answer = native(name, value)
+        if name == "HostListeners" and value["action"] == "wait":
+            cancellation._release()
+        return answer
+
+    monkeypatch.setattr(_kernel, "native_union_answer", release_after_wait)
     assert cancellation.wait(0) is True
 
 

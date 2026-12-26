@@ -177,11 +177,10 @@ internal sealed class JsonValueConverter : JsonConverter<JsonElement>
 public sealed class Cancellation
 {
     private readonly object _gate = new();
-    private readonly ManualResetEventSlim _signal = new(false);
     private readonly ulong _token;
-    private bool _cancelled;
     private int _released;
-    private List<Action> _callbacks = new();
+    private readonly ulong _listeners;
+    private readonly Dictionary<ulong, Action> _callbacks = new();
 
     /// <summary>Whether the function this Cancellation was given to answered with a task.</summary>
     internal bool AnsweredLater { get; set; }
@@ -190,13 +189,16 @@ public sealed class Cancellation
     public Cancellation()
     {
         _token = Library.CancellationTokenCreate();
+        _listeners = Listener(new { action = "new", token = _token }).GetProperty("id").GetUInt64();
     }
 
     internal Cancellation(ulong parent)
     {
         _token = Runtime.OpenEnvelope(Library.UnionVariant("ChildToken", Codec.Encode(parent))).GetProperty("id").GetUInt64();
+        _listeners = Listener(new { action = "new", token = _token }).GetProperty("id").GetUInt64();
     }
 
+    private static JsonElement Listener(object command) => Runtime.OpenEnvelope(Library.UnionVariant("HostListeners", Codec.Encode(command)));
     ~Cancellation() => Release();
 
     /// <summary>The Rust token this Cancellation owns (a call given the Cancellation runs under it).</summary>
@@ -209,6 +211,7 @@ public sealed class Cancellation
         if (Interlocked.Exchange(ref _released, 1) != 0) return;
         try
         {
+            Listener(new { action = "dispose", id = _listeners });
             Library.CancellationTokenRelease(_token);
         }
         catch
@@ -219,15 +222,15 @@ public sealed class Cancellation
     /// <summary>Cancels: the Rust token is cancelled and every registered callback runs once; later calls do nothing.</summary>
     public void Cancel()
     {
-        List<Action> callbacks;
-        Library.CancellationTokenCancelId(_token);
+        List<Action> callbacks = new();
         lock (_gate)
         {
-            if (_cancelled) return;
-            _cancelled = true;
-            callbacks = _callbacks;
-            _callbacks = new();
-            _signal.Set();
+            foreach (var id in Listener(new { action = "cancel", id = _listeners }).GetProperty("subscriptions").EnumerateArray())
+            {
+                var key = id.GetUInt64();
+                callbacks.Add(_callbacks[key]);
+                _callbacks.Remove(key);
+            }
         }
         foreach (var callback in callbacks) callback();
     }
@@ -243,7 +246,7 @@ public sealed class Cancellation
     public bool Wait(double? timeout = null)
     {
         var limit = TimeSpan.FromMilliseconds(Runtime.WaitMilliseconds(timeout));
-        return IsCancelled() || _signal.Wait(limit) || IsCancelled(); // a cancel once read stays: the call may end meanwhile
+        return Listener(new { action = "wait", id = _listeners, milliseconds = (ulong)limit.TotalMilliseconds }).GetBoolean();
     }
 
     /// <summary>Runs `callback` when cancelled (at once when it already is); returns the action that unregisters it.</summary>
@@ -251,12 +254,17 @@ public sealed class Cancellation
     {
         lock (_gate)
         {
-            if (!_cancelled && !IsCancelled())
+            var key = JsonSerializer.Deserialize<ulong?>(Listener(new { action = "add", id = _listeners }).GetProperty("subscription").GetRawText());
+            if (key.HasValue)
             {
-                _callbacks.Add(callback);
+                _callbacks.Add(key.Value, callback);
                 return () =>
                 {
-                    lock (_gate) _callbacks.Remove(callback);
+                    lock (_gate)
+                    {
+                        Listener(new { action = "remove", id = _listeners, subscription = key.Value });
+                        _callbacks.Remove(key.Value);
+                    }
                 };
             }
         }

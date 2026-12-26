@@ -1,71 +1,64 @@
-"""The cancellation primitive of the Python SDK: a thread-safe token a host cancels from any thread."""
+"""A cancellation token whose state and subscriptions are held by Rust."""
 
 from __future__ import annotations
 
 import threading
-from typing import Callable
+from typing import Any, Callable
 
 __all__ = ["Cancellation"]
 
 
 class Cancellation:
-    """A cancellation token. `cancel()` fires once; Rust then ends the call with `stream_cancelled`. The token is Rust's: `cancel()` cancels it and
-    `is_cancelled()` reads it, so a handler that polls sees a cancel delivered while it runs."""
+    """A token that can be cancelled from any thread."""
 
     def __init__(self) -> None:
         library = native_library() or load_native()
         self._token = library.ish_ffi_cancellation_token_create()
-        self._blocking = False
-        self._event = threading.Event()
-        self._lock = threading.Lock()
-        self._callbacks: list[Callable[[], None]] = []
+        self._listeners = native_union_answer("HostListeners", {"action": "new", "token": self._token})["id"]
+        self._blocking, self._lock = False, threading.Lock()
+        self._callbacks: dict[int, Callable[[], None]] = {}
+
+    def _command(self, action: str, **members: object) -> Any: return native_union_answer("HostListeners", {"action": action, "id": self._listeners, **members})
 
     def _bind_parent(self, parent: int) -> None:
         child = native_union_answer("ChildToken", parent)["id"]
-        native_library().ish_ffi_cancellation_token_release(self._token)
+        self._command("dispose")
+        self._release()
         self._token = child
+        self._listeners = native_union_answer("HostListeners", {"action": "new", "token": child})["id"]
 
-    def _release(self) -> None:
-        """Releases the Rust token now (the request this token served ended); Rust ignores a token it no longer holds, so the finalizer may release it again."""
-        native_library().ish_ffi_cancellation_token_release(self._token)
+    def _release(self) -> None: native_library().ish_ffi_cancellation_token_release(self._token)
 
     def __del__(self) -> None:
-        """Releases the Rust token. A Cancellation whose constructor failed has no token, and at interpreter exit the library may be gone:
-        neither has anything to release."""
-        library = native_library() if callable(native_library) else None
-        if library is not None and hasattr(self, "_token"):
-            library.ish_ffi_cancellation_token_release(self._token)
+        if getattr(self, "_listeners", None) is not None:
+            self._command("dispose")
+        if getattr(self, "_token", None) is not None:
+            self._release()
 
     def cancel(self) -> None:
-        """Cancels: every registered callback runs once; later calls do nothing."""
+        """Cancels the token and invokes each registered callback once."""
         with self._lock:
-            native_library().ish_ffi_cancellation_token_cancel_id(self._token)
-            self._event.set()
-            callbacks, self._callbacks = self._callbacks, []
-        for callback in callbacks:
-            callback()
+            ids = self._command("cancel")["subscriptions"]
+            callbacks = [self._callbacks.pop(key) for key in ids]
+        for callback in callbacks: callback()
 
-    def is_cancelled(self) -> bool:
-        """Whether Rust's token is cancelled: by `cancel`, or, for the Cancellation a handler receives, by its request's abandonment or its call's."""
-        library = native_library()
-        return bool(library.ish_ffi_cancellation_token_is_cancelled_id(self._token))
+    def is_cancelled(self) -> bool: return bool(native_library().ish_ffi_cancellation_token_is_cancelled_id(self._token))
 
     def wait(self, timeout: float | None = None) -> bool:
-        """Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides
-        how long the wait lasts (`ish_ffi_union_variant("WaitTimeout", ..)`): a negative or non-finite timeout is its invalid_argument and a
-        timeout beyond the longest delay a host timer accepts waits that long."""
-        limit = native_union_answer("WaitTimeout", timeout)["milliseconds"] / 1000
-        return self.is_cancelled() or self._event.wait(limit) or self.is_cancelled()  # a cancel once read stays: the call may end meanwhile
+        """Wait until cancelled or the Rust-validated timeout elapses."""
+        return self._command("wait", milliseconds=native_union_answer("WaitTimeout", timeout)["milliseconds"])
 
     def on_cancel(self, callback: Callable[[], None]) -> Callable[[], None]:
-        """Runs `callback` when cancelled (at once when it already is); returns the function that unregisters it."""
+        """Register a callback, or invoke it immediately when already cancelled."""
         with self._lock:
-            if not self.is_cancelled():
-                self._callbacks.append(callback)
-                return lambda: self._discard(callback)
+            key = self._command("add")["subscription"]
+            if key is not None:
+                self._callbacks[key] = callback
+                return lambda: self._discard(key)
         callback()
         return lambda: None
 
-    def _discard(self, callback: Callable[[], None]) -> None:
+    def _discard(self, key: int) -> None:
         with self._lock:
-            self._callbacks = [c for c in self._callbacks if c is not callback]
+            self._command("remove", subscription=key)
+            self._callbacks.pop(key, None)

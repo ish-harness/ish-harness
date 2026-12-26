@@ -570,6 +570,8 @@ mod host_argument_checks;
 mod host_failure;
 mod host_ops;
 mod host_handle;
+mod host_listeners;
+pub use host_listeners::HostListeners;
 pub use host_handle::{HostHandle, HostHandleClosed};
 mod host_persistence;
 mod host_runner;

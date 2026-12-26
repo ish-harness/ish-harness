@@ -5,11 +5,11 @@
 use crate::errors::{decode_failed, encode_failed, host_error, Error};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub(crate) type Json = serde_json::Value;
 
@@ -36,16 +36,8 @@ impl std::fmt::Debug for Cancellation {
 }
 
 struct CancellationInner {
-    /// The id of the Rust token this cancellation owns, released when the last clone is dropped.
     token: u64,
-    state: Mutex<CancellationState>,
-    cv: Condvar,
-}
-
-struct CancellationState {
-    cancelled: bool,
-    next_id: u64,
-    callbacks: BTreeMap<u64, Box<dyn FnOnce() + Send>>,
+    listeners: ish_core::ffi::HostListeners<Box<dyn FnOnce() + Send>>,
 }
 
 /// The lock of a mutex; a panic elsewhere never poisons it for the cancellation.
@@ -60,17 +52,15 @@ fn relocked<G>(result: Result<G, std::sync::PoisonError<G>>) -> G {
     }
 }
 
+impl CancellationInner {
+    fn new(token: u64) -> Self {
+        Self { token, listeners: ish_core::ffi::HostListeners::new(token) }
+    }
+}
+
 impl Default for CancellationInner {
     fn default() -> Self {
-        Self {
-            token: ish_core::ffi::ish_ffi_cancellation_token_create(),
-            state: Mutex::new(CancellationState {
-                cancelled: false,
-                next_id: 0,
-                callbacks: BTreeMap::new(),
-            }),
-            cv: Condvar::new(),
-        }
+        Self::new(ish_core::ffi::ish_ffi_cancellation_token_create())
     }
 }
 
@@ -93,11 +83,7 @@ impl Cancellation {
         struct Child { id: u64 }
         let child: Child = decode(union_answer("ChildToken", &call.to_string())?)?;
         Ok(Self {
-            inner: Arc::new(CancellationInner {
-                token: child.id,
-                state: Mutex::new(CancellationState { cancelled: false, next_id: 0, callbacks: BTreeMap::new() }),
-                cv: Condvar::new(),
-            }),
+            inner: Arc::new(CancellationInner::new(child.id)),
         })
     }
 
@@ -108,20 +94,7 @@ impl Cancellation {
 
     /// Cancels this token, waking any waiters and invoking registered `on_cancel` callbacks once.
     pub fn cancel(&self) {
-        // The Rust token is cancelled first: a waiter the notification wakes reads its state from Rust and must find it cancelled.
-        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(self.inner.token);
-        let callbacks = {
-            let mut state = held(&self.inner.state);
-            if state.cancelled {
-                return;
-            }
-            state.cancelled = true;
-            self.inner.cv.notify_all();
-            std::mem::take(&mut state.callbacks)
-        };
-        for (_, cb) in callbacks {
-            cb();
-        }
+        for callback in self.inner.listeners.cancel() { callback(); }
     }
 
     /// Whether the Rust token of this cancellation (or, for a handler's, of its call) is cancelled: the state is read from Rust.
@@ -138,33 +111,17 @@ impl Cancellation {
         if self.is_cancelled() {
             return Ok(true); // read once: the call may end meanwhile
         }
-        let state = held(&self.inner.state);
-        drop(relocked(self.inner.cv.wait_timeout_while(state, limit, |state| !state.cancelled)));
-        Ok(self.is_cancelled())
+        Ok(self.inner.listeners.wait(limit))
     }
 
     /// Registers a callback to run when cancelled (or immediately if already cancelled) and returns an unsubscribe handle.
     pub fn on_cancel(&self, cb: impl FnOnce() + Send + 'static) -> Box<dyn FnOnce() + Send> {
-        let id = {
-            let mut state = held(&self.inner.state);
-            if state.cancelled || self.is_cancelled() {
-                drop(state);
-                cb();
-                None
-            } else {
-                let id = state.next_id;
-                state.next_id += 1;
-                state.callbacks.insert(id, Box::new(cb));
-                Some(id)
-            }
+        let id = match self.inner.listeners.subscribe(Box::new(cb)) {
+            Ok(id) => Some(id),
+            Err(callback) => { callback(); None }
         };
         let inner = Arc::clone(&self.inner);
-        Box::new(move || {
-            if let Some(id) = id {
-                let mut state = held(&inner.state);
-                state.callbacks.remove(&id);
-            }
-        })
+        Box::new(move || { if let Some(id) = id { inner.listeners.remove(id); } })
     }
 }
 
