@@ -245,10 +245,21 @@ mod tests {
         let mut sandbox = LocalSandbox::new(&work.path("main"));
         sandbox.isolated = true;
         work.tools = tools_of(&sandbox);
-        // A variable cargo gives every test process: setting one here would race the tests that run beside this one.
-        const NAME: &str = "CARGO_PKG_DESCRIPTION";
-        let value = std::env::var(NAME).expect("cargo sets it");
-        assert!(!value.is_empty());
+        const NAME: &str = "ISH_TEST_DECLARED_SECRET";
+        // Setting it here would race the tests that run beside this one, so a child of this
+        // test binary runs the test with it.
+        if std::env::var_os(NAME).is_none() {
+            let test = std::thread::current().name().unwrap().to_owned();
+            let ran = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([test.as_str(), "--exact"])
+                .env(NAME, "declared-secret-value")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let value = std::env::var(NAME).unwrap();
         let show = json!({"command": format!("echo \"[${NAME}]\"")});
         let before = work.call("bash", show.clone()).await.unwrap();
         work.reach.write().secret_env = vec![NAME.into()];

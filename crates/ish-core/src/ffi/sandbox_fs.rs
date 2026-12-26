@@ -2330,9 +2330,20 @@ mod tests {
     #[test]
     fn secret_env_vars_stay_out_of_the_shell() {
         let root = temp_root("tools-secret");
-        // A variable cargo gives every test process: setting one here would race the tests that run beside this one.
-        const NAME: &str = "CARGO_PKG_DESCRIPTION";
-        assert!(std::env::var(NAME).is_ok_and(|value| !value.is_empty()));
+        const NAME: &str = "ISH_TEST_DECLARED_SECRET";
+        // Setting it here would race the tests that run beside this one, so a child of this
+        // test binary runs the test with it.
+        if std::env::var_os(NAME).is_none() {
+            let test = std::thread::current().name().unwrap().to_owned();
+            let ran = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([test.as_str(), "--exact"])
+                .env(NAME, "declared-secret-value")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
         let registry = UniversalHandleRegistry::default();
         let shown = |options: Value| {
             let h = create_sandbox(&registry, &root, options);
