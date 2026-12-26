@@ -794,12 +794,7 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     }
     match native_call(crate::ops::HOST_STATE_REQUIRE, &payload.to_string()) {
         Err(error) => error,
-        Ok(_) => {
-            let mut details = serde_json::Map::new();
-            details.insert("subject".to_string(), Json::String(subject.to_string()));
-            details.insert("state".to_string(), Json::String(state.to_string()));
-            host_error("state_unexpected", Some(details), None)
-        }
+        Ok(_) => unreachable!(),
     }
 }
 

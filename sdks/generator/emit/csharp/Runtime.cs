@@ -719,7 +719,7 @@ internal static class Runtime
         {
             return ErrorTable.Raise<T>(error);
         }
-        return HostErrors.StateUnexpected<T>(subject, state);
+        throw new System.Diagnostics.UnreachableException();
     }
 
     /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (the blocking call mask of describe/runtime.json).</summary>

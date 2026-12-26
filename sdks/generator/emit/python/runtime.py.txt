@@ -473,7 +473,7 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
         native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
     except IshError as error:
         return error
-    return _host_error("state_unexpected", {"subject": subject, "state": state})
+    raise AssertionError
 
 
 # ---- the completion session --------------------------------------------------------------------------------------

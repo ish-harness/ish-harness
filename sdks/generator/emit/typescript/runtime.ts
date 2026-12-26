@@ -437,7 +437,7 @@ export function unionVariant(native: Native, unionName: string, value: unknown):
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
   openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
-  throw hostError("state_unexpected", { subject, state });
+  throw new Error();
 }
 
 // ---- the process: one library, one pump ----------------------------------------------------------------

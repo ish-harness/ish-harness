@@ -408,10 +408,7 @@ func CallNative[R any](operation string, request any) (R, error) {
 // require is Rust's own error for a state the host found (host.state.require).
 func Require(subject, state string, name *string) error {
 	_, err := CallNative[any](OpHostStateRequire, RequireRequest(subject, state, name))
-	if err == nil {
-		details := map[string]any{"subject": subject, "state": state}
-		return HostError("state_unexpected", details, nil)
-	}
+	if err == nil { panic(nil) }
 	return err
 }
 

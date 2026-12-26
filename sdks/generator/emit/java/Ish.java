@@ -81,8 +81,7 @@ final class Ish {
     } catch (IshError error) {
       return error;
     }
-    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
-    return HostErrors.raise("state_unexpected", found, null);
+    throw new AssertionError();
   }
 
   /** Releases a handle (`handle.close`). */
