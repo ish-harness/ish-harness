@@ -885,7 +885,7 @@ fn refuse(session: &Session, id: u64, error: Error) {
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {
-    if ish_core::ffi::c_api::host_completion_accepted(ish_core::ffi::ish_ffi_callback_on_loop(id, 0)) {
+    if ish_core::ffi::c_api::host_completion_start(ish_core::ffi::ish_ffi_callback_on_loop(id, 0)) {
         let work = route_work(&session, id, &name, &args, &cancel);
         settle(id, work).into_iter().for_each(|result| answer(&session, id, result));
     }

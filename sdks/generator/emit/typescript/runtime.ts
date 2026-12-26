@@ -827,7 +827,7 @@ function refuseLater(host: Host, _session: Session, id: Id, work: Work, end: () 
  * (refused, cancelled, timed out) starts no function, but one that runs already keeps its Cancellation until it ends: the request's
  * __ish_cancel notice is still to come, and Rust ignores the late answer. */
 function awaitLater(host: Host, session: Session, id: Id, work: Work, end: () => void): void {
-  if (work.dropped(!hostAccepted(host.native, "on_loop", host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number))) return end();
+  if (work.dropped(!hostAccepted(host.native, "placed", host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number))) return end();
   work.later!().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
 }
 

@@ -415,6 +415,11 @@ pub fn host_completion_accepted(status: i32) -> bool {
     status == super::completion::COMPLETION_OK
 }
 
+/// Whether a worker may serve a callback after placing it on no loop.
+pub fn host_completion_start(status: i32) -> bool {
+    status != super::completion::COMPLETION_ALREADY_COMPLETED
+}
+
 /// The completion mask for a call, including Rust's blocking-call bit when needed.
 pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
     mask | if allow_async {

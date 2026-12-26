@@ -701,7 +701,7 @@ def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, ca
     if asyncio.isfuture(awaitable):
         on_loop(rid, served_on)
         return awaitable
-    if _host_accepted("on_loop", on_loop(rid, 0)) and _host_accepted("on_loop", on_loop(rid, served_on)):
+    if _host_accepted("placed", on_loop(rid, 0)) and _host_accepted("placed", on_loop(rid, served_on)):
         return awaitable
     _close_awaitable(awaitable)
     off_notify(cancel.cancel)

@@ -52,7 +52,10 @@ pub(super) fn host_status(kind: &str, value: Value) -> Result<Value, String> {
         .and_then(|n| i32::try_from(n).ok())
         .ok_or("invalid status")?;
     let accepted = match kind {
-        "on_loop" | "await" | "failure" | "spawn" | "chunk" => super::c_api::host_completion_accepted(status),
+        "on_loop" => super::c_api::host_completion_start(status),
+        "placed" | "await" | "failure" | "spawn" | "chunk" => {
+            super::c_api::host_completion_accepted(status)
+        }
         _ => return Err("unknown completion status".into()),
     };
     Ok(json!({"accepted": accepted}))
@@ -2372,10 +2375,22 @@ mod host_status_tests {
             ] {
                 assert_eq!(
                     host_status(kind, json!(status)).unwrap()["accepted"],
-                    status == COMPLETION_OK
+                    if kind == "on_loop" {
+                        status != COMPLETION_ALREADY_COMPLETED
+                    } else {
+                        status == COMPLETION_OK
+                    }
                 );
             }
         }
+        assert_eq!(
+            host_status("on_loop", json!(COMPLETION_UNKNOWN_ID)).unwrap()["accepted"],
+            true
+        );
+        assert_eq!(
+            host_status("placed", json!(COMPLETION_UNKNOWN_ID)).unwrap()["accepted"],
+            false
+        );
         assert!(host_status("unknown", json!(0)).is_err());
         assert!(host_status("await", json!(null)).is_err());
     }
