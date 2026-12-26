@@ -245,13 +245,15 @@ mod tests {
         let mut sandbox = LocalSandbox::new(&work.path("main"));
         sandbox.isolated = true;
         work.tools = tools_of(&sandbox);
-        std::env::set_var("ISH_TEST_REACH_SECRET", "s3cr3t-value-of-the-session");
-        let show = json!({"command": "echo \"[$ISH_TEST_REACH_SECRET]\""});
+        // A variable cargo gives every test process: setting one here would race the tests that run beside this one.
+        const NAME: &str = "CARGO_PKG_DESCRIPTION";
+        let value = std::env::var(NAME).expect("cargo sets it");
+        assert!(!value.is_empty());
+        let show = json!({"command": format!("echo \"[${NAME}]\"")});
         let before = work.call("bash", show.clone()).await.unwrap();
-        work.reach.write().secret_env = vec!["ISH_TEST_REACH_SECRET".into()];
+        work.reach.write().secret_env = vec![NAME.into()];
         let after = work.call("bash", show).await.unwrap();
-        std::env::remove_var("ISH_TEST_REACH_SECRET");
-        assert!(before.contains("[s3cr3t"), "{before}");
+        assert!(before.contains(&format!("[{value}]")), "{before}");
         assert!(after.contains("[]"), "{after}");
     }
 }
