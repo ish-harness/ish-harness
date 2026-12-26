@@ -16,7 +16,6 @@ final class PullQueue<T> {
   private final String operation;
   private final HandleCell stream;
   private final Function<JsonNode, T> decode;
-  private volatile Long after;
   private CompletableFuture<Void> last = CompletableFuture.completedFuture(null);
 
   PullQueue(String operation, HandleCell stream, Function<JsonNode, T> decode) {
@@ -32,22 +31,33 @@ final class PullQueue<T> {
     return before;
   }
 
-  /** Rust's answer, asked for when the pulls made before this one are over, or when its cancellation fires (Rust then refuses the pull). */
-  private JsonNode ask(CompletableFuture<Void> before, Cancellation cancel) {
+  private record Answered(JsonNode request, JsonNode answer) {}
+
+  private JsonNode cursor(String action, Answered delivered) {
+    ObjectNode command = Wire.object();
+    command.put("action", action);
+    command.put("stream", stream.id());
+    if (delivered != null) {
+      command.set("request", delivered.request());
+      command.set("answer", delivered.answer());
+    }
+    return Wire.readEnvelope(io.github.ishharness.internal.Kernel.load().unionVariant("HostStream", Wire.text(command)));
+  }
+
+  /** Rust's answer, asked for when earlier pulls finish or cancellation fires. */
+  private Answered ask(CompletableFuture<Void> before, Cancellation cancel) {
     CompletableFuture<Void> fired = new CompletableFuture<>();
     Optional<Runnable> unlink = Optional.ofNullable(cancel).map(token -> token.onCancel(() -> fired.complete(null)));
     CompletableFuture.anyOf(before, fired).join();
     unlink.ifPresent(Runnable::run);
-    ObjectNode body = Wire.object();
-    body.put("stream", stream.id());
-    Wire.put(body, "after", after, Wire::integer);
-    return Ish.call(operation, body, cancel);
+    JsonNode request = cursor("request", null);
+    return new Answered(request, Ish.call(operation, request, cancel));
   }
 
-  /** The event of an answer. It is handed out even when it cannot be decoded: its error is raised once, and the next pull goes on behind it. */
-  private T hand(JsonNode answer) {
-    after = Wire.field(answer, "sequence").map(JsonNode::asLong).orElse(null);
-    return decode.apply(answer);
+  /** Record delivery before decoding, even when decoding fails. */
+  private T hand(Answered delivered) {
+    cursor("receive", delivered);
+    return decode.apply(delivered.answer());
   }
 
   T next(Cancellation cancel) {
@@ -99,9 +109,9 @@ final class PullQueue<T> {
       Optional.ofNullable(error).ifPresentOrElse(super::completeExceptionally, () -> super.complete(value));
     }
 
-    void finish(JsonNode answer, Throwable error) {
+    void finish(Answered answer, Throwable error) {
       if (claimed.compareAndSet(false, true)) {
-        CompletableFuture<JsonNode> answered = error == null ? CompletableFuture.completedFuture(answer) : CompletableFuture.failedFuture(error);
+        CompletableFuture<Answered> answered = error == null ? CompletableFuture.completedFuture(answer) : CompletableFuture.failedFuture(error);
         answered.thenApply(PullQueue.this::hand).whenComplete(this::settle);
       }
     }

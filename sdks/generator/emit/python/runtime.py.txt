@@ -902,7 +902,6 @@ class Pulls:
 
     def __init__(self, operation: str, stream: HandleCell) -> None:
         self._operation, self._stream = operation, stream
-        self._after: int | None = None
         self._lock, self._busy, self._waiting = threading.Lock(), False, deque[concurrent.futures.Future[None]]()
 
     def _enter(self, cancellation: Cancellation | None) -> concurrent.futures.Future[None]:
@@ -928,13 +927,9 @@ class Pulls:
             with self._lock:
                 self._grant()
 
-    def _asked(self) -> dict[str, Any]:
-        return {"stream": self._stream.id(), "after": self._after}
-
-    def _event(self, hint: Any, answer: Any) -> Any:
-        """The event of an answer. It is handed out even when it cannot be decoded: its error is raised once, and the next pull goes on behind it."""
-        self._after = answer.get("sequence")
-        return decode(hint, answer).event
+    def _event(self, hint: Any, request: Any, answer: Any) -> Any:
+        delivered = native_union_answer("HostStream", {"action": "receive", "stream": request["stream"], "request": request, "answer": answer})
+        return decode(hint, delivered["answer"]).event
 
     def next(self, hint: Any, cancellation: Cancellation | None) -> Any:
         self._stream.id()
@@ -943,7 +938,8 @@ class Pulls:
             granted = threading.Event()
             turn.add_done_callback(lambda _turn: granted.set())
             until(granted)
-            return self._event(hint, run_operation(self._operation, self._asked(), cancellation, None))
+            request = native_union_answer("HostStream", {"action": "request", "stream": self._stream.id()})
+            return self._event(hint, request, run_operation(self._operation, request, cancellation, None))
         finally:
             self._leave(turn)
 
@@ -952,7 +948,8 @@ class Pulls:
         turn = self._enter(cancellation)
         try:
             await asyncio.wait([asyncio.wrap_future(turn)])
-            return self._event(hint, await offload(cancellation, run_operation, self._operation, self._asked()))
+            request = native_union_answer("HostStream", {"action": "request", "stream": self._stream.id()})
+            return self._event(hint, request, await offload(cancellation, run_operation, self._operation, request))
         finally:
             self._leave(turn)
 

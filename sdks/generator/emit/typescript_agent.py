@@ -337,7 +337,8 @@ export class AgentStream implements Iterable<{stream_event}>, AsyncIterable<{str
   }}
 
   private pullPumped(pumped: StreamPump, cancellation?: Cancellation): unknown {{
-    return this.pulls.hand(pumped.take("agent.stream.advance", this.pulls.request(), cancellation)) ?? this.finishPumped(pumped);
+    const request = this.pulls.request();
+    return this.pulls.hand(pumped.take("agent.stream.advance", request, cancellation), request) ?? this.finishPumped(pumped);
   }}
 
   private pull(cancellation?: Cancellation): unknown {{

@@ -1429,7 +1429,6 @@ type Pulls struct {
 	stream    *HandleCell
 	mu        sync.Mutex
 	last      <-chan struct{}
-	after     atomic.Pointer[int64]
 }
 
 // NewPulls are the pulls of the stream, made with the operation.
@@ -1496,14 +1495,18 @@ func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (jso
 	if err != nil {
 		return nil, err
 	}
-	request := map[string]any{"stream": id}
-	SetMember(request, "after", p.after.Load())
-	answer, err := pullOnce(p.operation, request, cancellation, allowAsync)
-	if err != nil {
-		return nil, err
-	}
-	p.after.Store(answer.Sequence)
-	return answer.Event, nil
+	request, err := streamCursor(map[string]any{"action": "request", "stream": id})
+	if err != nil { return nil, err }
+	answer, err := pullOnce(p.operation, json.RawMessage(request), cancellation, allowAsync)
+	if err != nil { return nil, err }
+	_, err = streamCursor(map[string]any{"action": "receive", "stream": id, "request": json.RawMessage(request), "answer": answer})
+	return answer.Event, err
+}
+
+func streamCursor(command map[string]any) ([]byte, error) {
+	raw, err := json.Marshal(command)
+	if err != nil { return nil, err }
+	return UnionAnswer("HostStream", raw)
 }
 
 // pullOnce asks Rust, through the plain call when there is nothing to cancel.

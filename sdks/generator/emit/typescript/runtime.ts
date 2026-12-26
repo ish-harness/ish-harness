@@ -1126,32 +1126,30 @@ export class StreamPump {
  * event again after a pull that was cancelled). Asynchronous pulls run one at a time, in the order they were made.
  */
 export class Pulls {
-  private after?: number | null;
   private last: Promise<unknown> = Promise.resolve();
-  /** The asynchronous pulls that are not over. */
   private open = 0;
 
   constructor(private readonly operation: string, private readonly stream: () => string) {}
 
-  /** The request of the pull that is made now. */
-  request(): object {
-    return { stream: this.stream(), after: this.after };
+function streamCursor(action: string, fields: JsonObject): JsonObject {
+  return openEnvelope(loadNative().ish_ffi_union_variant("HostStream", encode({ action, ...fields })) as string | null) as JsonObject;
+}
+
+  request(): JsonObject { return streamCursor("request", { stream: this.stream() }); }
+
+  hand(answer: unknown, request: JsonObject): unknown {
+    streamCursor("receive", { stream: request.stream, request, answer });
+    return this.event(answer);
   }
 
-  /** Hands the event of an answer out; undefined at the end. The answer counts as handed out before it is decoded, so an event that
-   * cannot be decoded fails its pull once and is not asked for again. */
-  hand(answer: unknown): unknown {
-    this.after = (answer as { sequence?: number | null }).sequence;
-    const { event } = decodeShape(answer, typesOf(this.operation)[1]) as { event?: unknown };
-    return event ?? undefined;
+  private event(answer: unknown): unknown {
+    return (decodeShape(answer, typesOf(this.operation)[1]) as { event?: unknown }).event ?? undefined;
   }
 
   next(cancellation?: Cancellation): unknown {
-    return this.hand(core().call(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation));
+    const request = this.request(); return this.hand(core().call(this.operation, encodeShape(request, typesOf(this.operation)[0]), cancellation), request);
   }
 
-  /** `next` once the pulls made before it are over (at once when none is open: the caller may block the thread next); a pull whose cancellation
-   * fires while it waits for them is refused by Rust at once. */
   nextAsync(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
     const before = this.last;
     const pull = () => this.fresh(cancellation, pumped);
@@ -1162,16 +1160,16 @@ export class Pulls {
     return mine;
   }
 
-  /** A blocking pull can take the event an asynchronous one waits for: the asynchronous one then goes on to the event behind it. */
   private async fresh(cancellation?: Cancellation, pumped?: StreamPump): Promise<unknown> {
-    let asked, answer;
+    let request, answer, accepted;
     do {
-      asked = this.after;
+      request = this.request();
       answer = await (pumped !== undefined
-        ? pumped.takeAsync(this.operation, this.request(), cancellation)
-        : core().callAsync(this.operation, encodeShape(this.request(), typesOf(this.operation)[0]), cancellation));
-    } while (asked !== this.after);
-    return this.hand(answer);
+        ? pumped.takeAsync(this.operation, request, cancellation)
+        : core().callAsync(this.operation, encodeShape(request, typesOf(this.operation)[0]), cancellation));
+      accepted = streamCursor("try_receive", { stream: request.stream, request, answer }).accepted;
+    } while (!accepted);
+    return this.event(answer);
   }
 }
 

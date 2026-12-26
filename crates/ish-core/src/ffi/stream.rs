@@ -158,6 +158,10 @@ fn remember_released(handle: &str) {
     }
 }
 
+pub(super) fn cursor_live(handle: &str) -> bool {
+    handle.starts_with(STREAM_HANDLE_PREFIX) && lookup(handle).is_ok()
+}
+
 fn lookup(handle: &str) -> Result<Arc<AgentStream>, String> {
     let found = streams().lock().get(handle).cloned();
     found.ok_or_else(|| {
@@ -633,6 +637,7 @@ pub(crate) fn close_handle(handle: &str) -> bool {
     };
     match removed {
         Some(stream) => {
+            super::foreign_stream::forget(handle);
             stream.close(None);
             let mut state = stream.state.lock();
             state.released = true;

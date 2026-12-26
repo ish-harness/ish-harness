@@ -1683,7 +1683,8 @@ for (const operation of ["agent.stream.advance", "session.events.advance"]) {
       asked.push(request.after);
       return { sequence: asked.length, event: 7 };
     };
-    const pulls = new Pulls(operation, () => "stream");
+    const { stream } = native.call("agent.stream.open", {});
+    const pulls = new Pulls(operation, () => stream);
     const pumped = Object.assign(Object.create(StreamPump.prototype), {
       call: {},
       spawnCall: (_operation, request) => ((pumped.answer = answer(request)), 2),
@@ -1695,11 +1696,13 @@ for (const operation of ["agent.stream.advance", "session.events.advance"]) {
       native.callAsync = async (_operation, request) => answer(request);
       assert.throws(() => pulls.next(), undecodable);
       await assert.rejects(pulls.nextAsync(), undecodable);
-      assert.throws(() => pulls.hand(pumped.take(operation, pulls.request())), undecodable);
+      const request = pulls.request();
+      assert.throws(() => pulls.hand(pumped.take(operation, request), request), undecodable);
       assert.throws(() => pulls.next(), undecodable);
     } finally {
       delete native.call;
       delete native.callAsync;
+      native.call("handle.close", { handle: stream });
     }
     assert.deepEqual(asked, [undefined, 1, 2, 3]);
   });

@@ -1287,6 +1287,10 @@ pub(super) fn answered(handle: &str) -> u64 {
     })
 }
 
+pub(super) fn cursor_live(handle: &str) -> bool {
+    handle.starts_with(EVENTS_PREFIX) && event_streams().contains_key(handle)
+}
+
 fn events_advance(args: &Value) -> Result<Value, String> {
     let handle = string_field(args, "stream")?;
     let after = super::stream::after_field(args)?;
@@ -1709,6 +1713,7 @@ pub(super) fn detach_handle(handle: &str) -> Option<Box<dyn FnOnce() + Send>> {
     }
     if handle.starts_with(EVENTS_PREFIX) {
         let (_, entry) = event_streams().remove(handle)?;
+        super::foreign_stream::forget(handle);
         entry.closed.cancel();
         return Some(Box::new(|| {}));
     }

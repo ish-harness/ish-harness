@@ -628,6 +628,7 @@ mod storage_rules;
 mod stream;
 /// Core-owned cursors for in-process stream consumers.
 pub mod stream_cursor;
+mod foreign_stream;
 mod test_pause;
 mod trajectory;
 mod unset_members;

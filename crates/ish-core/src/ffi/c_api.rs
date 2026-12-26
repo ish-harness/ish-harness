@@ -427,6 +427,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
         "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),
+        "HostStream" => Some(decode().and_then(super::foreign_stream::command)),
         "ChildToken" => Some(decode().and_then(|value| {
             let parent = value.as_u64().ok_or("invalid parent token")?;
             cancellation_child(parent).map(|id| json!({"id": id}))

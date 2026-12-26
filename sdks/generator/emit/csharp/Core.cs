@@ -138,8 +138,6 @@ internal sealed class Pulls(string operation, HandleCell stream)
 {
     private readonly object _lock = new();
     private Task _last = Task.CompletedTask;
-    /// <summary>The event handed out last (a boxed long). Any thread may pull, and one that was cancelled does not wait for the pulls before it.</summary>
-    private volatile object? _after;
 
     internal Turn Enter()
     {
@@ -159,8 +157,10 @@ internal sealed class Pulls(string operation, HandleCell stream)
         try
         {
             turn.Wait(cancellation);
-            var answer = Core.Call<JsonElement>(operation, Core.Present(("stream", stream.OpenStream()), ("after", _after)), cancellation);
-            _after = Member(answer, "sequence")?.GetInt64();
+            var id = stream.OpenStream();
+            var request = Cursor(new { action = "request", stream = id });
+            var answer = Core.Call<JsonElement>(operation, request, cancellation);
+            Cursor(new { action = "receive", stream = id, request, answer });
             var item = Member(answer, "event");
             return item is null ? null : Codec.Decode<T>(item.Value);
         }
@@ -169,6 +169,8 @@ internal sealed class Pulls(string operation, HandleCell stream)
             turn.Leave();
         }
     }
+
+    private static JsonElement Cursor(object command) => Runtime.OpenEnvelope(Library.UnionVariant("HostStream", Codec.Encode(command)));
 
     private static JsonElement? Member(JsonElement answer, string name) =>
         answer.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
