@@ -1840,3 +1840,8 @@ test("typed error details follow the catalogue", async () => {
     });
   }
 });
+
+test("a NUL in a native argument uses the catalogue error", async () => {
+  const { loadNative } = await import("../dist/native.js");
+  assert.throws(() => loadNative().ish_ffi_call("bad\0name", "{}"), (error) => error.code === "nul_byte" && error instanceof ish.errors.IshError);
+});

@@ -201,7 +201,7 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw hostError("nul_byte", {{}});
+    if (args.some((arg) => String(arg).includes("\\0"))) throw fromEnvelope(JSON.parse((lib.func(PROTOS.ish_ffi_host_error as string) as NativeFn)("nul_byte", null) as string));
     return native(...args);
   }};
 }}
