@@ -230,6 +230,30 @@ impl TenantQuotaLease {
         Ok(())
     }
 
+    /// Commit `tx`, then count `bytes` for the mailbox. The registry is held across both, so
+    /// no other mailbox of the tenant sees the lower count before the removal is durable.
+    fn commit_lowered(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        bytes: usize,
+        max_backlog_bytes: usize,
+    ) -> Result<(), rusqlite::Error> {
+        let mut tenants = self.registry.tenants.lock();
+        tx.commit()?;
+        tenants
+            .entry(self.tenant_id.clone())
+            .or_default()
+            .mailboxes
+            .insert(
+                self.mailbox_key.clone(),
+                TenantMailboxUsage {
+                    bytes,
+                    max_backlog_bytes,
+                },
+            );
+        Ok(())
+    }
+
     /// Put a count back after a change that was not committed. It was already held, so no limit
     /// refuses it.
     fn restore_usage(&self, bytes: usize, max_backlog_bytes: usize) {
@@ -797,23 +821,18 @@ impl SqliteMailbox {
         })
     }
 
-    /// Count the removal of `size` bytes that `tx` made, then commit it. The count is taken from
-    /// the database under the write lock, so no other handle of the mailbox sends in between.
-    fn commit_removal(
-        &self,
-        tx: rusqlite::Transaction<'_>,
-        size: usize,
-    ) -> Result<(), rusqlite::Error> {
+    /// Commit the removal that `tx` made and count it. The count is taken from the database
+    /// under the write lock, so no other handle of the mailbox sends in between.
+    fn commit_removal(&self, tx: rusqlite::Transaction<'_>) -> Result<(), rusqlite::Error> {
         let remaining = tx.query_row(
             "SELECT COALESCE(SUM(size_bytes), 0) FROM ish_mailbox_messages",
             [],
             |row| row.get::<_, i64>(0),
         )? as usize;
-        // A count that only goes down is never refused.
-        let _ = self
-            .quota_lease
-            .set_usage(remaining, self.quota.max_tenant_backlog_bytes);
-        self.commit_counted(tx, remaining.saturating_add(size))
+        #[cfg(test)]
+        before_commit();
+        self.quota_lease
+            .commit_lowered(tx, remaining, self.quota.max_tenant_backlog_bytes)
     }
 
     pub fn pop(&self) -> Result<Option<QueuedMessage>, rusqlite::Error> {
@@ -825,7 +844,7 @@ impl SqliteMailbox {
         ).optional()?;
         if let Some((seq, topic, payload, size, timestamp)) = row {
             tx.execute("DELETE FROM ish_mailbox_messages WHERE seq=?1", [seq])?;
-            self.commit_removal(tx, size as usize)?;
+            self.commit_removal(tx)?;
             #[cfg(test)]
             after_removal();
             Ok(Some(QueuedMessage {
@@ -900,22 +919,15 @@ impl SqliteMailbox {
             .unwrap_or(0.0);
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let size = tx
-            .query_row(
-                "SELECT size_bytes FROM ish_mailbox_messages WHERE seq=?1 AND claim_token=?2 AND lease_until>?3",
-                params![seq as i64, lease_token, now],
-                |row| row.get::<_, i64>(0),
-            )
-            .optional()?;
-        let Some(size) = size else {
-            tx.commit()?;
-            return Ok(false);
-        };
-        tx.execute(
+        let removed = tx.execute(
             "DELETE FROM ish_mailbox_messages WHERE seq=?1 AND claim_token=?2 AND lease_until>?3",
             params![seq as i64, lease_token, now],
         )?;
-        self.commit_removal(tx, size as usize)?;
+        if removed == 0 {
+            tx.commit()?;
+            return Ok(false);
+        }
+        self.commit_removal(tx)?;
         #[cfg(test)]
         after_removal();
         Ok(true)
@@ -997,7 +1009,9 @@ type Between = Box<dyn FnOnce()>;
 
 #[cfg(test)]
 thread_local! {
-    /// Between the removal of a message and the recount that follows.
+    /// Between the recount that follows a removal and its commit.
+    static BEFORE_COMMIT: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
+    /// After a removal is committed.
     static AFTER_REMOVAL: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
     /// Between an opening's count of the queued bytes and its registration.
     static AFTER_COUNT: std::cell::RefCell<Option<Between>> = const { std::cell::RefCell::new(None) };
@@ -1006,6 +1020,13 @@ thread_local! {
 #[cfg(test)]
 fn after_removal() {
     if let Some(run) = AFTER_REMOVAL.take() {
+        run();
+    }
+}
+
+#[cfg(test)]
+fn before_commit() {
+    if let Some(run) = BEFORE_COMMIT.take() {
         run();
     }
 }
@@ -1462,6 +1483,42 @@ mod mailbox_tests {
         assert!(mailbox.send("topic", "123").is_err());
         assert_eq!(mailbox.quota_lease.usage(), 5);
         assert_eq!(mailbox.current_bytes().unwrap(), 5);
+    }
+
+    #[test]
+    fn removed_bytes_are_free_for_the_tenant_only_once_the_removal_is_committed() {
+        for acknowledge in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let quota = FlowControlQuota {
+                max_tenant_backlog_bytes: 10,
+                ..FlowControlQuota::default()
+            };
+            let tenant = format!("uncommitted-{acknowledge}-{}", directory.path().display());
+            let open = |file: &str| {
+                let path = directory.path().join(file);
+                SqliteMailbox::open_for_tenant(path, quota.clone(), tenant.clone()).unwrap()
+            };
+            let remover = open("remover.sqlite");
+            let neighbour = std::rc::Rc::new(open("neighbour.sqlite"));
+            remover.send("topic", "1234567890").unwrap();
+            let during = neighbour.clone();
+            BEFORE_COMMIT.set(Some(Box::new(move || {
+                assert!(matches!(
+                    during.send("topic", "12345"),
+                    Err(BackpressureError::TenantBacklogExceeded { .. })
+                ));
+            })));
+            if acknowledge {
+                let claimed = remover.claim(60.0).unwrap().unwrap();
+                assert!(remover
+                    .ack(claimed.message.seq, &claimed.lease_token)
+                    .unwrap());
+            } else {
+                remover.pop().unwrap().unwrap();
+            }
+            assert!(BEFORE_COMMIT.take().is_none(), "the hook ran");
+            neighbour.send("topic", "12345").unwrap();
+        }
     }
 
     #[test]
