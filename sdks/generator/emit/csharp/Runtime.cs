@@ -25,7 +25,7 @@ internal sealed class FloatConverter<T> : JsonConverter<T> where T : struct, IBi
 
     /// <summary>The shortest text that reads back as the same float; a whole float keeps its fraction part (150.0), so Rust reads a float.</summary>
     private static string WholeFloat(T value) =>
-        value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) is var text && text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
+        Runtime.OpenEnvelope(Library.UnionVariant("JsonNumbers", "[" + value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "]")).GetProperty("floats")[0].GetString()!;
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {

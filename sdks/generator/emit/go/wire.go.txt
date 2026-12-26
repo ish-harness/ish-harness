@@ -808,10 +808,12 @@ func (f JsonSingle) MarshalJSON() ([]byte, error) {
 }
 
 func withFraction(text []byte, err error) ([]byte, error) {
-	if bytes.IndexAny(text, ".e") >= 0 {
-		return text, err
-	}
-	return append(text, ".0"...), err
+	if err != nil { return nil, err }
+	data, err := UnionAnswer(nil, "JsonNumbers", append(append([]byte("["), text...), ']'))
+	if err != nil { return nil, err }
+	var reply struct { Floats []string `json:"floats"` }
+	if err := json.Unmarshal(data, &reply); err != nil { return nil, err }
+	return []byte(reply.Floats[0]), nil
 }
 
 // decodeInto decodes JSON keeping every number of an untyped member exactly: Rust names the kind of each (`ish_ffi_union_variant("JsonNumber", ..)`),
