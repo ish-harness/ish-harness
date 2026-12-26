@@ -132,24 +132,18 @@ func NewError(message string, code *string, details map[string]any, cause error)
 	return wrap(base)
 }}
 
-// typedDetails reads the details of an error into its typed record through Rust's `ish_ffi_error_details` (which answers null when a
-// required member is absent or mistyped); nil then. It never fails.
-func typedDetails[D any](e *Error) *D {{
+// typedDetails reads the record Rust assigns to an error's details.
+func typedDetails[D any](e *Error) (*D, error) {{
 	library := native.Loaded()
-	if library == nil || e.code == nil {{
-		return nil
-	}}
-	raw, _ := wire.EncodeMarked(e.Details)
+	if library == nil || e.code == nil {{ return nil, nil }}
+	raw, err := wire.EncodeMarked(e.Details)
+	if err != nil {{ return nil, err }}
 	answer, answered := library.ErrorDetails(*e.code, string(raw))
 	data, err := wire.OpenData(library, answer, answered)
-	if err != nil {{
-		return nil
-	}}
-	var reply struct {{
-		Details *D `json:"details"`
-	}}
-	_ = wire.DecodeOn(library, data, &reply)
-	return reply.Details
+	if err != nil {{ return nil, err }}
+	var reply struct {{ Details *D `json:"details"` }}
+	if err := wire.DecodeOn(library, data, &reply); err != nil {{ return nil, err }}
+	return reply.Details, nil
 }}
 
 // detailsMap is the details object of a typed record.
@@ -178,11 +172,11 @@ func stringPointer(text string) *string {{
                 fields.append(doc(spec.get("description", ""), "\t") + f'\t{pascal_words(member)} {ty} `json:"{tag}"`\n')
             out.append(doc(f"{c}Details are the details members of a {cls}.") + f"type {c}Details struct {{\n{''.join(fields)}}}\n\n")
             field = f"\t// Details are the details of the error, typed (nil when Rust's details lack a required member).\n\tDetails *{c}Details\n"
-            wrap = f"\t&{cls}{{root: b, Details: typedDetails[{c}Details](b)}}"
+            wrap = f"details, err := typedDetails[{c}Details](b)\n\tif err != nil {{ return err }}\n\treturn &{cls}{{root: b, Details: details}}"
             report_details = "e.root.Details"
         else:
             field = "\t// Details is the details object ({} when Rust sent none).\n\tDetails map[string]any\n"
-            wrap = f"\t&{cls}{{root: b, Details: b.Details}}"
+            wrap = f"return &{cls}{{root: b, Details: b.Details}}"
             report_details = "e.root.Details"
         out.append(doc(f"{cls} ({', '.join(v['codes'])}): {v['doc']}") + f"type {cls} struct {{\n\troot *Error\n{field}}}\n\n"
                    + "".join(f"func (e *{cls}) {m} {{\n\treturn {body}\n}}\n\n" for m, body in (
@@ -201,7 +195,7 @@ func stringPointer(text string) *string {{
     rows = "".join(f"\t{json.dumps(code)}: classWrap{cls},\n" for code, cls in e["codes"].items())
     out.append(f"var errorClasses = map[string]func(*Error) error{{\n{rows}}}\n\n")
     for c, wrap in wraps:
-        out.append(f"func classWrap{c}(b *Error) error {{\n\treturn {wrap.strip()}\n}}\n\n")
+        out.append(f"func classWrap{c}(b *Error) error {{\n\t{wrap.strip()}\n}}\n\n")
     return "".join(out)
 
 
