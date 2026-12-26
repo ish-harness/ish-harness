@@ -628,14 +628,12 @@ class Session:
         return self.settle(rid, route(name, parse(args), cancel, rid), cancel)
 
     def settle(self, rid: int, result: Any, cancel: Cancellation) -> Any:
-        return self.settle_awaitable(rid, result, cancel) if inspect.isawaitable(result) else result
-
-    def settle_awaitable(self, rid: int, awaitable: Any, cancel: Cancellation) -> Any:
-        """On the loop of the session while it runs, else to completion on this worker; a blocking call has neither."""
         loop = _running(self.loop)
-        if loop is not None:
-            return self.in_loop(rid, awaitable, loop, cancel)
-        return asyncio.run(_await(awaitable)) if self.allow_async or self.loop is not None else self.reject(rid, awaitable, cancel)
+        mode = native_union_answer("HostAwait", ["settle", inspect.isawaitable(result), loop is not None, self.allow_async, self.loop is not None])["mode"]
+        if mode == "direct": return result
+        if mode == "loop": return self.in_loop(rid, result, loop, cancel)
+        if mode == "worker": return asyncio.run(_await(result))
+        return self.reject(rid, result, cancel)
 
     def in_loop(self, rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop, cancel: Cancellation) -> Any:
         """Runs an async handler on the loop to its own end: a cancel notice fires its Cancellation, it never stops the handler. A loop that
@@ -645,21 +643,12 @@ class Session:
         future = asyncio.run_coroutine_threadsafe(_claimed(rid, placed, claim, loop, cancel), loop)
         ended = _ends_on_loop(future, loop)
         unstarted = claim.acquire(blocking=False)
-        if ended:
-            return self.loop_ended(future, awaitable, unstarted)
+        mode = native_union_answer("HostAwait", ["loop_end", ended, unstarted])["mode"]
+        if mode == "finish_unstarted": _close_awaitable(awaitable)
+        if mode in ("finish", "finish_unstarted"): return future.result()
         future.cancel()
-        return self.loop_stopped(rid, awaitable, unstarted, cancel)
-
-    def loop_ended(self, future: concurrent.futures.Future[Any], awaitable: Any, unstarted: bool) -> Any:
-        if unstarted:  # the loop cancelled it, or its request was over, before its first step
-            _close_awaitable(awaitable)
-        return future.result()
-
-    def loop_stopped(self, rid: int, awaitable: Any, unstarted: bool, cancel: Cancellation) -> Any:
-        if unstarted:
-            return asyncio.run(_await(_placed(rid, awaitable, None, cancel)))
-        error = require("event_loop", "stopped")
-        raise error
+        if mode == "worker": return asyncio.run(_await(_placed(rid, awaitable, None, cancel)))
+        raise require("event_loop", "stopped")
 
     def reject(self, rid: int, awaitable: Any, cancel: Cancellation) -> Any:
         """Rust refuses the request and sends its `__ish_cancel` notice. A future runs already: its Cancellation is kept until it ends. Any other
@@ -809,8 +798,10 @@ def end_interrupted(session: Session, stop: Cancellation) -> None:
             stop.cancel()  # in the loop: a further interrupt can arrive while this one cancels
             session.done.wait()
             break
-        except BaseException:
-            continue
+        except BaseException as error:
+            if native_union_answer("HostAwait", ["interrupted_wait", isinstance(error, KeyboardInterrupt)])["mode"] == "retry":
+                continue
+            raise
 
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:

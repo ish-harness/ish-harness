@@ -35,6 +35,17 @@ def test_a_call_token_inherits_cancellation_without_cancelling_its_parent():
     unlink()
 
 
+def test_an_unexpected_error_while_waiting_for_cancellation_is_raised():
+    from ish._kernel import end_interrupted
+
+    class Stop:
+        def cancel(self):
+            raise ValueError("unexpected")
+
+    with pytest.raises(ValueError, match="unexpected"):
+        end_interrupted(None, Stop())
+
+
 def test_an_operation_returns_its_typed_response():
     assert Operations().crypto_sha256({"text": "abc"}).sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 

@@ -567,6 +567,7 @@ mod extra_members;
 mod extracted_leftovers;
 pub mod handles;
 mod host_argument_checks;
+mod host_await;
 mod host_failure;
 mod host_ops;
 mod host_envelope;

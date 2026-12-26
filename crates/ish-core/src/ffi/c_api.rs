@@ -435,6 +435,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
         "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),
+        "HostAwait" => Some(decode().and_then(super::host_await::host_await)),
         "HostListeners" => Some(decode().and_then(super::host_listeners::listener_command)),
         "HostStream" => Some(decode().and_then(super::foreign_stream::command)),
         "ChildToken" => Some(decode().and_then(|value| {
