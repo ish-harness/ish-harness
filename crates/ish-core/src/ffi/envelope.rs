@@ -512,19 +512,47 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_omits_only_empty_plain_text() {
+        assert!(answer("WirePlainText", r#""""#)["data"].is_null());
+        assert_eq!(answer("WirePlainText", r#""x""#)["data"], "x");
+        assert!(super::super::c_api::wire_is_default(&Vec::<u8>::new()));
+        assert!(super::super::c_api::wire_is_zero_float(&0.0));
+    }
+
+    #[test]
     fn rust_routes_known_and_unknown_members() {
-        assert_eq!(answer("WireRoutes", r#"{"keys":["id","hidden","other"],"routes":{"id":"known","hidden":"hidden"},"open":true}"#)["data"],
-            json!(["known", "hidden", "extra"]));
-        assert_eq!(answer("WireRoutes", r#"{"keys":["other"],"routes":{},"open":false}"#)["data"], json!(["drop"]));
+        assert_eq!(
+            answer(
+                "WireRoutes",
+                r#"{"keys":["id","hidden","other"],"routes":{"id":"known","hidden":"hidden"},"open":true}"#
+            )["data"],
+            json!(["known", "hidden", "extra"])
+        );
+        assert_eq!(
+            answer(
+                "WireRoutes",
+                r#"{"keys":["other"],"routes":{},"open":false}"#
+            )["data"],
+            json!(["drop"])
+        );
     }
 
     #[test]
     fn rust_validates_wire_scalar_types() {
-        for (kind, value) in [("s", r#""x""#), ("e", r#""value""#), ("b", "false"), ("i", "9223372036854775809"), ("n", "1.0")] {
+        for (kind, value) in [
+            ("s", r#""x""#),
+            ("e", r#""value""#),
+            ("b", "false"),
+            ("i", "9223372036854775809"),
+            ("n", "1.0"),
+        ] {
             assert_eq!(answer(&format!("WireType:{kind}"), value)["ok"], true);
         }
         for (kind, value) in [("i", "1.0"), ("i", "true"), ("s", "null"), ("b", "1")] {
-            assert_eq!(answer(&format!("WireType:{kind}"), value)["code"], "decode_failed");
+            assert_eq!(
+                answer(&format!("WireType:{kind}"), value)["code"],
+                "decode_failed"
+            );
         }
     }
 
@@ -550,7 +578,10 @@ mod host_value_tests {
 
     #[test]
     fn rust_selects_only_text_callback_names() {
-        assert_eq!(answer("WireSelected:hook", r#"{"hook":"read"}"#)["data"]["key"], "read");
+        assert_eq!(
+            answer("WireSelected:hook", r#"{"hook":"read"}"#)["data"]["key"],
+            "read"
+        );
         for value in [r#"{"hook":4}"#, "null", "{}"] {
             assert!(answer("WireSelected:hook", value)["data"]["key"].is_null());
         }
@@ -558,18 +589,30 @@ mod host_value_tests {
 
     #[test]
     fn rust_tracks_explicit_nulls_only() {
-        assert_eq!(answer(r#"WireNulls:["a","b","c"]"#, r#"{"a":null,"b":0}"#)["data"], json!(["a"]));
+        assert_eq!(
+            answer(r#"WireNulls:["a","b","c"]"#, r#"{"a":null,"b":0}"#)["data"],
+            json!(["a"])
+        );
     }
 
     #[test]
     fn rust_expands_string_shorthand() {
-        assert_eq!(answer("WireShorthand:name", r#""model""#)["data"], json!({"name":"model"}));
-        assert_eq!(answer("WireShorthand:name", r#"{"name":"model","extra":1}"#)["data"], json!({"name":"model","extra":1}));
+        assert_eq!(
+            answer("WireShorthand:name", r#""model""#)["data"],
+            json!({"name":"model"})
+        );
+        assert_eq!(
+            answer("WireShorthand:name", r#"{"name":"model","extra":1}"#)["data"],
+            json!({"name":"model","extra":1})
+        );
     }
 
     #[test]
     fn rust_supplies_object_arguments_for_tools() {
-        assert_eq!(answer("ToolArguments", r#"{"x":1}"#)["data"], json!({"x":1}));
+        assert_eq!(
+            answer("ToolArguments", r#"{"x":1}"#)["data"],
+            json!({"x":1})
+        );
         for value in ["null", "[]", "42", r#""text""#] {
             assert_eq!(answer("ToolArguments", value)["data"], json!({}));
         }

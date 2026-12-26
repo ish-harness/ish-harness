@@ -265,19 +265,6 @@ fn redacted<T: Serialize>(union: &str, value: &T) -> Result<Json, Error> {
     Ok(data.get("shown").cloned().unwrap_or(Json::Null))
 }
 
-/// A plain member left out of the JSON when it is empty or zero: the checks `skip_serializing_if` names.
-pub(crate) fn is_false(value: &bool) -> bool {
-    !*value
-}
-
-pub(crate) fn is_zero(value: &i64) -> bool {
-    *value == 0
-}
-
-pub(crate) fn is_zero_f64(value: &f64) -> bool {
-    *value == 0.0
-}
-
 /// Binary members: base64 (standard alphabet, padded) on the wire, bytes in the SDK (rule 27).
 #[allow(dead_code)]
 pub(crate) mod serde_bytes {
@@ -342,7 +329,7 @@ pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key
 
 /// Puts a plain value the host holds into a request layer unless it is its type's default ("not set").
 pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
-    if !is_default(value) {
+    if !ish_core::ffi::c_api::wire_is_default(value) {
         layer.insert(key.to_string(), encode_value(value)?);
     }
     Ok(())
@@ -381,7 +368,7 @@ pub(crate) fn row<T: Serialize>(key: &'static str, value: &Option<T>) -> Row {
 
 /// The row of a plain member: given unless it is its type's default.
 pub(crate) fn row_plain<T: Serialize + Default>(key: &'static str, value: &T) -> Row {
-    (!is_default(value))
+    (!ish_core::ffi::c_api::wire_is_default(value))
         .then(|| encode_value(value).map(|json| (key, json)))
         .transpose()
 }
@@ -1235,9 +1222,4 @@ pub(crate) fn handle_unset<T: HandleLike>(value: &T) -> bool {
 
 pub(crate) fn handle_id_ser<T: HandleLike, S: serde::Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_str(&value.handle_id().map_err(serde::ser::Error::custom)?)
-}
-
-/// Whether a member holds its type's default value, written as nothing: a plain member of a type (a value that is its default is "not set").
-pub(crate) fn is_default<T: Serialize + Default>(value: &T) -> bool {
-    matches!((serde_json::to_value(value), serde_json::to_value(T::default())), (Ok(a), Ok(b)) if a == b)
 }

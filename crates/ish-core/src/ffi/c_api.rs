@@ -74,6 +74,20 @@ pub fn write_wire<T: serde::Serialize + ?Sized>(
     )
 }
 
+/// Predicates for omitting plain values on the wire.
+pub fn wire_is_false(value: &bool) -> bool {
+    !*value
+}
+pub fn wire_is_zero(value: &i64) -> bool {
+    *value == 0
+}
+pub fn wire_is_zero_float(value: &f64) -> bool {
+    *value == 0.0
+}
+pub fn wire_is_default<T: serde::Serialize + Default>(value: &T) -> bool {
+    matches!((serde_json::to_value(value), serde_json::to_value(T::default())), (Ok(a), Ok(b)) if a == b)
+}
+
 /// Convert a serialized value only after checking its depth, before serde's value tree recurses.
 pub fn wire_value<T: serde::Serialize + ?Sized>(value: &T) -> Result<Value, serde_json::Error> {
     write_wire(value, std::io::sink())?;
@@ -483,13 +497,29 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "WirePlainText" {
+            let value = serde_json::from_str::<String>(&raw).ok();
+            return answer_text(json!({"ok": true, "data": value.filter(|s| !s.is_empty())}));
+        }
         if name == "WireRoutes" {
             let input = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
             let routes = input.get("routes");
-            let fallback = if input["open"].as_bool().unwrap_or(false) { "extra" } else { "drop" };
-            let selected = input["keys"].as_array().into_iter().flatten().map(|key| {
-                key.as_str().and_then(|key| routes.and_then(|routes| routes.get(key))).and_then(Value::as_str).unwrap_or(fallback)
-            }).collect::<Vec<_>>();
+            let fallback = if input["open"].as_bool().unwrap_or(false) {
+                "extra"
+            } else {
+                "drop"
+            };
+            let selected = input["keys"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|key| {
+                    key.as_str()
+                        .and_then(|key| routes.and_then(|routes| routes.get(key)))
+                        .and_then(Value::as_str)
+                        .unwrap_or(fallback)
+                })
+                .collect::<Vec<_>>();
             return answer_text(json!({"ok": true, "data": selected}));
         }
         if let Some(kind) = name.strip_prefix("WireType:") {
@@ -497,7 +527,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
             let valid = value.as_ref().is_some_and(|value| match kind {
                 "s" | "e" | "y" => value.is_string(),
                 "b" => value.is_boolean(),
-                "i" => value.as_number().is_some_and(|number| !number.to_string().contains(['.', 'e', 'E'])),
+                "i" => value
+                    .as_number()
+                    .is_some_and(|number| !number.to_string().contains(['.', 'e', 'E'])),
                 "n" => value.is_number(),
                 _ => false,
             });
@@ -510,22 +542,41 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         if let Some(shapes) = name.strip_prefix("WireAlternative:") {
             let shapes = serde_json::from_str::<Vec<String>>(shapes).ok();
             let value = serde_json::from_str::<Value>(&raw).ok();
-            let index = shapes.as_ref().zip(value.as_ref()).and_then(|(shapes, value)| {
-                if value.is_null() { return None; }
-                let shape = if value.is_object() { Some("object") } else if value.is_string() { Some("text") } else { None };
-                match shape {
-                    Some(shape) => shapes.iter().position(|candidate| candidate == shape),
-                    None => (!shapes.is_empty()).then_some(0),
-                }
-            });
+            let index = shapes
+                .as_ref()
+                .zip(value.as_ref())
+                .and_then(|(shapes, value)| {
+                    if value.is_null() {
+                        return None;
+                    }
+                    let shape = if value.is_object() {
+                        Some("object")
+                    } else if value.is_string() {
+                        Some("text")
+                    } else {
+                        None
+                    };
+                    match shape {
+                        Some(shape) => shapes.iter().position(|candidate| candidate == shape),
+                        None => (!shapes.is_empty()).then_some(0),
+                    }
+                });
             return answer_text(json!({"ok": true, "data": {"index": index}}));
         }
         if name == "HostKind" {
             let input = serde_json::from_str::<Value>(&raw).ok();
-            let kind = match input.as_ref().and_then(|v| v.get("tag")).and_then(Value::as_str) {
+            let kind = match input
+                .as_ref()
+                .and_then(|v| v.get("tag"))
+                .and_then(Value::as_str)
+            {
                 Some("[object Object]") => "object",
                 Some("[object Array]") => "array",
-                _ => match input.as_ref().and_then(|v| v.get("type")).and_then(Value::as_str) {
+                _ => match input
+                    .as_ref()
+                    .and_then(|v| v.get("type"))
+                    .and_then(Value::as_str)
+                {
                     Some("string") => "string",
                     Some("number" | "bigint") => "number",
                     Some("boolean") => "bool",
@@ -553,7 +604,10 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         }
         if let Some(field) = name.strip_prefix("WireSelected:") {
             let value = serde_json::from_str::<Value>(&raw).ok();
-            let key = value.as_ref().and_then(|v| v.get(field)).and_then(Value::as_str);
+            let key = value
+                .as_ref()
+                .and_then(|v| v.get(field))
+                .and_then(Value::as_str);
             return answer_text(json!({"ok": true, "data": {"key": key}}));
         }
         if let Some(keys) = name.strip_prefix("WireNulls:") {
@@ -575,7 +629,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         }
         if name == "ToolArguments" {
             let value = serde_json::from_str::<Value>(&raw).ok();
-            return answer_text(json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}));
+            return answer_text(
+                json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
+            );
         }
         if name == "WireFields" {
             let input = serde_json::from_str::<Value>(&raw).ok();

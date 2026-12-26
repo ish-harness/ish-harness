@@ -154,7 +154,8 @@ public final class Wire {
 
   /** A plain text member (`empty_unset` in api.json): the empty string is not set, so it has no encoding and the member is not sent. */
   public static JsonNode plain(String value) {
-    return value.isEmpty() ? null : NODES.textNode(value);
+    JsonNode text = readEnvelope(Kernel.load().unionVariant("WirePlainText", text(NODES.textNode(value))));
+    return text.isNull() ? null : text;
   }
 
   public static JsonNode integer(Long value) {

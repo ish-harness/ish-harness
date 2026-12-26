@@ -14,9 +14,9 @@ from rust_util import debug_field, BANNER, FUNCTIONS, doc, ident, snake_words
 
 SKIP = {
     "String": "String::is_empty",
-    "bool": "crate::runtime::is_false",
-    "i64": "crate::runtime::is_zero",
-    "f64": "crate::runtime::is_zero_f64",
+    "bool": "ish_core::ffi::c_api::wire_is_false",
+    "i64": "ish_core::ffi::c_api::wire_is_zero",
+    "f64": "ish_core::ffi::c_api::wire_is_zero_float",
     "Json": "Json::is_null",
     "Bytes": "Vec::is_empty",
     "Map": "serde_json::Map::is_empty",
@@ -150,7 +150,7 @@ class TypesMixin:
             elif k == "map":
                 kind, skip = "Dict", "BTreeMap::is_empty"
             elif k == "type":
-                kind, skip = "Type", "crate::runtime::is_default"
+                kind, skip = "Type", "ish_core::ffi::c_api::wire_is_default"
             else:
                 raise SystemExit(f"{struct['name']}.{f['key']}: a {k} member is not plain")
             if skip and not required:
@@ -507,8 +507,8 @@ class TypesMixin:
     def error_rs(self) -> str:
         e = self.d["errors"]
         classes = e["classes"]
-        kinds = {"string": ("String", "String::is_empty"), "integer": ("i64", "crate::runtime::is_zero"), "number": ("f64", "crate::runtime::is_zero_f64"),
-                 "boolean": ("bool", "crate::runtime::is_false"), "object": ("BTreeMap<String, Json>", "BTreeMap::is_empty"), "array": ("Vec<Json>", "Vec::is_empty")}
+        kinds = {"string": ("String", "String::is_empty"), "integer": ("i64", "ish_core::ffi::c_api::wire_is_zero"), "number": ("f64", "ish_core::ffi::c_api::wire_is_zero_float"),
+                 "boolean": ("bool", "ish_core::ffi::c_api::wire_is_false"), "object": ("BTreeMap<String, Json>", "BTreeMap::is_empty"), "array": ("Vec<Json>", "Vec::is_empty")}
         base = e["base"].removesuffix("Error")
         names = [(c, f"{c}Error") for c in classes]
         blocks, variants, ctor_rows, dispatch, wraps = [], [f"    {base}(Box<{base}Error>),\n"], [], [], {}
