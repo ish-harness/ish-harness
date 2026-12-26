@@ -131,8 +131,9 @@ class CallsMixin:
             "  /** Serves a function of an object of named functions under its name, when it was given. */\n"
             "  static void named(Map<String, Session.Route> routes, List<String> names, String name, Object function, Session.Route route) {\n"
             "    if (function != null) {\n      routes.put(name, route);\n      names.add(name);\n    }\n  }\n\n"
-            "  /** The route of the connector's close notice. */\n  static Session.Route storageClose(Runnable function) {\n"
-            "    return (name, arguments, cancel, id) -> Session.work(id, () -> {\n      function.run();\n      return CompletableFuture.completedFuture(NullNode.getInstance());\n    }, false);\n  }\n\n"
+            "  /** The connector names chosen by Rust. */\n  static JsonNode storagePlan() {\n    return Wire.readEnvelope(Ish.library().unionVariant(\"HostStorage\", \"{}\"));\n  }\n\n"
+            "  /** Reports the close hook's failure to Rust. */\n  static void storageClosed(Runnable function) {\n"
+            "    try { function.run(); } catch (Throwable error) { Wire.readEnvelope(Ish.library().unionVariant(\"HostStorage\", Wire.text(Wire.object().put(\"error\", error.toString())))); }\n  }\n\n"
             "  /** The route that serves every callback name from a table (a name not in the table is not registered). */\n  static Session.Route table(Map<String, Session.Route> routes) {\n"
             "    return (name, arguments, cancel, id) -> Optional.ofNullable(routes.get(name)).orElseThrow(() -> Ish.require(\"handler\", \"not_registered\", name)).serve(name, arguments, cancel, id);\n  }\n\n"
             "  /** The route of one reserved callback name whose requests pick the function by the member `field` of their arguments. */\n"
@@ -400,10 +401,10 @@ class CallsMixin:
         cls = m["result"]["class"]
         impl = (f"  private static {cls} {name}With({ty} {fvar}" + (f", {req} options" if has_options else "") + ") {\n"
                 + (f"    ObjectNode body = options == null ? Wire.object() : Wire.body({self.encode_call({'k': 'type', 'name': req}, 'options')});\n" if has_options else "    ObjectNode body = Wire.object();\n")
-                + f"    Map<String, Session.Route> routes = new HashMap<>();\n    routes.put(\"__ish_storage\", Routes.{fn['signature']}({fvar}));\n"
-                + f"    Session session = new Session(routes, null, true, List.of({lit(con['close_notice'])}));\n"
+                + f"    JsonNode plan = Routes.storagePlan();\n    Map<String, Session.Route> routes = new HashMap<>();\n    routes.put(plan.path(\"storage\").textValue(), Routes.{fn['signature']}({fvar}));\n"
+                + "    Session session = new Session(routes, null, true, List.of(plan.path(\"closed\").textValue()));\n"
                 + (f"    {self.param_ty(close)} {ident(close['name'])} = options == null ? null : options.{getter(ident(close['name']))}();\n"
-                   f"    if ({ident(close['name'])} != null) {{\n      session.onClosed({ident(close['name'])});\n    }}\n" if close else "")
+                   f"    if ({ident(close['name'])} != null) {{\n      session.onClosed(() -> Routes.storageClosed({ident(close['name'])}));\n    }}\n" if close else "")
                 + f"    JsonNode data = Calls.open({lit(con['entry'])}, body, session);\n    return {cls}.attach(Wire.get(data, \"handle\", Wire::asString));\n  }}\n\n")
         doc = javadoc(m["doc"] or con["doc"], "  ")
         out = impl + doc + f"  public static {cls} {name}({ty} {fvar}) {{\n    return {name}With({fvar}" + (", null" if has_options else "") + ");\n  }\n\n"

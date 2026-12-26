@@ -581,6 +581,7 @@ pub use host_handle::{HostHandle, HostHandleClosed};
 mod host_persistence;
 mod host_runner;
 mod host_sandbox;
+mod host_storage;
 mod host_threads;
 mod host_wire;
 pub use host_wire::wire_present;

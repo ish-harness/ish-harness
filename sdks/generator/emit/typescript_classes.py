@@ -429,7 +429,8 @@ class ClassesMixin(AgentMixin):
         storage_h = self.wrap_function(storage, self.ident(storage["name"]), is_async)
         close_h = self.wrap_function(close, f"options?.{prop(close['name'])}", is_async) if close else None
         out = head + (f"    const storage = {storage_h};\n")
-        out += f"    const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(rc['close_notice'])}]);\n"
+        out += '    const plan = unionAnswer(loadNative(), "HostStorage", {}) as unknown as { storage: string; closed: string };\n'
+        out += '    const session = new Session(core(), new Map([[plan.storage, routeOf(storage)]]), undefined, [plan.closed]);\n'
         out += f"    const response = retain({lit(rc['entry'])}, request, session);\n"
         if close_h:
             out += (f"    const onClosed = session.onClosed;\n    session.onClosed = () => {{\n      onClosed?.();\n"
@@ -507,7 +508,8 @@ class ClassesMixin(AgentMixin):
             head = f'    if (unionVariant(loadNative(), "CreatorChoice", [{{ name: {lit(alt["when_member"])}, present: this.m.{prop(main["name"])} !== undefined }}]) === {lit(alt["when_member"])}) {{\n'
             handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", False)
             head += f"      const storage = {handler};\n"
-            head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
+            head += '      const plan = unionAnswer(loadNative(), "HostStorage", {}) as unknown as { storage: string; closed: string };\n'
+            head += '      const session = new Session(core(), new Map([[plan.storage, routeOf(storage)]]), undefined, [plan.closed]);\n'
             sent = ", ".join(lit(f["key"]) for f in self.d["types"][alt["request"]]["fields"])
             head += f'      const connector = (unionAnswer(loadNative(), "CreatorProject", {{ request, members: [{sent}] }}) as unknown as {{ request: JsonObject }}).request;\n'
             head += f"      const opened = retain({lit(alt['completion_entry'])}, connector, session) as unknown as {alt['response']};\n"

@@ -298,11 +298,12 @@ class ClassesMixin:
             on_close = ""
             if close:
                 on_close = (f"            if let Some(close) = self.{ident(close['name'])}.clone() {{\n                session.on_closed(Box::new(move || {{\n"
-                            f"                    crate::runtime::run_work(close.work(&Cancellation::new()));\n                }}));\n            }}\n")
+                            f"                    crate::runtime::storage_closed(close.work(&Cancellation::new()));\n                }}));\n            }}\n")
             choice = (f'crate::runtime::union_answer("CreatorChoice", &serde_json::json!([{{"name": {json.dumps(alt["when_member"])}, "present": self.{host}.is_some()}}]).to_string())?["variant"] == {json.dumps(alt["when_member"])}')
             out += (f"        if let (true, Some(storage)) = ({choice}, self.{host}.clone()) {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
-                    f"            let mut routes = HashMap::new();\n            routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
-                    f"            let session = crate::runtime::Session::new(routes, None, vec![{json.dumps(alt['close_notice'])}.to_string()]);\n{on_close}"
+                    f'            let plan = crate::runtime::union_answer("HostStorage", "{{}}")?;\n'
+                    f'            let mut routes = HashMap::new();\n            routes.insert(crate::runtime::decode::<String>(plan["storage"].clone())?, storage.route());\n'
+                    f'            let session = crate::runtime::Session::new(routes, None, vec![crate::runtime::decode::<String>(plan["closed"].clone())?]);\n{on_close}'
                     f"            let response = crate::runtime::open_retained(ish_core::ffi::{alt['completion_entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"
                     f"            let id = crate::runtime::handle_in(&response)?;\n            return Ok((id, response));\n        }}\n")
         return f"    fn create(&self) -> Result<(String, Json), Error> {{\n{out}{head}{plain}    }}\n\n"
@@ -622,9 +623,10 @@ class ClassesMixin:
         cls = m["result"]["class"]
         run = (f"    fn {name}_run({storage}: StorageHandler, request: {request}, {close_opt}: Option<StorageCloseHandler>) -> Result<{cls}, Error> {{\n"
                f"        let payload = encode_value(&request)?;\n"
-               f"        let mut routes = HashMap::new();\n        routes.insert(\"__ish_storage\".to_string(), {storage}.route());\n"
-               f"        let session = crate::runtime::Session::new(routes, None, vec![{json.dumps(conn['close_notice'])}.to_string()]);\n"
-               f"        if let Some(close) = {close_opt} {{\n            session.on_closed(Box::new(move || {{\n                crate::runtime::run_work(close.work(&Cancellation::new()));\n            }}));\n        }}\n"
+               f'        let plan = crate::runtime::union_answer("HostStorage", "{{}}")?;\n'
+               f'        let mut routes = HashMap::new();\n        routes.insert(crate::runtime::decode::<String>(plan["storage"].clone())?, {storage}.route());\n'
+               f'        let session = crate::runtime::Session::new(routes, None, vec![crate::runtime::decode::<String>(plan["closed"].clone())?]);\n'
+               f"        if let Some(close) = {close_opt} {{\n            session.on_closed(Box::new(move || {{\n                crate::runtime::storage_closed(close.work(&Cancellation::new()));\n            }}));\n        }}\n"
                f"        let data = crate::runtime::open_retained(ish_core::ffi::{conn['entry']}, &encode(&payload)?, session, 0)?;\n"
                f"        Ok({cls}::opened(crate::runtime::handle_in(&data)?))\n    }}\n\n")
         forms = (f"{docs}    pub fn {name}{gen}({decl}) -> Result<{cls}, Error> {{\n        Self::{name}_with({args}{', ' if args else ''}{request}::new())\n    }}\n\n"

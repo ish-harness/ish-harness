@@ -1375,12 +1375,11 @@ export function handlersCall(core: Core, operation: string, request: object, han
 
 /** Runs the call that ends a retained session's class: the closing handler, its answer ignored. */
 export function fireAndForget(core: Core, handler: Routable | undefined): void {
+  const report = (error: unknown) => unionAnswer(core.native, "HostStorage", { error: String(error) });
   try {
     const answer = handler ? routeOf(handler)({ name: "", args: null, cancellation: new Cancellation(), id: 0, core }, "") : undefined;
-    answer?.later?.().catch(() => undefined);
-  } catch {
-    // Best-effort close hook
-  }
+    answer?.later?.().catch(report);
+  } catch (error) { report(error); }
 }
 
 /** Bind only the functions selected by Rust's registration plan. */

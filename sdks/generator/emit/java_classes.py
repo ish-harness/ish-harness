@@ -191,9 +191,9 @@ class ClassesMixin(CallsMixin):
             member = ident(alt["when_member"])
             close = next((m for m in c["members"] if m["name"] == "storage_close"), None)
             choice = 'Wire.readEnvelope(Kernel.load().unionVariant("CreatorChoice", %s + (%s != null) + "}]")).path("variant").asText()' % (lit('[{"name":' + json.dumps(alt["when_member"]) + ',"present":'), member)
-            lines.append(f"    if ({lit(alt['when_member'])}.equals({choice})) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      routes.put(\"__ish_storage\", Routes.storage({member}));\n"
-                         f"      Session session = new Session(routes, null, true, List.of({lit(alt['close_notice'])}));\n"
-                         + (f"      if ({ident(close['name'])} != null) {{\n        session.onClosed({ident(close['name'])});\n      }}\n" if close else "")
+            lines.append(f"    if ({lit(alt['when_member'])}.equals({choice})) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      JsonNode plan = Routes.storagePlan();\n      routes.put(plan.path(\"storage\").textValue(), Routes.storage({member}));\n"
+                         f"      Session session = new Session(routes, null, true, List.of(plan.path(\"closed\").textValue()));\n"
+                         + (f"      if ({ident(close['name'])} != null) {{\n        session.onClosed(() -> Routes.storageClosed({ident(close['name'])}));\n      }}\n" if close else "")
                          + f"      ObjectNode connector = Wire.creatorProject(body, {', '.join(lit(f['key']) for f in self.d['types'][alt['request']]['fields'])});\n"
                          f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, connector, session);\n      created = opened;\n"
                          f"      return Wire.handleOf(Wire.get(opened, {lit(alt['handle_response_field'])}, Wire::asString));\n    }}\n")

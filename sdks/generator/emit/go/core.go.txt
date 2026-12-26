@@ -1808,3 +1808,20 @@ func keepAnswer(raw Raw, keep func() any) error {
 	}
 	return DecodeInto(raw, keep())
 }
+
+// StoragePlan binds the connector names chosen by Rust.
+func StoragePlan() (struct { Storage string `json:"storage"`; Closed string `json:"closed"` }, error) {
+    raw, err := UnionAnswer("HostStorage", []byte("{}"))
+    if err != nil { return struct { Storage string `json:"storage"`; Closed string `json:"closed"` }{}, err }
+    return DecodeAs[struct { Storage string `json:"storage"`; Closed string `json:"closed"` }](raw)
+}
+
+// StorageClosed reports the result of the connector's close hook to Rust.
+func StorageClosed(close func() error) {
+    defer func() { if failure := recover(); failure != nil { storageFailure(fmt.Sprint(failure)) } }()
+    if err := close(); err != nil { storageFailure(err.Error()) }
+}
+func storageFailure(message string) {
+    raw, _ := json.Marshal(map[string]string{"error": message})
+    _, _ = UnionAnswer("HostStorage", raw)
+}

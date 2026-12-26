@@ -237,14 +237,15 @@ class ClassesMixin:
         close_code = ""
         if close:
             cf = pascal_words(close["name"])
-            close_code = f"\tif c.{cf} != nil {{\n\t\tsession.SetOnClosed(func() {{ _ = c.{cf}() }})\n\t}}\n"
+            close_code = f"\tif c.{cf} != nil {{\n\t\tsession.SetOnClosed(func() {{ core.StorageClosed(c.{cf}) }})\n\t}}\n"
         method = pascal_words(alt["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         opener = "open" + field
         body = (f"\trequest := types.{request}{{}}\n" + "".join(f"\t{a}\n" for a in assigns)
                 + "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n" + extras
                 + "\tpayload, err := extra.Opening(request)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
                 + "\tlibrary, err := core.LoadedLibrary()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n"
-                + f"\tsession := core.NewSession(nil, map[string]core.Route{{}}, {route.replace(chr(10) + chr(9), chr(10))}, true, []string{{{json.dumps(alt['close_notice'])}}})\n"
+                + "\tplan, err := core.StoragePlan()\n\tif err != nil { return nil, err }\n"
+                + f"\tsession := core.NewSession(nil, map[string]core.Route{{plan.Storage: {route.replace(chr(10) + chr(9), chr(10))}}}, nil, true, []string{{plan.Closed}})\n"
                 + close_code
                 + f"\traw, err := core.OpenOn[core.Raw](library.{method}, payload, session)\n"
                 + self.handle_of_response(c, response, alt, "\t"))

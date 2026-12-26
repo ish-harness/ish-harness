@@ -1343,10 +1343,10 @@ unsafe fn model_forward(
 }
 
 /// Reserved name of storage-connector requests of `ish_ffi_persistence_open_connector_completion`.
-pub(crate) const STORAGE_HANDLER: &str = "__ish_storage";
+pub(crate) const STORAGE_HANDLER: &str = super::host_storage::STORAGE;
 /// Reserved name (id 0) sent once when such a connector is closed and dropped, so the host can
 /// release its handler and `notify`.
-pub(crate) const STORAGE_CLOSED_NOTICE: &str = "__ish_storage_closed";
+pub(crate) const STORAGE_CLOSED_NOTICE: &str = super::host_storage::CLOSED;
 
 pub(super) unsafe extern "C" fn storage_trampoline(
     request: *const c_char,

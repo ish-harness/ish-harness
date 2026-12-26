@@ -867,12 +867,13 @@ fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: &Cance
 }
 
 /// Runs `Work` to completion (awaiting `Work::Pending` on the Tokio runtime).
-pub(crate) fn run_work(work: Work) {
-    match work {
-        Work::Ready(_) => {}
-        Work::Pending(start) => {
-            let _ = runtime().block_on(start());
-        }
+pub(crate) fn storage_closed(work: Work) {
+    let result = match work {
+        Work::Ready(result) => result,
+        Work::Pending(start) => runtime().block_on(start()),
+    };
+    if let Err(error) = result {
+        let _ = union_answer("HostStorage", &serde_json::json!({"error": error.to_string()}).to_string());
     }
 }
 

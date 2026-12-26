@@ -159,10 +159,16 @@ def open_store(alternative: dict[str, Any], members: dict[str, Any], plain: dict
     """The storage creator of Persistence: the records are the host's, the storage function serves every storage operation until Rust's
     closed notice releases it."""
     storage, finish = members["storage"], members.get("storage_close")
-    session = Session({"__ish_storage": function_route("storage", storage, is_async_function(storage))}, None, None, (alternative["closed"],), True)
+    plan = native_union_answer("HostStorage", {})
+    session = Session({plan["storage"]: function_route("storage", storage, is_async_function(storage))}, None, None, (plan["closed"],), True)
     if finish is not None:
         route = function_route("storage_close", finish, is_async_function(finish))
-        session.on_closed = lambda: settle_sync(route("", None, Cancellation(), 0))
+        def closed() -> None:
+            try:
+                settle_sync(route("", None, Cancellation(), 0))
+            except Exception as error:
+                native_union_answer("HostStorage", {"error": str(error)})
+        session.on_closed = closed
     request = native_union_answer("CreatorProject", {"request": wire_members(plain, renames), "members": alternative["members"]})["request"]
     data = open_retained(alternative["entry"], encode(shaped_as(alternative["request"], request)), session)
     return data, adopt(alternative["response"], data, session)

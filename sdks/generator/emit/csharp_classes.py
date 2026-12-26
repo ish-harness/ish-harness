@@ -536,12 +536,14 @@ class ClassesMixin:
         if close_m is not None:
             close_h = self.handler_expr(close_m["host"]["signature"], close + "!", False)
             closer = (f"            if ({close} is not null)\n            {{\n                var closeHandler = {close_h};\n                session.OnClosed(() => Task.Run(() =>\n                {{\n                    try\n                    {{\n"
-                      f"                        closeHandler.Work(new Cancellation()).GetAwaiter().GetResult();\n                    }}\n                    catch\n                    {{\n                    }}\n                }}));\n            }}\n")
+                      f"                        closeHandler.Work(new Cancellation()).GetAwaiter().GetResult();\n                    }}\n                    catch (Exception error)\n                    {{\n"
+                      f"                        Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant(\"HostStorage\", Codec.Encode(new {{ error = error.Message }})));\n                    }}\n                }}));\n            }}\n")
         puts = self.creator_puts(c, names, a["request"]).replace("body,", "connector_,")
         choice = (f'Runtime.UnionVariant("CreatorChoice", JsonSerializer.SerializeToElement(new[] {{ new {{ name = {lit(a["when_member"])}, present = {storage} is not null }} }}))')
         return (f"        if ({choice} == {lit(a['when_member'])})\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
-                f"            var routes = new Dictionary<string, Route> {{ [\"__ish_storage\"] = {storage_h}.AsRoute() }};\n"
-                f"            var session = new Session(routes, null, {lit(a['close_notice'])});\n{closer}"
+                f'            var plan = Runtime.OpenEnvelope(global::Ish.Harness.Native.Library.UnionVariant("HostStorage", "{{}}"));\n'
+                f'            var routes = new Dictionary<string, Route> {{ [plan.GetProperty("storage").GetString()!] = {storage_h}.AsRoute() }};\n'
+                f'            var session = new Session(routes, null, plan.GetProperty("closed").GetString()!);\n{closer}'
                 f"            var opened = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(a['completion_entry'])}, Codec.Encode(connector_), session), session);\n"
                 f"            return new HandleCell(Runtime.HandleOf(opened.{hm}), true, {lit(name)});\n        }}\n")
 

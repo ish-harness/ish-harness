@@ -478,6 +478,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "HostAwait" => Some(decode().and_then(super::host_await::host_await)),
         "HostListeners" => Some(decode().and_then(super::host_listeners::listener_command)),
         "HostRouting" => Some(decode().and_then(super::host_routing::command)),
+        "HostStorage" => Some(decode().and_then(super::host_storage::command)),
         "HostStream" => Some(decode().and_then(super::foreign_stream::command)),
         "ChildToken" => Some(decode().and_then(|value| {
             let parent = value.as_u64().ok_or("invalid parent token")?;
