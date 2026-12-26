@@ -554,7 +554,10 @@ public static class GeneratedRedactionTests
         if (type == typeof(ModelProvider)) return new ModelProvider {{ Model = "m", ApiKey = Token }};
         if (type == typeof(SubagentDefinition)) return new SubagentDefinition {{ Name = "a", Model = Holding(typeof(object)) }};
         if (type == typeof(NameValue)) return new NameValue {{ Name = Name, Value = Token }};
-        if (type.GetGenericArguments().Length == 2) return new Dictionary<string, string> {{ [Name] = Token }};
+        if (type.GetGenericArguments().Length == 2) {{
+            var map = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(type.GetGenericArguments()))!;
+            map[Name] = Token; return map;
+        }}
         var list = Array.CreateInstance(type.GetGenericArguments()[0], 1); // a list member
         list.SetValue(Holding(type.GetGenericArguments()[0]), 0);
         return list;

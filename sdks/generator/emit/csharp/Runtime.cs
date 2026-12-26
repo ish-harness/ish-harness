@@ -422,13 +422,11 @@ internal static class Codec
     /// <summary>Records, in a value decoded from `element`, the known members that arrived as an explicit null (and those of the values inside it).</summary>
     private static void DecodeNulls(object? value, JsonElement element)
     {
-        if (element.ValueKind == JsonValueKind.Array && value is System.Collections.IList list)
+        switch (element.ValueKind, value)
         {
-            DecodeNullsOfList(list, element);
-            return;
+            case (JsonValueKind.Array, System.Collections.IList list): DecodeNullsOfList(list, element); break;
+            case (JsonValueKind.Object, object obj) when WireOnly.Names.ContainsKey(obj.GetType()): DecodeNullsOfMembers(Options.GetTypeInfo(obj.GetType()), obj, element); break;
         }
-        if (value is not null && element.ValueKind == JsonValueKind.Object && WireOnly.Names.ContainsKey(value.GetType()))
-            DecodeNullsOfMembers(Options.GetTypeInfo(value.GetType()), value, element);
     }
 
     private static void DecodeNullsOfList(System.Collections.IList list, JsonElement element)
@@ -443,10 +441,7 @@ internal static class Codec
 
     private static void DecodeNullsOfMembers(JsonTypeInfo info, object value, JsonElement element)
     {
-        foreach (var member in element.EnumerateObject())
-        {
-            DecodeNullsOfMember(info, value, member);
-        }
+        foreach (var member in element.EnumerateObject()) DecodeNullsOfMember(info, value, member);
     }
 
     private static void DecodeNullsOfMember(JsonTypeInfo info, object value, JsonProperty member)
@@ -542,13 +537,19 @@ internal static class Codec
     internal static T? Shorthand<T>(ref Utf8JsonReader reader, JsonSerializerOptions options, string field) =>
         JsonSerializer.Deserialize<T>(Runtime.OpenEnvelope(Library.UnionVariant("WireShorthand:" + field, JsonSerializer.Deserialize<JsonElement>(ref reader).GetRawText())).GetRawText(), options);
 
+    private static JsonElement DecodeShape<T>(JsonElement element) =>
+        (WireOnly.Names.GetValueOrDefault(typeof(T)), element.ValueKind) switch
+        {
+            (string schema, JsonValueKind.Object or JsonValueKind.Null) => Runtime.OpenEnvelope(Library.UnionVariant("HostWireShape", JsonSerializer.Serialize(new { direction = "decode", type = schema, value = element }))),
+            _ => element,
+        };
+
     internal static T Decode<T>(JsonElement element)
     {
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
         try
         {
-            if (WireOnly.Names.TryGetValue(typeof(T), out var schema) && element.ValueKind is JsonValueKind.Object or JsonValueKind.Null)
-                element = Runtime.OpenEnvelope(Library.UnionVariant("HostWireShape", JsonSerializer.Serialize(new { direction = "decode", type = schema, value = element })));
+            element = DecodeShape<T>(element);
             var decoded = element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
             DecodeNulls(decoded, element);
             return decoded;
@@ -841,9 +842,12 @@ internal sealed unsafe class Session
         if (id is null) return null;
         var state = Causes("take_local", _causeId, id);
         if (!state.GetProperty("found").GetBoolean()) return null;
-        return state.GetProperty("remove").GetBoolean()
-            ? (_failures.TryRemove(id.Value, out var error) ? error : null)
-            : (_failures.TryGetValue(id.Value, out var kept) ? kept : null);
+        if (state.GetProperty("remove").GetBoolean())
+        {
+            _failures.TryRemove(id.Value, out var error);
+            return error;
+        }
+        return _failures.GetValueOrDefault(id.Value);
     }
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
@@ -928,18 +932,22 @@ internal sealed unsafe class Session
         }
         catch (Exception error)
         {
-            // The error object is kept (the cause of the call's error that names the request) only while Rust may name it: Rust's answer
-            // says so (0), and any other answer (a failure its requester answers itself, a request that already ended) drops it.
-            _failures[id] = error;
-            Causes("keep", _causeId, id);
-            if (!Runtime.HostAccepted("failure", Library.CallbackFail(id, Runtime.Report(error))) &&
-                Causes("drop", _causeId, id).GetProperty("remove").GetBoolean()) _failures.TryRemove(id, out _);
+            FailRequest(id, error);
         }
         finally
         {
             _pending.TryRemove(id, out _);
             cancel.Release();
         }
+    }
+
+    private void FailRequest(ulong id, Exception error)
+    {
+        // Retain the cause only while Rust may name this request.
+        _failures[id] = error;
+        Causes("keep", _causeId, id);
+        if (!Runtime.HostAccepted("failure", Library.CallbackFail(id, Runtime.Report(error))) &&
+            Causes("drop", _causeId, id).GetProperty("remove").GetBoolean()) _failures.TryRemove(id, out _);
     }
 
     private Pending Begin(ulong id, string name, string? arguments, Cancellation cancel)
