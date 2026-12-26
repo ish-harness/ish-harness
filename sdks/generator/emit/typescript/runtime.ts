@@ -187,8 +187,8 @@ function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape:
     return;
   }
   const action = openEnvelope(loadNative().ish_ffi_union_variant("WireMember", encode({
-    nullish: item == null, empty_text: item === "", plain: shape.unset?.includes(key) ?? false,
-    sent: shape.sent?.includes(key) ?? false,
+    nullish: item == null, empty_text: item === "", plain: shape.unset?.includes(key) === true,
+    sent: shape.sent?.includes(key) === true,
   })) as string | null) as string;
   if (action === "null") out[key] = null;
   if (action === "value") out[key] = encodeTyped(item, shape.fields[key]!, floats);

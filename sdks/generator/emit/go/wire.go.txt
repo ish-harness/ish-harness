@@ -496,9 +496,9 @@ type callerMember struct {
 // membersOf asks Rust which of the host's candidate fields are unambiguous.
 func membersOf(t reflect.Type) ([]callerMember, error) {
 	fields := fieldsByDepth(t)
-	facts := make([]map[string]any, len(fields))
-	for i, field := range fields {
-		facts[i] = map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged}
+	facts := make([]map[string]any, 0, len(fields))
+	for _, field := range fields {
+		facts = append(facts, map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged})
 	}
 	raw, err := json.Marshal(facts)
 	if err != nil { return nil, err }

@@ -408,7 +408,7 @@ internal static class Codec
     /// <summary>Rust's wire disposition for a host member.</summary>
     private static string? Presence(bool set, bool sentNull)
     {
-        var facts = $"[{{\"set\":{set.ToString().ToLowerInvariant()},\"null\":{sentNull.ToString().ToLowerInvariant()}}}]";
+        var facts = JsonSerializer.Serialize(new[] { new { set, @null = sentNull } });
         return Runtime.OpenEnvelope(Library.UnionVariant("WirePresence", facts))[0].GetString();
     }
 
@@ -496,8 +496,10 @@ internal static class Codec
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
 
     /// <summary>Reads the named text or unsigned callback identifier from a host message.</summary>
-    internal static JsonElement Selected(string field, string text, bool id = false) =>
-        Runtime.OpenEnvelope(Library.UnionVariant((id ? "WireSelectedId:" : "WireSelected:") + field, text)).GetProperty("key");
+    internal static JsonElement Selected(string field, string text) =>
+        Runtime.OpenEnvelope(Library.UnionVariant("WireSelected:" + field, text)).GetProperty("key");
+    internal static JsonElement SelectedId(string field, string text) =>
+        Runtime.OpenEnvelope(Library.UnionVariant("WireSelectedId:" + field, text)).GetProperty("key");
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
@@ -820,7 +822,7 @@ internal sealed unsafe class Session
 
     /// <summary>The host error of a failed request, for the cause of the call's error.</summary>
     internal Exception? Failure(IReadOnlyDictionary<string, JsonElement>? details) =>
-        JsonSerializer.Deserialize<ulong?>(Codec.Selected("callback_id", Codec.Encode(details), true).GetRawText()) is { } number && _failures.TryRemove(number, out var error) ? error : null;
+        JsonSerializer.Deserialize<ulong?>(Codec.SelectedId("callback_id", Codec.Encode(details)).GetRawText()) is { } number && _failures.TryRemove(number, out var error) ? error : null;
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
@@ -878,7 +880,7 @@ internal sealed unsafe class Session
 
     private void Cancel(string? arguments)
     {
-        var id = JsonSerializer.Deserialize<ulong?>(Codec.Selected("id", arguments ?? "null", true).GetRawText());
+        var id = JsonSerializer.Deserialize<ulong?>(Codec.SelectedId("id", string.Concat(arguments)).GetRawText());
         if (id is not null && _pending.TryGetValue(id.Value, out var cancel)) Task.Run(cancel.Cancel);
     }
 
