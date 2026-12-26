@@ -323,7 +323,7 @@ pub(crate) mod serde_opt_vec_f64 {
 
 pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> {
     let mut written = Vec::new();
-    write_bounded(value, &mut written)?;
+    ish_core::ffi::c_api::write_wire(value, &mut written).map_err(encode_failed)?;
     let text = String::from_utf8(written).map_err(encode_failed)?;
     if !text.contains("e+900") {
         return Ok(text);
@@ -509,14 +509,8 @@ pub(crate) fn handle_in(response: &Json) -> Result<String, Error> {
 }
 
 pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Error> {
-    write_bounded(value, std::io::sink())?; // to_value itself follows a value as deep as it goes
-    serde_json::to_value(value).map_err(encode_failed)
+    ish_core::ffi::c_api::wire_value(value).map_err(encode_failed)
 }
-
-fn write_bounded<T: Serialize + ?Sized>(value: &T, writer: impl std::io::Write) -> Result<(), Error> {
-    ish_core::ffi::c_api::write_wire(value, writer).map_err(encode_failed)
-}
-
 
 pub(crate) fn decode<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     serde_json::from_value(value).map_err(decode_failed)

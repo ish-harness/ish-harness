@@ -74,6 +74,12 @@ pub fn write_wire<T: serde::Serialize + ?Sized>(
     )
 }
 
+/// Convert a serialized value only after checking its depth, before serde's value tree recurses.
+pub fn wire_value<T: serde::Serialize + ?Sized>(value: &T) -> Result<Value, serde_json::Error> {
+    write_wire(value, std::io::sink())?;
+    serde_json::to_value(value)
+}
+
 /// The containers a value may nest (runtime.json json_codec.max_depth).
 static MAX_DEPTH: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
     super::abi_operation_schemas()["json_depth"]["written"]

@@ -6,7 +6,6 @@ import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamWriteConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
-import com.fasterxml.jackson.core.util.JsonGeneratorDelegate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.SerializerProvider;
@@ -17,7 +16,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.util.TokenBuffer;
 import io.github.ishharness.errors.IshError;
 import java.io.IOException;
 import java.util.Arrays;
@@ -401,66 +399,10 @@ public final class Wire {
     }
   }
 
-  /** `valueToTree` with the write limit on nesting: the buffer it uses has none, so a value that refers to itself would overflow the stack. */
+  /** The factory applies the write-depth limit while traversing host values. */
   private static JsonNode tree(Object value) throws IOException {
-    try (TokenBuffer buffer = new TokenBuffer(MAPPER, false)) {
-      MAPPER.writeValue(new BoundedGenerator(buffer), value);
-      return MAPPER.readTree(buffer.asParser());
-    }
-  }
-
-  /** Writes into the buffer and refuses a container nested deeper than runtime.json json_codec.max_depth, whichever call of the generator a serializer opens it with. */
-  private static final class BoundedGenerator extends JsonGeneratorDelegate {
-    BoundedGenerator(TokenBuffer buffer) {
-      super(buffer, false);
-    }
-
-    @Override
-    public void writeStartArray() throws IOException {
-      super.writeStartArray();
-      checkDepth();
-    }
-
-    @SuppressWarnings("deprecation")
-    @Override
-    public void writeStartArray(int size) throws IOException {
-      super.writeStartArray(size);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartArray(Object value) throws IOException {
-      super.writeStartArray(value);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartArray(Object value, int size) throws IOException {
-      super.writeStartArray(value, size);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject() throws IOException {
-      super.writeStartObject();
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject(Object value) throws IOException {
-      super.writeStartObject(value);
-      checkDepth();
-    }
-
-    @Override
-    public void writeStartObject(Object value, int size) throws IOException {
-      super.writeStartObject(value, size);
-      checkDepth();
-    }
-
-    private void checkDepth() throws IOException {
-      FACTORY.streamWriteConstraints().validateNestingDepth(getOutputContext().getNestingDepth());
-    }
+    return MAPPER.reader().with(com.fasterxml.jackson.core.json.JsonReadFeature.ALLOW_NON_NUMERIC_NUMBERS.mappedFeature())
+        .readTree(MAPPER.writeValueAsBytes(value));
   }
 
   /** JSON as the plain value it holds: null, String, Long or Double, Boolean, List or Map. */
