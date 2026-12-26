@@ -985,6 +985,8 @@ internal sealed class HandleCell
         Call(new { action = "answered", id = _key, answer });
     }
 
+    internal void Dispose() => Call(new { action = "dispose_close", id = _key });
+
     internal JsonElement? CloseAnswer => JsonSerializer.Deserialize<JsonElement?>(Call(new { action = "answer", id = _key }).GetRawText());
 
     ~HandleCell()

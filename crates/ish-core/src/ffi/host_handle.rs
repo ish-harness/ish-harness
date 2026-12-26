@@ -195,6 +195,20 @@ pub(super) fn host_handle_command(command: Value) -> Result<Value, String> {
             });
             Ok(serde_json::json!({"handle": handle}))
         }
+        "dispose_close" => {
+            let _ = cell.handle.close::<()>(|id| {
+                if !cell.owned || id.is_empty() {
+                    return Ok(Value::Null);
+                }
+                let answer = super::ish_invoke_json(
+                    "handle.close",
+                    &serde_json::json!({"handle": id}).to_string(),
+                );
+                let envelope: Value = serde_json::from_str(&answer).map_err(|_| ())?;
+                Ok(envelope.get("data").cloned().unwrap_or(Value::Null))
+            });
+            Ok(Value::Null)
+        }
         "answered" => {
             cell.handle
                 .answered(command.get("answer").cloned().unwrap_or(Value::Null));

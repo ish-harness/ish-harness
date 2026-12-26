@@ -410,28 +410,11 @@ func (s *AgentStream) ResultAsync() *Future[types.AgentRunResponse] {{
 	return core.Spawn(s.Result)
 }}
 
-func (s *AgentStream) stop() error {{
-	if s.stream.IsClosed() {{
-		return nil
-	}}
-	defer core.KeepAlive(s)
-	id, err := s.stream.ID()
-	if err != nil {{
-		return err
-	}}
-	_, err = core.Call[types.AgentStreamCloseResponse]("agent.stream.close", types.AgentStreamCloseRequest{{{stream_key("AgentStreamCloseRequest")}: {sval("AgentStreamCloseRequest")}}})
-	return err
-}}
-
-// Close stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.
+// Close stops the stream early and releases it. Idempotent.
 func (s *AgentStream) Close() error {{
-	err := s.stop()
-	closeErr := s.stream.Close()
+	err := s.stream.Close()
 	s.session.Forget()
-	if err != nil {{
-		return err
-	}}
-	return closeErr
+	return err
 }}
 
 // CloseAsync is the async form of Close.

@@ -702,7 +702,7 @@ class ClassesMixin:
         body = "        _cell.Close();\n" if not noop else ""
         return (f"    /// <summary>Releases the handle (`handle.close`) if the object created one. Idempotent.</summary>\n    public void Close()\n    {{\n{body}    }}\n\n"
                 f"    /// <summary>The async form of `Close`.</summary>\n    public Task CloseAsync() => Task.Run(Close);\n\n"
-                f"    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>\n    public void Dispose()\n    {{\n        try\n        {{\n            Close();\n        }}\n        catch (IshException)\n        {{\n        }}\n    }}\n\n"
+                f"    /// <summary>Releases the handle.</summary>\n    public void Dispose() {'=> _cell.Dispose();' if not noop else '{ }'}\n\n"
                 f"    /// <summary>The async form of `Dispose`.</summary>\n    public ValueTask DisposeAsync() => new(Task.Run(Dispose));\n\n")
 
     def entry_creator_cs(self, name: str, c: dict, names: dict[str, str]) -> str:
@@ -1076,16 +1076,8 @@ class AgentMixin:
     /// <summary>Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.</summary>
     public void Close()
     {{
-        try
-        {{
-            if (!_stream.IsClosed) {close_call};
-        }}
-        finally
-        {{
-            // Rust's error (if any) still surfaces; the local handle and token are released either way.
-            Finish();
-            _stream.Close();
-        }}
+        try {{ _stream.Close(); }}
+        finally {{ Finish(); }}
     }}
 
     /// <summary>The async form of `Close`.</summary>
@@ -1094,16 +1086,11 @@ class AgentMixin:
     /// <summary>The async form of `Dispose`.</summary>
     public ValueTask DisposeAsync() => new(Task.Run(Dispose));
 
-    /// <summary>Releases the stream; a failure to release is swallowed (`Close` reports it).</summary>
+    /// <summary>Releases the stream.</summary>
     public void Dispose()
     {{
-        try
-        {{
-            Close();
-        }}
-        catch (IshException)
-        {{
-        }}
+        _stream.Dispose();
+        Finish();
     }}
 
     /// <summary>Synchronous iteration: calls `Next` until the end. Leaving the loop early, or an error from a pull, closes the stream (an agent's run ends; a session's turn goes on).</summary>
