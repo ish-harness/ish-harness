@@ -538,9 +538,9 @@ internal static class Codec
         JsonSerializer.Deserialize<T>(Runtime.OpenEnvelope(Library.UnionVariant("WireShorthand:" + field, JsonSerializer.Deserialize<JsonElement>(ref reader).GetRawText())).GetRawText(), options);
 
     private static JsonElement DecodeShape<T>(JsonElement element) =>
-        (WireOnly.Names.GetValueOrDefault(typeof(T)), element.ValueKind) switch
+        (WireOnly.Names.TryGetValue(typeof(T), out var schema), element.ValueKind) switch
         {
-            (string schema, JsonValueKind.Object or JsonValueKind.Null) => Runtime.OpenEnvelope(Library.UnionVariant("HostWireShape", JsonSerializer.Serialize(new { direction = "decode", type = schema, value = element }))),
+            (true, JsonValueKind.Object or JsonValueKind.Null) => Runtime.OpenEnvelope(Library.UnionVariant("HostWireShape", JsonSerializer.Serialize(new { direction = "decode", type = schema, value = element }))),
             _ => element,
         };
 
