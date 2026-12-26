@@ -25,7 +25,7 @@ final class Calls {
     long token = cancel == null ? 0 : cancel.tokenId();
     session.callToken(token);
     try {
-      Ish.library().spawn(entry, Wire.text(payload), session, session.key, token, 0, mask | session.blockingMask());
+      Ish.library().spawn(entry, Wire.text(payload), session, session.key, token, 0, session.callMask(mask));
     } catch (RuntimeException error) {
       // Rust never notifies a call it did not start: the session ends here.
       session.release();

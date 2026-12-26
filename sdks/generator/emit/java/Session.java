@@ -40,7 +40,6 @@ final class Session implements Native.Sink {
   }
 
   /** The bit of the handlers argument that marks a blocking call: Rust then serves the call's handlers one at a time. */
-  private static final int BLOCKING_CALL_MASK = %%BLOCKING_CALL_MASK%%;
 
   /**
    * The work of one request. A handler registered as asynchronous is invoked only when Rust says that its call waits for it (0); any other answer
@@ -80,8 +79,9 @@ final class Session implements Native.Sink {
   }
 
   /** The bit a call of this session or-s into its handlers argument: set for a blocking call only. */
-  int blockingMask() {
-    return allowAsync ? 0 : BLOCKING_CALL_MASK;
+  int callMask(int mask) {
+    return Wire.readEnvelope(Ish.library().unionVariant("CallMask",
+        "[" + Integer.toUnsignedLong(mask) + "," + allowAsync + "]")).path("mask").intValue();
   }
 
   /** Runs `action` once the session's closed notice arrived. */

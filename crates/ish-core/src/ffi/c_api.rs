@@ -407,9 +407,26 @@ const INTERRUPT_CHECK_MS: u64 = 50;
 
 /// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`), shows (`DebugText`) or
 /// writes (`BareTokens`), or of a host question Rust answers (`InterruptCheck`, whatever the value), or None for another union name.
+/// The completion mask for a call, including Rust's blocking-call bit when needed.
+pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
+    mask | if allow_async {
+        0
+    } else {
+        super::completion::SPAWN_BLOCKING_CALL
+    }
+}
+
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
+        "CallMask" => Some(decode().and_then(|value| {
+            let mask = value[0]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("invalid mask")?;
+            let allow_async = value[1].as_bool().ok_or("invalid async flag")?;
+            Ok(json!({"mask": host_call_mask(mask, allow_async)}))
+        })),
         "CallEnvelope" => Some(decode().and_then(|value| {
             let operation = value[0].as_str().ok_or("operation must be text")?;
             let payload = value[1].as_str().ok_or("payload must be text")?;
@@ -8846,6 +8863,18 @@ mod wire_codec_tests {
 mod call_envelope_tests {
     use super::host_value_answer;
     use serde_json::json;
+
+    #[test]
+    fn call_mask_uses_the_core_blocking_bit() {
+        let async_mask = host_value_answer("CallMask", "[7,true]").unwrap().unwrap();
+        let blocking = host_value_answer("CallMask", "[7,false]").unwrap().unwrap();
+        assert_eq!(async_mask["mask"], 7);
+        assert_eq!(
+            blocking["mask"],
+            7 | crate::ffi::completion::SPAWN_BLOCKING_CALL
+        );
+        assert!(host_value_answer("CallMask", "[7,null]").unwrap().is_err());
+    }
 
     #[test]
     fn call_envelope_preserves_payload_and_quotes_operation() {

@@ -695,8 +695,6 @@ internal static class Runtime
         return HostErrors.StateUnexpected<T>(subject, state);
     }
 
-    /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (the blocking call mask of describe/runtime.json).</summary>
-    internal const uint BlockingCallMask = %%blocking_mask%%u;
 
     /// <summary>Starts a completion entry point under the token of `cancel` (none: no token); the response envelope arrives with the session's __ish_done notice.</summary>
     internal static Task<string> RunEntryAsync(string entry, string payload, Session session, Cancellation? cancel, uint mask)
@@ -715,11 +713,12 @@ internal static class Runtime
     }
 
     /// <summary>The handler mask of an agent stream: the blocking forms of the stream set the blocking bit, the async forms do not.</summary>
-    internal static uint StreamMask(uint mask, bool allowAsync) => allowAsync ? mask : mask | BlockingCallMask;
+    internal static uint StreamMask(uint mask, bool allowAsync) =>
+        OpenEnvelope(Library.UnionVariant("CallMask", Codec.Encode(new object[] { mask, allowAsync }))).GetProperty("mask").GetUInt32();
 
     /// <summary>A blocking call: Rust serves its handlers one at a time.</summary>
     internal static string RunEntry(string entry, string payload, Session session, Cancellation? cancel, uint mask) =>
-        RunEntryAsync(entry, payload, session, cancel, mask | BlockingCallMask).GetAwaiter().GetResult();
+        RunEntryAsync(entry, payload, session, cancel, StreamMask(mask, false)).GetAwaiter().GetResult();
 
     /// <summary>Opens a retained session: the entry point answers at once and the session lives until its closed notice.</summary>
     internal static JsonElement OpenRetained(string entry, string payload, Session session)

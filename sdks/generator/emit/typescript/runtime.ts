@@ -12,7 +12,6 @@ import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } 
 export type JsonObject = { [key: string]: unknown };
 
 /** The bit a blocking call or pull or-es into the `handlers` argument it spawns with: Rust then serves its handlers one at a time. */
-const BLOCKING_CALL_MASK = @@BLOCKING_MASK@@;
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
@@ -39,6 +38,10 @@ function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown 
 /** `text` with the literals of non-finite numbers as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one is not sent. */
 function bareTokens(text: string): string {
   return text.includes("e+900") ? (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text : text;
+}
+
+function callMask(mask: number, allowAsync: boolean): number {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("CallMask", JSON.stringify([mask, allowAsync])) as string | null) as { mask: number }).mask;
 }
 
 /** The operation envelope used by Rust's completion entry. */
@@ -1012,7 +1015,7 @@ export class StreamPump {
     const native = core.native;
     this.id = native.ish_ffi_pump_create();
     try {
-      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, BLOCKING_CALL_MASK | call.mask) as number;
+      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, callMask(call.mask, false)) as number;
       if (status !== 0) spawnFailed(core, call.session, status);
       this.calls = 1;
     } catch (error) {

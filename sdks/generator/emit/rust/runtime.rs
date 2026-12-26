@@ -615,16 +615,9 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     RT.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime"))
 }
 
-/// The `handlers` bit of a blocking call (the runtime description's blocking call mask): Rust then serves its handlers one at a time.
-pub(crate) const BLOCKING_CALL_MASK: u32 = %%BLOCKING_CALL_MASK%%;
-
-/// The mask of a call: `mask`, plus the blocking bit when the call is the blocking form (not `allow_async`).
+/// The completion mask selected by Rust.
 pub(crate) fn call_mask(mask: u32, allow_async: bool) -> u32 {
-    if allow_async {
-        mask
-    } else {
-        mask | BLOCKING_CALL_MASK
-    }
+    ish_core::ffi::host_call_mask(mask, allow_async)
 }
 
 /// Cancels its Cancellation when dropped before `disarm`.

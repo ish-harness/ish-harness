@@ -694,8 +694,8 @@ class Session:
         A blocking call (no event loop) tells Rust so, and Rust serves its handlers one at a time."""
         self.retain()
         self.parent = 0 if cancel is None else cancel._token
-        blocking = _ops.BLOCKING_CALL_MASK if self.loop is None else 0
-        status = blocking_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask | blocking)
+        mask = native_union_answer("CallMask", [mask, self.loop is not None])["mask"]
+        status = blocking_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask)
         if status != 0:
             self.release()
             raise _host_error("spawn_failed", {"status": status})

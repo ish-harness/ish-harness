@@ -738,13 +738,16 @@ func (s *Session) fail(id uint64, err error) {
 
 // ---- running an entry point -----------------------------------------------------------------------------------
 
-// blockingCallMask is or-ed into the handlers argument of a blocking call: Rust then serves the call's handlers one at a time.
-const BlockingCallMask uint32 = %%BLOCKING_MASK%%
+// CallMask reads the completion mask selected by Rust.
+func CallMask(mask uint32, allowAsync bool) (uint32, error) {
+    data, err := UnionAnswer("CallMask", []byte(fmt.Sprintf("[%d,%t]", mask, allowAsync)))
+    if err != nil { return 0, err }
+    answer, err := DecodeAs[struct { Mask uint32 `json:"mask"` }](data); return answer.Mask, err
+}
 
 func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, mask uint32) error {
-	if !s.allowAsync {
-		mask |= BlockingCallMask
-	}
+	mask, err := CallMask(mask, s.allowAsync)
+	if err != nil { s.release(); return err }
 	if err := RefuseNul(entry, payload); err != nil {
 		s.release()
 		return err
