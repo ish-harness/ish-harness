@@ -20,6 +20,30 @@ import io.github.ishharness.internal.Native;
 
 /** The completion session of one call (or of a retained object): the handlers of the call by callback name, the requests Rust has outstanding and the notices Rust sends with request id 0. */
 final class Session implements Native.Sink {
+  static void registerTools(String handle, String kind, List<Tool> tools, Map<String, Route> served, Map<String, Route> routes, List<String> names) {
+    var input = Wire.object();
+    input.put("handle", handle);
+    input.put("kind", kind);
+    var entries = input.putArray("entries");
+    for (Tool tool : tools) {
+      var entry = entries.addObject();
+      entry.set("descriptor", tool.wire());
+      entry.put("has_handler", Routes.tool(tool) != null);
+    }
+    var plan = Wire.readEnvelope(Ish.library().unionVariant("HostMcpRegister", Wire.text(input)));
+    for (var binding : plan.path("installations")) installTool(served, tools, binding);
+    for (var name : plan.path("handlers")) serveTool(served, routes, names, name.textValue());
+  }
+
+  private static void installTool(Map<String, Route> served, List<Tool> tools, JsonNode binding) {
+    served.put(binding.path("handler").textValue(), Routes.tool(tools.get(binding.path("index").intValue())));
+  }
+
+  private static void serveTool(Map<String, Route> served, Map<String, Route> routes, List<String> names, String name) {
+    names.add(name);
+    routes.put(name, served.get(name));
+  }
+
   /** What a route does with one request: run the handler and answer with its result, now or later. */
   @FunctionalInterface
   interface Route {

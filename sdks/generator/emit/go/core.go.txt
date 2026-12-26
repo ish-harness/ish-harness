@@ -1213,24 +1213,28 @@ func CallRouted[R any](cancellation *Cancellation, operation string, payload any
 // RegisterEntries registers each entry (a tool) on the handle's server, which keeps the catalog, and adds the route of each under the handler name
 // Rust answers; the object keeps the route of the registration Rust says was added.
 func RegisterEntries[T any](handle func() (string, error), operation, kind string, items []T, served *Routes, routes map[string]Route, names *[]string, route func(T) Route) error {
-	id, err := handle()
-	if err != nil {
-		return err
-	}
-	for _, item := range items {
-		servedBy := route(item)
-		answer, err := Call[struct {
-			Handler string `json:"handler"`
-			Added   bool   `json:"added"`
-		}](operation, map[string]any{"handle": id, "kind": kind, "descriptor": item, "has_handler": servedBy != nil})
-		if err != nil {
-			return err
-		}
-		*names = append(*names, answer.Handler)
-		served.AddIf(answer.Added, answer.Handler, servedBy)
-		routes[answer.Handler] = served.Map()[answer.Handler]
-	}
-	return nil
+    id, err := handle()
+    if err != nil { return err }
+    entries := make([]map[string]any, 0, len(items))
+    for _, item := range items {
+        entries = append(entries, map[string]any{"descriptor": item, "has_handler": route(item) != nil})
+    }
+    input, err := EncodeMarked(map[string]any{"handle": id, "kind": kind, "entries": entries})
+    if err != nil { return err }
+    raw, err := UnionAnswer("HostMcpRegister", input)
+    if err != nil { return err }
+    plan, err := DecodeAs[struct {
+        Handlers []string `json:"handlers"`
+        Installations []struct { Handler string `json:"handler"`; Index int `json:"index"` } `json:"installations"`
+    }](raw)
+    if err != nil { return err }
+    for _, binding := range plan.Installations { served.Add(binding.Handler, route(items[binding.Index])) }
+    kept := served.Map()
+    for _, name := range plan.Handlers {
+        *names = append(*names, name)
+        routes[name] = kept[name]
+    }
+    return nil
 }
 
 func CallHandlers[R any](cancellation *Cancellation, operation, field string, payload any, routes map[string]Route, names []string, allowAsync bool) (R, error) {
@@ -1326,13 +1330,6 @@ func (r *Routes) Add(name string, route Route) {
 	defer r.mu.Unlock()
 	r.names = append(r.names, name)
 	r.items = append(r.items, route)
-}
-
-// AddIf stores the route under the name when Rust added the entry (`added`).
-func (r *Routes) AddIf(added bool, name string, route Route) {
-	if added {
-		r.Add(name, route)
-	}
 }
 
 // Map is the stored routes by name.
@@ -1742,7 +1739,8 @@ func nestedGroup(request any, key string, options any) (map[string]any, error) {
 
 // Nest adds a group to the request being built.
 func (e *Extra) Nest(key string, group any) {
-    if e.err == nil { e.Members, e.err = nestedGroup(e.Members, key, group) }
+    if e.err != nil { return }
+    e.Members, e.err = nestedGroup(e.Members, key, group)
 }
 
 // ---- routes ------------------------------------------------------------------------------------------------------------

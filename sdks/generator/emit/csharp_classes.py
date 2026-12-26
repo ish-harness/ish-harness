@@ -467,9 +467,7 @@ class ClassesMixin:
             if k == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
                 reg = p["registers"]
-                lines.append(f"        foreach (var tool_ in {v})\n        {{\n"
-                             f"            var entry_ = Core.Call<Ish.Harness.Types.McpServerRegisterResponse>({lit(reg['op'])}, new Dictionary<string, object?> {{ [\"handle\"] = Handle(), [\"kind\"] = {lit(reg['kind'])}, [\"descriptor\"] = tool_.Descriptor(), [\"has_handler\"] = tool_.Handler() is not null }});\n"
-                             "            names_.Add(entry_.Handler);\n            if (entry_.Added)\n            {\n                served_[entry_.Handler] = tool_.Handler()!.AsRoute();\n            }\n            routes_[entry_.Handler] = served_[entry_.Handler];\n        }\n")
+                lines.append(f"        foreach (var (name_, route_) in Core.RegisterTools(Handle(), {lit(reg['kind'])}, {v}, served_)) {{ names_.Add(name_); routes_[name_] = route_; }}\n")
             elif k == "tools":
                 lines.append(f"        foreach (var tool_ in {v})\n        {{\n            if (tool_.Function is not null)\n            {{\n                routes_[tool_.Name] = tool_.Handler()!.AsRoute();\n                names_.Add(tool_.Name);\n            }}\n        }}\n")
                 if p.get("request_member"):

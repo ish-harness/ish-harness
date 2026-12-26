@@ -15,17 +15,11 @@ def declared_routes(host: dict[str, Any], shape: dict[str, Any]) -> list[tuple[s
 
 
 def registered_tool_routes(owner: Any, given: list[Any], op: str, kind: str) -> list[tuple[str, Route]]:
-    """The tools of an MCP server call, registered on the server first (Rust keeps the catalog); a tool is served under the handler name Rust
-    answers, and the server keeps the function of the registration Rust says was added (the later registrations of that name are served by it)."""
-    answers = [(native_call(op, encode({"handle": owner._handle(), "kind": kind, "descriptor": value_wire(item), "has_handler": item.function is not None})), item) for item in given]
-    keep_added(owner, answers)
-    return [(answer["handler"], owner._functions[answer["handler"]]) for answer, _ in answers]
-
-
-def keep_added(owner: Any, answers: list[tuple[dict[str, Any], Any]]) -> None:
-    for answer, item in answers:
-        if answer["added"]:
-            owner._functions[answer["handler"]] = item_route(item)
+    plan = native_union_answer("HostMcpRegister", {"handle": owner._handle(), "kind": kind, "entries": [
+        {"descriptor": value_wire(item), "has_handler": item.function is not None} for item in given]})
+    for binding in plan["installations"]:
+        owner._functions[binding["handler"]] = item_route(given[binding["index"]])
+    return [(name, owner._functions[name]) for name in plan["handlers"]]
 
 
 def tool_routes(owner: Any, host: dict[str, Any], shape: dict[str, Any]) -> list[tuple[str, Route]]:

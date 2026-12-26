@@ -432,6 +432,9 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         return Some(decode().and_then(|value| super::completion::host_status(kind, value)));
     }
     match name {
+        "HostMcpRegister" => Some(
+            decode().and_then(|value| super::mcp_bindings::register(&value, super::global_registry())),
+        ),
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
         "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),

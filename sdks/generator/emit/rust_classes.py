@@ -444,9 +444,8 @@ class ClassesMixin:
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the handler of the registration Rust says was added).
                 register = p.get("register_field", register)
                 reg = p["registers"]
-                out.append(f"        for tool in &{sig['name']} {{\n            let handler = tool.function.clone();\n"
-                           f"                crate::runtime::register_tool(&self.nodes, &serde_json::json!({{\"handle\": self.handle_id()?, \"kind\": {json.dumps(reg['kind'])}, \"descriptor\": tool.descriptor()?, \"has_handler\": handler.is_some()}}), {json.dumps(reg['op'])}, handler, (&mut names, &mut routes))?;\n"
-                           "        }\n")
+                out.append(f"        let offered = {sig['name']}.iter().map(|tool| Ok((tool.descriptor()?, tool.function.clone()))).collect::<Result<Vec<_>, Error>>()?;\n"
+                           f"        crate::runtime::register_tools(&self.nodes, &self.handle_id()?, {json.dumps(reg['kind'])}, offered, (&mut names, &mut routes))?;\n")
             elif p["kind"] in ("tools", "subagents"):
                 register = p.get("register_field", register)
                 out.append(f"        for tool in &{sig['name']} {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n                names.push(name.clone());\n                routes.insert(name, handler.route());\n            }}\n        }}\n")

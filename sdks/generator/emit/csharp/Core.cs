@@ -56,17 +56,20 @@ internal static partial class Core
         return members;
     }
 
-    /// <summary>Sets a request member that is given: an unset member (see `Codec.IsSet`) is absent on the wire, never null.</summary>
-    internal static void Put(Dictionary<string, object?> body, string key, object? value)
+    /// <summary>Bind the tool functions selected by Rust's catalog registration plan.</summary>
+    internal static IEnumerable<(string, Route)> RegisterTools(string handle, string kind, IEnumerable<Tool> tools, System.Collections.Concurrent.ConcurrentDictionary<string, Route> served)
     {
-        if (Codec.IsSet(value)) body[key] = value;
+        var items = tools.ToArray();
+        var plan = Runtime.OpenEnvelope(Library.UnionVariant("HostMcpRegister", Codec.Encode(new { handle, kind, entries = items.Select(tool => new { descriptor = tool.Descriptor(), has_handler = tool.Handler() is not null }).ToArray() })));
+        foreach (var binding in plan.GetProperty("installations").EnumerateArray()) served[binding.GetProperty("handler").GetString()!] = items[binding.GetProperty("index").GetInt32()].Handler()!.AsRoute();
+        foreach (var name in plan.GetProperty("handlers").EnumerateArray()) yield return (name.GetString()!, served[name.GetString()!]);
     }
 
+    /// <summary>Sets a request member that is given: an unset member (see `Codec.IsSet`) is absent on the wire, never null.</summary>
+    internal static void Put(Dictionary<string, object?> body, string key, object? value) { if (Codec.IsSet(value)) body[key] = value; }
+
     /// <summary>Serves a function of the application under `route` when it is given.</summary>
-    internal static void Serve(Dictionary<string, ToolHandler> table, string route, Delegate? given, ToolHandler handler)
-    {
-        if (given is not null) table[route] = handler;
-    }
+    internal static void Serve(Dictionary<string, ToolHandler> table, string route, Delegate? given, ToolHandler handler) { if (given is not null) table[route] = handler; }
 
     /// <summary>A plain text member (`empty_unset` in api.json): the empty string is not set, like null, so the member is not sent.</summary>
     internal static string? Plain(string? value) => value is "" ? null : value;

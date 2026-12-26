@@ -113,7 +113,7 @@ impl McpServerCatalog {
 
 const INVALID_SERVER_HANDLE: &str = "Invalid MCP server handle";
 
-fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
+pub(super) fn server_handle<'a>(op: &str, args: &'a Value) -> Result<&'a str, String> {
     match args.get("handle") {
         Some(Value::String(handle)) if !handle.is_empty() => Ok(handle),
         _ => Err(super::invalid_argument(format!(
@@ -149,6 +149,19 @@ pub(super) fn server_call_request(
 /// host fact), keeps the descriptor in the server's catalog (the first descriptor of a key wins: a
 /// repeated key is not added) and names the host handler (`<kind>:<key>`) that serves the entry.
 fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String> {
+    let handle = server_handle("mcp.server.register", args)?;
+    let mut server = reg
+        .mcp_servers
+        .get_mut(handle)
+        .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
+    register_in_catalog(args, &mut server)
+}
+
+/// Validate and register one descriptor in a catalog already locked by the caller.
+pub(super) fn register_in_catalog(
+    args: &Value,
+    server: &mut McpServerCatalog,
+) -> Result<Value, String> {
     let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
     let Some((_, member)) = REGISTRATION_KINDS.iter().find(|(known, _)| *known == kind) else {
         return Err(super::invalid_argument(
@@ -165,11 +178,6 @@ fn register_entry(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, 
             "{kind} needs a string {member} and a handler"
         )));
     };
-    let handle = server_handle("mcp.server.register", args)?;
-    let mut server = reg
-        .mcp_servers
-        .get_mut(handle)
-        .ok_or_else(|| super::invalid_argument(INVALID_SERVER_HANDLE))?;
     let entry = if kind == "tool" {
         mcp_tool_descriptor(descriptor)?
     } else {

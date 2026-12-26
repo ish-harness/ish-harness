@@ -589,6 +589,7 @@ mod max_connections_tests;
 mod mcp;
 #[cfg(feature = "node-api")]
 mod node_api;
+mod mcp_bindings;
 mod non_finite;
 mod notifier;
 mod overrides;

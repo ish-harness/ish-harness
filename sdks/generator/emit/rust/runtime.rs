@@ -397,25 +397,28 @@ pub(crate) fn keep_node(
     }
 }
 
-/// Registers one tool on a server (`op`; Rust keeps the catalog) and serves it under the handler name Rust answers: the object keeps the handler of
-/// the registration Rust says was added, and a later call serves that kept handler.
-pub(crate) fn register_tool(
+/// Install the host functions selected by the server's registration plan.
+pub(crate) fn register_tools(
     nodes: &std::sync::Mutex<std::collections::BTreeMap<String, crate::handlers::ToolHandler>>,
-    registration: &Json,
-    op: &str,
-    handler: Option<crate::handlers::ToolHandler>,
+    handle: &str,
+    kind: &str,
+    tools: Vec<(Json, Option<crate::handlers::ToolHandler>)>,
     served: (&mut Vec<String>, &mut std::collections::HashMap<String, Route>),
 ) -> Result<(), Error> {
-    let answer = native_call(op, &encode(registration)?)?;
-    let malformed = || host_error("envelope_malformed", None, None);
-    let name = answer.get("handler").and_then(Json::as_str).ok_or_else(malformed)?.to_string();
-    let added = answer.get("added").and_then(Json::as_bool).ok_or_else(malformed)?;
-    served.0.push(name.clone());
-    if let (Some(handler), true) = (handler, added) {
-        keep_node(nodes, name.clone(), handler);
+    let entries: Vec<_> = tools.iter().map(|(descriptor, handler)| serde_json::json!({"descriptor": descriptor, "has_handler": handler.is_some()})).collect();
+    let answer = union_answer("HostMcpRegister", &encode(&serde_json::json!({"handle":handle,"kind":kind,"entries":entries}))?)?;
+    #[derive(serde::Deserialize)]
+    struct Binding { handler: String, index: usize }
+    #[derive(serde::Deserialize)]
+    struct Plan { handlers: Vec<String>, installations: Vec<Binding> }
+    let plan: Plan = decode(answer)?;
+    for binding in plan.installations {
+        if let Some(handler) = tools[binding.index].1.clone() { keep_node(nodes, binding.handler, handler); }
     }
-    if let Some(kept) = stored(nodes).remove(&name) {
-        served.1.insert(name, kept.route());
+    let kept = stored(nodes);
+    for name in plan.handlers {
+        if let Some(handler) = kept.get(&name) { served.1.insert(name.clone(), handler.clone().route()); }
+        served.0.push(name);
     }
     Ok(())
 }

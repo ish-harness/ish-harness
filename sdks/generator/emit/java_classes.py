@@ -149,7 +149,7 @@ class ClassesMixin(CallsMixin):
             if m.get("host"):
                 continue
             if m.get("wire_parent"):
-                puts.append(f"    Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
+                puts.append(f"    object = Wire.putIn(object, {lit(m['wire_parent'])}, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
             else:
                 puts.append(f"    Wire.{'putSent' if m.get('null_sent') else 'put'}(object, {lit(m['key'])}, {ident(m['name'])}, {self.member_enc(m)});\n")
         return ("  /** The members as the wire carries them (host functions are never sent). */\n  ObjectNode wire() {\n    ObjectNode object = Wire.object();\n" + "".join(puts)
@@ -309,10 +309,7 @@ class ClassesMixin(CallsMixin):
             elif k == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the object keeps the route of the registration Rust says was added).
                 reg = p["registers"]
-                lines.append(f"    if ({var} != null) {{\n      for (Tool item : {var}) {{\n        ObjectNode entry = Wire.object();\n        entry.put(\"handle\", handleId());\n"
-                             f"        entry.put(\"kind\", {lit(reg['kind'])});\n        entry.set(\"descriptor\", (JsonNode) item.wire());\n        entry.put(\"has_handler\", Routes.tool(item) != null);\n"
-                             f"        JsonNode answer = Ish.call({lit(reg['op'])}, entry);\n        String handler = Wire.get(answer, \"handler\", Wire::asString);\n"
-                             "        names.add(handler);\n        if (Wire.get(answer, \"added\", Wire::asBool)) {\n          served.put(handler, Routes.tool(item));\n        }\n        routes.put(handler, served.get(handler));\n      }\n    }\n")
+                lines.append(f"    if ({var} != null) Session.registerTools(handleId(), {lit(reg['kind'])}, {var}, served, routes, names);\n")
             else:
                 item = "Tool" if k == "tools" else "Subagent"
                 route = "Routes.tool(item)" if k == "tools" else "Routes.subagent(item)"

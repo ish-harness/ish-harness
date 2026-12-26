@@ -1398,10 +1398,10 @@ export function fireAndForget(core: Core, handler: Routable | undefined): void {
   }
 }
 
-/** A tool a server registered, under the handler name Rust answered: the server keeps the handler of the registration Rust says was added. */
-export function registeredHandler<T>(served: Map<string, T>, entry: { handler: string; added: boolean }, handler: () => T): [string, T] {
-  if (entry.added) served.set(entry.handler, handler());
-  return [entry.handler, served.get(entry.handler) as T];
+/** Bind only the functions selected by Rust's registration plan. */
+export function registeredHandlers<T>(served: Map<string, T>, plan: { handlers: string[]; installations: { handler: string; index: number }[] }, handler: (index: number) => T): [string, T][] {
+  for (const binding of plan.installations) served.set(binding.handler, handler(binding.index));
+  return plan.handlers.map(name => [name, served.get(name) as T]);
 }
 
 /** The handle a creator answered: Rust's answer carries it; an answer without one is an error of the call. */

@@ -178,7 +178,7 @@ class ClassesMixin(AgentMixin):
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, streamCursor, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
                 "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, setNested, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
-                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, unionAnswer, unionVariant, withMember,\n"
+                "  registeredHandlers, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, unionAnswer, unionVariant, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
                 'import { loadNative } from "./native.js";\n'
@@ -356,9 +356,9 @@ class ClassesMixin(AgentMixin):
             if p["kind"] == "tools" and p.get("registers"):
                 # Rust keeps the server's catalog: each tool is registered first and served under the handler name Rust answers (the server keeps the handler of the registration Rust says was added).
                 reg = p["registers"]
-                prelude += (f"    const registered: [string, ToolHandler][] = [];\n    for (const tool of {src}) {{\n"
-                            f"      const entry = {aw}callOp{suffix}({lit(reg['op'])}, {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, descriptor: tool[DESCRIPTOR](), has_handler: tool.function != null }}, undefined) as {{ handler: string; added: boolean }};\n"
-                            f"      registered.push(registeredHandler(this.served, entry, () => tool[HANDLER]()));\n    }}\n")
+                prelude += (f"    const registeredTools = Array.from({src});\n"
+                            f"    const plan = unionAnswer(loadNative(), \"HostMcpRegister\", {{ handle: request[\"handle\"], kind: {lit(reg['kind'])}, entries: registeredTools.map(tool => ({{ descriptor: tool[DESCRIPTOR](), has_handler: tool.function != null }})) }}) as unknown as {{ handlers: string[]; installations: {{ handler: string; index: number }}[] }};\n"
+                            f"    const registered = registeredHandlers(this.served, plan, index => registeredTools[index][HANDLER]());\n")
                 entries.append("...registered")
             elif p["kind"] == "tools":
                 entries.append(f"...{src}.filter((tool) => tool.function != null).map((tool): [string, ToolHandler] => [tool.name, tool[HANDLER]()])")
