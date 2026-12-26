@@ -34,14 +34,15 @@ def doc(text: str, indent: str = "") -> str:
     return "".join(f"{indent}// {ln}\n" for ln in lines)
 
 
-def redacting_format(name: str, secret: list[str], dropped: list[str] = []) -> str:
-    """The `fmt.Formatter` of a struct with secret fields: every verb shows their names, never their values (runtime.json debug_text)."""
-    if not secret:
+def redacting_format(name: str, fields: list[tuple[str, bool, bool]]) -> str:
+    """Render secret fields through Rust, keeping their displayed type independent of their stored type."""
+    if not any(secret for _, secret, _ in fields):
         return ""
-    hidden = "".join(f"\tshown.{f} = core.Redacted(shown.{f})\n" for f in secret)
-    hidden += "".join(f"\tshown.{f} = nil // the creator's answer: unexported, so fmt would not ask it to redact itself\n" for f in dropped)
-    return (f"// Format shows the names of the secret members of a {name}, never their values (every verb).\nfunc (v {name}) Format(s fmt.State, verb rune) {{\n"
-            f"\ttype plain {name}\n\tshown := plain(v)\n{hidden}\tfmt.Fprintf(s, fmt.FormatString(s, verb), shown)\n}}\n\n")
+    members = "; ".join(f"{field} any" for field, _, _ in fields)
+    values = ", ".join(f'{field}: core.DebugText(v.{field}, "{"DebugText" if pairs else "DebugValues"}")' if secret else f"{field}: v.{field}"
+                       for field, secret, pairs in fields)
+    return (f"// Format hides secret members of {name}.\nfunc (v {name}) Format(s fmt.State, verb rune) {{\n"
+            f"\tshown := struct {{ {members} }}{{{values}}}\n\tfmt.Fprintf(s, fmt.FormatString(s, verb), shown)\n}}\n\n")
 
 
 def with_fmt(source: str) -> str:

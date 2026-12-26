@@ -30,24 +30,15 @@ func init() {
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
-// PairsType is []types.NameValue, set by the package types, which imports this one.
-var PairsType reflect.Type
-
-// Redacted is a secret member as debug text shows it: Rust's answer (`ish_ffi_union_variant("DebugText", ..)`), read back into the member's
-// own type (a member of a type the answer's text does not fit stays zero). Debug text never fails: a value that cannot be sent shows as zero.
-func Redacted[T any](value T) T {
-	var reply struct {
-		Shown T `json:"shown"`
+// DebugText asks Rust to format a secret without exposing its value.
+func DebugText(value any, union string) string {
+	text, err := Encode(value)
+	if err == nil {
+		data, failure := wire.UnionAnswer(nil, union, []byte(text))
+		var reply struct { Text string `json:"text"` }
+		if failure == nil && json.Unmarshal(data, &reply) == nil { return reply.Text }
 	}
-	if text, err := Encode(value); err == nil {
-		union := "DebugValues"
-		if reflect.TypeFor[T]() == PairsType {
-			union = "DebugText" // only the SDK's name-value pair shows its name
-		}
-		data, _ := wire.UnionAnswer(nil, union, []byte(text))
-		_ = json.Unmarshal(data, &reply) // a number or a boolean cannot hold the placeholder: it stays zero
-	}
-	return reply.Shown
+	return "<redacted>"
 }
 
 // Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one

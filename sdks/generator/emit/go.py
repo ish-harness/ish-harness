@@ -276,7 +276,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
             extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
-        reflected = '\t"reflect"\n' if public else ""
+        reflected = ""
         out = [BANNER, f"\n// {summary}\npackage {package}\n\nimport (\n\t\"encoding/json\"\n{reflected}\n\t\"{MODULE}/internal/core\"\n{extra})\n\nvar _ = json.Marshal\nvar _ = core.Ptr[int]\n{sink}\n"]
         for name in sorted(self.T):
             if self.is_public(name) != public:
@@ -289,7 +289,6 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 out.append(self.union_go(t))
         if public:
-            out.append("func init() { core.PairsType = reflect.TypeFor[[]NameValue]() }\n\n")
             out.append("// ModelChunks is the sink a host model streams its partial answers to: Send one text, the function's result is the final response.\ntype ModelChunks = core.ModelChunks\n\n")
             out.append(self.tool_values_go())
         self.pkg_now = "types"
@@ -372,7 +371,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
             else:
                 lines.append("\t// extra keeps the members this SDK version does not know, so the value round-trips; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
-        lines.append(redacting_format(n, [self.member_name(n, f) for f in t["fields"] if f.get("secret") and f.get("render") != "filled"]))
+        lines.append(redacting_format(n, [(self.member_name(n, f), bool(f.get("secret")), bool(f.get("pairs"))) for f in t["fields"] if f.get("render") != "filled"]))
         unions = self.union_fields(t)
         # a bytes member is read from the base64 text of its bytes only (runtime.json json_codec): the type's decoder checks the text it was given
         # (a request type is only written)
