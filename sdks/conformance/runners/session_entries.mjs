@@ -16,14 +16,14 @@ const caller = (asynchronous) => (object, method, ...args) => object[asynchronou
 
 function sdk_calls(agent, on) {
   let session, events, turn;
-  const opened = async (starting) => {
+  const opened = async (starting, after = 0) => {
     session = await starting;
-    events = await on(session, "events", { after_sequence: 0 });
+    events = await on(session, "events", { after_sequence: after });
     return session.id();
   };
   return {
     start: ({ do: _name, ...options }) => opened(on(agent, "startSession", options)),
-    load: (call) => opened(on(agent, "loadSession", call.session_id)),
+    load: (call) => opened(on(agent, "loadSession", call.session_id), call.after_sequence),
     event: () => on(events, "next"),
     prompt: async (call) => { turn = await on(session, "prompt", call.text); },
     turn_event: () => on(turn, "next"),
@@ -40,9 +40,14 @@ function sdk_calls(agent, on) {
     set_trust: (call) => on(session, "setTrust", call.path, call.decision, call.content_hash),
     jobs: () => on(session, "jobs"),
     end_job: (call) => on(session, "endJob", call.job_id),
-    fork: async () => {
+    set_title: (call) => on(session, "setTitle", call.title),
+    compact: (call) => on(session, "compact", { instructions: call.instructions }),
+    job_output: (call) => on(session, "jobOutput", call.job_id, { position: 0 }),
+    history: ({ do: _name, ...page }) => on(session, "history", page),
+    search: (call) => on(agent, "searchSessions", call.query),
+    fork: async ({ do: _name, ...at }) => {
       const source = session;
-      const copy = await opened(on(source, "fork"));
+      const copy = await opened(on(source, "fork", at));
       await on(source, "close");
       return copy;
     },

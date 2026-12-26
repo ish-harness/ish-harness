@@ -93,7 +93,7 @@ final class SessionEntries {
         }
         return opened(agent.startSession(new SessionStartRequest().withOptions(options)));
       case "load":
-        return opened(agent.loadSession(call.get("session_id").asText()));
+        return opened(agent.loadSession(call.get("session_id").asText()), call.path("after_sequence").asLong());
       case "event":
         return events.next().orElse(null);
       case "prompt":
@@ -137,10 +137,32 @@ final class SessionEntries {
         return session.endJob(call.get("job_id").asText());
       case "fork": {
         AgentSession source = session;
-        String copy = opened(source.fork());
+        SessionForkRequest at = new SessionForkRequest();
+        if (call.has("checkpoint_id")) {
+          at = at.withCheckpointId(call.get("checkpoint_id").asText());
+        }
+        String copy = opened(source.fork(at));
         source.close();
         return copy;
       }
+      case "set_title":
+        return session.setTitle(call.get("title").asText());
+      case "compact":
+        return session.compact(new SessionCompactRequest().withInstructions(call.get("instructions").asText()));
+      case "job_output":
+        return session.jobOutput(call.get("job_id").asText(), new SessionJobOutputRequest().withPosition(0));
+      case "history": {
+        SessionHistoryRequest page = new SessionHistoryRequest();
+        if (call.has("before")) {
+          page = page.withBefore(call.get("before").asLong());
+        }
+        if (call.has("limit")) {
+          page = page.withLimit(call.get("limit").asLong());
+        }
+        return session.history(page);
+      }
+      case "search":
+        return agent.searchSessions(call.get("query").asText());
       case "close":
         session.close();
         return null;
@@ -150,8 +172,12 @@ final class SessionEntries {
   }
 
   private String opened(AgentSession opened) {
+    return opened(opened, 0);
+  }
+
+  private String opened(AgentSession opened, long after) {
     session = opened;
-    events = opened.events(new SessionEventsRequest().withAfterSequence(0));
+    events = opened.events(new SessionEventsRequest().withAfterSequence(after));
     return opened.id();
   }
 }

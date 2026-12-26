@@ -144,7 +144,9 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		}
 		return c.opened(c.agent.StartSessionWith(options))
 	case "load":
-		return c.opened(c.agent.LoadSession(text("session_id")))
+		after, _ := call["after_sequence"].(float64)
+		session, err := c.agent.LoadSession(text("session_id"))
+		return c.openedAfter(session, int(after), err)
 	case "event":
 		return c.events.Next()
 	case "prompt":
@@ -189,11 +191,32 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 		return c.session.EndJob(text("job_id"))
 	case "fork":
 		source := c.session
-		copied, err := c.opened(source.Fork())
+		var at types.SessionForkRequest
+		if checkpoint, ok := call["checkpoint_id"].(string); ok {
+			at.CheckpointID = &checkpoint
+		}
+		copied, err := c.opened(source.ForkWith(at))
 		if err != nil {
 			return nil, err
 		}
 		return copied, source.Close()
+	case "set_title":
+		return c.session.SetTitle(text("title"))
+	case "compact":
+		return c.session.CompactWith(types.SessionCompactRequest{Instructions: text("instructions")})
+	case "job_output":
+		return c.session.JobOutput(text("job_id"))
+	case "history":
+		var page types.SessionHistoryRequest
+		if before, ok := call["before"].(float64); ok {
+			page.Before = new(int(before))
+		}
+		if limit, ok := call["limit"].(float64); ok {
+			page.Limit = new(int(limit))
+		}
+		return c.session.HistoryWith(page)
+	case "search":
+		return c.agent.SearchSessions(text("query"))
 	case "close":
 		return nil, c.session.Close()
 	}
@@ -201,10 +224,14 @@ func (c *sessionCalls) run(call map[string]any) (any, error) {
 }
 
 func (c *sessionCalls) opened(session *ish.AgentSession, err error) (any, error) {
+	return c.openedAfter(session, 0, err)
+}
+
+func (c *sessionCalls) openedAfter(session *ish.AgentSession, after int, err error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	events, err := session.EventsWith(types.SessionEventsRequest{AfterSequence: new(0)})
+	events, err := session.EventsWith(types.SessionEventsRequest{AfterSequence: new(after)})
 	if err != nil {
 		return nil, err
 	}

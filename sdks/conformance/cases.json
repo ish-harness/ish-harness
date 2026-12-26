@@ -59199,6 +59199,881 @@
       }
     },
     {
+      "id": "managing_a_session_does_the_same_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "description": "One row per way of managing a session: its title, a page of its history read backwards and a search; resume (no replay); the output of a background job; a fork at a checkpoint; compaction on request; and slash commands. Each through the SDK's session, the HTTP routes and the ACP requests, with equal logs and equal answers.",
+      "rows": [
+        {
+          "row": "title_history_search",
+          "steps": [
+            [
+              "prompt",
+              "find the zebrafish"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "set_title",
+              "Fish"
+            ],
+            [
+              "until",
+              "session_info_changed"
+            ],
+            [
+              "history",
+              null,
+              3
+            ],
+            [
+              "history",
+              "previous",
+              3
+            ],
+            [
+              "search",
+              "zebrafish"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_info_changed"
+          ]
+        },
+        {
+          "row": "resume",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "resume"
+            ],
+            [
+              "prompt",
+              "hello again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "turn_start",
+            "token"
+          ]
+        },
+        {
+          "row": "job_output",
+          "beside": [
+            "background_job_started"
+          ],
+          "steps": [
+            [
+              "prompt",
+              "start a talking job"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "job_output",
+              "ready"
+            ],
+            [
+              "end_job"
+            ],
+            [
+              "until",
+              "background_job_ended"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": []
+        },
+        {
+          "row": "fork_at_a_checkpoint",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "fork",
+              "last"
+            ],
+            [
+              "until",
+              "session_forked"
+            ],
+            [
+              "prompt",
+              "what now"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "history",
+              null,
+              100
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "session_forked",
+            "token"
+          ]
+        },
+        {
+          "row": "compact",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "remember these file names: part0.txt part1.txt part2.txt part3.txt part4.txt part5.txt part6.txt part7.txt part8.txt part9.txt part10.txt part11.txt part12.txt part13.txt part14.txt part15.txt part16.txt part17.txt part18.txt part19.txt part20.txt part21.txt part22.txt part23.txt part24.txt part25.txt part26.txt part27.txt part28.txt part29.txt part30.txt part31.txt part32.txt part33.txt part34.txt part35.txt part36.txt part37.txt part38.txt part39.txt part40.txt part41.txt part42.txt part43.txt part44.txt part45.txt part46.txt part47.txt part48.txt part49.txt part50.txt part51.txt part52.txt part53.txt part54.txt part55.txt part56.txt part57.txt part58.txt part59.txt part60.txt part61.txt part62.txt part63.txt part64.txt part65.txt part66.txt part67.txt part68.txt part69.txt part70.txt part71.txt part72.txt part73.txt part74.txt part75.txt part76.txt part77.txt part78.txt part79.txt part80.txt part81.txt part82.txt part83.txt part84.txt part85.txt part86.txt part87.txt part88.txt part89.txt part90.txt part91.txt part92.txt part93.txt part94.txt part95.txt part96.txt part97.txt part98.txt part99.txt part100.txt part101.txt part102.txt part103.txt part104.txt part105.txt part106.txt part107.txt part108.txt part109.txt part110.txt part111.txt part112.txt part113.txt part114.txt part115.txt part116.txt part117.txt part118.txt part119.txt part120.txt part121.txt part122.txt part123.txt part124.txt part125.txt part126.txt part127.txt part128.txt part129.txt part130.txt part131.txt part132.txt part133.txt part134.txt part135.txt part136.txt part137.txt part138.txt part139.txt part140.txt part141.txt part142.txt part143.txt part144.txt part145.txt part146.txt part147.txt part148.txt part149.txt part150.txt part151.txt part152.txt part153.txt part154.txt part155.txt part156.txt part157.txt part158.txt part159.txt part160.txt part161.txt part162.txt part163.txt part164.txt part165.txt part166.txt part167.txt part168.txt part169.txt part170.txt part171.txt part172.txt part173.txt part174.txt part175.txt part176.txt part177.txt part178.txt part179.txt part180.txt part181.txt part182.txt part183.txt part184.txt part185.txt part186.txt part187.txt part188.txt part189.txt part190.txt part191.txt part192.txt part193.txt part194.txt part195.txt part196.txt part197.txt part198.txt part199.txt part200.txt part201.txt part202.txt part203.txt part204.txt part205.txt part206.txt part207.txt part208.txt part209.txt part210.txt part211.txt part212.txt part213.txt part214.txt part215.txt part216.txt part217.txt part218.txt part219.txt part220.txt part221.txt part222.txt part223.txt part224.txt part225.txt part226.txt part227.txt part228.txt part229.txt part230.txt part231.txt part232.txt part233.txt part234.txt part235.txt part236.txt part237.txt part238.txt part239.txt part240.txt part241.txt part242.txt part243.txt part244.txt part245.txt part246.txt part247.txt part248.txt part249.txt part250.txt part251.txt part252.txt part253.txt part254.txt part255.txt part256.txt part257.txt part258.txt part259.txt part260.txt part261.txt part262.txt part263.txt part264.txt part265.txt part266.txt part267.txt part268.txt part269.txt part270.txt part271.txt part272.txt part273.txt part274.txt part275.txt part276.txt part277.txt part278.txt part279.txt part280.txt part281.txt part282.txt part283.txt part284.txt part285.txt part286.txt part287.txt part288.txt part289.txt part290.txt part291.txt part292.txt part293.txt part294.txt part295.txt part296.txt part297.txt part298.txt part299.txt part300.txt part301.txt part302.txt part303.txt part304.txt part305.txt part306.txt part307.txt part308.txt part309.txt part310.txt part311.txt part312.txt part313.txt part314.txt part315.txt part316.txt part317.txt part318.txt part319.txt part320.txt part321.txt part322.txt part323.txt part324.txt part325.txt part326.txt part327.txt part328.txt part329.txt part330.txt part331.txt part332.txt part333.txt part334.txt part335.txt part336.txt part337.txt part338.txt part339.txt part340.txt part341.txt part342.txt part343.txt part344.txt part345.txt part346.txt part347.txt part348.txt part349.txt part350.txt part351.txt part352.txt part353.txt part354.txt part355.txt part356.txt part357.txt part358.txt part359.txt part360.txt part361.txt part362.txt part363.txt part364.txt part365.txt part366.txt part367.txt part368.txt part369.txt part370.txt part371.txt part372.txt part373.txt part374.txt part375.txt part376.txt part377.txt part378.txt part379.txt part380.txt part381.txt part382.txt part383.txt part384.txt part385.txt part386.txt part387.txt part388.txt part389.txt part390.txt part391.txt part392.txt part393.txt part394.txt part395.txt part396.txt part397.txt part398.txt part399.txt"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "hello again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "compact",
+              "keep every name"
+            ],
+            [
+              "until",
+              "compaction"
+            ],
+            [
+              "prompt",
+              "what now"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "token"
+          ]
+        },
+        {
+          "row": "slash_commands",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/context"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/skills"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/compact keep every name"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "token"
+          ]
+        }
+      ],
+      "mock_script": [
+        {
+          "match": "keep every name",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "a summary of the files"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_write\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"write a note\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_write",
+                      "type": "function",
+                      "function": {
+                        "name": "write",
+                        "arguments": "{\"path\": \"note.txt\", \"content\": \"a note\\n\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_talk\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"start a talking job\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_talk",
+                      "type": "function",
+                      "function": {
+                        "name": "bash",
+                        "arguments": "{\"command\": \"{ until [ -e go ]; do sleep 0.01; done; echo ready; tail -f /dev/null; } &\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "zebrafish",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "a zebrafish it is"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"what now\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "carry on"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"hello again\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "hi again"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"hello\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "hi"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "rows": {
+          "title_history_search": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "token",
+              "usage",
+              "turn_end",
+              "session_info_changed",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "session_info_changed",
+                {
+                  "title": "find the zebrafish",
+                  "title_source": "auto"
+                }
+              ],
+              [
+                "session_info_changed",
+                {
+                  "title": "Fish",
+                  "title_source": "user"
+                }
+              ]
+            ],
+            "model_requests": 1,
+            "answers": [
+              {
+                "history": [
+                  [
+                    8,
+                    "usage"
+                  ],
+                  [
+                    9,
+                    "turn_end"
+                  ],
+                  [
+                    10,
+                    "session_info_changed"
+                  ]
+                ],
+                "has_more": true
+              },
+              {
+                "history": [
+                  [
+                    5,
+                    "session_info_changed"
+                  ],
+                  [
+                    6,
+                    "token"
+                  ],
+                  [
+                    7,
+                    "token"
+                  ]
+                ],
+                "has_more": true
+              },
+              {
+                "search": [
+                  {
+                    "this_session": true,
+                    "title": "Fish",
+                    "matches": [
+                      [
+                        "prompt",
+                        3,
+                        "find the zebrafish"
+                      ],
+                      [
+                        "reply",
+                        6,
+                        "a zebrafish it is"
+                      ]
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "resume": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "turn_start",
+                {
+                  "prompt": [
+                    {
+                      "type": "text",
+                      "text": "hello"
+                    }
+                  ],
+                  "source": "prompt"
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "hi",
+                  "attempt": 1
+                }
+              ],
+              [
+                "turn_start",
+                {
+                  "prompt": [
+                    {
+                      "type": "text",
+                      "text": "hello again"
+                    }
+                  ],
+                  "source": "prompt"
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "hi again",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "job_output": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "background_job_ended",
+              "session_closed",
+              "background_job_started"
+            ],
+            "shown": [],
+            "model_requests": 2,
+            "answers": [
+              {
+                "job_output": {
+                  "text": "ready\n",
+                  "position": 0,
+                  "next_position": 6,
+                  "end": false,
+                  "state": "running"
+                }
+              }
+            ]
+          },
+          "fork_at_a_checkpoint": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "session_forked",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "token",
+                {
+                  "text": "hi",
+                  "attempt": 1
+                }
+              ],
+              [
+                "session_forked",
+                {
+                  "from_session_id": "<source>",
+                  "checkpoint_id": "cp-2"
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "carry on",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 4,
+            "answers": [
+              {
+                "history": [
+                  [
+                    1,
+                    "sandbox_state"
+                  ],
+                  [
+                    2,
+                    "available_commands"
+                  ],
+                  [
+                    3,
+                    "turn_start"
+                  ],
+                  [
+                    4,
+                    "checkpoint_created"
+                  ],
+                  [
+                    5,
+                    "session_info_changed"
+                  ],
+                  [
+                    6,
+                    "token"
+                  ],
+                  [
+                    7,
+                    "usage"
+                  ],
+                  [
+                    8,
+                    "turn_end"
+                  ],
+                  [
+                    9,
+                    "session_forked"
+                  ],
+                  [
+                    10,
+                    "turn_start"
+                  ],
+                  [
+                    11,
+                    "checkpoint_created"
+                  ],
+                  [
+                    12,
+                    "token"
+                  ],
+                  [
+                    13,
+                    "usage"
+                  ],
+                  [
+                    14,
+                    "turn_end"
+                  ]
+                ],
+                "has_more": false
+              }
+            ]
+          },
+          "compact": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "compaction_started",
+              "usage",
+              "compaction",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "token",
+                {
+                  "text": "ok",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "hi",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "hi again",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "carry on",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 5
+          },
+          "slash_commands": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "token",
+              "turn_end",
+              "turn_start",
+              "token",
+              "turn_end",
+              "turn_start",
+              "token",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "token",
+                {
+                  "text": "hi",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "The context store is empty.",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "No workspace skills found.",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "Nothing to compact: the conversation is short enough as it is.",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 1
+          }
+        }
+      }
+    },
+    {
       "id": "an_agents_own_functions_do_the_same_through_the_sdk_http_and_acp",
       "kind": "session_entries",
       "level": "sdk",

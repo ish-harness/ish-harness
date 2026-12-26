@@ -9,7 +9,8 @@ use crate::session_functions::Observed;
 use ish_harness::errors::Error;
 use ish_harness::types::{
     AgentSessionOptions, SessionAnswerPlanRequest, SessionAnswerQuestionRequest,
-    SessionEnqueueRequest, SessionEventsRequest, SessionHttpServerOptions, SessionServeAcpRequest,
+    SessionCompactRequest, SessionEnqueueRequest, SessionEventsRequest, SessionForkRequest,
+    SessionHistoryRequest, SessionHttpServerOptions, SessionServeAcpRequest,
     SessionServeHttpRequest, SessionStartRequest, TextPart,
 };
 use ish_harness::{
@@ -26,8 +27,8 @@ struct Calls {
 }
 
 impl Calls {
-    fn opened(&mut self, session: AgentSession) -> Result<Value, Error> {
-        let events = session.events_with(SessionEventsRequest::new().after_sequence(0))?;
+    fn opened(&mut self, session: AgentSession, after: i64) -> Result<Value, Error> {
+        let events = session.events_with(SessionEventsRequest::new().after_sequence(after))?;
         let id = session.id()?;
         self.session = Some((session, events));
         Ok(json!(id))
@@ -55,15 +56,20 @@ impl Calls {
                 let started = self
                     .agent
                     .start_session_with(SessionStartRequest::new().options(options))?;
-                return self.opened(started);
+                return self.opened(started, 0);
             }
             "load" => {
                 let loaded = self.agent.load_session(text("session_id"))?;
-                return self.opened(loaded);
+                let after = call["after_sequence"].as_i64().unwrap_or_default();
+                return self.opened(loaded, after);
             }
             "fork" => {
                 let (source, _events) = self.session.take().expect("a session was opened");
-                let copy = self.opened(source.fork()?)?;
+                let mut at = SessionForkRequest::new();
+                if let Some(checkpoint) = call["checkpoint_id"].as_str() {
+                    at = at.checkpoint_id(checkpoint);
+                }
+                let copy = self.opened(source.fork_with(at)?, 0)?;
                 source.close()?;
                 return Ok(copy);
             }
@@ -119,6 +125,23 @@ impl Calls {
             )?),
             "jobs" => host::to_json(session.jobs()?),
             "end_job" => host::to_json(session.end_job(text("job_id"))?),
+            "set_title" => host::to_json(session.set_title(text("title"))?),
+            "compact" => {
+                let request = SessionCompactRequest::new().instructions(text("instructions"));
+                host::to_json(session.compact_with(request)?)
+            }
+            "job_output" => host::to_json(session.job_output(text("job_id"))?),
+            "history" => {
+                let mut page = SessionHistoryRequest::new();
+                if let Some(before) = call["before"].as_i64() {
+                    page = page.before(before);
+                }
+                if let Some(limit) = call["limit"].as_i64() {
+                    page = page.limit(limit);
+                }
+                host::to_json(session.history_with(page)?)
+            }
+            "search" => host::to_json(self.agent.search_sessions(text("query"))?),
             "close" => session.close().map(|()| Value::Null),
             other => panic!("unknown call {other}"),
         }

@@ -21,19 +21,19 @@ from ish.errors import IshError
 def _sdk_calls(agent: Agent) -> dict[str, Callable[[dict], Any]]:
     held: dict[str, Any] = {}
 
-    def opened(session: Any) -> Any:
-        held["session"], held["events"] = session, session.events(after_sequence=0)
+    def opened(session: Any, after: int = 0) -> Any:
+        held["session"], held["events"] = session, session.events(after_sequence=after)
         return session.id()
 
-    def fork(_call: dict) -> Any:
+    def fork(call: dict) -> Any:
         source = held["session"]
-        copy = opened(source.fork())
+        copy = opened(source.fork(**({"checkpoint_id": call["checkpoint_id"]} if "checkpoint_id" in call else {})))
         source.close()
         return copy
 
     return {
         "start": lambda call: opened(agent.start_session(**{name: value for name, value in call.items() if name != "do"})),
-        "load": lambda call: opened(agent.load_session(call["session_id"])),
+        "load": lambda call: opened(agent.load_session(call["session_id"]), call.get("after_sequence", 0)),
         "event": lambda _call: held["events"].next(),
         "prompt": lambda call: held.update(turn=held["session"].prompt(call["text"])),
         "turn_event": lambda _call: held["turn"].next(),
@@ -52,6 +52,11 @@ def _sdk_calls(agent: Agent) -> dict[str, Callable[[dict], Any]]:
         "jobs": lambda _call: held["session"].jobs(),
         "end_job": lambda call: held["session"].end_job(call["job_id"]),
         "fork": fork,
+        "set_title": lambda call: held["session"].set_title(call["title"]),
+        "compact": lambda call: held["session"].compact(instructions=call["instructions"]),
+        "job_output": lambda call: held["session"].job_output(call["job_id"], position=0),
+        "history": lambda call: held["session"].history(**{name: call[name] for name in ("before", "limit") if name in call}),
+        "search": lambda call: agent.search_sessions(call["query"]),
         "close": lambda _call: held["session"].close(),
     }
 

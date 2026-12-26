@@ -71,7 +71,7 @@ internal sealed class SessionEntries
         {
             case "start": return Opened(_agent.StartSession(cwd: Text("cwd"), interactive: call["interactive"]?.GetValue<bool>(), settingsFiles: call["settings_files"]?.GetValue<bool>(), commands: call["commands"]?.GetValue<bool>(),
                 additionalFolders: call["additional_folders"]?.AsArray().Select(folder => (string)folder!).ToList()));
-            case "load": return Opened(_agent.LoadSession(Text("session_id")));
+            case "load": return Opened(_agent.LoadSession(Text("session_id")), (long?)call["after_sequence"] ?? 0);
             case "event": return _events!.Next();
             case "prompt": _turn = _session!.Prompt(Text("text")); return null;
             case "turn_event": return _turn!.Next();
@@ -94,18 +94,23 @@ internal sealed class SessionEntries
             case "end_job": return _session!.EndJob(Text("job_id"));
             case "fork":
                 var source = _session!;
-                var copy = Opened(source.Fork());
+                var copy = Opened(source.Fork(checkpointId: (string?)call["checkpoint_id"]));
                 source.Close();
                 return copy;
+            case "set_title": return _session!.SetTitle(Text("title"));
+            case "compact": return _session!.Compact(instructions: Text("instructions"));
+            case "job_output": return _session!.JobOutput(Text("job_id"), position: 0);
+            case "history": return _session!.History(before: (long?)call["before"], limit: (long?)call["limit"]);
+            case "search": return _agent.SearchSessions(Text("query"));
             case "close": _session!.Close(); return null;
             default: throw new InvalidOperationException($"unknown call {call.ToJsonString()}");
         }
     }
 
-    private string? Opened(AgentSession session)
+    private string? Opened(AgentSession session, long after = 0)
     {
         _session = session;
-        _events = session.Events(afterSequence: 0);
+        _events = session.Events(afterSequence: after);
         return session.Id();
     }
 

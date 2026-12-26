@@ -52,6 +52,7 @@ import own_home  # noqa: E402
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
 ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
+STATE_KINDS = ("available_commands", "session_info_changed", "usage")  # what says how a session is now
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",
@@ -82,6 +83,7 @@ class Entry:
         self.raw = []  # every line and body this client received, as it came
         self.requests_before = 0  # the model requests of the rows before this one
         self.options = {}  # what the row's session is started with beside its folder
+        self.answered = []  # what the row's reading controls answered
         self.calls_file = Path(storage) / "calls"
 
     def until(self, kind):
@@ -139,6 +141,31 @@ class Entry:
 
     def forget(self):
         self.log, self.read = [], 0
+
+    def history(self, before=None, limit=None):
+        """A page of the past events; `before` names the page before the last one read."""
+        wanted = {} if limit is None else {"limit": limit}
+        if before == "previous":
+            wanted["before"] = self.previous_first
+        page = self.read_history(wanted)
+        self.previous_first = page["first_sequence"]
+        self.answered.append({"history": [[event["sequence"], event["kind"]] for event in page["events"]], "has_more": page["has_more"]})
+
+    def search(self, query):
+        found = self.read_search(query)["results"]
+        self.answered.append({"search": [{"this_session": hit["session_id"] == self.session_id, "title": hit["title"],
+                                          "matches": [[match["kind"], match.get("sequence"), match["snippet"]["text"]] for match in hit["matches"]]}
+                                         for hit in found]})
+
+    def job_output(self, shows):
+        """Lets the job go on (its command waits for the file `go`) and reads its output from the start, once it has `shows`."""
+        (Path(self.folder) / "go").touch()
+        job, deadline = self.last("background_job_started", "job_id"), time.monotonic() + WAIT_SECONDS
+        while shows not in (answer := self.read_job_output(job))["text"]:
+            if time.monotonic() > deadline:
+                raise AssertionError(f"the job's output is not {shows!r} within {WAIT_SECONDS} s: {answer}")
+            time.sleep(0.01)
+        self.answered.append({"job_output": {name: answer[name] for name in ("text", "position", "next_position", "end", "state")}})
 
     def last(self, kind, member):
         return next(event["payload"][member] for event in reversed(self.log) if event["kind"] == kind)
@@ -239,8 +266,9 @@ class SdkEntry(Entry):
     def trust_folder(self):
         self.call("set_trust", **self.trusted())
 
-    def fork(self):
-        self.session_id = self.call("fork")  # the copy is open, and its source closed
+    def fork(self, at=None):
+        chosen = {"checkpoint_id": self.last("checkpoint_created", "checkpoint_id")} if at else {}
+        self.session_id = self.call("fork", **chosen)  # the copy is open, and its source closed
         self.forget()
 
     def steer(self, text):
@@ -254,6 +282,24 @@ class SdkEntry(Entry):
 
     def close(self):
         self.call("close")
+
+    def resume(self):
+        self.call("load", session_id=self.session_id, after_sequence=self.log[-1]["sequence"])
+
+    def set_title(self, title):
+        self.call("set_title", title=title)
+
+    def compact(self, instructions):
+        self.call("compact", instructions=instructions)
+
+    def read_history(self, wanted):
+        return self.call("history", **wanted)
+
+    def read_search(self, query):
+        return self.call("search", query=query)
+
+    def read_job_output(self, job):
+        return self.call("job_output", job_id=job)
 
 
 class HttpEntry(Entry):
@@ -298,8 +344,8 @@ class HttpEntry(Entry):
             raise AssertionError(f"the event stream ended after {[event['kind'] for event in self.log]}")
         self.log.append(event)
 
-    def follow(self):
-        self.events = self.ask("GET", f"/{self.session_id}/events?after=0", stream=True)
+    def follow(self, after=0):
+        self.events = self.ask("GET", f"/{self.session_id}/events?after={after}", stream=True)
 
     def start(self):
         self.session_id = self.ask("POST", "", {"options": {"cwd": self.folder, **self.options}})["session_id"]
@@ -351,8 +397,9 @@ class HttpEntry(Entry):
     def trust_folder(self):
         self.ask("PUT", f"/{self.session_id}/trust", self.trusted())
 
-    def fork(self):
-        self.session_id = self.ask("POST", f"/{self.session_id}/fork")["session_id"]
+    def fork(self, at=None):
+        chosen = {"checkpoint_id": self.last("checkpoint_created", "checkpoint_id")} if at else None
+        self.session_id = self.ask("POST", f"/{self.session_id}/fork", chosen)["session_id"]
         self.forget()
         self.load()  # HTTP copies the session and does not open the copy
 
@@ -368,11 +415,32 @@ class HttpEntry(Entry):
     def close(self):
         self.ask("DELETE", f"/{self.session_id}")
 
+    def resume(self):
+        self.ask("POST", f"/{self.session_id}/load", {})
+        self.follow(self.log[-1]["sequence"])
+
+    def set_title(self, title):
+        self.ask("PUT", f"/{self.session_id}/title", {"title": title})
+
+    def compact(self, instructions):
+        self.ask("POST", f"/{self.session_id}/compact", {"instructions": instructions})
+
+    def read_history(self, wanted):
+        query = "&".join(f"{name}={value}" for name, value in wanted.items())
+        return self.ask("GET", f"/{self.session_id}/history?{query}")
+
+    def read_search(self, query):
+        return self.ask("POST", "/search", {"query": query})
+
+    def read_job_output(self, job):
+        return self.ask("GET", f"/{self.session_id}/jobs/{job}/output?position=0")
+
 
 class AcpEntry(Entry):
     def __init__(self, *arguments):
         super().__init__(*arguments)
         self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
+        self.resumed = 0
         self.messages = acp_messages.Messages()
         capabilities = {"elicitation": {"form": {}}}  # without it a question is no request the client can answer
         version = self.request("initialize", protocolVersion=1, clientCapabilities=capabilities)["protocolVersion"]
@@ -412,10 +480,10 @@ class AcpEntry(Entry):
         elif method == "session/update":
             meta = params["update"].get("_meta", {}).get("ish", {})
             self.extensions({"ext": meta.get("ext", [])})
-            self.log.append(core_event(meta["event"], params["update"], outcome=meta.get("outcome")))
+            self.deliver(core_event(meta["event"], params["update"], outcome=meta.get("outcome")))
         elif method == "elicitation/create":
             event = core_event(params["_meta"]["ish"]["event"], params)
-            self.log.append(event)
+            self.deliver(event)
             self.asked[event["payload"]["request_id"]] = message["id"]
         elif method == "session/request_permission":
             event = core_event(params["_meta"]["ish"]["event"], params["toolCall"], params["options"])
@@ -423,17 +491,18 @@ class AcpEntry(Entry):
                 # ACP has absolute paths, and this message does not say how the event had them: relative to the session's folder
                 for location in event["payload"]["locations"]:
                     location["path"] = os.path.relpath(location["path"], self.folder)
-            self.log.append(event)
-            self.asked[self.log[-1]["payload"]["request_id"]] = message["id"]
+            self.deliver(event)
+            self.asked[event["payload"]["request_id"]] = message["id"]
         elif method == "_ish/session_event":
-            self.log.append(params["event"])
+            self.deliver(params["event"])
         else:
             raise AssertionError(f"an ACP message this client does not know: {message}")
 
     def extensions(self, carrier):
-        self.log.extend(carrier.get("ext", []))
+        for event in carrier.get("ext", []):
+            self.deliver(event)
         if "event" in carrier:
-            self.log.append(carrier["event"])
+            self.deliver(carrier["event"])
 
     def start(self):
         folders = self.options.get("additional_folders", [])
@@ -442,9 +511,41 @@ class AcpEntry(Entry):
     def load(self):
         self.request("session/load", sessionId=self.session_id, cwd=self.folder, mcpServers=[])
 
+    def resume(self):
+        """ACP tells a client that resumes what holds now, with the events that said so; it replays nothing."""
+        self.resumed = len(self.log)
+        self.request("session/resume", sessionId=self.session_id, cwd=self.folder, mcpServers=[])
+
+    def set_title(self, title):
+        self.request("session/set_title", sessionId=self.session_id, title=title)
+
+    def compact(self, instructions):
+        self.request("_ish/session/compact", sessionId=self.session_id, instructions=instructions)
+
+    def read_history(self, wanted):
+        return self.request("_ish/session/history", sessionId=self.session_id, **wanted)
+
+    def read_search(self, query):
+        return self.request("_ish/session/search", query=query)
+
+    def read_job_output(self, job):
+        return self.request("_ish/session/jobs/output", sessionId=self.session_id, job_id=job, position=0)
+
     def prompt(self, text):
         self.settle()
         self.prompted = self.send("session/prompt", sessionId=self.session_id, prompt=[{"type": "text", "text": text}])
+
+    def deliver(self, event):
+        """What `session/resume` says of the session again is not a second event of the log."""
+        earlier = next((known for known in self.log[:self.resumed] if known["sequence"] == event["sequence"]), None)
+        if earlier is None:
+            self.log.append(event)
+        elif event["kind"] not in STATE_KINDS or earlier != event:
+            raise AssertionError(f"session/resume replayed {event} of {earlier}")
+
+    def forget(self):
+        super().forget()
+        self.resumed = 0
 
     def settle(self):
         """The prompt's answer carries events of its turn; that of a turn the close ended may come after `session_closed`."""
@@ -481,9 +582,10 @@ class AcpEntry(Entry):
     def trust_folder(self):
         self.request("_ish/session/trust/set", sessionId=self.session_id, **self.trusted())
 
-    def fork(self):
+    def fork(self, at=None):
+        chosen = {"checkpoint_id": self.last("checkpoint_created", "checkpoint_id")} if at else {}
         source, self.session_id = self.session_id, None
-        self.session_id = self.request("_ish/session/fork", sessionId=source)["session_id"]
+        self.session_id = self.request("_ish/session/fork", sessionId=source, **chosen)["session_id"]
         self.forget()
         self.load()
 
@@ -640,6 +742,7 @@ def run_row(entry, row, case, errors):
     if unknown := set(row.get("options", {})) - ROW_OPTIONS:
         raise AssertionError(f"not every runner hands on the options {sorted(unknown)}")
     entry.forget()
+    entry.answered = []
     with entry.state.lock:
         entry.requests_before = len(entry.state.requests)
     for left in Path(entry.folder).iterdir():  # no row finds another one's files
@@ -689,6 +792,8 @@ def run_row(entry, row, case, errors):
                                       *(("a model request", json.dumps(request).encode()) for request in requests),
                                       ("the runner's standard error", Path(errors).read_bytes())])
     seen = {"model_requests": len(requests)}
+    if entry.answered:
+        seen["answers"] = comparable(entry.answered, entry.storage)
     if "tools" in case:
         seen["calls"] = entry.calls()
         if "model" not in case:
