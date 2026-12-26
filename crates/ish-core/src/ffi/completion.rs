@@ -45,6 +45,19 @@ pub const COMPLETION_FAILURE_ANSWERED: i32 = 4;
 /// `ish_ffi_spawn_completion` and `ish_ffi_pump_spawn`: the host was quiesced, nothing was started.
 pub const SPAWN_HOSTS_QUIESCED: i32 = 6;
 
+/// Whether the host may proceed after a completion-bridge status.
+pub(super) fn host_status(kind: &str, value: Value) -> Result<Value, String> {
+    let status = value
+        .as_i64()
+        .and_then(|n| i32::try_from(n).ok())
+        .ok_or("invalid status")?;
+    let accepted = match kind {
+        "on_loop" | "await" | "failure" | "spawn" | "chunk" => super::c_api::host_completion_accepted(status),
+        _ => return Err("unknown completion status".into()),
+    };
+    Ok(json!({"accepted": accepted}))
+}
+
 pub(crate) const CANCELLED: &str = "operation cancelled";
 /// The error of a tool request whose run was cancelled before its function started.
 pub(crate) const CANCELLED_BEFORE_START: &str = crate::engine::batch::CANCELLED_BEFORE_START;
@@ -2339,5 +2352,31 @@ mod tests {
         assert_eq!(closed, sent);
         assert!(closed.iter().all(|name| name.ends_with("_closed")));
         assert_eq!(notices["done"]["names"], serde_json::json!(["__ish_done"]));
+    }
+}
+
+#[cfg(test)]
+mod host_status_tests {
+    use super::*;
+
+    #[test]
+    fn completion_statuses_only_accept_success() {
+        for kind in ["on_loop", "await", "failure", "spawn", "chunk"] {
+            for status in [
+                COMPLETION_OK,
+                COMPLETION_UNKNOWN_ID,
+                COMPLETION_ALREADY_COMPLETED,
+                COMPLETION_INVALID_ARGUMENT,
+                COMPLETION_FAILURE_ANSWERED,
+                SPAWN_HOSTS_QUIESCED,
+            ] {
+                assert_eq!(
+                    host_status(kind, json!(status)).unwrap()["accepted"],
+                    status == COMPLETION_OK
+                );
+            }
+        }
+        assert!(host_status("unknown", json!(0)).is_err());
+        assert!(host_status("await", json!(null)).is_err());
     }
 }

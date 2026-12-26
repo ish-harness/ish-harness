@@ -220,6 +220,10 @@ public final class Wire {
     private final Map<String, JsonNode> extras = new LinkedHashMap<>();
   }
 
+  public static boolean hostAccepted(String kind, int status) {
+    return readEnvelope(Kernel.load().unionVariant("HostStatus:" + kind, Integer.toString(status))).path("accepted").booleanValue();
+  }
+
   /** The error table's way to build the class of a code: the class's own package-private constructor (message, code, details). */
   static Errors.Maker maker(Class<? extends IshError> type) {
     return (message, code, details) -> {

@@ -424,6 +424,10 @@ export function unionAnswer(native: Native, unionName: string, value: unknown): 
   return openEnvelope(native.ish_ffi_union_variant(unionName, encode(value)) as string | null) as { variant: string; milliseconds: number };
 }
 
+function hostAccepted(native: Native, kind: string, status: number): boolean {
+  return (openEnvelope(native.ish_ffi_union_variant("HostStatus:" + kind, encode(status)) as string | null) as { accepted: boolean }).accepted;
+}
+
 /** Asks Rust which variant of `unionName` the JSON `value` belongs to. */
 export function unionVariant(native: Native, unionName: string, value: unknown): string {
   return unionAnswer(native, unionName, value).variant;
@@ -768,7 +772,7 @@ export class Host {
    */
   fail(session: Session, id: Id, error: unknown): void {
     session.keep(id, error);
-    if ((this.native.ish_ffi_callback_fail(id, report(error)) as number) !== 0) session.drop(id);
+    if (!hostAccepted(this.native, "failure", this.native.ish_ffi_callback_fail(id, report(error)) as number)) session.drop(id);
   }
 }
 
@@ -823,7 +827,7 @@ function refuseLater(host: Host, _session: Session, id: Id, work: Work, end: () 
  * (refused, cancelled, timed out) starts no function, but one that runs already keeps its Cancellation until it ends: the request's
  * __ish_cancel notice is still to come, and Rust ignores the late answer. */
 function awaitLater(host: Host, session: Session, id: Id, work: Work, end: () => void): void {
-  if (work.dropped((host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number) !== 0)) return end();
+  if (work.dropped(!hostAccepted(host.native, "on_loop", host.native.ish_ffi_callback_on_loop(id, EVENT_LOOP) as number))) return end();
   work.later!().then((value) => host.complete(id, value)).catch((error: unknown) => host.fail(session, id, error)).finally(end);
 }
 
@@ -977,7 +981,7 @@ export function spawn(core: Core, call: Call, tokenId: Id): Promise<string> {
     answer(text);
   };
   const status = core.native.ish_ffi_spawn_completion(call.entry, call.payload, null, core.host.notify, call.session.id, tokenId, 0, call.mask) as number;
-  status === 0 ? core.host.hold(call.session, true) : spawnFailed(core, call.session, status);
+  hostAccepted(core.native, "spawn", status) ? core.host.hold(call.session, true) : spawnFailed(core, call.session, status);
   return done;
 }
 
@@ -1034,7 +1038,7 @@ export class StreamPump {
     this.id = native.ish_ffi_pump_create();
     try {
       const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, callMask(call.mask, false)) as number;
-      if (status !== 0) spawnFailed(core, call.session, status);
+      if (!hostAccepted(native, "spawn", status)) spawnFailed(core, call.session, status);
       this.calls = 1;
     } catch (error) {
       native.ish_ffi_pump_release(this.id);
@@ -1090,7 +1094,7 @@ export class StreamPump {
   private spawnCall(operation: string, request: object, cancellation?: Cancellation): number {
     const payload = callEnvelope(operation, encode(request));
     const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, tokenIdOf(cancellation), 0, 0) as number;
-    if (status !== 0) spawnFailed(this.core, this.call.session, status);
+    if (!hostAccepted(this.core.native, "spawn", status)) spawnFailed(this.core, this.call.session, status);
     return ++this.calls;
   }
 
@@ -1294,7 +1298,7 @@ export class ModelChunks {
   /** Sends one partial text of the answer; the handler's result is the final value. A chunk Rust refuses raises `chunk_refused`. */
   send(text: string): void {
     const status = this.core.native.ish_ffi_callback_chunk(this.id, text) as number;
-    if (status !== 0) throw hostError("chunk_refused", { status });
+    if (!hostAccepted(this.core.native, "chunk", status)) throw hostError("chunk_refused", { status });
   }
 }
 

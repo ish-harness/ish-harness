@@ -609,7 +609,7 @@ class Session:
 
     def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
         try:
-            if native_library().ish_ffi_callback_on_loop(rid, 0) != 2:  # 2: Rust gave it up while this thread started, so its function is not started
+            if _host_accepted("on_loop", native_library().ish_ffi_callback_on_loop(rid, 0)):
                 self.complete(rid, self.outcome(rid, name, args, cancel))
         except _Settled:
             pass
@@ -680,7 +680,7 @@ class Session:
         while Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that
         already ended) drops it."""
         self.failures[rid] = error
-        if native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error))) != 0:
+        if not _host_accepted("failure", native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))):
             self.failures.pop(rid, None)
 
     def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
@@ -690,13 +690,17 @@ class Session:
         self.parent = 0 if cancel is None else cancel._token
         mask = native_union_answer("CallMask", [mask, self.loop is not None])["mask"]
         status = blocking_library().ish_ffi_spawn_completion(_c_text(entry), _c_text(payload), EVENT(), _NOTIFY, self.pointer(), self.parent, timeout_ms, mask)
-        if status != 0:
+        if not _host_accepted("spawn", status):
             self.release()
             raise _host_error("spawn_failed", {"status": status})
 
 
 def _running(loop: asyncio.AbstractEventLoop | None) -> asyncio.AbstractEventLoop | None:
     return loop if loop is not None and loop.is_running() else None
+
+
+def _host_accepted(kind: str, status: int) -> bool:
+    return native_union_answer("HostStatus:" + kind, status)["accepted"]
 
 
 def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, cancel: Cancellation) -> Any:
@@ -708,7 +712,7 @@ def _placed(rid: int, awaitable: Any, loop: asyncio.AbstractEventLoop | None, ca
     if asyncio.isfuture(awaitable):
         on_loop(rid, served_on)
         return awaitable
-    if on_loop(rid, 0) == 0 and on_loop(rid, served_on) == 0:  # 0 (no loop) first: its function is about to start, and a cancel can keep it from starting
+    if _host_accepted("on_loop", on_loop(rid, 0)) and _host_accepted("on_loop", on_loop(rid, served_on)):
         return awaitable
     _close_awaitable(awaitable)
     off_notify(cancel.cancel)

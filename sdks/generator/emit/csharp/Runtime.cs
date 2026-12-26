@@ -626,7 +626,7 @@ public sealed class ModelChunks
     public void Send(string text)
     {
         var status = Library.CallbackChunk(_id, text);
-        if (status != 0) HostErrors.Fail("chunk_refused", null, ("status", status));
+        if (!Runtime.HostAccepted("chunk", status)) HostErrors.Fail("chunk_refused", null, ("status", status));
     }
 }
 
@@ -718,6 +718,9 @@ internal static class Runtime
         }
         return session.Done.Task;
     }
+
+    internal static bool HostAccepted(string kind, int status) =>
+        OpenEnvelope(Library.UnionVariant("HostStatus:" + kind, Codec.Encode(status))).GetProperty("accepted").GetBoolean();
 
     /// <summary>The handler mask of an agent stream: the blocking forms of the stream set the blocking bit, the async forms do not.</summary>
     internal static uint StreamMask(uint mask, bool allowAsync) =>
@@ -834,7 +837,7 @@ internal sealed unsafe class Session
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
     {
         var status = Library.SpawnCompletion(entry, payload, null, &Notify, session.UserData, token, 0, mask);
-        if (status != 0) HostErrors.Fail("spawn_failed", null, ("status", status));
+        if (!Runtime.HostAccepted("spawn", status)) HostErrors.Fail("spawn_failed", null, ("status", status));
     }
 
     /// <summary>Runs a retained-session open entry point: it answers at once and the session lives until its closed notice.</summary>
@@ -908,15 +911,14 @@ internal sealed unsafe class Session
     {
         try
         {
-            // 2: Rust gave it up while this worker started, so its function is not started.
-            if (Library.CallbackOnLoop(id, 0) != 2) Answer(id, Begin(id, name, arguments, cancel), cancel);
+            if (Runtime.HostAccepted("on_loop", Library.CallbackOnLoop(id, 0))) Answer(id, Begin(id, name, arguments, cancel), cancel);
         }
         catch (Exception error)
         {
             // The error object is kept (the cause of the call's error that names the request) only while Rust may name it: Rust's answer
             // says so (0), and any other answer (a failure its requester answers itself, a request that already ended) drops it.
             _failures[id] = error;
-            if (Library.CallbackFail(id, Runtime.Report(error)) != 0) _failures.TryRemove(id, out _);
+            if (!Runtime.HostAccepted("failure", Library.CallbackFail(id, Runtime.Report(error)))) _failures.TryRemove(id, out _);
         }
         finally
         {
@@ -938,7 +940,7 @@ internal sealed unsafe class Session
     /// for it (0); any other answer means that Rust ended the request.</summary>
     private static void Answer(ulong id, Pending work, Cancellation cancel)
     {
-        if (work.IsAsync && Library.CallbackAnswersLater(id) != 0) return;
+        if (work.IsAsync && !Runtime.HostAccepted("await", Library.CallbackAnswersLater(id))) return;
         Complete(id, work.Start(), cancel);
     }
 

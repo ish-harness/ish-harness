@@ -46,7 +46,7 @@ final class Session implements Native.Sink {
    * means that Rust ended the request, and ignores what is sent for it.
    */
   static CompletableFuture<JsonNode> work(long id, Callable<CompletableFuture<JsonNode>> invoke, boolean asynchronous) throws Exception {
-    return asynchronous && Ish.library().callbackAnswersLater(id) != 0 ? CompletableFuture.completedFuture(NullNode.getInstance()) : invoke.call();
+    return asynchronous && !Wire.hostAccepted("await", Ish.library().callbackAnswersLater(id)) ? CompletableFuture.completedFuture(NullNode.getInstance()) : invoke.call();
   }
 
   /** The key Rust keeps as user data. */
@@ -149,7 +149,7 @@ final class Session implements Native.Sink {
 
   private void serve(long id, String name, String arguments, Cancellation cancel) {
     try {
-      if (Ish.library().callbackOnLoop(id, 0) != 2) { // 2: Rust gave it up while this thread started, so its function is not started
+      if (Wire.hostAccepted("on_loop", Ish.library().callbackOnLoop(id, 0))) {
         answer(id, route(name).serve(name, Wire.parse(arguments), cancel, id), cancel);
       }
     } catch (Throwable error) {
@@ -174,7 +174,7 @@ final class Session implements Native.Sink {
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    if (Ish.library().callbackFail(id, Wire.text(Errors.report(error))) != 0) {
+    if (!Wire.hostAccepted("failure", Ish.library().callbackFail(id, Wire.text(Errors.report(error))))) {
       failures.remove(id);
     }
   }

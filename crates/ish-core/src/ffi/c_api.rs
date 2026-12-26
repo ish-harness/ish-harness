@@ -410,6 +410,11 @@ pub fn wire_selected_id(value: &Value, field: &str) -> Option<u64> {
     value.get(field).and_then(Value::as_u64)
 }
 
+/// Whether a completion bridge accepted the host's action.
+pub fn host_completion_accepted(status: i32) -> bool {
+    status == super::completion::COMPLETION_OK
+}
+
 /// The completion mask for a call, including Rust's blocking-call bit when needed.
 pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
     mask | if allow_async {
@@ -423,6 +428,9 @@ pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
 /// writes (`BareTokens`), or of a host question Rust answers (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
+    if let Some(kind) = name.strip_prefix("HostStatus:") {
+        return Some(decode().and_then(|value| super::completion::host_status(kind, value)));
+    }
     match name {
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),

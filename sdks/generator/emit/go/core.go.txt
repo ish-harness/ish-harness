@@ -452,13 +452,21 @@ type Work struct {
 	pending func() (any, error)
 }
 
+// hostAccepted asks Rust whether a native completion status permits continuing.
+func hostAccepted(kind string, status int32) bool {
+	data, err := UnionAnswer("HostStatus:"+kind, []byte(fmt.Sprint(status)))
+	if err != nil { return false }
+	var answer struct { Accepted bool `json:"accepted"` }
+	return json.Unmarshal(data, &answer) == nil && answer.Accepted
+}
+
 // await is the outcome of the work of request `id`: an asynchronous function is started only when Rust says that its call waits for it (0). Any
 // other answer means that Rust ended the request, and ignores what is sent for it.
 func (w Work) await(id uint64) (any, error) {
 	if w.pending == nil {
 		return w.value, w.err
 	}
-	if native.Loaded().CallbackAnswersLater(id) != 0 {
+	if !hostAccepted("await", native.Loaded().CallbackAnswersLater(id)) {
 		return nil, nil
 	}
 	return w.pending()
@@ -634,7 +642,7 @@ func (s *Session) serve(id uint64, name, args string, reqCancel *Cancellation) {
 			s.fail(id, err)
 		}
 	}()
-	if native.Loaded().CallbackOnLoop(id, 0) != 2 { // 2: Rust gave it up while this goroutine started, so its function is not started
+	if hostAccepted("on_loop", native.Loaded().CallbackOnLoop(id, 0)) {
 		s.finish(id, s.routeOf(name)(name, []byte(args), id, reqCancel))
 	}
 }
@@ -680,7 +688,7 @@ func (s *Session) answer(id uint64, value any, err error) {
 // drops it.
 func (s *Session) fail(id uint64, err error) {
 	s.remember(id, err)
-	if native.Loaded().CallbackFail(id, FailureReport(err)) != 0 {
+	if !hostAccepted("failure", native.Loaded().CallbackFail(id, FailureReport(err))) {
 		s.failure(id)
 	}
 }
@@ -704,7 +712,7 @@ func SpawnEntry(entry, payload string, s *Session, cancellation *Cancellation, m
 		return err
 	}
 	status := native.Loaded().SpawnCompletion(entry, payload, uintptr(s.handle), cancellation.nativeID(), 0, mask)
-	if status != 0 {
+	if !hostAccepted("spawn", status) {
 		s.release()
 		return HostError("spawn_failed", map[string]any{"status": int64(status)}, nil)
 	}
@@ -762,7 +770,7 @@ func (m *ModelChunks) Send(text string) error {
 	if err := RefuseNul(text); err != nil {
 		return err
 	}
-	if status := native.Loaded().CallbackChunk(m.id, text); status != 0 {
+	if status := native.Loaded().CallbackChunk(m.id, text); !hostAccepted("chunk", status) {
 		// Rust names the reason from the status (ish_ffi_host_error).
 		return HostError("chunk_refused", map[string]any{"status": int64(status)}, nil)
 	}

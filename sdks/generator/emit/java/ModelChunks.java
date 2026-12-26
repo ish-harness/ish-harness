@@ -19,7 +19,7 @@ public final class ModelChunks {
   /** Sends one partial text of the answer; the handler's result is the final value. A chunk Rust refuses raises its `chunk_refused` error (Rust names the reason from the status). */
   public void send(String text) {
     int status = lib.callbackChunk(id, text);
-    if (status != 0) {
+    if (!Wire.hostAccepted("chunk", status)) {
       Map<String, JsonNode> refused = Map.of("status", Wire.integer((long) status));
       throw HostErrors.raise("chunk_refused", refused, null);
     }

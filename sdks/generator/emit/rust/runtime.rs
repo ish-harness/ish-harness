@@ -861,7 +861,7 @@ pub(crate) fn run_work(work: Work) {
 fn settle(id: u64, work: Work) -> Option<Result<Json, Error>> {
     match work {
         Work::Ready(result) => Some(result),
-        Work::Pending(start) => (ish_core::ffi::ish_ffi_callback_answers_later(id) == 0).then(|| runtime().block_on(start())),
+        Work::Pending(start) => ish_core::ffi::c_api::host_completion_accepted(ish_core::ffi::ish_ffi_callback_answers_later(id)).then(|| runtime().block_on(start())),
     }
 }
 
@@ -875,15 +875,14 @@ fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
 fn refuse(session: &Session, id: u64, error: Error) {
     let text = cstring(&encode_report(&error));
     let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
-    let kept = text.is_ok_and(|text| unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) } == 0);
+    let kept = text.is_ok_and(|text| ish_core::ffi::c_api::host_completion_accepted(unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) }));
     if !kept {
         session.failure(id);
     }
 }
 
 fn serve(session: Arc<Session>, id: u64, name: String, args: String, cancel: Cancellation) {
-    // 2: Rust gave it up while this thread started, so its function is not started.
-    if ish_core::ffi::ish_ffi_callback_on_loop(id, 0) != 2 {
+    if ish_core::ffi::c_api::host_completion_accepted(ish_core::ffi::ish_ffi_callback_on_loop(id, 0)) {
         let work = route_work(&session, id, &name, &args, &cancel);
         settle(id, work).into_iter().for_each(|result| answer(&session, id, result));
     }
@@ -909,7 +908,7 @@ pub(crate) fn spawn_entry(
     let status = unsafe {
         ish_core::ffi::ish_ffi_spawn_completion(entry.as_ptr(), payload.as_ptr(), None, Some(notify), user_data, token, timeout_ms, mask)
     };
-    (status == 0).then_some(rx).ok_or_else(|| {
+    ish_core::ffi::c_api::host_completion_accepted(status).then_some(rx).ok_or_else(|| {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
         session.end();
         let mut details = serde_json::Map::new();
@@ -960,7 +959,7 @@ impl ModelChunks {
     pub fn send(&self, text: &str) -> Result<(), Error> {
         let text = cstring(text)?;
         let status = unsafe { ish_core::ffi::ish_ffi_callback_chunk(self.id, text.as_ptr()) };
-        if status == 0 {
+        if ish_core::ffi::c_api::host_completion_accepted(status) {
             return Ok(());
         }
         let details = serde_json::Map::from_iter([("status".to_string(), Json::from(status))]);

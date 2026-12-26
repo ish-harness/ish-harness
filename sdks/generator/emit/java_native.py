@@ -310,7 +310,7 @@ public final class Native {
   public void spawn(String entry, String payload, Sink session, long key, long token, int timeoutMs, int mask) {
     try (Arena scope = Arena.ofConfined()) {
       int status = (int) invoke(spawn, cString(scope, entry), cString(scope, payload), MemorySegment.NULL, notifier, MemorySegment.ofAddress(key), token, timeoutMs, mask);
-      if (status != 0) {
+      if (!Wire.hostAccepted("spawn", status)) {
         Map<String, JsonNode> refused = Map.of("status", Wire.integer((long) status));
         throw HostErrors.raise("spawn_failed", refused, null);
       }

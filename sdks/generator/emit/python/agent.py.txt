@@ -17,7 +17,7 @@ class ModelChunks:
     def send(self, text: str) -> None:
         """Sends one partial text of the answer; a chunk Rust refuses (its request ended, invalid text) raises `chunk_refused`."""
         status = native_library().ish_ffi_callback_chunk(self._id, _c_text(text))
-        if status != 0:
+        if not _host_accepted("chunk", status):
             raise _host_error("chunk_refused", {"status": status})
 
 
