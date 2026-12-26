@@ -532,3 +532,11 @@ func TestNulInLoadedNativeArgumentUsesCatalogueError(t *testing.T) {
 		t.Fatalf("unexpected native argument error: %v", err)
 	}
 }
+
+func TestConstructedTypedErrorUsesCoreDetails(t *testing.T) {
+	load(t)
+	err := isherrors.NewBudgetExceededError("budget", isherrors.BudgetExceededDetails{Reason: "r", TotalTokens: 7, TotalCostUsd: 0.5})
+	if err.Details == nil || err.Details.Reason != "r" || err.Details.TotalTokens != 7 || err.Details.TotalCostUsd != 0.5 {
+		t.Fatalf("typed details: %#v", err.Details)
+	}
+}

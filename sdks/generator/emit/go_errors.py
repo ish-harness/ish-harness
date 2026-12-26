@@ -179,11 +179,11 @@ func stringPointer(text string) *string {{
             out.append(doc(f"{c}Details are the details members of a {cls}.") + f"type {c}Details struct {{\n{''.join(fields)}}}\n\n")
             field = f"\t// Details are the details of the error, typed (nil when Rust's details lack a required member).\n\tDetails *{c}Details\n"
             wrap = f"\t&{cls}{{root: b, Details: typedDetails[{c}Details](b)}}"
-            report_details = "e.Details"
+            report_details = "e.root.Details"
         else:
             field = "\t// Details is the details object ({} when Rust sent none).\n\tDetails map[string]any\n"
             wrap = f"\t&{cls}{{root: b, Details: b.Details}}"
-            report_details = "e.Details"
+            report_details = "e.root.Details"
         out.append(doc(f"{cls} ({', '.join(v['codes'])}): {v['doc']}") + f"type {cls} struct {{\n\troot *Error\n{field}}}\n\n"
                    + "".join(f"func (e *{cls}) {m} {{\n\treturn {body}\n}}\n\n" for m, body in (
                        ("Error() string", "e.root.Message()"), ("Message() string", "e.root.Message()"), ("Code() *string", "e.root.Code()"),
