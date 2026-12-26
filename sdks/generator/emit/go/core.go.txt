@@ -1771,9 +1771,8 @@ func AlonePayload(value any, objects func() (map[string]any, error), membersKey 
 }
 
 // Nested is the request with the given options under their wire parent, as Rust places them.
-func Nested(key string, options any) any {
-    request, _ := nestedGroup(map[string]any{}, key, options)
-    return request
+func Nested(key string, options any) (any, error) {
+    return nestedGroup(map[string]any{}, key, options)
 }
 
 func nestedGroup(request any, key string, options any) (map[string]any, error) {

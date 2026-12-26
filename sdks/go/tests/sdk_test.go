@@ -20,6 +20,12 @@ import (
 
 const abcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+func TestNestedRequestReportsEncodingFailure(t *testing.T) {
+	if _, err := core.Nested("options", func() {}); err == nil {
+		t.Fatal("an unencodable nested request was accepted")
+	}
+}
+
 func TestUnencodableAgentRequestNeverCallsTheModel(t *testing.T) {
 	load(t)
 	calls := 0

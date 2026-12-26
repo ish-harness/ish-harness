@@ -688,13 +688,13 @@ class ClassesMixin:
             top = [t.replace(json.dumps("prompt"), json.dumps(call["prompt_key"])) for t in top]
         cancel = self.cancellation_expr(m, with_options).replace("request.", "options.")
         opts_type = f"types.{request}" if request else None
+        sig_ret = f"(result {result}, err error)" if result else "(err error)"
+        zero = "return result, err" if result else "return err"
         if parent:
             # the named options are the members of the request's nested options struct: they are laid under that key, and only when one is set
             nested = self.struct_field(request, parent)["type"]["name"]
             opts_type = f"types.{nested}"
-            layer = [f"\trequest := core.Nested({json.dumps(parent)}, options)\n"]
-        sig_ret = f"(result {result}, err error)" if result else "(err error)"
-        zero = "return result, err" if result else "return err"
+            layer = [f"\trequest, err := core.Nested({json.dumps(parent)}, options)\n\tif err != nil {{\n\t\t{zero}\n\t}}\n"]
         build = None
         if call["op"] == "agent.options.validate":
             # one layer, the agent's own members as Rust answers them (`agent.request.layer`), as in every SDK
