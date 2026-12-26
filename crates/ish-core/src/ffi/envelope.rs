@@ -591,6 +591,24 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_resolves_host_field_tags_and_dominance() {
+        assert_eq!(
+            answer(
+                "WireGoField",
+                r#"{"options":"omitempty,string","empty":true,"zero":false,"quotable":true}"#
+            )["data"],
+            json!({"omit":true,"quote":true})
+        );
+        assert_eq!(
+            answer(
+                "WireDominant",
+                r#"[{"name":"a","depth":1,"tagged":false},{"name":"a","depth":1,"tagged":true},{"name":"b","depth":2,"tagged":false},{"name":"b","depth":2,"tagged":false}]"#
+            )["data"],
+            json!([1])
+        );
+    }
+
+    #[test]
     fn rust_restores_nulls_and_partitions_extra_members() {
         assert_eq!(
             answer("WireMissingNulls", r#"{"keys":["a"],"nulls":["a","b"]}"#)["data"],

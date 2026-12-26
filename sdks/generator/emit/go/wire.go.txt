@@ -478,9 +478,9 @@ func markedCaller(value reflect.Value, w within) any {
 	members, err := w.members(value.Type())
 	if err != nil { return refused{err} }
 	for _, member := range members {
-		if held, sent := memberValue(value, member.index, member.options); sent {
-			out[member.name] = written(held, member.options, w.mark(held))
-		}
+		held, sent, err := memberValue(value, member.index, member.options)
+		if err != nil { return refused{err} }
+		if sent { out[member.name] = written(held, member.options, w.mark(held)) }
 	}
 	return out
 }
@@ -622,14 +622,26 @@ func pointee(t reflect.Type) reflect.Type {
 	return t
 }
 
-// memberValue is the field's value and whether it is sent: not behind a nil embedded pointer, not left out by its tag.
-func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool) {
+// memberValue reads the field and asks Rust whether its tag omits it.
+func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool, error) {
 	held, err := value.FieldByIndexErr(index)
-	return held, err == nil && !omitted(held, options)
+	if err != nil { return held, false, nil }
+	facts, err := fieldPlan(options, empty(held), hasOption(options, "omitzero") && zero(held), false)
+	return held, err == nil && !facts.Omit, err
 }
 
-func omitted(value reflect.Value, options string) bool {
-	return hasOption(options, "omitempty") && empty(value) || hasOption(options, "omitzero") && zero(value)
+type fieldDisposition struct {
+	Omit bool `json:"omit"`
+	Quote bool `json:"quote"`
+}
+
+func fieldPlan(options string, empty, zero, quotable bool) (fieldDisposition, error) {
+	raw, err := json.Marshal(map[string]any{"options": options, "empty": empty, "zero": zero, "quotable": quotable})
+	if err != nil { return fieldDisposition{}, err }
+	data, err := UnionAnswer(nil, "WireGoField", raw)
+	var result fieldDisposition
+	if err == nil { err = json.Unmarshal(data, &result) }
+	return result, err
 }
 
 func hasOption(options, option string) bool {
@@ -712,13 +724,11 @@ func nonFinite(value reflect.Value) bool {
 
 // written is the member value, inside a string when the tag says so.
 func written(value reflect.Value, options string, marked any) any {
-	if !hasOption(options, "string") || !quotable(value) {
-		return marked
-	}
+	plan, err := fieldPlan(options, false, false, quotable(value))
+	if err != nil { return refused{err} }
+	if !plan.Quote { return marked }
 	text, err := EncodePlain(quotedValue(behindPointer(value), marked))
-	if err != nil {
-		return refused{err}
-	}
+	if err != nil { return refused{err} }
 	return string(text)
 }
 

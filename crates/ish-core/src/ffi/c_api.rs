@@ -641,6 +641,26 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
             );
         }
+        if name == "WireGoField" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(
+                match input
+                    .as_ref()
+                    .and_then(|v| v.get("options"))
+                    .and_then(Value::as_str)
+                {
+                    Some(options) => {
+                        let has = |option| options.split(',').any(|part| part == option);
+                        let input = input.as_ref().unwrap();
+                        let omitted = (has("omitempty") && input["empty"] == true)
+                            || (has("omitzero") && input["zero"] == true);
+                        let quoted = has("string") && input["quotable"] == true;
+                        json!({"ok": true, "data": {"omit": omitted, "quote": quoted}})
+                    }
+                    None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+                },
+            );
+        }
         if name == "WireDominant" {
             let fields = serde_json::from_str::<Vec<Value>>(&raw).ok();
             return answer_text(match fields {
