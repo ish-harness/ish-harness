@@ -46,6 +46,17 @@ def test_an_unexpected_error_while_waiting_for_cancellation_is_raised():
         end_interrupted(None, Stop())
 
 
+def test_a_callback_failure_preserves_the_original_exception_as_cause():
+    error = RuntimeError("original")
+
+    def model(request, chunks):
+        raise error
+
+    with pytest.raises(IshError) as caught:
+        Agent(model_handler=model).run("x")
+    assert caught.value.__cause__ is error
+
+
 def test_an_operation_returns_its_typed_response():
     assert Operations().crypto_sha256({"text": "abc"}).sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 

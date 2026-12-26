@@ -418,7 +418,11 @@ def native_union_answer(union_name: str, value: Any) -> Any:
 
 def open_envelope(text: str | None, session: Session | None = None) -> Any:
     """The data of a success envelope, or the typed error of its code (its cause: the host error of the request that failed the call)."""
-    return _open_envelope(text, native_library(), (lambda details: session.failures.pop(native_union_answer("WireSelectedId:callback_id", details)["key"], None)) if session is not None else None)
+    return _open_envelope(text, native_library(), session.cause if session is not None else None)
+
+
+def _forget_causes(session: int) -> None:
+    native_union_answer("HostCauses", {"action": "forget", "session": session})
 
 
 def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any]:
@@ -543,9 +547,14 @@ class Session:
         self.parent = 0
         self.pending: dict[int, Cancellation] = {}
         self.lock = threading.Lock()
-        self.failures: dict[int, BaseException] = {}
+        self.failures: dict[str, BaseException] = {}
+        self._cause_id = native_union_answer("HostCauses", {"action": "new"})["session"]
         self.done = Envelope()
         self.on_closed: Callable[[], None] | None = None
+
+    def __del__(self) -> None:
+        if getattr(self, "_cause_id", None) is not None:
+            _forget_causes(self._cause_id)
 
     def pointer(self) -> ctypes.c_void_p:
         return ctypes.c_void_p(id(self))
@@ -668,9 +677,20 @@ class Session:
         """Fails the request with the error's report. The error object is kept (the cause of the call's error that names the request) only
         while Rust may name it: Rust's answer says so (0), and any other answer (a failure its requester answers itself, a request that
         already ended) drops it."""
-        self.failures[rid] = error
+        key = str(rid)
+        self.failures[key] = error
+        self.cause_command("keep", key)
         if not _host_accepted("failure", native_library().ish_ffi_callback_fail(rid, _c_text(failure_report(error)))):
-            self.failures.pop(rid, None)
+            self.cause_command("drop", key)
+            self.failures.pop(key, None)
+
+    def cause_command(self, action: str, key: str) -> Any:
+        return native_union_answer("HostCauses", {"action": action, "session": self._cause_id, "id": key})
+
+    def cause(self, details: Any) -> BaseException | None:
+        key = str(native_union_answer("WireSelectedId:callback_id", details)["key"])
+        answer = self.cause_command("take_local", key)
+        return (self.failures.pop(key, None) if answer["remove"] else self.failures.get(key)) if answer["found"] else None
 
     def spawn(self, entry: str, payload: str, cancel: Cancellation | None, timeout_ms: int, mask: int) -> None:
         """Starts a completion entry point under the Cancellation's Rust token (none: no token); its answer arrives with the `__ish_done` notice.
