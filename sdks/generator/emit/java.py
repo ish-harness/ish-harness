@@ -373,7 +373,7 @@ class Emitter(ClassesMixin):
             "  /** The error of a catalogue kind, worded by Rust from `details`. */\n"
             "  public static IshError raise(String kind, Map<String, JsonNode> details, Throwable cause) {\n"
             "    Optional<String[]> local = Arrays.stream(LOADER).filter(row -> row[0].equals(kind)).findFirst();\n"
-            "    if (local.isPresent()) {\n      return withCause(Errors.build(filled(local.get()[1], details), kind, details), cause);\n    }\n"
+            "    if (local.isPresent() && (!Kernel.isLoaded() || kind.equals(\"native_null\") || kind.equals(\"envelope_malformed\"))) {\n      return withCause(Errors.build(filled(local.get()[1], details), kind, details), cause);\n    }\n"
             "    Native library = Kernel.load();\n"
             "    String answer = library.hostError(kind, Wire.text(Wire.mapOf(Wire::same).apply(details)));\n"
             "    return withCause(Errors.fromEnvelope(Wire.parse(library.normalize(answer))), cause);\n"

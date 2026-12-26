@@ -75,7 +75,7 @@ internal static class HostErrors
     internal static IshException Make(string code, Exception? cause, params (string Name, object Value)[] details)
     {
         var members = details.ToDictionary(member => member.Name, member => member.Value);
-        return LoaderMessages.TryGetValue(code, out var text) && (System.Threading.Volatile.Read(ref Library.Ready) == 0 || code != "nul_byte") ? Loader(code, text, cause, members) : FromRust(code, cause, members);
+        return LoaderMessages.TryGetValue(code, out var text) && (System.Threading.Volatile.Read(ref Library.Ready) == 0 || code is "native_null" or "envelope_malformed") ? Loader(code, text, cause, members) : FromRust(code, cause, members);
     }
 
     private static IshException Loader(string code, string text, Exception? cause, Dictionary<string, object> members) =>

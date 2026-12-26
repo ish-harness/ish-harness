@@ -46,6 +46,10 @@ public final class Kernel {
 
   private Kernel() {}
 
+  static synchronized boolean isLoaded() {
+    return loaded != null;
+  }
+
   /** The operating system key: macos, windows or linux. */
   private static String system() {
     String name = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);

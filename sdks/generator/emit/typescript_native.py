@@ -65,7 +65,7 @@ import koffi from "koffi";
 import {{ statSync }} from "node:fs";
 import {{ isAbsolute }} from "node:path";
 import {{ fileURLToPath }} from "node:url";
-import {{ fromEnvelope }} from "./error-core.js";
+import {{ fromEnvelope, hostError as answeredError }} from "./error-core.js";
 
 /** The ABI major of libish_core, and the minimum minor. */
 export const ABI_MAJOR = {abi["major"]};
@@ -201,7 +201,7 @@ function bind(lib: ReturnType<typeof koffi.load>, name: string): NativeFn {{
     throw hostError("library_symbol_missing", {{ symbol: name }});
   }}
   return (...args) => {{
-    if (args.some((arg) => String(arg).includes("\\0"))) throw fromEnvelope(JSON.parse((lib.func(PROTOS.ish_ffi_host_error as string) as NativeFn)("nul_byte", null) as string));
+    if (args.some((arg) => typeof arg === "string" && arg.includes("\\0"))) throw fromEnvelope(JSON.parse((lib.func(PROTOS.ish_ffi_host_error as string) as NativeFn)("nul_byte", null) as string));
     return native(...args);
   }};
 }}
@@ -266,10 +266,10 @@ export function nodeSide(): NodeSide {{
   try {{
     process.dlopen(module, path);
   }} catch (error) {{
-    throw hostError("library_load_failed", {{ path }}, error);
+    throw answeredError("library_load_failed", {{ path }}, error);
   }}
   // The library's module is empty when Node does not offer what it needs.
-  if (module.exports.watch === undefined) throw hostError("library_load_failed", {{ path }});
+  if (module.exports.watch === undefined) throw answeredError("library_load_failed", {{ path }});
   return module.exports as NodeSide;
 }}
 '''
