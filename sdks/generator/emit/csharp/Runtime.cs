@@ -692,8 +692,7 @@ internal static class Runtime
     /// <summary>The Rust core's own error for a state the host found (client closed, handler not registered, ...).</summary>
     internal static T Require<T>(string subject, string state, string? name)
     {
-        NativeCall("host.state.require", Codec.Encode(new { subject, state, name }));
-        return HostErrors.StateUnexpected<T>(subject, state);
+        return Codec.Decode<T>(NativeCall("host.state.require", Codec.Encode(new { subject, state, name })));
     }
 
 
