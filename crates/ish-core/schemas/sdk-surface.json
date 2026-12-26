@@ -1,0 +1,95 @@
+{
+  "host_fields": [
+    "model_provider",
+    "draft_model_provider",
+    "host_persistence",
+    "lifecycle",
+    "policy_engine"
+  ],
+  "registrations": [
+    {
+      "singular": "tool",
+      "plural": "tools",
+      "field": "tools"
+    },
+    {
+      "singular": "workflow",
+      "plural": "workflows",
+      "field": "workflows"
+    },
+    {
+      "singular": "subagent",
+      "plural": "subagents",
+      "field": "subagents"
+    }
+  ],
+  "call_forms": [
+    {
+      "name": "run",
+      "mode": "run",
+      "policy": false,
+      "doc": "Runs the agent through Rust's agent.request.compose and agent.run."
+    },
+    {
+      "name": "stream",
+      "mode": "stream_pull",
+      "policy": false,
+      "doc": "Returns a lazy pull stream of agent events from Rust's agent.stream.*."
+    },
+    {
+      "name": "stream_to",
+      "mode": "stream_callback",
+      "policy": false,
+      "callback_param": "on_event",
+      "doc": "Delivers each streamed event to on_event in order and returns the run result."
+    },
+    {
+      "name": "stream_sse",
+      "mode": "sse_pull",
+      "policy": false,
+      "doc": "Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record)."
+    },
+    {
+      "name": "stream_sse_to",
+      "mode": "sse_callback",
+      "policy": false,
+      "callback_param": "on_frame",
+      "doc": "Delivers each Server-Sent Events frame to on_frame in order and returns the run result."
+    },
+    {
+      "name": "run_with_policy",
+      "mode": "run",
+      "policy": true,
+      "doc": "Runs the agent with a host policy callback answering Rust's policy decisions."
+    },
+    {
+      "name": "stream_with_policy",
+      "mode": "stream_callback",
+      "policy": true,
+      "callback_param": "on_event",
+      "doc": "Streams events to on_event with a host policy callback answering Rust's policy decisions."
+    }
+  ],
+  "completion_entries": [
+    [
+      "transactional_side_effect_run",
+      "ish_ffi_transactional_side_effect_run_completion",
+      "one transactional side effect"
+    ],
+    [
+      "workflow_callback_step_run",
+      "ish_ffi_workflow_callback_step_run_completion",
+      "one durable callback step"
+    ],
+    [
+      "workflow_graph_run",
+      "ish_ffi_workflow_graph_run_completion",
+      "one durable workflow graph"
+    ],
+    [
+      "workflow_sequence_run",
+      "ish_ffi_workflow_sequence_run_completion",
+      "one durable workflow sequence"
+    ]
+  ]
+}

@@ -156,43 +156,12 @@ def go_handler_names(canonical: str) -> dict[str, str]:
 # --------------------------------------------------------------------------------------
 
 
-DEFAULT_HOST_FIELDS: tuple[str, ...] = (
-    "model_provider",
-    "draft_model_provider",
-    "host_persistence",
-    "lifecycle",
-    "policy_engine",
-)
+# The host contract is published with the Rust schemas.
+SDK_SURFACE_JSON = ROOT / "crates/ish-core/schemas/sdk-surface.json"
 
-DEFAULT_REGISTRATIONS: tuple[tuple[str, str, str], ...] = (
-    ("tool", "tools", "tools"),
-    ("workflow", "workflows", "workflows"),
-    ("subagent", "subagents", "subagents"),
-)
 
-DEFAULT_AGENT_CALL_FORMS: tuple[dict[str, Any], ...] = (
-    {"name": "run", "mode": "run", "policy": False,
-     "doc": "Runs the agent through Rust's agent.request.compose and agent.run."},
-    {"name": "stream", "mode": "stream_pull", "policy": False,
-     "doc": "Returns a lazy pull stream of agent events from Rust's agent.stream.*."},
-    {"name": "stream_to", "mode": "stream_callback", "policy": False, "callback_param": "on_event",
-     "doc": "Delivers each streamed event to on_event in order and returns the run result."},
-    {"name": "stream_sse", "mode": "sse_pull", "policy": False,
-     "doc": "Returns a lazy pull stream of Server-Sent Events frames (Rust's server.stream_record)."},
-    {"name": "stream_sse_to", "mode": "sse_callback", "policy": False, "callback_param": "on_frame",
-     "doc": "Delivers each Server-Sent Events frame to on_frame in order and returns the run result."},
-    {"name": "run_with_policy", "mode": "run", "policy": True,
-     "doc": "Runs the agent with a host policy callback answering Rust's policy decisions."},
-    {"name": "stream_with_policy", "mode": "stream_callback", "policy": True, "callback_param": "on_event",
-     "doc": "Streams events to on_event with a host policy callback answering Rust's policy decisions."},
-)
-
-CLIENT_COMPLETION_ENTRIES: tuple[tuple[str, str, str], ...] = (
-    ("transactional_side_effect_run", "ish_ffi_transactional_side_effect_run_completion", "one transactional side effect"),
-    ("workflow_callback_step_run", "ish_ffi_workflow_callback_step_run_completion", "one durable callback step"),
-    ("workflow_graph_run", "ish_ffi_workflow_graph_run_completion", "one durable workflow graph"),
-    ("workflow_sequence_run", "ish_ffi_workflow_sequence_run_completion", "one durable workflow sequence"),
-)
+def sdk_surface() -> dict[str, Any]:
+    return json.loads(SDK_SURFACE_JSON.read_text(encoding="utf-8"))
 
 
 def _validate_schema(value: Any, schema: dict[str, Any], path: str = "$") -> None:
@@ -378,12 +347,13 @@ class SurfaceSpec:
         objects = tuple(SurfaceObject(item["name"], tuple(item["features"])) for item in doc["objects"])
 
         raw_contract = doc["agent_request_contract"]
-        host_fields = tuple(raw_contract.get("host_fields") or DEFAULT_HOST_FIELDS)
+        policy = sdk_surface()
+        host_fields = tuple(raw_contract.get("host_fields", policy["host_fields"]))
         regs = tuple(
             AgentRegistration(r["singular"], r["plural"], r["field"])
-            for r in raw_contract.get("registrations", [])
-        ) or tuple(AgentRegistration(*row) for row in DEFAULT_REGISTRATIONS)
-        raw_forms = raw_contract.get("call_forms") or DEFAULT_AGENT_CALL_FORMS
+            for r in raw_contract.get("registrations", policy["registrations"])
+        )
+        raw_forms = raw_contract.get("call_forms", policy["call_forms"])
         call_forms = tuple(
             AgentCallForm(
                 name=f["name"],
@@ -403,7 +373,7 @@ class SurfaceSpec:
         )
 
         error_records = cls._build_error_records(error_codes_doc)
-        entries = tuple(ClientEntryPoint(*row) for row in CLIENT_COMPLETION_ENTRIES)
+        entries = tuple(ClientEntryPoint(*row) for row in policy["completion_entries"])
         return cls(
             schema_version=doc["schema_version"],
             objects=objects,

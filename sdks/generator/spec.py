@@ -42,11 +42,6 @@ RUST_INTERNAL = frozenset(json.loads((ROOT / "sdks/conformance/operation_exposur
 # carries one Go block per kind (status mapping and payload decoding); a kind with no block fails generation.
 CALLBACK_SEMANTICS = set(json.loads(HOST_CALLBACKS_JSON.read_text())["callback_kinds"])
 
-# The envelope returned by ish_ffi_call. Only documented in prose (ish.h, error_envelope in ffi.rs).
-ENVELOPE_ERROR_FIELDS = [("error", "Message", "string"), ("code", "Code", "string"), ("details", "Details", "json.RawMessage")]
-# `handle.close` has no schema; its payload is {"handle": id} (ffi.rs tests).
-HANDLE_CLOSE_OP = "handle.close"
-
 
 def pascal(name: str) -> str:
     out = "".join(p[:1].upper() + p[1:] for p in re.split(r"[._\-\s]+", name) if p)
