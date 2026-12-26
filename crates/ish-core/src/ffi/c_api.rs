@@ -477,6 +477,21 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "HostKind" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            let kind = match input.as_ref().and_then(|v| v.get("tag")).and_then(Value::as_str) {
+                Some("[object Object]") => "object",
+                Some("[object Array]") => "array",
+                _ => match input.as_ref().and_then(|v| v.get("type")).and_then(Value::as_str) {
+                    Some("string") => "string",
+                    Some("number" | "bigint") => "number",
+                    Some("boolean") => "bool",
+                    Some("function") => "callable",
+                    _ => "other",
+                },
+            };
+            return answer_text(json!({"ok": true, "data": {"kind": kind}}));
+        }
         if name == "FloatMark" {
             let mark = serde_json::from_str::<String>(&raw)
                 .ok()

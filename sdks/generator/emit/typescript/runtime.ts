@@ -1409,25 +1409,13 @@ export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
 
 /** A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  if (!options || Object.keys(options).every((name) => allowed.includes(name))) return;
-  openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options), allowed })) as string | null);
-}
-
-/** The word Rust has (`host.value.require`) for each kind of value JavaScript names; an object is plain, an array or one with a form of its own. */
-const KIND_NAMES = {
-  string: "string", number: "number", bigint: "number", boolean: "bool", function: "callable", symbol: "other", undefined: "other", object: "other",
-  "[object Object]": "object", "[object Array]": "array",
-};
-
-function kindOf(value: unknown): string {
-  const form = Object.prototype.toString.call(value);
-  return form in KIND_NAMES ? KIND_NAMES[form as keyof typeof KIND_NAMES] : KIND_NAMES[typeof value];
+  openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options ?? {}), allowed })) as string | null);
 }
 
 /** The members a value type is made of: Rust refuses a value that is no plain object and a member the type does not have. */
 export function checkMembers(type: string, kind: string, members: unknown): void {
   if (members == null) return;
-  callOp("host.value.require", { rule: "object", kind: kindOf(members), name: type });
+  callOp("host.value.require", { rule: "object", kind: (openEnvelope(loadNative().ish_ffi_union_variant("HostKind", encode({ type: typeof members, tag: Object.prototype.toString.call(members) })) as string | null) as { kind: string }).kind, name: type });
   callOp("host.options.validate", { kind, options: Object.keys(members) });
 }
 

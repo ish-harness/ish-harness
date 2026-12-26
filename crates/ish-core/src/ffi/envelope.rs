@@ -512,6 +512,18 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_names_host_value_kinds() {
+        for (input, kind) in [
+            (r#"{"type":"object","tag":"[object Object]"}"#, "object"),
+            (r#"{"type":"object","tag":"[object Array]"}"#, "array"),
+            (r#"{"type":"bigint","tag":"[object BigInt]"}"#, "number"),
+            (r#"{"type":"symbol","tag":"[object Symbol]"}"#, "other"),
+        ] {
+            assert_eq!(answer("HostKind", input)["data"]["kind"], kind);
+        }
+    }
+
+    #[test]
     fn rust_selects_only_text_callback_names() {
         assert_eq!(answer("WireSelected:hook", r#"{"hook":"read"}"#)["data"]["key"], "read");
         for value in [r#"{"hook":4}"#, "null", "{}"] {
