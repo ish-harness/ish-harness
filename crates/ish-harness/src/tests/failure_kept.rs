@@ -85,3 +85,9 @@ fn an_unknown_native_error_code_is_unclassified() {
     let raised = crate::runtime::decode_envelope(Some(r#"{"ok":false,"error":"x","code":"not_in_the_catalogue"}"#.to_string())).expect_err("a failure");
     assert_eq!((raised.code(), raised.message()), (Some("unclassified_error"), "x"));
 }
+
+#[test]
+fn a_wire_date_is_refused_by_the_core() {
+    let error = crate::runtime::union_answer("WireDate", "null").unwrap_err();
+    assert_eq!(error.code(), Some("encode_failed"));
+}

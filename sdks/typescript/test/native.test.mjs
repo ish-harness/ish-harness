@@ -1845,3 +1845,8 @@ test("a NUL in a native argument uses the catalogue error", async () => {
   const { loadNative } = await import("../dist/native.js");
   assert.throws(() => loadNative().ish_ffi_call("bad\0name", "{}"), (error) => error.code === "nul_byte" && error instanceof ish.errors.IshError);
 });
+
+test("a date is refused by the core", async () => {
+  const { encode } = await import("../dist/runtime.js");
+  assert.throws(() => encode(new Date(0)), (error) => error.code === "encode_failed");
+});

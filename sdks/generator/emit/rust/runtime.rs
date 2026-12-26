@@ -255,7 +255,7 @@ fn show<T: Serialize>(f: &mut std::fmt::Formatter<'_>, union: &str, value: &T) -
 }
 
 /// Rust's answer for the JSON `text` under `union` (`ish_ffi_union_variant`): the data of its envelope, or Rust's own error.
-fn union_answer(union: &str, text: &str) -> Result<Json, Error> {
+pub(crate) fn union_answer(union: &str, text: &str) -> Result<Json, Error> {
     let (union, text) = (cstring(union)?, cstring(text)?);
     decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })
 }

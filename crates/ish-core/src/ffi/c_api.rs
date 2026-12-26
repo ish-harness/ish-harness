@@ -462,6 +462,10 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "WireDate" || name == "WireDateRead" {
+            let code = if name == "WireDate" { "encode_failed" } else { "decode_failed" };
+            return answer_text(super::host_failure::host_code_envelope(code, json!({})));
+        }
         if name == "HostFailureReport" {
             return answer_text(match serde_json::from_str::<Value>(&raw) {
                 Ok(input) => json!({"ok": true, "data": {"report": host_failure_report(&input)}}),

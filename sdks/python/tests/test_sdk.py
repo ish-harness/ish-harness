@@ -2316,3 +2316,11 @@ def test_constructed_typed_error_uses_catalogue_details():
     error = errors.BudgetExceededError("budget", errors.BudgetExceededDetails(reason="r", total_tokens=7, total_cost_usd=0.5, kind=4))
     assert error.details.reason == "r" and error.details.kind is None
     assert "kind" not in error._raw_details
+
+
+def test_a_date_is_refused_by_the_codec():
+    import datetime
+
+    with pytest.raises(IshError) as caught:
+        _kernel.encode(datetime.date(2026, 1, 1))
+    assert caught.value.code == "encode_failed"

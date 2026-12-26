@@ -49,7 +49,7 @@ public final class Wire {
     JsonSerializer<Object> refuse = new JsonSerializer<>() {
       @Override
       public void serialize(Object value, JsonGenerator generator, SerializerProvider provider) {
-        throw HostErrors.raise("encode_failed", Map.of(), null);
+        readEnvelope(Kernel.load().unionVariant("WireDate", "null"));
       }
     };
     SimpleModule module = new SimpleModule();

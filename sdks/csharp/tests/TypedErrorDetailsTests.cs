@@ -2,6 +2,13 @@ namespace Ish.Harness.Tests;
 public static class TypedErrorDetailsTests
 {
     [Test]
+    public static void ADateIsRefusedByTheCore()
+    {
+        var error = Check.Throws<Ish.Harness.Errors.IshException>(() => Ish.Harness.Codec.Encode(DateTime.UnixEpoch), "date");
+        Check.That(error.Code == "encode_failed", "code");
+    }
+
+    [Test]
     public static void TypedErrorDetailsFollowTheCatalogue()
     {
         foreach (var (details, present) in new[] { ("""{"reason":"r","total_tokens":7,"total_cost_usd":0.5,"kind":4}""", true), ("""{"reason":"r"}""", false) })

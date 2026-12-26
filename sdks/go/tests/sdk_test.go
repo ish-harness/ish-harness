@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"weak"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/core"
@@ -538,5 +539,12 @@ func TestConstructedTypedErrorUsesCoreDetails(t *testing.T) {
 	err := isherrors.NewBudgetExceededError("budget", isherrors.BudgetExceededDetails{Reason: "r", TotalTokens: 7, TotalCostUsd: 0.5})
 	if err.Details == nil || err.Details.Reason != "r" || err.Details.TotalTokens != 7 || err.Details.TotalCostUsd != 0.5 {
 		t.Fatalf("typed details: %#v", err.Details)
+	}
+}
+
+func TestADateIsRefusedByTheCore(t *testing.T) {
+	_, err := core.Encode(time.Unix(0, 0))
+	if codeOf(t, err) != "encode_failed" {
+		t.Fatalf("date: %v", err)
 	}
 }

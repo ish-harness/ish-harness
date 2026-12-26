@@ -105,7 +105,7 @@ var TimePointerType = reflect.TypeFor[*time.Time]()
 type RefusedDate struct{}
 
 func (RefusedDate) MarshalJSON() ([]byte, error) {
-	return nil, &json.UnsupportedTypeError{Type: TimeType}
+	return UnionAnswer(nil, "WireDate", []byte("null"))
 }
 
 // marked is value as a tree of plain JSON values in which a non-finite float is a mark (restored to the bare token Rust refuses).

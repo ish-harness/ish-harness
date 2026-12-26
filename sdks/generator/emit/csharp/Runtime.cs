@@ -62,9 +62,8 @@ internal sealed class TextConverter : JsonConverter<string>
 /// SDK; a date goes as the text the caller chose. (No generated type has a date member, so none is read either.)</summary>
 internal sealed class RefusedDate<T> : JsonConverter<T>
 {
-    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => HostErrors.Raise<T>("decode_failed", null);
-
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => HostErrors.Fail("encode_failed", null);
+    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => Codec.Decode<T>(Runtime.OpenEnvelope(Library.UnionVariant("WireDateRead", "null")));
+    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) => Runtime.OpenEnvelope(Library.UnionVariant("WireDate", "null"));
 }
 
 /// <summary>A bytes member: base64 text on the wire. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any

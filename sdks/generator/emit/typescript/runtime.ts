@@ -26,7 +26,7 @@ const NON_FINITE: { [text: string]: unknown } = { NaN: rawJSON("1e+9001"), Infin
  * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
 function encodeRaw(raw: unknown, value: unknown): unknown {
   if (raw instanceof Uint8Array) return encodeBytes(raw);
-  if (raw instanceof Date) throw hostError("encode_failed", {});
+  if (raw instanceof Date) return openEnvelope(loadNative().ish_ffi_union_variant("WireDate", "null") as string | null);
   return value;
 }
 
