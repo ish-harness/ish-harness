@@ -546,7 +546,8 @@ class ClassesMixin:
             closer = (f"            if ({close} is not null)\n            {{\n                var closeHandler = {close_h};\n                session.OnClosed(() => Task.Run(() =>\n                {{\n                    try\n                    {{\n"
                       f"                        closeHandler.Work(new Cancellation()).GetAwaiter().GetResult();\n                    }}\n                    catch\n                    {{\n                    }}\n                }}));\n            }}\n")
         puts = self.creator_puts(c, names, a["request"]).replace("body,", "connector_,")
-        return (f"        if ({storage} is not null)\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
+        choice = (f'Runtime.UnionVariant("CreatorChoice", JsonSerializer.SerializeToElement(new[] {{ new {{ name = {lit(a["when_member"])}, present = {storage} is not null }} }}))')
+        return (f"        if ({choice} == {lit(a['when_member'])})\n        {{\n            var connector_ = new Dictionary<string, object?>();\n{puts.replace('        Core.Put', '            Core.Put')}"
                 f"            var routes = new Dictionary<string, Route> {{ [\"__ish_storage\"] = {storage_h}.AsRoute() }};\n"
                 f"            var session = new Session(routes, null, {lit(a['close_notice'])});\n{closer}"
                 f"            var opened = Runtime.Opened<{self.qn(resp)}>(Runtime.OpenRetained({lit(a['completion_entry'])}, Codec.Encode(connector_), session), session);\n"

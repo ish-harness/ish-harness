@@ -104,7 +104,8 @@ async def call_async(owner: Any, operation: str, params: dict[str, Any], options
 
 
 def chosen_alternative(members: dict[str, Any], alternatives: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
-    return next((alt for name, alt in alternatives.items() if members.get(name) is not None), None)
+    facts = [{"name": name, "present": members.get(name) is not None} for name in alternatives]
+    return alternatives.get(native_union_answer("CreatorChoice", facts)["variant"])
 
 
 def open_created(operation: str, response: Any, members: dict[str, Any], plain: dict[str, Any], renames: dict[str, str], alternatives: dict[str, dict[str, Any]]) -> tuple[Any, Any]:

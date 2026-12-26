@@ -299,7 +299,8 @@ class ClassesMixin:
             if close:
                 on_close = (f"            if let Some(close) = self.{ident(close['name'])}.clone() {{\n                session.on_closed(Box::new(move || {{\n"
                             f"                    crate::runtime::run_work(close.work(&Cancellation::new()));\n                }}));\n            }}\n")
-            out += (f"        if let Some(storage) = self.{host}.clone() {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
+            choice = (f'crate::runtime::union_answer("CreatorChoice", &serde_json::json!([{{"name": {json.dumps(alt["when_member"])}, "present": self.{host}.is_some()}}]).to_string())?["variant"] == {json.dumps(alt["when_member"])}')
+            out += (f"        if let (true, Some(storage)) = ({choice}, self.{host}.clone()) {{\n            let mut members = serde_json::Map::new();\n{aoffers.replace(chr(10) + '        ', chr(10) + '            ').replace('        let', '            let', 1) if False else aoffers}"
                     f"            let mut routes = HashMap::new();\n            routes.insert(\"__ish_storage\".to_string(), storage.route());\n"
                     f"            let session = crate::runtime::Session::new(routes, None, vec![{json.dumps(alt['close_notice'])}.to_string()]);\n{on_close}"
                     f"            let response = crate::runtime::open_retained(ish_core::ffi::{alt['completion_entry']}, &encode(&Json::Object(members))?, session, 0)?;\n"

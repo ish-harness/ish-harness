@@ -169,6 +169,6 @@ def open_store(alternative: dict[str, Any], members: dict[str, Any], plain: dict
     if finish is not None:
         route = function_route("storage_close", finish, is_async_function(finish))
         session.on_closed = lambda: settle_sync(route("", None, Cancellation(), 0))
-    request = {key: value for key, value in wire_members(plain, renames).items() if key in alternative["members"]}
+    request = native_union_answer("CreatorProject", {"request": wire_members(plain, renames), "members": alternative["members"]})["request"]
     data = open_retained(alternative["entry"], encode(shaped_as(alternative["request"], request)), session)
     return data, adopt(alternative["response"], data, session)

@@ -178,9 +178,10 @@ class ClassesMixin(AgentMixin):
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
                 "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
-                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, withMember,\n"
+                "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, unionAnswer, unionVariant, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
+                'import { loadNative } from "./native.js";\n'
                 + self.type_imports(body) + "\n")
         return head + body
 
@@ -503,14 +504,13 @@ class ClassesMixin(AgentMixin):
         for alt in alts:
             fns = {m["host"]["signature"]: m for m in c["members"] if m.get("host") and m["host"].get("alternative") == alt["when_member"]}
             main = fns[alt["when_member"]]
-            head = f"    if (this.m.{prop(main['name'])} !== undefined) {{\n"
+            head = f'    if (unionVariant(loadNative(), "CreatorChoice", [{{ name: {lit(alt["when_member"])}, present: this.m.{prop(main["name"])} !== undefined }}]) === {lit(alt["when_member"])}) {{\n'
             handler = self.wrap_function({"signature": main["host"]["signature"]}, f"this.m.{prop(main['name'])}!", False)
             head += f"      const storage = {handler};\n"
             head += f"      const session = new Session(core(), new Map([[\"__ish_storage\", routeOf(storage)]]), undefined, [{lit(alt['close_notice'])}]);\n"
-            sent = {f["name"] for f in self.d["types"][alt["request"]]["fields"]}
-            other = ", ".join(lit(m["key"]) for m in c["members"] if not m.get("host") and m["key"] not in sent)
-            head += f"      for (const key of [{other}]) delete request[key];\n"
-            head += f"      const opened = retain({lit(alt['completion_entry'])}, request, session) as unknown as {alt['response']};\n"
+            sent = ", ".join(lit(f["key"]) for f in self.d["types"][alt["request"]]["fields"])
+            head += f'      const connector = (unionAnswer(loadNative(), "CreatorProject", {{ request, members: [{sent}] }}) as unknown as {{ request: JsonObject }}).request;\n'
+            head += f"      const opened = retain({lit(alt['completion_entry'])}, connector, session) as unknown as {alt['response']};\n"
             close = next((m for sig, m in fns.items() if sig != alt["when_member"]), None)
             if close:
                 ch = self.wrap_function({"signature": close["host"]["signature"]}, f"this.m.{prop(close['name'])}!", False)

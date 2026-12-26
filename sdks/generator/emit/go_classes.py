@@ -249,8 +249,10 @@ class ClassesMixin:
                 + f"\traw, err := core.OpenOn[core.Raw](library.{method}, payload, session)\n"
                 + self.handle_of_response(None, response, alt, "\t"))
         doc_line = f"// {opener} opens the {n} through `{alt['completion_entry']}` (the {member['name']} member is set) and calls the host functions until its closed notice.\n"
+        choice_format = json.dumps('[{"name":%q,"present":%t}]')
         return (doc_line + f"func (c *{n}) {opener}() (string, error) {{\n{body}}}\n\n",
-                f"\t\tif c.{field} != nil {{\n\t\t\treturn c.{opener}()\n\t\t}}\n")
+                f'\t\tchoice{field}, err := core.UnionVariant("CreatorChoice", []byte(fmt.Sprintf({choice_format}, {json.dumps(member["name"])}, c.{field} != nil)))\n'
+                f'\t\tif err != nil {{ return "", err }}\n\t\tif choice{field} == {json.dumps(member["name"])} {{\n\t\t\treturn c.{opener}()\n\t\t}}\n')
 
     def handle_of_response(self, c: dict | None, response: str, creator: dict, indent: str = "\t\t") -> str:
         """The statement after a creator's call (`raw, err` is Rust's answer): the full answer kept when the class has properties, then the handle id."""
