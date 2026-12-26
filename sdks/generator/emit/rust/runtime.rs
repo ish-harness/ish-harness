@@ -935,12 +935,9 @@ unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
 
 /// The failure report Rust parses: {"type", "message"} plus "code" and "details" for an error that has a code.
 fn encode_report(error: &Error) -> String {
-    let mut report = serde_json::json!({"type": error.class_name(), "message": error.message()});
-    if let Some(code) = error.code() {
-        report["code"] = Json::from(code);
-        report["details"] = Json::Object(error.raw_details().clone());
-    }
-    report.to_string()
+    ish_core::ffi::c_api::host_failure_report(&serde_json::json!({
+        "message": error.message(), "code": error.code(), "details": error.raw_details()
+    })).to_string()
 }
 
 /// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.

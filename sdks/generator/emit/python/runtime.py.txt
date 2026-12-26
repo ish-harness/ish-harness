@@ -506,12 +506,11 @@ def failure_report(error: BaseException) -> str:
     """The failure report Rust parses: {"type": "HostError", "message"} plus "code" and "details" for a typed ISH error; Rust derives everything
     else. An error whose own text cannot be read (its `__str__` raises) is reported by its class name: the request is always answered."""
     try:
-        body: dict[str, Any] = {"type": "HostError", "message": str(error)}
-        if isinstance(error, IshError):
-            body.update(code=error.code, details=error._raw_details)
-        return json.dumps(body, separators=(",", ":"), default=str)
+        body = {"message": str(error), "code": error.code if isinstance(error, IshError) else None,
+                "details": error._raw_details if isinstance(error, IshError) else None}
+        return json.dumps(native_union_answer("HostFailureReport", body)["report"], separators=(",", ":"))
     except BaseException:
-        return json.dumps({"type": "HostError", "message": type(error).__name__}, separators=(",", ":"))
+        return json.dumps(native_union_answer("HostFailureReport", {"fallback": type(error).__name__})["report"], separators=(",", ":"))
 
 
 @functools.cache  # a constant of the loaded library

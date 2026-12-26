@@ -358,11 +358,11 @@ class Emitter(ClassesMixin):
             "  /**\n   * The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. An error whose own\n"
             "   * text cannot be read (its getMessage throws) is reported by its class name: the request is always answered.\n   */\n"
             "  public static JsonNode report(Throwable error) {\n    try {\n      return described(error);\n    } catch (RuntimeException unreadable) {\n"
-            "      ObjectNode report = Wire.object();\n      report.put(\"type\", \"HostError\");\n      report.put(\"message\", error.getClass().getSimpleName());\n      return report;\n    }\n  }\n\n"
+            "      ObjectNode report = Wire.object();\n      report.put(\"fallback\", error.getClass().getSimpleName());\n      return Wire.readEnvelope(Kernel.load().unionVariant(\"HostFailureReport\", Wire.text(report))).path(\"report\");\n    }\n  }\n\n"
             "  private static JsonNode described(Throwable error) {\n    ObjectNode report = Wire.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshError.class::isInstance).map(IshError.class::cast).ifPresent(typed -> {\n"
-            "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return report;\n  }\n}\n")
+            "      report.put(\"code\", typed.getCode());\n      report.set(\"details\", Wire.mapOf(Wire::same).apply(typed.getRawDetails()));\n    });\n    return Wire.readEnvelope(Kernel.load().unionVariant(\"HostFailureReport\", Wire.text(report))).path(\"report\");\n  }\n}\n")
         loader = native_library.PRELOAD_CODES  # the only codes the SDK words itself: the lookup's (no library is loaded yet, or the C-string boundary) and the two a library cannot word about itself
         rows = "".join(f"      {{{lit(code)}, {lit(e['host'][code]['message'])}}},\n" for code in loader)
         files["internal/HostErrors.java"] = (

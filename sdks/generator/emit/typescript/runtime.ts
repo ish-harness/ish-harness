@@ -403,23 +403,18 @@ export function openEnvelope(text: string | null, session?: Session): unknown {
   return openText(text, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseJson, session === undefined ? undefined : (details) => session.causeOf(details));
 }
 
-/** The name of a failure's type: Rust's error class, the host's error name, or what JavaScript calls the thrown value. */
-function typeName(error: unknown): string {
-  if (error instanceof IshError) return error.type;
-  return error instanceof Error ? error.name : typeof error;
-}
-
 /**
  * A host error as Rust's failure report: {type, message}, plus code and details when it is a typed ISH error that has a code; Rust derives
  * everything else. An error whose own text cannot be read (its message or its conversion to text throws) is reported by its type: the
  * request is always answered.
  */
 export function report(error: unknown): string {
+  const build = (input: object) => (openEnvelope(loadNative().ish_ffi_union_variant("HostFailureReport", encode(input)) as string | null) as { report: object }).report;
   try {
     const known = error instanceof IshError ? error : undefined;
-    return encode({ type: typeName(error), message: error instanceof Error ? error.message : String(error), code: known?.code, details: known?.details });
+    return encode(build({ message: error instanceof Error ? error.message : String(error), code: known?.code, details: known?.details }));
   } catch {
-    return encode({ type: "HostError", message: typeof error });
+    return encode(build({ fallback: typeof error }));
   }
 }
 

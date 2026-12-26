@@ -828,22 +828,21 @@ func (m *ModelChunks) Send(text string) error {
 func FailureReport(err error) (text string) {
 	defer func() {
 		if recover() != nil {
-			report, _ := wire.EncodePlain(map[string]any{"type": "HostError", "message": fmt.Sprintf("%T", err)})
-			text = string(report)
+			raw, _ := wire.EncodePlain(map[string]any{"fallback": fmt.Sprintf("%T", err)})
+			text = string(raw)
+		}
+		if data, failure := wire.UnionAnswer(nil, "HostFailureReport", []byte(text)); failure == nil {
+			var reply struct { Report json.RawMessage `json:"report"` }
+			if json.Unmarshal(data, &reply) == nil { text = string(reply.Report) }
 		}
 	}()
-	report := []byte(nil)
-	var typed interface {
-		Type() string
-		MarshalJSON() ([]byte, error)
-	}
+	var typed interface { Type() string; MarshalJSON() ([]byte, error) }
 	if stderrors.As(err, &typed) {
-		report, _ = typed.MarshalJSON()
+		raw, failure := typed.MarshalJSON()
+		if failure == nil { return string(raw) }
 	}
-	if report == nil {
-		report, _ = wire.EncodePlain(map[string]any{"type": "HostError", "message": err.Error()})
-	}
-	return string(report)
+	raw, _ := wire.EncodePlain(map[string]any{"message": err.Error()})
+	return string(raw)
 }
 
 // ---- helpers of the generated classes -----------------------------------------------------------------------------

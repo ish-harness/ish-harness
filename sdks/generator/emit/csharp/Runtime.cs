@@ -796,32 +796,17 @@ internal static class Runtime
     /// </summary>
     internal static string Report(Exception error)
     {
+        string Build(object input) => OpenEnvelope(Library.UnionVariant("HostFailureReport", Codec.Encode(input))).GetProperty("report").GetRawText();
         try
         {
             var ish = error as IshException;
-            return Codec.Encode(new FailureReport { Type = error.GetType().Name, Message = error.Message, Code = ish?.Code, Details = ish?.Details });
+            return Build(new { message = error.Message, code = ish?.Code, details = ish?.Details });
         }
         catch (Exception)
         {
-            return Codec.Encode(new FailureReport { Type = "HostError", Message = error.GetType().Name });
+            return Build(new { fallback = error.GetType().Name });
         }
     }
-}
-
-/// <summary>What a failed host request tells Rust.</summary>
-internal sealed record FailureReport
-{
-    [JsonPropertyName("type")]
-    public string? Type { get; set; }
-
-    [JsonPropertyName("message")]
-    public string? Message { get; set; }
-
-    [JsonPropertyName("code")]
-    public string? Code { get; set; }
-
-    [JsonPropertyName("details")]
-    public IReadOnlyDictionary<string, JsonElement>? Details { get; set; }
 }
 
 /// <summary>The handlers of one call (or of a retained session) by callback name, and what ends it.</summary>

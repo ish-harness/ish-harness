@@ -20,6 +20,20 @@ pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic".to_string())
 }
 
+/// The wire report of a host callback failure. The host supplies the text it can read and
+/// its type name as a fallback. Only a coded error carries typed details.
+pub fn host_failure_report(input: &Value) -> Value {
+    let message = input.get("message").and_then(Value::as_str)
+        .or_else(|| input.get("fallback").and_then(Value::as_str))
+        .unwrap_or("host callback failed");
+    let mut report = json!({"type": "HostError", "message": message});
+    if let Some(code) = input.get("code").and_then(Value::as_str).filter(|code| !code.is_empty()) {
+        report["code"] = json!(code);
+        report["details"] = input.get("details").cloned().unwrap_or(Value::Null);
+    }
+    report
+}
+
 /// Decode standard, padded base64 using the wire codec.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
     use base64::Engine as _;
@@ -439,6 +453,12 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "HostFailureReport" {
+            return answer_text(match serde_json::from_str::<Value>(&raw) {
+                Ok(input) => json!({"ok": true, "data": {"report": host_failure_report(&input)}}),
+                Err(_) => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "CallOptions" {
             return answer_text(call_options(&raw).unwrap_or_else(error_envelope));
         }

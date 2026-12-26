@@ -904,3 +904,17 @@ mod panic_message_tests {
         assert_eq!(panic_message(&42_u32), "unknown panic");
     }
 }
+
+#[cfg(test)]
+mod host_report_tests {
+    use super::super::c_api::host_failure_report;
+    use serde_json::json;
+
+    #[test]
+    fn host_reports_use_the_same_fallback_and_coded_details() {
+        assert_eq!(host_failure_report(&json!({"fallback":"Unreadable"})), json!({"type":"HostError","message":"Unreadable"}));
+        assert_eq!(host_failure_report(&json!({"message":"m","code":"x","details":{"a":1}})),
+            json!({"type":"HostError","message":"m","code":"x","details":{"a":1}}));
+        assert_eq!(host_failure_report(&json!({"message":"m","details":{"a":1}})), json!({"type":"HostError","message":"m"}));
+    }
+}
