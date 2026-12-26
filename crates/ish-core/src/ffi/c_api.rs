@@ -485,6 +485,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
             cancellation_child(parent).map(|id| json!({"id": id}))
         })),
         "WireBeside" => Some(decode().and_then(super::host_wire::wire_beside)),
+        "HostWireShape" => Some(decode().and_then(super::host_wire_shape::normalize)),
         "CallMask" => Some(decode().and_then(|value| {
             let mask = value[0]
                 .as_u64()

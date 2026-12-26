@@ -8,13 +8,11 @@ import (
 	"math"
 	"math/big"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
-	"unicode"
 
 	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
@@ -491,141 +489,56 @@ func markedCaller(value reflect.Value, w within) any {
 func callerFields(value reflect.Value, w within, members []callerMember) any {
 	out := map[string]any{}
 	for _, member := range members {
-		held, sent, err := memberValue(value, member.index, member.options)
+		held, sent, err := memberValue(value, member.Index, member.Options)
 		if err != nil { return refused{err} }
-		if sent { out[member.name] = written(held, member.options, w.mark(held)) }
+		if sent { out[member.Name] = written(held, member.Options, w.mark(held)) }
 	}
 	return out
 }
 
 // callerMember is one member of a caller's struct: its JSON name, the path to its field, its tag's options and whether the tag gives the name.
 type callerMember struct {
-	name    string
-	index   []int
-	options string
-	tagged  bool
+    Name string `json:"name"`
+    Index []int `json:"index"`
+    Options string `json:"options"`
+    Tagged bool `json:"tagged"`
 }
 
-// membersOf asks Rust which of the host's candidate fields are unambiguous.
+// membersOf describes host fields; Rust selects and orders the JSON members.
 func membersOf(t reflect.Type) ([]callerMember, error) {
-	fields := fieldsByDepth(t); indexes, err := dominantIndexes(fields); if err != nil { return nil, err }
-	out := make([]callerMember, 0, len(indexes))
-	for _, index := range indexes { out = append(out, fields[index]) }
-	return out, nil
-}
-
-func dominantIndexes(fields []callerMember) ([]int, error) {
-	facts := make([]map[string]any, 0, len(fields))
-	for _, field := range fields {
-		facts = append(facts, map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged})
-	}
-	raw, err := json.Marshal(facts); if err != nil { return nil, err }
-	data, err := UnionAnswer(nil, "WireDominant", raw)
-	if err != nil { return nil, err }
-	var indexes []int; err = json.Unmarshal(data, &indexes); return indexes, err
+    ids := map[reflect.Type]int{t: 0}
+    types := []reflect.Type{t}
+    graph := make([][]map[string]any, 0)
+    for pos := 0; pos < len(types); pos++ {
+        owner := types[pos]
+        fields := make([]map[string]any, 0, owner.NumField())
+        for index := 0; index < owner.NumField(); index++ {
+            f := owner.Field(index)
+            field := map[string]any{"name": f.Name, "tag": f.Tag.Get("json"), "exported": f.IsExported(), "anonymous": f.Anonymous}
+            if child := pointee(f.Type); f.Anonymous && child.Kind() == reflect.Struct {
+                id, found := ids[child]
+                if !found { id = len(types); ids[child] = id; types = append(types, child) }
+                field["child"] = id
+            }
+            fields = append(fields, field)
+        }
+        graph = append(graph, fields)
+    }
+    raw, err := json.Marshal(map[string]any{"direction": "go_fields", "types": graph})
+    if err != nil { return nil, err }
+    data, err := UnionAnswer(nil, "HostWireShape", raw)
+    if err != nil { return nil, err }
+    var fields []callerMember
+    err = json.Unmarshal(data, &fields)
+    return fields, err
 }
 
 func readOnce(held reflect.Type, members func(reflect.Type) ([]callerMember, error)) func(reflect.Type) ([]callerMember, error) {
-	shared := sync.OnceValues(func() ([]callerMember, error) { return members(held) })
-	return func(t reflect.Type) ([]callerMember, error) {
-		if t == held { return shared() }
-		return members(t)
-	}
-}
-
-// embeddedDepth is the embedded structs of one depth: each type once, with the path to its first occurrence and how often it occurs.
-type embeddedDepth struct {
-	types []reflect.Type
-	paths map[reflect.Type][]int
-	count map[reflect.Type]int
-}
-
-func newDepth() *embeddedDepth {
-	return &embeddedDepth{paths: map[reflect.Type][]int{}, count: map[reflect.Type]int{}}
-}
-
-func (d *embeddedDepth) add(t reflect.Type, path []int) {
-	d.count[t]++
-	if d.count[t] == 1 {
-		d.types, d.paths[t] = append(d.types, t), path
-	}
-}
-
-// fieldsByDepth is every field that can be a member, read depth by depth as encoding/json reads them: a type already read at a shallower
-// depth is not read again.
-func fieldsByDepth(t reflect.Type) []callerMember {
-	found, visited := []callerMember{}, set[reflect.Type]{}
-	current := newDepth()
-	current.add(t, nil)
-	for len(current.types) > 0 {
-		next := newDepth()
-		for _, owner := range current.types {
-			if visited.enter(owner) {
-				found = readFields(owner, current.paths[owner], current.count[owner] > 1, next, found)
-			}
-		}
-		current = next
-	}
-	return found
-}
-
-// readFields adds the fields of one struct to `found` and its embedded structs to the next depth. A struct embedded twice at one depth
-// gives each of its fields twice, so that neither is a member.
-func readFields(owner reflect.Type, path []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
-	for index := range owner.NumField() {
-		if field := owner.Field(index); supplies(field) {
-			found = readField(field, append(slices.Clone(path), index), twice, next, found)
-		}
-	}
-	return found
-}
-
-func readField(field reflect.StructField, at []int, twice bool, next *embeddedDepth, found []callerMember) []callerMember {
-	tag, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-	name := takenName(tag)
-	if inside := embedded(field, name != ""); inside != nil {
-		next.add(inside, at)
-		return found
-	}
-	found = append(found, memberOf(field, name, options, at))
-	if twice {
-		found = append(found, found[len(found)-1])
-	}
-	return found
-}
-
-// supplies is whether the field can give a member: not "-", and exported or an embedded struct (whose exported fields count).
-func supplies(field reflect.StructField) bool {
-	readable := field.IsExported() || field.Anonymous && pointee(field.Type).Kind() == reflect.Struct
-	return readable && field.Tag.Get("json") != "-"
-}
-
-// embedded is the struct whose fields stand for this field (an embedded one, by value or by pointer, that its tag does not name), else nil.
-func embedded(field reflect.StructField, named bool) reflect.Type {
-	t := pointee(field.Type)
-	if field.Anonymous && !named && t.Kind() == reflect.Struct {
-		return t
-	}
-	return nil
-}
-
-func memberOf(field reflect.StructField, name, options string, index []int) callerMember {
-	if name != "" {
-		return callerMember{name: name, index: index, options: options, tagged: true}
-	}
-	return callerMember{name: field.Name, index: index, options: options}
-}
-
-// takenName is the name a tag gives as encoding/json takes it: none when it holds a character no name may.
-func takenName(name string) string {
-	if strings.ContainsFunc(name, notInName) {
-		return ""
-	}
-	return name
-}
-
-func notInName(r rune) bool {
-	return !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+    shared := sync.OnceValues(func() ([]callerMember, error) { return members(held) })
+    return func(t reflect.Type) ([]callerMember, error) {
+        if t == held { return shared() }
+        return members(t)
+    }
 }
 
 func pointee(t reflect.Type) reflect.Type {
@@ -636,38 +549,35 @@ func pointee(t reflect.Type) reflect.Type {
 }
 
 func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool, error) {
-	held, err := value.FieldByIndexErr(index)
-	if err != nil { return held, false, nil }
-	facts, err := fieldPlan(options, empty(held), hasOption(options, "omitzero") && zero(held), false)
-	return held, err == nil && !facts.Omit, err
+    held, err := value.FieldByIndexErr(index)
+    if err != nil { return held, false, nil }
+    plan, err := goField(options, held, false)
+    if err == nil && plan.CheckZero { plan, err = goField(options, held, zero(held)) }
+    return held, err == nil && !plan.Omit, err
 }
 
 type fieldDisposition struct {
-	Omit bool `json:"omit"`
-	Quote bool `json:"quote"`
+    Omit bool `json:"omit"`
+    Quote bool `json:"quote"`
+    CheckZero bool `json:"check_zero"`
 }
 
-func fieldPlan(options string, empty, zero, quotable bool) (fieldDisposition, error) {
-	raw, err := json.Marshal(map[string]any{"options": options, "empty": empty, "zero": zero, "quotable": quotable})
-	if err != nil { return fieldDisposition{}, err }
-	data, err := UnionAnswer(nil, "WireGoField", raw)
-	var result fieldDisposition
-	if err == nil { err = json.Unmarshal(data, &result) }
-	return result, err
-}
-
-func hasOption(options, option string) bool {
-	return slices.Contains(strings.Split(options, ","), option)
-}
-
-func empty(value reflect.Value) bool {
-	switch value.Kind() {
-	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
-		return value.Len() == 0
-	case reflect.Struct, reflect.Func, reflect.Chan, reflect.Complex64, reflect.Complex128, reflect.UnsafePointer:
-		return false
-	}
-	return value.IsZero()
+// Gather reflection facts; Rust decides which JSON tag options apply.
+func goField(options string, value reflect.Value, zero bool) (fieldDisposition, error) {
+    length := 0
+    switch value.Kind() {
+    case reflect.Array, reflect.Map, reflect.Slice, reflect.String: length = value.Len()
+    }
+    held := behindPointer(value)
+    _, own := selfWriter(held)
+    raw, err := json.Marshal(map[string]any{"direction": "go_field", "options": options, "kind": value.Kind().String(),
+        "length": length, "is_zero": value.IsZero(), "zero": zero, "quote_kind": held.Kind().String(),
+        "own_writer": own, "non_finite": nonFinite(held)})
+    if err != nil { return fieldDisposition{}, err }
+    data, err := UnionAnswer(nil, "HostWireShape", raw)
+    var plan fieldDisposition
+    if err == nil { err = json.Unmarshal(data, &plan) }
+    return plan, err
 }
 
 var zeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
@@ -705,16 +615,6 @@ func addressed(value reflect.Value) reflect.Value {
 	return held
 }
 
-var quotedKinds = map[reflect.Kind]bool{reflect.Bool: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
-	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
-	reflect.Uintptr: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true}
-
-func quotable(value reflect.Value) bool {
-	held := behindPointer(value)
-	_, own := selfWriter(held)
-	return quotedKinds[held.Kind()] && !own && !nonFinite(held)
-}
-
 func behindPointer(value reflect.Value) reflect.Value {
 	if value.Kind() == reflect.Pointer && value.Type().Name() == "" && !value.IsNil() {
 		return value.Elem()
@@ -727,7 +627,7 @@ func nonFinite(value reflect.Value) bool {
 }
 
 func written(value reflect.Value, options string, marked any) any {
-	plan, err := fieldPlan(options, false, false, quotable(value))
+	plan, err := goField(options, value, false)
 	if err != nil { return refused{err} }
 	if !plan.Quote { return marked }
 	text, err := EncodePlain(quotedValue(behindPointer(value), marked))
@@ -963,25 +863,13 @@ func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
 }
 
 func ObjectFields(raw []byte, known []string) (map[string]any, error) {
-	var fields map[string]any
-	if err := DecodeInto(raw, &fields); err != nil { return nil, err }
-	names, err := remainingFields(fields, known)
-	if err != nil { return nil, err }
-	extra := make(map[string]any, len(names))
-	for _, key := range names { extra[key] = fields[key] }
-	return extra, nil
-}
-
-func remainingFields(fields map[string]any, known []string) ([]string, error) {
-	var keys []string
-	if fields != nil { keys = make([]string, 0, len(fields)) }
-	for key := range fields { keys = append(keys, key) }
-	input, _ := json.Marshal(map[string]any{"keys": keys, "known": append([]string{}, known...)})
-	data, err := UnionAnswer(nil, "WireFields", input)
-	if err != nil { return nil, err }
-	var remaining []string
-	err = json.Unmarshal(data, &remaining)
-	return remaining, err
+    input, err := json.Marshal(map[string]any{"direction": "partition", "value": json.RawMessage(raw), "known": append([]string{}, known...)})
+    if err != nil { return nil, err }
+    data, err := UnionAnswer(nil, "HostWireShape", input)
+    if err != nil { return nil, err }
+    var extra map[string]any
+    err = DecodeInto(data, &extra)
+    return extra, err
 }
 
 func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {

@@ -283,10 +283,10 @@ test("Rust is asked once about the numbers of a decoded text", () => {{
 test("Rust is asked once about the typed floats of an encoded value", () => {{
   const request = {{ prompt: "x", timeout: 30, max_cost_usd: 1.5, max_turns: 3, context_projections: [{{ key: "k", value: 2 }}] }};
   let text;
-  assert.deepEqual(askedDuring(() => (text = encode(encodeShape(request, ["s", "AgentRunRequest"])))), ["JsonNumbers"]);
+  assert.deepEqual(askedDuring(() => (text = encode(encodeShape(request, ["s", "AgentRunRequest"])))), ["HostWireShape", "JsonNumbers"]);
   assert.equal(text, '{{"prompt":"x","timeout":30.0,"max_cost_usd":1.5,"max_turns":3,"context_projections":[{{"key":"k","value":2}}]}}');
-  // no typed float: nothing to ask
-  assert.deepEqual(askedDuring(() => encode(encodeShape({{ prompt: "x", max_turns: 3 }}, ["s", "AgentRunRequest"]))), []);
+  // The shape and numeric literals are each handled once.
+  assert.deepEqual(askedDuring(() => encode(encodeShape({{ prompt: "x", max_turns: 3 }}, ["s", "AgentRunRequest"]))), ["HostWireShape", "JsonNumbers"]);
 }});
 
 test("a plain string run option left empty keeps the agent's own value", () => {{

@@ -6,7 +6,7 @@ import { types } from "node:util";
 import { MessageChannel, threadId, type MessagePort } from "node:worker_threads";
 import { fromEnvelope, hostError, IshError, openText } from "./error-core.js";
 import { loadNative, nodeSide, type Native } from "./native.js";
-import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } from "./shapes.js";
+import { OPERATIONS, SHAPES, UNIONS, type Ref, type StructShape } from "./shapes.js";
 
 /** A JSON object. */
 export type JsonObject = { [key: string]: unknown };
@@ -22,7 +22,7 @@ const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJ
 function encodeRaw(raw: unknown, value: unknown): unknown {
   if (raw instanceof Uint8Array) return encodeBytes(raw);
   if (raw instanceof Date) return openEnvelope(loadNative().ish_ffi_union_variant("WireDate", "null") as string | null);
-  return value;
+  return hostMembers(raw, value);
 }
 
 /** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its literal (`bareTokens`). */
@@ -120,124 +120,45 @@ function encodeBytes(value: unknown): unknown {
   return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64") : value;
 }
 
-/** The encoder of each scalar kind of the shape table; a kind with no entry is written as it is. */
-const ENCODE_SCALARS: { [kind: string]: (value: unknown, floats: TypedFloat[]) => unknown } = { y: encodeBytes, n: encodeFloat };
-
-/** A typed float member on its way out: `written` is what JSON.stringify writes for it, the number itself until Rust has named the kind of its
- * literal (`writeFloats`). */
-type TypedFloat = { value: number; written: unknown; toJSON: () => unknown };
-
-/** A typed float member: a number is noted in `floats`, to be written as Rust says (`writeFloats`); any other value goes as it is. */
-function encodeFloat(value: unknown, floats: TypedFloat[]): unknown {
-  return typeof value === "number" ? notedFloat(value, floats) : value;
+/** Ask Rust to walk the shared type catalogue. Host-only storage is exposed by encodeReplacer. */
+function wireShape(value: unknown, ref: Ref, direction: "encode" | "decode"): unknown {
+  const native = loadNative();
+  const recorded_nulls = direction === "encode" ? recordedNulls(value) : undefined;
+  const answer = native.ish_ffi_union_variant("HostWireShape", encode({ direction, ref, value, recorded_nulls })) as string | null;
+  const read = direction === "encode" ? parseWireJson : parseJson;
+  return openText(answer, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, read);
 }
 
-function notedFloat(value: number, floats: TypedFloat[]): TypedFloat {
-  const float: TypedFloat = { value, written: value, toJSON: () => float.written };
-  floats.push(float);
-  return float;
+/** Paths of nulls recorded on decoded host values, separate from user JSON. */
+function recordedNulls(value: unknown): string[][] {
+  const paths: string[][] = [], active = new Set<object>();
+  const visit = (item: unknown, path: string[]): void => {
+    if (typeof item !== "object" || item === null || item instanceof Uint8Array || active.has(item)) return;
+    active.add(item);
+    for (const key of itemsOf(nullsOf(item as JsonObject))) paths.push([...path, key]);
+    for (const source of [item, hiddenOf(item), extraOf(item)]) {
+      for (const [key, child] of Object.entries(source)) visit(child, [...path, key]);
+    }
+    active.delete(item);
+  };
+  try { visit(value, []); } catch (error) { throw hostError("encode_failed", {}, error); }
+  return paths;
 }
 
-/** Rust writes the literals of typed floats together, preserving the float form of whole numbers. */
-function writeFloats(floats: TypedFloat[]): void {
-  if (floats.length === 0) return;
-  const answer = openEnvelope(loadNative().ish_ffi_union_variant("JsonNumbers", `[${floats.map((float) => String(float.value)).join(",")}]`) as string | null) as { floats: string[] };
-  floats.forEach((float, index) => (float.written = rawJSON(answer.floats[index]!)));
+function parseWireJson(text: string): unknown {
+  const sources: string[] = [];
+  parseNumbers(text, (value, source) => (sources.push(source), value));
+  const kinds = sources.length ? numberKinds(sources) : [];
+  const written: Record<string, (source: string) => unknown> = {
+    Float: rawJSON, Integer64: rawJSON, WideInteger: rawJSON,
+  };
+  let index = 0;
+  return parseNumbers(text, (value, source) => written[kinds[index++]!]?.(source) ?? value);
 }
 
-/** `value` as a value of the generated type `ref` is sent (shapes.ts). */
 export function encodeShape(value: unknown, ref: Ref): unknown {
-  const floats: TypedFloat[] = [];
-  const out = encodeWhole(value, ref, floats);
-  writeFloats(floats);
-  return out;
+  return ref === 0 ? value : wireShape(value, ref, "encode");
 }
-
-/** The walk of a typed value; one that nests past the stack (a definition that holds itself) is refused as the codec refuses it. */
-function encodeWhole(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
-  try {
-    return encodeTyped(value, ref, floats);
-  } catch (error) {
-    throw error instanceof RangeError ? hostError("encode_failed", {}, error) : error;
-  }
-}
-
-function encodeTyped(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
-  return typeof ref === "object" ? encodeWalk(value, ref, floats) : ENCODE_SCALARS[ref]?.(value, floats) ?? value;
-}
-
-type EncodeWalk = (value: never, of: never, floats: TypedFloat[]) => unknown;
-
-function encodeWalk(value: unknown, ref: Exclude<Ref, 0 | string>, floats: TypedFloat[]): unknown {
-  return typeof value === "object" && value !== null ? (ENCODE_WALKS[ref[0]] as EncodeWalk)(value as never, ref[1] as never, floats) : value;
-}
-
-/** The members a `keep` type did not know when it was decoded, written back as they were. A `send` type's `extra` is a member like the
- * others: it goes to Rust as given, and Rust writes it beside the known members (or refuses it). */
-function encodeExtra(value: JsonObject, shape: StructShape): JsonObject {
-  return shape.keep ? { ...extraOf(value) } : {};
-}
-
-/** The members Rust sent as an explicit null: kept off the value's public members, written back as a null while they stay unset. */
-const NULLS = Symbol("ish.nulls");
-
-function nullsOf(value: JsonObject): Set<string> | undefined {
-  return (value as { [NULLS]?: Set<string> })[NULLS];
-}
-
-function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref, floats: TypedFloat[]): void {
-  if (item !== null && item !== undefined) out[key] = encodeTyped(item, ref, floats);
-}
-
-function memberAction(key: string, item: unknown, shape: StructShape): string {
-  if (item == null || item === "") return openEnvelope(loadNative().ish_ffi_union_variant("WireMember", encode({
-    nullish: item == null, empty_text: item === "", plain: shape.unset?.includes(key) === true,
-    sent: shape.sent?.includes(key) === true,
-  })) as string | null) as string;
-  return "value";
-}
-
-function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
-  const action = memberAction(key, item, shape);
-  if (action === "null") out[key] = null;
-  if (action === "value") out[key] = encodeTyped(item, shape.fields[key]!, floats);
-}
-
-function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
-  if (key in shape.fields) encodeDeclaredField(out, key, item, shape, floats);
-  else out[key] = item;
-}
-
-function encodeStructFields(value: JsonObject, shape: StructShape, floats: TypedFloat[]): JsonObject {
-  const out = encodeExtra(value, shape);
-  for (const [key, item] of Object.entries(value)) encodeField(out, key, item, shape, floats);
-  for (const [key, item] of Object.entries(hiddenOf(value))) encodeKnownField(out, key, item, shape.fields[key]!, floats);
-  return encodeNulls(out, value, shape);
-}
-
-/** The members Rust sent as an explicit null and that are still unset, written back as null. */
-function encodeNulls(out: JsonObject, value: JsonObject, shape: StructShape): JsonObject {
-  for (const key of itemsOf(nullsOf(value))) if (key in shape.fields && value[key] == null) out[key] = null;
-  return out;
-}
-
-function encodeStruct(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
-  return encodeStructFields(value, SHAPES[name]!, floats);
-}
-
-function encodeUnion(value: JsonObject, name: string, floats: TypedFloat[]): JsonObject {
-  return encodeStructFields(value, UNION_SHAPES[name]!, floats);
-}
-
-function encodeList(value: unknown[], of: Ref, floats: TypedFloat[]): unknown[] {
-  return Array.isArray(value) ? value.map((item) => encodeTyped(item, of, floats)) : value;
-}
-
-function encodeMap(value: JsonObject, of: Ref, floats: TypedFloat[]): JsonObject {
-  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeTyped(item, of, floats)])) : value;
-}
-
-const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encodeMap };
 
 /** The bytes of a base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text is
  * refused with decode_failed, as every SDK refuses it. */
@@ -252,12 +173,22 @@ function decodeScalar(value: unknown, kind: string): unknown {
 }
 
 export function decodeShape(value: unknown, ref: Ref): unknown {
+  return ref === 0 ? value : materializeShape(wireShape(value, ref, "decode"), ref);
+}
+
+function materializeShape(value: unknown, ref: Ref): unknown {
   return ref === 0 ? value : decodeTyped(value, ref);
 }
 
 function decodeTyped(value: unknown, ref: Exclude<Ref, 0>): unknown {
   if (value === null || value === undefined) decodeError();
   return typeof ref === "string" ? decodeScalar(value, ref) : (DECODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never);
+}
+
+const NULLS = Symbol("ish.nulls");
+
+function nullsOf(value: JsonObject): Set<string> | undefined {
+  return (value as { [NULLS]?: Set<string> })[NULLS];
 }
 
 function noteNull(out: JsonObject, key: string): void {
@@ -268,7 +199,7 @@ function noteNull(out: JsonObject, key: string): void {
 
 function decodeKnownMember(out: JsonObject, key: string, item: unknown, ref: Ref): void {
   if (item === null) noteNull(out, key);
-  else if (item !== undefined) out[key] = decodeShape(item, ref);
+  else if (item !== undefined) out[key] = materializeShape(item, ref);
 }
 
 /** The members a type does not show (the ones the SDK fills, such as a handle): kept off the value's public members, so no print or
@@ -292,7 +223,7 @@ function hiddenStore(out: JsonObject): JsonObject {
 
 function decodeHidden(out: JsonObject, key: string, item: unknown, shape: StructShape): void {
   const kept = hiddenStore(out);
-  if (item !== null && item !== undefined) kept[key] = decodeShape(item, shape.fields[key]!);
+  if (item !== null && item !== undefined) kept[key] = materializeShape(item, shape.fields[key]!);
 }
 
 type MemberDecoder = (out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape) => void;
@@ -309,6 +240,24 @@ const DECODE_MEMBERS: { [route: string]: MemberDecoder } = {
 
 /** The members a `keep` type does not know: kept to round-trip, and not a member of the value (nothing prints or serialises them). */
 const EXTRA = Symbol("ish.extra");
+
+function mergeHostMembers(base: unknown, members: unknown): JsonObject {
+  const native = loadNative();
+  const answer = native.ish_ffi_union_variant("WireBeside", encode({ base, members, open: false })) as string | null;
+  return openText(answer, (raw) => native.ish_ffi_envelope_normalize(raw) as string | null, parseWireJson) as JsonObject;
+}
+
+function hostMembers(raw: unknown, value: unknown): unknown {
+  if (!codecIsRecord(raw)) return value;
+  const hidden = hiddenOf(raw), extra = extraOf(raw), nulls = nullsOf(raw);
+  if (hidden === NO_MEMBERS && extra === NO_MEMBERS && nulls === undefined) return value;
+  const visible = Object.fromEntries(Object.entries(raw));
+  const members = mergeHostMembers(extra, mergeHostMembers(visible, hidden));
+  const missing = openEnvelope(loadNative().ish_ffi_union_variant("WireMissingNulls", encode({
+    keys: Object.keys(members), nulls: itemsOf(nulls),
+  })) as string | null) as string[];
+  return mergeHostMembers(members, Object.fromEntries(missing.map(key => [key, null])));
+}
 
 export function extraOf(value: unknown): JsonObject {
   const kept = typeof value === "object" && value !== null ? (value as { [EXTRA]?: JsonObject })[EXTRA] : undefined;
@@ -382,12 +331,12 @@ function decodeSum(value: unknown, name: string): JsonObject {
 
 function decodeList(value: unknown, of: Ref): unknown[] {
   unionAnswer(loadNative(), "WireType:a", value);
-  return (value as unknown[]).map((item) => decodeShape(item, of));
+  return (value as unknown[]).map((item) => materializeShape(item, of));
 }
 
 function decodeMap(value: unknown, of: Ref): JsonObject {
   unionAnswer(loadNative(), "WireType:o", value);
-  return Object.fromEntries(Object.entries(value as JsonObject).map(([key, item]) => [key, decodeShape(item, of)]));
+  return Object.fromEntries(Object.entries(value as JsonObject).map(([key, item]) => [key, materializeShape(item, of)]));
 }
 
 const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };

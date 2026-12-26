@@ -164,7 +164,7 @@ def _decode_list(hint: Any, data: Any) -> Any:
 def _decode_dict(hint: Any, data: Any) -> Any:
     native_union_answer("WireType:o", data)
     _key, item = typing.get_args(hint)
-    return {key: decode(item, element) for key, element in data.items()}
+    return {key: _materialize(item, element) for key, element in data.items()}
 
 
 def _decode_bytes(_hint: Any, data: Any) -> bytes:
@@ -193,7 +193,7 @@ def _decode_alternatives(hint: Any, data: Any) -> Any:
     options = _non_none(hint)
     shapes = json.dumps([_alternative_shape(arg) for arg in options], separators=(",", ":"))
     index = native_union_answer("WireAlternative:" + shapes, data)["index"]
-    return data if index is None else decode(options[index], data)
+    return data if index is None else _materialize(options[index], data)
 
 
 def _decode_literal(_hint: Any, data: Any) -> str:
@@ -204,7 +204,7 @@ def _decode_typeddict(cls: type, data: Any) -> Any:
     """A literal type: the members as Rust sent them, the nested values decoded as their types say (unknown members stay)."""
     native_union_answer("WireType:o", data)
     hints = _hints(cls)
-    return {key: decode(hints[key], value) if key in hints else value for key, value in data.items()}
+    return {key: _materialize(hints[key], value) if key in hints else value for key, value in data.items()}
 
 
 @functools.cache
@@ -291,110 +291,29 @@ def _decoder(hint: Any) -> Callable[[Any, Any], Any]:
     return _DECODERS.get(typing.get_origin(hint) or hint, _decode_named)
 
 
-def decode(hint: Any, data: Any) -> Any:
-    """The typed value of Rust's JSON answer: scalars verbatim, unknown members kept in `extra` of an open struct."""
+def _materialize(hint: Any, data: Any) -> Any:
     return _decoder(hint)(hint, data)
+
+
+def decode(hint: Any, data: Any) -> Any:
+    """Materialize a response after Rust has checked its named wire shape."""
+    name = getattr(hint, "__name__", None)
+    if name and (getattr(wire_types, name, None) is hint or getattr(wire_internal, name, None) is hint):
+        data = native_union_answer("HostWireShape", {"direction": "decode", "type": name, "value": data})
+    return _materialize(hint, data)
 
 
 # ---- the request walk (runtime.json json_codec): a typed member given as None is left out at any depth ----------------
 
 
-def _typeddicts(hint: Any) -> list[Any]:
-    """The request types of a hint: a TypedDict itself, or every TypedDict of a union."""
-    return [hint] if typing.is_typeddict(hint) else [arg for arg in typing.get_args(hint) if typing.is_typeddict(arg)]
-
-
-def _member_row(option: Any, name: str, member: Any) -> tuple[str, tuple[Any, bool, bool]]:
-    """One member of a request type: its wire key (types.py spells the public name of a member, `_ops.WIRE_KEYS` the key of each one named
-    otherwise) and (hint, null_sent, empty_unset). A required member of any-JSON type (`Any`) is `null_sent`: it is always sent, None as JSON
-    null. A plain text member (`_ops.EMPTY_UNSET`) is `empty_unset`: the empty string given for it is not sent."""
-    required = typing.get_origin(member) is typing.Required
-    member = typing.get_args(member)[0] if required else member
-    key = _ops.WIRE_KEYS.get((option.__name__, name), name)
-    return key, (member, required and member is typing.Any, key in _ops.EMPTY_UNSET.get(option.__name__, ()))
-
-
-@functools.cache
-def _shape_members(hint: Any) -> dict[str, tuple[Any, bool, bool]]:
-    """The members of a request type (`_typeddicts`): wire key -> (hint, null_sent, empty_unset), see `_member_row`."""
-    return dict(_member_row(option, name, member) for option in _typeddicts(hint) for name, member in _hints(option, True).items())
-
-
-_UNDECLARED = (typing.Any, True, False)  # a member the type does not declare goes as given
-
-
-def _member_action(given: Any, empty_unset: bool, null_sent: bool) -> str:
-    return native_union_answer("WireMember", {
-        "nullish": given is None, "empty_text": isinstance(given, str) and given == "",
-        "plain": empty_unset, "sent": null_sent,
-    })
-
-
-def _shaped_members(hint: Any, value: dict[str, Any]) -> dict[str, Any]:
-    members = _shape_members(hint)
-    out: dict[str, Any] = {}
-    for key, given in value.items():
-        member, null_sent, empty_unset = members.get(key, _UNDECLARED)
-        if _member_action(given, empty_unset, null_sent) != "omit":
-            out[key] = shaped(member, given)
-    return out
-
-
-def _shaped_items(hint: Any, value: Any) -> Any:
-    if isinstance(value, list):
-        (item,) = typing.get_args(hint)
-        return [shaped(item, element) for element in value]
-    return value
-
-
-def _shaped_map(hint: Any, value: Any) -> Any:
-    if isinstance(value, dict):
-        _key, item = typing.get_args(hint)
-        return {key: shaped(item, element) for key, element in value.items()}
-    return value
-
-
-def _shaped_alternatives(hint: Any, value: Any) -> Any:
-    """A union: a dict is walked by the members of its TypedDict alternatives; a value of a single non-None alternative by that one."""
-    if isinstance(value, dict) and _shape_members(hint):
-        return _shaped_members(hint, value)
-    options = _non_none(hint)
-    return shaped(options[0], value) if len(options) == 1 else value
-
-
-def shaped(hint: Any, value: Any) -> Any:
-    """`value` as a request of type `hint` is sent: every typed member given as None left out, at any depth, except a required any-JSON member
-    (sent as JSON null), and every plain text member given as the empty string; members the type does not declare, objects (sent as their
-    handle) and the content of any-JSON values as given."""
-    if value is None or isinstance(value, Object) or dataclasses.is_dataclass(value):
-        return value
-    return _shaped_walk(hint)(hint, value)
-
-
-def _shaped_typed(hint: Any, value: Any) -> Any:
-    return _shaped_members(hint, value) if isinstance(value, dict) else value
-
-
-def _shaped_as_given(_hint: Any, value: Any) -> Any:
-    return value
-
-
-_SHAPED_WALKS = {list: _shaped_items, dict: _shaped_map, typing.Union: _shaped_alternatives, types.UnionType: _shaped_alternatives}
-
-
-def _shaped_walk(hint: Any) -> Any:
-    """The walk of a type: its members' for a request type, its origin's for a list, a map and a union; any other value goes as given."""
-    return _shaped_typed if typing.is_typeddict(hint) else _SHAPED_WALKS.get(typing.get_origin(hint), _shaped_as_given)
-
-
 def shaped_as(name: str | None, value: Any) -> Any:
-    """`value` as a request of the generated type called `name` is sent (`shaped`); as given when no type is named."""
-    hint = None if name is None else getattr(wire_types, name, None) or getattr(wire_internal, name, None)
-    return value if hint is None else shaped(hint, value)
+    """Normalize the named request in Rust before sending it."""
+    if name is None or not (hasattr(wire_types, name) or hasattr(wire_internal, name)):
+        return value
+    return native_union_answer("HostWireShape", {"direction": "encode", "type": name, "value": value})
 
 
 def request_of(operation: str, request: Any) -> Any:
-    """The request of `operation` as it is sent (`shaped` by the operation's request type, `_ops.REQUESTS`)."""
     return shaped_as(_ops.REQUESTS.get(operation), request)
 
 

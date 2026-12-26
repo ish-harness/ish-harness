@@ -33,6 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from spec import ROOT, Spec  # noqa: E402
+import wire_catalog  # noqa: E402
 from targets import c_abi, csharp, go, go_runner, java, java_runner, python, python_runner, rust, rust_runner, typescript  # noqa: E402
 
 TARGETS = {t.NAME: t for t in (c_abi, go, go_runner, csharp, java, java_runner, python, python_runner, rust, rust_runner, typescript)}
@@ -128,6 +129,7 @@ def main() -> int:
     # the other targets (and --check compares them against the current Rust source).
     abi = c_abi.render()
     status = run_target(c_abi, None, args.check, abi) if c_abi.NAME in names else 0
+    status = max(status, wire_catalog.sync(args.check))
     spec = Spec(header_text=abi[c_abi.HEADER], ops_text=abi[c_abi.MANIFEST])
     return max([status] + [run_target(TARGETS[name], spec, args.check) for name in names if name != c_abi.NAME])
 
