@@ -357,13 +357,9 @@ impl AgentStream {
 
     /// Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent.
     pub fn close(&self) -> Result<(), Error> {
-        let stop = match self.stream.open_id() {
-            Some(id) => native_call("agent.stream.close", &encode(&serde_json::json!({"stream": id}))?).map(|_| ()),
-            None => Ok(()),
-        };
-        let release = self.stream.close();
+        let result = self.stream.close();
         self._session.end();
-        stop.and(release)
+        result
     }
 
     /// The asynchronous variant of `close`.
