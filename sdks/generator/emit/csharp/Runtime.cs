@@ -550,6 +550,9 @@ internal static class Codec
     internal static IReadOnlyDictionary<string, JsonElement> ToObject(object? value) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options) ?? NoMembers;
 
+    internal static T? Shorthand<T>(ref Utf8JsonReader reader, JsonSerializerOptions options, string field) =>
+        JsonSerializer.Deserialize<T>(Runtime.OpenEnvelope(Library.UnionVariant("WireShorthand:" + field, JsonSerializer.Deserialize<JsonElement>(ref reader).GetRawText())).GetRawText(), options);
+
     internal static T Decode<T>(JsonElement element)
     {
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;

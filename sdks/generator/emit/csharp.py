@@ -260,7 +260,7 @@ class Emitter(ClassesMixin, AgentMixin):
             text += (f"/// <summary>Reads a string as the value naming only its `{f['key']}`, any other JSON as the value itself.</summary>\n"
                      f"internal sealed class {n}Shorthand : JsonConverter<{n}>\n{{\n"
                      f"    public override {n}? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>\n"
-                     f"        reader.TokenType == JsonTokenType.String ? {n}.From{pascal(f['name'])}(reader.GetString()!) : JsonSerializer.Deserialize<{n}>(ref reader, options);\n\n"
+                     f"        Codec.Shorthand<{n}>(ref reader, options, \"{f['key']}\");\n\n"
                      f"    public override void Write(Utf8JsonWriter writer, {n} value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);\n}}\n\n")
         return text
 

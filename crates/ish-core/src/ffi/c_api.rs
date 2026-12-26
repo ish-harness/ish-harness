@@ -493,6 +493,14 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 },
             );
         }
+        if let Some(field) = name.strip_prefix("WireShorthand:") {
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(match value {
+                Some(Value::String(text)) => json!({"ok": true, "data": {field: text}}),
+                Some(value) => json!({"ok": true, "data": value}),
+                None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "ToolArguments" {
             let value = serde_json::from_str::<Value>(&raw).ok();
             return answer_text(json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}));

@@ -512,6 +512,12 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_expands_string_shorthand() {
+        assert_eq!(answer("WireShorthand:name", r#""model""#)["data"], json!({"name":"model"}));
+        assert_eq!(answer("WireShorthand:name", r#"{"name":"model","extra":1}"#)["data"], json!({"name":"model","extra":1}));
+    }
+
+    #[test]
     fn rust_supplies_object_arguments_for_tools() {
         assert_eq!(answer("ToolArguments", r#"{"x":1}"#)["data"], json!({"x":1}));
         for value in ["null", "[]", "42", r#""text""#] {
