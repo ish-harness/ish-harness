@@ -493,6 +493,10 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 },
             );
         }
+        if name == "ToolArguments" {
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}));
+        }
         if name == "WireFields" {
             let input = serde_json::from_str::<Value>(&raw).ok();
             let keys = input

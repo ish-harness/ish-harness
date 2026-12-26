@@ -542,7 +542,7 @@ internal static class Codec
 
     /// <summary>The arguments of a tool call as the JSON object a host function reads (an absent or non-object value is an empty object).</summary>
     internal static JsonObject ParseArguments(JsonElement element) =>
-        element.ValueKind == JsonValueKind.Object ? JsonNode.Parse(element.GetRawText())!.AsObject() : new JsonObject();
+        JsonNode.Parse(Runtime.OpenEnvelope(Library.UnionVariant("ToolArguments", element.ValueKind == JsonValueKind.Undefined ? "null" : element.GetRawText())).GetRawText())!.AsObject();
 
     private static readonly IReadOnlyDictionary<string, JsonElement> NoMembers = new Dictionary<string, JsonElement>();
 

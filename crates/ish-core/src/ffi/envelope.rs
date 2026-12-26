@@ -512,6 +512,14 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_supplies_object_arguments_for_tools() {
+        assert_eq!(answer("ToolArguments", r#"{"x":1}"#)["data"], json!({"x":1}));
+        for value in ["null", "[]", "42", r#""text""#] {
+            assert_eq!(answer("ToolArguments", value)["data"], json!({}));
+        }
+    }
+
+    #[test]
     fn rust_partitions_open_fields_and_rejects_null() {
         assert_eq!(
             answer("WireFields", r#"{"keys":["id","other"],"known":["id"]}"#),
