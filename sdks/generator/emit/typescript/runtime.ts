@@ -138,12 +138,22 @@ function recordedNulls(value: unknown): string[][] {
     if (ancestor(seen.get(raw), path)) return null;
     seen.set(raw, path);
     found.push(...itemsOf(nullsOf(raw as JsonObject)).map(name => [...path, name]));
-    const fields = Object.fromEntries([extraOf(raw), raw, hiddenOf(raw)].flatMap(source => Object.entries(source)));
+    const fields = recordedFields(raw);
     paths.set(fields, path);
     return fields;
   }
   try { JSON.stringify(value, reflect); } catch (error) { throw hostError("encode_failed", {}, error); }
   return found;
+}
+
+// Rust resolves precedence between the visible, hidden and extra host members.
+// Only their source indices cross the boundary so nested host metadata remains intact.
+function recordedFields(raw: object): object {
+  if (![HIDDEN, EXTRA].some(symbol => symbol in raw)) return raw;
+  const sources = [extraOf(raw), raw, hiddenOf(raw)];
+  const indices = sources.map((source, index) => Object.fromEntries(Object.keys(source).map(key => [key, index])));
+  const chosen = mergeHostMembers(indices[0], mergeHostMembers(indices[1], indices[2]));
+  return Object.fromEntries(Object.entries(chosen).map(([key, index]) => [key, (sources[index as number] as JsonObject)[key]]));
 }
 
 function hostContainer(value: unknown): value is object {
@@ -584,7 +594,8 @@ export class Session {
     const id = (openEnvelope(this.core.native.ish_ffi_union_variant("WireSelectedId:callback_id", encode(details)) as string | null) as { key: Id | null }).key;
     if (id === null) return undefined;
     const state = this.cause("take", id);
-    const error = state.found ? (state.remove ? this.core.host.failures : this.kept).get(String(id)) : undefined;
+    const source = { true: this.core.host.failures, false: this.kept }[String(state.remove) as "true" | "false"];
+    const error = state.found ? source.get(String(id)) : undefined;
     if (state.remove) this.core.host.failures.delete(String(id));
     return error;
   }

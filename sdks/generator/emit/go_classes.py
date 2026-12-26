@@ -237,7 +237,7 @@ class ClassesMixin:
         close_code = ""
         if close:
             cf = pascal_words(close["name"])
-            close_code = f"\tif c.{cf} != nil {{\n\t\tsession.SetOnClosed(func() {{ core.StorageClosed(c.{cf}) }})\n\t}}\n"
+            close_code = f"\tsession.SetOnClosed(core.StorageClosed(c.{cf}))\n"
         method = pascal_words(alt["completion_entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         opener = "open" + field
         body = (f"\trequest := types.{request}{{}}\n" + "".join(f"\t{a}\n" for a in assigns)

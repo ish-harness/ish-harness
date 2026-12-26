@@ -102,16 +102,27 @@ func listenerResult(raw []byte, err error) (listenerReply, error) {
 	return reply, err
 }
 
+// newTokenState owns the native token until its listener cell is created.
+func newTokenState(parent uint64) (*TokenState, error) {
+    child, err := listenerResult(UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", parent))))
+    if err != nil { return nil, err }
+    listeners, err := listenerResult(listenerCommand("new", 0, map[string]any{"token": child.ID}))
+    if err != nil { native.Loaded().TokenRelease(child.ID); return nil, err }
+    return &TokenState{id: child.ID, listeners: listeners.ID}, nil
+}
+
+// Cancellation construction has no error return. Propagate the native error as a panic.
+func mustToken(token *TokenState, err error) *TokenState {
+    if err != nil { panic(err) }
+    return token
+}
+
 func (c *Cancellation) mint() *TokenState {
-	if c.token != nil { return c.token }
-	child, err := listenerResult(UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", c.parent))))
-	if err != nil { panic(err) }
-	listeners, err := listenerResult(listenerCommand("new", 0, map[string]any{"token": child.ID}))
-	if err != nil { native.Loaded().TokenRelease(child.ID); panic(err) }
-	c.token = &TokenState{id: child.ID, listeners: listeners.ID}
-	c.callbacks = make(map[uint64]func())
-	runtime.AddCleanup(c, ReleaseTokenState, c.token)
-	return c.token
+    if c.token != nil { return c.token }
+    c.token = mustToken(newTokenState(c.parent))
+    c.callbacks = make(map[uint64]func())
+    runtime.AddCleanup(c, ReleaseTokenState, c.token)
+    return c.token
 }
 
 func (c *Cancellation) retire() {
@@ -514,12 +525,9 @@ func (s *Session) release() {
 
 func (s *Session) routeOf(name string) Route {
     input, _ := json.Marshal(map[string]any{"name": name, "names": Names(s.routes), "fallback": s.fallback != nil})
-    raw, err := UnionAnswer("HostDispatch", input)
-    var choice struct { Route string `json:"route"` }
-    if err == nil { err = json.Unmarshal(raw, &choice) }
+    choice, err := UnionAs[struct { Route string `json:"route"` }]("HostDispatch", input)
     if err != nil { return MissingRoute }
-    switch choice.Route { case "named": return s.routes[name]; case "fallback": return s.fallback }
-    return MissingRoute
+    return map[string]Route{"named": s.routes[name], "fallback": s.fallback, "missing": MissingRoute}[choice.Route]
 }
 
 func Dispatch(user uintptr, id uint64, name, args string) {
@@ -916,6 +924,20 @@ func UnionAnswer(unionName string, raw []byte) ([]byte, error) {
 	return OpenEnvelope(lib.UnionVariant(unionName, string(raw)))
 }
 
+// UnionAs decodes the result of a Rust union operation.
+func UnionAs[T any](name string, raw []byte) (T, error) {
+    data, err := UnionAnswer(name, raw)
+    if err != nil { var zero T; return zero, err }
+    return DecodeAs[T](data)
+}
+
+// MarkedUnionAs preserves host number kinds while calling a Rust union operation.
+func MarkedUnionAs[T any](name string, value any) (T, error) {
+    raw, err := EncodeMarked(value)
+    if err != nil { var zero T; return zero, err }
+    return UnionAs[T](name, raw)
+}
+
 // loadedLibrary is the process's native library, loaded on first use.
 func LoadedLibrary() (*native.Lib, error) {
 	if lib := native.Loaded(); lib != nil {
@@ -1237,6 +1259,21 @@ func CallRouted[R any](cancellation *Cancellation, operation string, payload any
 // CallHandlers runs an operation with host functions registered under their names: the payload names them in its `field` member.
 // RegisterEntries registers each entry (a tool) on the handle's server, which keeps the catalog, and adds the route of each under the handler name
 // Rust answers; the object keeps the route of the registration Rust says was added.
+type registrationPlan struct {
+    Handlers []string `json:"handlers"`
+    Installations []struct { Handler string `json:"handler"`; Index int `json:"index"` } `json:"installations"`
+}
+
+// install binds the functions selected by Rust to the routes retained by the server.
+func (r *Routes) install(plan registrationPlan, route func(int) Route, routes map[string]Route, names *[]string) {
+    for _, binding := range plan.Installations { r.Add(binding.Handler, route(binding.Index)) }
+    kept := r.Map()
+    for _, name := range plan.Handlers {
+        *names = append(*names, name)
+        routes[name] = kept[name]
+    }
+}
+
 func RegisterEntries[T any](handle func() (string, error), operation, kind string, items []T, served *Routes, routes map[string]Route, names *[]string, route func(T) Route) error {
     id, err := handle()
     if err != nil { return err }
@@ -1244,21 +1281,9 @@ func RegisterEntries[T any](handle func() (string, error), operation, kind strin
     for _, item := range items {
         entries = append(entries, map[string]any{"descriptor": item, "has_handler": route(item) != nil})
     }
-    input, err := EncodeMarked(map[string]any{"handle": id, "kind": kind, "entries": entries})
+    plan, err := MarkedUnionAs[registrationPlan]("HostMcpRegister", map[string]any{"handle": id, "kind": kind, "entries": entries})
     if err != nil { return err }
-    raw, err := UnionAnswer("HostMcpRegister", input)
-    if err != nil { return err }
-    plan, err := DecodeAs[struct {
-        Handlers []string `json:"handlers"`
-        Installations []struct { Handler string `json:"handler"`; Index int `json:"index"` } `json:"installations"`
-    }](raw)
-    if err != nil { return err }
-    for _, binding := range plan.Installations { served.Add(binding.Handler, route(items[binding.Index])) }
-    kept := served.Map()
-    for _, name := range plan.Handlers {
-        *names = append(*names, name)
-        routes[name] = kept[name]
-    }
+    served.install(plan, func(index int) Route { return route(items[index]) }, routes, names)
     return nil
 }
 
@@ -1467,19 +1492,20 @@ func NextEvent[T any](p *Pulls, turn Turn, cancellation *Cancellation, allowAsyn
 }
 
 // ask waits for the pulls made before this one, or for its cancellation (Rust then refuses the pull), and takes the event of Rust's answer.
+func (t Turn) wait(cancellation *Cancellation, allowAsync bool) error {
+    if t.err != nil || t.ready { return t.err }
+    _, err := RunEntryAs[json.RawMessage](cancellation, "ish_ffi_host_stream_wait", map[string]any{"stream": t.stream, "ticket": t.ticket}, nil, nil, allowAsync, 0)
+    return err
+}
+
 func (p *Pulls) ask(turn Turn, cancellation *Cancellation, allowAsync bool) (json.RawMessage, error) {
-	if turn.err != nil { return nil, turn.err }
-	if !turn.ready { _, err := RunEntryAs[json.RawMessage](cancellation, "ish_ffi_host_stream_wait", map[string]any{"stream": turn.stream, "ticket": turn.ticket}, nil, nil, allowAsync, 0); if err != nil { return nil, err } }
-	id, err := p.stream.ID()
-	if err != nil {
-		return nil, err
-	}
-	request, err := streamCursor(map[string]any{"action": "request", "stream": id})
-	if err != nil { return nil, err }
-	answer, err := pullOnce(p.operation, json.RawMessage(request), cancellation, allowAsync)
-	if err != nil { return nil, err }
-	_, err = streamCursor(map[string]any{"action": "receive", "stream": id, "request": json.RawMessage(request), "answer": answer})
-	return answer.Event, err
+    if err := turn.wait(cancellation, allowAsync); err != nil { return nil, err }
+    request, err := streamCursor(map[string]any{"action": "request", "stream": turn.stream})
+    if err != nil { return nil, err }
+    answer, err := pullOnce(p.operation, json.RawMessage(request), cancellation, allowAsync)
+    if err != nil { return nil, err }
+    _, err = streamCursor(map[string]any{"action": "receive", "stream": turn.stream, "request": json.RawMessage(request), "answer": answer})
+    return answer.Event, err
 }
 
 func streamCursor(command map[string]any) ([]byte, error) {
@@ -1817,10 +1843,15 @@ func StoragePlan() (struct { Storage string `json:"storage"`; Closed string `jso
 }
 
 // StorageClosed reports the result of the connector's close hook to Rust.
-func StorageClosed(close func() error) {
-    defer func() { if failure := recover(); failure != nil { storageFailure(fmt.Sprint(failure)) } }()
-    if err := close(); err != nil { storageFailure(err.Error()) }
+// StorageClosed adapts an optional connector close hook to the session's notice.
+func StorageClosed(close func() error) func() {
+    if close == nil { return nil }
+    return func() {
+        defer func() { if failure := recover(); failure != nil { storageFailure(fmt.Sprint(failure)) } }()
+        if err := close(); err != nil { storageFailure(err.Error()) }
+    }
 }
+
 func storageFailure(message string) {
     raw, _ := json.Marshal(map[string]string{"error": message})
     _, _ = UnionAnswer("HostStorage", raw)

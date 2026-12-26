@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/big"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -505,15 +506,12 @@ type callerMember struct {
 }
 
 // A reflected type graph contains host facts only. Rust selects the JSON fields.
-type hostTypes struct {
-    ids map[reflect.Type]int
-    types []reflect.Type
-}
+type hostTypes struct { types []reflect.Type }
 
 func (g *hostTypes) index(t reflect.Type) int {
-    if id, ok := g.ids[t]; ok { return id }
+    if id := slices.Index(g.types, t); id >= 0 { return id }
     id := len(g.types)
-    g.ids[t], g.types = id, append(g.types, t)
+    g.types = append(g.types, t)
     return id
 }
 
@@ -526,7 +524,7 @@ func (g *hostTypes) field(f reflect.StructField) map[string]any {
 }
 
 func reflectedTypes(t reflect.Type) [][]map[string]any {
-    graph := hostTypes{ids: map[reflect.Type]int{t: 0}, types: []reflect.Type{t}}
+    graph := hostTypes{types: []reflect.Type{t}}
     fields := make([][]map[string]any, 0)
     for pos := 0; pos < len(graph.types); pos++ {
         owner := graph.types[pos]
