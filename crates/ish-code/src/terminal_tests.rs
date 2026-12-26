@@ -872,7 +872,7 @@ async fn only_text_and_skills_reach_the_model() {
         "review: Does review\n".into(),
         "Nothing to undo.\n".into(),
         "Current model: ".into(),
-        "Model changes apply on restart; use --model x.\n".into(),
+        "invalid value for option 'model'. Choose from: ".into(),
         "/status takes nothing".into(),
     ] {
         assert!(
@@ -881,6 +881,22 @@ async fn only_text_and_skills_reach_the_model() {
             seen.answers
         );
     }
+}
+
+#[tokio::test]
+async fn the_model_command_switches_the_model_of_the_next_turn_and_of_a_new_conversation() {
+    let folder = Folder::new("model");
+    let lines = "/model other\n/model\nfirst\n/clear\n/model\n";
+    let seen = folder
+        .typed(&["--models", "other"], Model::new(vec![says("one")]), lines)
+        .await;
+    assert!(
+        seen.answers.contains("Model of the next turn: other\n"),
+        "{}",
+        seen.answers
+    );
+    let current = seen.answers.matches("Current model: other\n").count();
+    assert_eq!(current, 2, "{}", seen.answers);
 }
 
 #[tokio::test]

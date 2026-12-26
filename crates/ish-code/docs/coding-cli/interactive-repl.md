@@ -40,7 +40,7 @@ Input that is not a terminal is read the same way: the line after a prompt answe
 | Command | Purpose |
 | :--- | :--- |
 | `/help` | Show available REPL commands and shortcuts |
-| `/model` | Show the selected model; changing models requires restarting with `--model` |
+| `/model [name]` | Show the selected model, or use another one from the next turn on: one given with `--models`, `ISH_MODELS` or a settings file |
 | `/plan [task]` | Enter plan mode and show the current plan; with a task, start planning it |
 | `/compact [instructions]` | Replace the older conversation with a summary |
 | `/<skill> [request]` | With `--skills`: start a turn that uses this workspace skill (a built-in command of the same name wins) |

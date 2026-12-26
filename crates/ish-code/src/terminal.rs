@@ -20,6 +20,7 @@ use ish_engine::session::commands::{
 use ish_engine::session::{
     LoadOptions, Session, SessionFiles, SessionHost, SessionPreview, TurnHandle,
 };
+use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::io::{BufRead, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
@@ -137,6 +138,7 @@ pub(crate) async fn run(
         shared,
         session,
         container_ready,
+        chosen_model: None,
         told_sandbox: None,
         lines: Lines::of(input),
         screen,
@@ -214,6 +216,8 @@ struct TerminalSession<'a> {
     session: Current,
     /// The session's container was started, or it has none.
     container_ready: bool,
+    /// The model chosen with `/model`; a new conversation keeps it.
+    chosen_model: Option<String>,
     /// The sandbox the person was told of last.
     told_sandbox: Option<(SandboxMode, Vec<SandboxLimit>)>,
     lines: Lines,
@@ -431,6 +435,36 @@ impl TerminalSession<'_> {
         }
     }
 
+    /// Makes `model` the model of the next turn. `false`: it was not chosen.
+    async fn choose_model(&mut self, model: &str) -> Result<bool, String> {
+        let cancel = self.shared.interrupts.begin_turn();
+        let session = self.started(&cancel).await;
+        self.shared.interrupts.end_turn();
+        let Some(session) = session? else {
+            return Ok(false);
+        };
+        match session.set_config("model", json!(model)) {
+            Ok(_) => {
+                self.screen.say(&format!("Model of the next turn: {model}"));
+                Ok(true)
+            }
+            Err(error) => {
+                let allowed = error.details["allowed_values"].as_array();
+                let allowed: Vec<&str> = allowed
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                self.screen.say(&format!(
+                    "{}. Choose from: {}. Others are added with --models.",
+                    error.message,
+                    allowed.join(", ")
+                ));
+                Ok(false)
+            }
+        }
+    }
+
     async fn own_command(
         &mut self,
         command: Terminal,
@@ -447,6 +481,9 @@ impl TerminalSession<'_> {
                     self.leave().await;
                     self.session = next;
                     self.say_sandbox();
+                    if let Some(model) = self.chosen_model.clone() {
+                        self.choose_model(&model).await?;
+                    }
                 }
                 self.screen.say("Conversation history cleared.");
             }
@@ -461,9 +498,11 @@ impl TerminalSession<'_> {
                 let model = model.unwrap_or(self.model);
                 self.screen.say(&format!("Current model: {model}"));
             }
-            Terminal::Model => self.screen.say(&format!(
-                "Model changes apply on restart; use --model {arguments}."
-            )),
+            Terminal::Model => {
+                if self.choose_model(arguments).await? {
+                    self.chosen_model = Some(arguments.to_string());
+                }
+            }
             Terminal::History => {
                 let messages = self.open().map(|session| session.history());
                 let messages = messages.unwrap_or_default();

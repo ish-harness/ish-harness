@@ -141,7 +141,7 @@ const TERMINAL: [(Terminal, &str, &str, Option<&str>); 7] = [
     (
         Terminal::Model,
         "model",
-        "Show the model, or how to change it",
+        "Show the model, or use another one",
         Some("model"),
     ),
     (Terminal::History, "history", "Show the conversation", None),
