@@ -839,7 +839,8 @@ internal sealed unsafe class Session
             _failures.TryRemove(id.Value, out var error);
             return error;
         }
-        return _failures.GetValueOrDefault(id.Value);
+        _failures.TryGetValue(id.Value, out var kept);
+        return kept;
     }
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
