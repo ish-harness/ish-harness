@@ -2845,3 +2845,31 @@ async fn no_way_into_a_session_stores_a_given_secret() {
         assert_eq!(request.history.matches("The key is").count(), 1);
     }
 }
+
+#[tokio::test]
+async fn the_effort_values_follow_the_model_the_session_calls() {
+    let models = vec![json!("claude-opus-4-8"), json!("claude-haiku-4-5")];
+    let mut factory = super::FnSessionFactory::new(|_| panic!("no turn runs"));
+    factory.options = vec![
+        ConfigOption::model("The model.", "claude-opus-4-8", models),
+        ConfigOption::effort("default"),
+    ];
+    factory.model_api = Some("anthropic".into());
+    let (host, _) = host_with(Arc::new(factory));
+    let session = host.start_session(SessionOptions::default()).await.unwrap();
+    let efforts = || {
+        let effort = session.config().into_iter().find(|o| o.key == "effort");
+        json!(effort.unwrap().allowed_values)
+    };
+    let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
+    assert_eq!(efforts(), all);
+    session
+        .set_config("model", json!("claude-haiku-4-5"))
+        .unwrap();
+    assert_eq!(
+        efforts(),
+        json!(["default", "none", "low", "medium", "high"])
+    );
+    let refused = session.set_config("effort", json!("max")).unwrap_err();
+    assert_eq!(refused.code, UiErrorCode::InvalidOptionValue);
+}
