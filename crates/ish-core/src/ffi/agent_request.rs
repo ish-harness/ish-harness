@@ -968,7 +968,7 @@ fn compose_agent_request(
 /// A member that is absent from a layer (a missing key) leaves the lower layers' value; a member that is
 /// present overrides it, whatever its value: `null`, `""`, `0`, `false`, an empty array or object. Arrays and
 /// objects replace as a whole, they are never merged. A `null` layer is an empty one.
-fn layer_agent_request(args: &Value) -> Result<Value, String> {
+pub(super) fn layer_agent_request(args: &Value) -> Result<Value, String> {
     let layers = args
         .get("layers")
         .and_then(Value::as_array)

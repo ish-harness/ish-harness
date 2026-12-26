@@ -500,6 +500,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "CallEnvelope" => Some(decode().and_then(super::host_envelope::call_envelope)),
         "HostRegisteredBody" => Some(decode().and_then(super::host_envelope::registered_body)),
         "HostNestedGroup" => Some(decode().and_then(super::host_envelope::nested_group)),
+        "HostLayerCarried" => Some(decode().and_then(super::host_envelope::layer_carried)),
         "HostNestedMember" => Some(decode().and_then(super::host_envelope::nested_member)),
         "JsonNumber" => Some(
             decode()

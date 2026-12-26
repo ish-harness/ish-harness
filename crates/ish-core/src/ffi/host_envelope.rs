@@ -2,6 +2,27 @@
 
 use serde_json::{json, Value};
 
+/// A facade's carried members cannot be overridden by its request.
+pub(super) fn layer_carried(input: Value) -> Result<Value, String> {
+    let keys = input[3].as_array().ok_or("carried keys must be an array")?;
+    let carried = input[0]
+        .as_object()
+        .ok_or("carried members must be an object")?;
+    let mut request = input[1]
+        .as_object()
+        .ok_or("request must be an object")?
+        .clone();
+    let mut base = serde_json::Map::new();
+    for key in keys {
+        let key = key.as_str().ok_or("carried key must be text")?;
+        if let Some(value) = carried.get(key) {
+            base.insert(key.to_string(), value.clone());
+        }
+        request.remove(key);
+    }
+    super::agent_request::layer_agent_request(&json!({"layers": [base, request, input[2]]}))
+}
+
 /// Wrap a serialized request without decoding it in the host. An optional
 /// registration describes the names served by the call and its primary name.
 pub(super) fn call_envelope(input: Value) -> Result<Value, String> {
@@ -93,6 +114,21 @@ fn register(body: &mut Value, registration: &Value) -> Result<(), String> {
 mod tests {
     use super::{call_envelope, nested_group, nested_member, registered_body};
     use serde_json::{json, Value};
+
+    #[test]
+    fn carried_members_override_request_and_other_members_remain() {
+        let answer = super::layer_carried(json!([
+            {"handle": "owned", "unused": 1},
+            {"handle": "other", "name": "request"},
+            {"fixed": true},
+            ["handle"]
+        ]))
+        .unwrap();
+        assert_eq!(
+            answer["request"],
+            json!({"handle":"owned", "name":"request", "fixed":true})
+        );
+    }
 
     #[test]
     fn registration_uses_the_request_primary_before_other_names() {

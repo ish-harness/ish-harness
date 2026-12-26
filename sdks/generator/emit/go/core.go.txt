@@ -1686,16 +1686,18 @@ func (e *Extra) Carried(carried, request any, keys ...string) (any, error) {
 }
 
 func layerCarried(carried, request any, extra map[string]any, keys []string) (any, error) {
-	base, baseErr := Members(carried, keys...)
+	base, baseErr := WithMembers(carried, nil)
 	top, topErr := WithMembers(nil, extra)
 	given, givenErr := memberObject(request)
 	if err := errors.Join(baseErr, topErr, givenErr); err != nil {
 		return nil, err
 	}
-	for _, key := range keys {
-		delete(given, key) // a carried member is the class's own, as it is: the request never supplies it
-	}
-	return Layer(base, given, top)
+	input, err := Encode([]any{base, given, top, keys})
+	if err != nil { return nil, err }
+	answer, err := UnionAnswer("HostLayerCarried", []byte(input))
+	if err != nil { return nil, err }
+	reply, err := DecodeAs[struct { Request json.RawMessage `json:"request"` }](answer)
+	return reply.Request, err
 }
 
 // Object adds the handle id of an object member under key when the member is set (see Set).
