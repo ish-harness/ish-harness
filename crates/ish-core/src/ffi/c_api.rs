@@ -13,6 +13,14 @@ pub fn typed_error_details(code: Option<&str>, details: &Value) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// A typed error's members, or the catalogue's malformed-envelope answer.
+pub fn typed_error_details_required(code: Option<&str>, details: &Value) -> Value {
+    match code.and_then(|code| super::envelope::typed_members(code, details).map(|(members, _)| members)) {
+        Some(value) => json!({"ok": true, "data": value}),
+        None => super::host_failure::host_code_envelope("envelope_malformed", json!({})),
+    }
+}
+
 /// The message of a Rust host callback panic, including non-string payloads.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload.downcast_ref::<&str>().map(|s| (*s).to_string())
@@ -554,16 +562,19 @@ pub unsafe extern "C" fn ish_ffi_error_details(
     code: *const c_char,
     details_json: *const c_char,
 ) -> *mut c_char {
-    let typed = if code.is_null() || details_json.is_null() {
+    let members = if code.is_null() || details_json.is_null() {
         None
     } else {
         let code = CStr::from_ptr(code).to_string_lossy();
         let raw = CStr::from_ptr(details_json).to_string_lossy();
-        serde_json::from_str::<Value>(&raw)
-            .ok()
-            .and_then(|details| super::envelope::typed_details(&code, &details))
+        serde_json::from_str::<Value>(&raw).ok().and_then(|details| super::envelope::typed_members(&code, &details))
     };
-    answer_text(json!({"ok": true, "data": {"details": typed}}))
+    let typed = members.as_ref().and_then(|(value, complete)| complete.then_some(value.clone()));
+    let required = match &members {
+        Some((value, _)) => json!({"ok": true, "data": value}),
+        None => super::host_failure::host_code_envelope("envelope_malformed", json!({})),
+    };
+    answer_text(json!({"ok": true, "data": {"details": typed, "members": members.map(|(value, _)| value).unwrap_or_else(|| json!({})), "required": required}}))
 }
 
 /// The failure envelope of a host-side error the catalogue defines (`host_codes` in `schemas/error-codes.json`):

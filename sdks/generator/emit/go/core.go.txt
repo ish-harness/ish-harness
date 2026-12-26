@@ -30,15 +30,13 @@ func init() {
 
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
-// DebugText asks Rust to format a secret without exposing its value.
-func DebugText(value any, union string) string {
-	text, err := Encode(value)
-	if err == nil {
-		data, failure := wire.UnionAnswer(nil, union, []byte(text))
-		var reply struct { Text string `json:"text"` }
-		if failure == nil && json.Unmarshal(data, &reply) == nil { return reply.Text }
+// Redacted reads Rust's redaction back into the field's type for host formatting.
+func Redacted[T any](value T, union string) T {
+	var shown struct { Value T `json:"shown"` }
+	if text, err := Encode(value); err == nil {
+		if data, failure := wire.UnionAnswer(nil, union, []byte(text)); failure == nil { _ = json.Unmarshal(data, &shown) }
 	}
-	return "<redacted>"
+	return shown.Value
 }
 
 // Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one
@@ -334,16 +332,14 @@ func readEnvelope(library *native.Lib, text string, s *Session) ([]byte, error) 
 }
 
 func OrNull(raw json.RawMessage) []byte {
-	if raw == nil {
-		return []byte("null")
-	}
-	return raw
+	if raw == nil { return []byte("null") }; return raw
 }
 
 // refuseNul is the catalogue's nul_byte when a string given to the native library holds a NUL, which the C string ABI cannot carry.
 func RefuseNul(texts ...string) error {
 	for _, text := range texts {
 		if strings.ContainsRune(text, 0) {
+			if library := native.Loaded(); library != nil { return raiseFromRust(library, "nul_byte", nil, nil) }
 			return HostError("nul_byte", nil, nil)
 		}
 	}
@@ -399,8 +395,9 @@ func CallNative[R any](operation string, request any) (R, error) {
 // require is Rust's own error for a state the host found (host.state.require).
 func Require(subject, state string, name *string) error {
 	_, err := CallNative[any](OpHostStateRequire, RequireRequest(subject, state, name))
-	if err == nil { panic(nil) }
-	return err
+	if err != nil { return err }
+	details := map[string]any{"subject": subject, "state": state}
+	return HostError("state_unexpected", details, nil)
 }
 
 func RequireRequest(subject, state string, name *string) map[string]any {

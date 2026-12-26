@@ -431,13 +431,13 @@ def open_envelope(text: str | None, session: Session | None = None) -> Any:
     return _open_envelope(text, native_library(), (lambda details: session.failures.pop(details.get("callback_id"), None)) if session is not None else None)
 
 
-def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any] | None:
+def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any]:
     """Rust's typed reading of an error's details (`ish_ffi_error_details`): the members of its class, or None."""
     library = native_library() or load_native()
     raw_code = None if code is None else _c_text(code)
     raw_details = None if details is None else _c_text(encode(details))
     answer = open_envelope(_take(library, library.ish_ffi_error_details(raw_code, raw_details)))
-    return answer["details"]
+    return answer
 
 
 def blocking_library() -> Any:
@@ -473,7 +473,7 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
         native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
     except IshError as error:
         return error
-    raise AssertionError
+    return _host_error("state_unexpected", {"subject": subject, "state": state})
 
 
 # ---- the completion session --------------------------------------------------------------------------------------
@@ -1095,6 +1095,6 @@ def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:
 
 def typed_details(error: IshError) -> Any:
     """The typed record of an error's details, or None when Rust answers none."""
-    given = error_details(error.code, error._raw_details)
+    given = open_envelope(encode(error_details(error.code, error._raw_details)["required"]))
     details_type: Any = error._details_type
-    return None if given is None else decode(details_type, given)
+    return decode(details_type, given)

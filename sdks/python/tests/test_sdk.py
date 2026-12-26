@@ -2309,10 +2309,7 @@ def test_typed_error_details_follow_the_catalogue():
         with pytest.raises(errors.BudgetExceededError) as caught:
             _kernel.open_envelope(json.dumps({"ok": False, "error": "x", "code": "budget_exceeded", "details": details}))
         typed = caught.value.details
-        if present:
-            assert (typed.reason, typed.total_tokens, typed.total_cost_usd, typed.kind) == ("r", 7, 0.5, None)
-        else:
-            assert typed is None
+        assert (typed.reason, typed.total_tokens, typed.total_cost_usd, typed.kind) == ("r", 7 if present else None, 0.5 if present else None, None)
 
 
 def test_constructed_typed_error_uses_catalogue_details():

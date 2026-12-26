@@ -179,10 +179,10 @@ class Emitter(ClassesMixin):
                "type Failure = { error: string; code: string; details: JsonObject };\n\n"
                "/** The typed details of an error: Rust's `ish_ffi_error_details` decides which members are present, of which kind, and whether the class's required members are there. */\n"
                "function typedDetailsOf<T>(code: string, details: JsonObject): T | undefined {\n"
-               "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { details: T | null };\n"
-               "  return answer.details ?? undefined;\n}\n\n",
+               "  const native = loadedNative();\n  if (native === undefined) return undefined;\n  const answer = openEnvelope(native.ish_ffi_error_details(code, encode(details)) as string | null) as { required: Failure | { ok: true; data: T } };\n"
+               "  return openEnvelope(encode(answer.required)) as T;\n}\n\n",
                doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, Rust's) and, when a host callback failed, the host's own error as the cause.")
-               + "export class IshError extends Error {\n  /** The stable machine code; absent on an error that has none (Rust's root error takes an optional code). */\n  readonly code: string | undefined;\n  /** The details object. */\n  readonly details: JsonObject | undefined;\n\n"
+               + "export class IshError extends Error {\n  /** The stable machine code; absent on an error that has none (Rust's root error takes an optional code). */\n  readonly code: string | undefined;\n  /** The details object. */\n  readonly details: JsonObject;\n\n"
                "  constructor(message: string, code: string | undefined, details: JsonObject, cause?: Error) {\n    super(message, cause === undefined ? undefined : { cause });\n"
                "    this.name = new.target.name;\n    this.code = code;\n    this.details = details;\n  }\n\n"
                "  /** The catalogue type of the error's code (`ApprovalRequired`); `Ish` for the base error (a code the catalogue does not know). */\n  get type(): string {\n    return \"Ish\";\n  }\n\n"
@@ -201,7 +201,7 @@ class Emitter(ClassesMixin):
                 fields.append(f"  /** The `{member}` details member. */\n  {prop(member)}?: {one0};\n")
             if fields:
                 out.append(doc(f"The details members of a {cls} error.") + f"export type {cls}Details = {{\n" + "".join(fields) + "};\n\n")
-                body.append(f"  /** The details of the error, typed: Rust decides which members are present and of which kind (a member that is absent or of another kind is undefined). */\n  declare readonly details: {cls}Details | undefined;\n")
+                body.append(f"  /** The details of the error, typed: Rust decides which members are present and of which kind (a member that is absent or of another kind is undefined). */\n  declare readonly details: {cls}Details;\n")
                 detailed.append((v["codes"], cls))
             ctor = (f"  constructor(message: string, details: {cls}Details) {{\n    super(message, {lit(first)}, details as unknown as JsonObject);\n  }}\n\n" if fields
                     else f"  constructor(message: string) {{\n    super(message, {lit(first)}, {{}});\n  }}\n\n")
@@ -218,7 +218,7 @@ class Emitter(ClassesMixin):
                    "/** The typed error of a failure envelope Rust normalised: the class of its code (the catalogue's malformed envelope for a code outside the catalogue), Rust's message verbatim. */\n"
                    "export function fromEnvelope(envelope: Failure, cause?: unknown): IshError {\n"
                    "  const error = errorOf(envelope.error, envelope.code, envelope.details);\n  if (!Object.hasOwn(FACTORIES, envelope.code)) return error;\n"
-                   "  const typed = DETAILED.has(envelope.code) ? typedDetailsOf<JsonObject>(envelope.code, envelope.details) : envelope.details;\n"
+                   "  const typed = DETAILED.has(envelope.code) && loadedNative() !== undefined ? typedDetailsOf<JsonObject>(envelope.code, envelope.details) : envelope.details;\n"
                    "  return Object.assign(error, { code: envelope.code, details: typed }, causeMember(cause));\n}\n\n"
                    "/** The error of a failure the SDK raises itself (error-codes.json host_codes): Rust's own failure envelope of the code (ish_ffi_host_error fills the message from the details), opened as every envelope is; the host library's own text is only the cause. */\n"
                    "export function hostError(code: string, details?: JsonObject, cause?: unknown): IshError {\n"

@@ -1835,7 +1835,7 @@ test("typed error details follow the catalogue", async () => {
   for (const [details, present] of [[{reason: "r", total_tokens: 7, total_cost_usd: 0.5, kind: 4}, true], [{reason: "r"}, false]]) {
     assert.throws(() => openEnvelope(JSON.stringify({ok: false, error: "x", code: "budget_exceeded", details})), (error) => {
       assert.ok(error instanceof BudgetExceededError);
-      assert.deepEqual(error.details, present ? {reason: "r", total_tokens: 7, total_cost_usd: 0.5} : undefined);
+      assert.deepEqual(error.details, present ? {reason: "r", total_tokens: 7, total_cost_usd: 0.5} : {reason: "r"});
       return true;
     });
   }

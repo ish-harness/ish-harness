@@ -72,21 +72,10 @@ fn typed_error_details_follow_the_catalogue() {
             serde_json::json!({"ok":false,"error":"x","code":"budget_exceeded","details":details})
                 .to_string();
         let error = crate::runtime::decode_envelope(Some(raw)).expect_err("a failure");
-        let crate::errors::Error::BudgetExceeded(raised) = error else {
-            panic!("wrong error")
-        };
-        assert_eq!(raised.details.is_some(), present);
-        if let Some(typed) = raised.details {
-            assert_eq!(
-                (
-                    typed.reason.as_str(),
-                    typed.total_tokens,
-                    typed.total_cost_usd,
-                    typed.kind.as_str()
-                ),
-                ("r", 7, 0.5, "")
-            );
-        }
+        let crate::errors::Error::BudgetExceeded(raised) = error else { panic!("wrong error") };
+        let typed = raised.details;
+        assert_eq!(typed.reason, "r");
+        assert_eq!((typed.total_tokens, typed.total_cost_usd), if present { (7, 0.5) } else { (0, 0.0) });
     }
 }
 

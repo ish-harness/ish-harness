@@ -567,7 +567,6 @@ class GlueTest {
       var raised = assertThrows(io.github.ishharness.errors.BudgetExceededError.class,
           () -> Wire.readEnvelope("{\"ok\":false,\"error\":\"x\",\"code\":\"budget_exceeded\",\"details\":" + details + "}"));
       var typed = raised.getDetails();
-      assertEquals(present, typed != null);
       if (present) {
         assertEquals("r", typed.getReason());
         assertEquals(7L, typed.getTotalTokens());

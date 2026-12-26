@@ -4,7 +4,7 @@
 // callback on the calling thread; the async forms run the call on a Rust thread and answer callbacks on the event loop.
 import { types } from "node:util";
 import { MessageChannel, threadId, type MessagePort } from "node:worker_threads";
-import { hostError, IshError, openText } from "./error-core.js";
+import { fromEnvelope, hostError, IshError, openText } from "./error-core.js";
 import { loadNative, nodeSide, type Native } from "./native.js";
 import { OPERATIONS, SHAPES, UNIONS, UNION_SHAPES, type Ref, type StructShape } from "./shapes.js";
 
@@ -432,7 +432,7 @@ export function unionVariant(native: Native, unionName: string, value: unknown):
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
   openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
-  throw new Error();
+  throw hostError("state_unexpected", { subject, state });
 }
 
 // ---- the process: one library, one pump ----------------------------------------------------------------

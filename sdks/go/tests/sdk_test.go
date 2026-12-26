@@ -516,7 +516,7 @@ func TestTypedErrorDetailsFollowTheCatalogue(t *testing.T) {
 		if !errors.As(err, &raised) {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if (raised.Details != nil) != c.present {
+		if raised.Details == nil {
 			t.Fatalf("details: %#v", raised.Details)
 		}
 		if c.present && (raised.Details.Reason != "r" || raised.Details.TotalTokens != 7 || raised.Details.TotalCostUsd != 0.5 || raised.Details.Kind != nil) {

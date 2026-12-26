@@ -113,9 +113,7 @@ func report(kind, message string, code *string, details any) ([]byte, error) {{
 }}
 
 func orEmpty(details map[string]any) map[string]any {{
-	if details == nil {{
-		return map[string]any{{}}
-	}}
+	if details == nil {{ return map[string]any{{}} }}
 	return details
 }}
 
@@ -136,14 +134,20 @@ func NewError(message string, code *string, details map[string]any, cause error)
 func typedDetails[D any](e *Error) (*D, error) {{
 	library := native.Loaded()
 	if library == nil || e.code == nil {{ return nil, nil }}
+	data, err := errorDetails(library, e); if err != nil {{ return nil, err }}
+	var details D
+	return &details, wire.DecodeOn(library, data, &details)
+}}
+
+func errorDetails(library *native.Lib, e *Error) ([]byte, error) {{
 	raw, err := wire.EncodeMarked(e.Details)
 	if err != nil {{ return nil, err }}
 	answer, answered := library.ErrorDetails(*e.code, string(raw))
 	data, err := wire.OpenData(library, answer, answered)
 	if err != nil {{ return nil, err }}
-	var reply struct {{ Details *D `json:"details"` }}
-	if err := wire.DecodeOn(library, data, &reply); err != nil {{ return nil, err }}
-	return reply.Details, nil
+	var reply struct {{ Required json.RawMessage `json:"required"` }}
+	if err = json.Unmarshal(data, &reply); err != nil {{ return nil, err }}
+	return core.OpenEnvelopeOn(library, string(reply.Required), true)
 }}
 
 // detailsMap is the details object of a typed record.
@@ -154,9 +158,6 @@ func detailsMap(value any) map[string]any {{
 	return out
 }}
 
-func stringPointer(text string) *string {{
-	return &text
-}}
 ''']
     wraps = []
     for c, v in classes.items():
@@ -186,11 +187,11 @@ func stringPointer(text string) *string {{
                    + f"// As makes the error assignable to the base *Error.\nfunc (e *{cls}) As(target any) bool {{\n\tif out, ok := target.(**Error); ok {{\n\t\t*out = e.root\n\t\treturn true\n\t}}\n\treturn false\n}}\n\n")
         if details:
             out.append(f"// New{cls} builds a {cls} (code {code}) with typed details.\n"
-                       f"func New{cls}(message string, details {c}Details) *{cls} {{\n\troot := &Error{{code: stringPointer({json.dumps(code)}), message: message, Details: orEmpty(detailsMap(details))}}\n"
+                       f"func New{cls}(message string, details {c}Details) *{cls} {{\n\tcode := {json.dumps(code)}\n\troot := &Error{{code: &code, message: message, Details: orEmpty(detailsMap(details))}}\n"
                        f"\treturn &{cls}{{root: root, Details: &details}}\n}}\n\n")
         else:
             out.append(f"// New{cls} builds a {cls} (code {code}).\n"
-                       f"func New{cls}(message string) *{cls} {{\n\troot := &Error{{code: stringPointer({json.dumps(code)}), message: message, Details: map[string]any{{}}}}\n\treturn &{cls}{{root: root, Details: root.Details}}\n}}\n\n")
+                       f"func New{cls}(message string) *{cls} {{\n\tcode := {json.dumps(code)}\n\troot := &Error{{code: &code, message: message, Details: map[string]any{{}}}}\n\treturn &{cls}{{root: root, Details: root.Details}}\n}}\n\n")
         wraps.append((c, wrap))
     rows = "".join(f"\t{json.dumps(code)}: classWrap{cls},\n" for code, cls in e["codes"].items())
     out.append(f"var errorClasses = map[string]func(*Error) error{{\n{rows}}}\n\n")
@@ -230,7 +231,7 @@ func HostError(code string, details map[string]any, cause error) error {{
 
 // HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be); a code of loaderMessages asks none.
 func HostErrorOn(library *native.Lib, code string, details map[string]any, cause error) error {{
-	if template, own := loaderMessages[code]; own && (library == nil || code != "nul_byte") {{
+	if template, own := loaderMessages[code]; own {{
 		return Raise(fillLoader(template, details), &code, details, cause)
 	}}
 	if library == nil {{

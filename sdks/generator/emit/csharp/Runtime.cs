@@ -596,6 +596,7 @@ internal sealed record ErrorDetailsReply<T>
 {
     [JsonPropertyName("details")]
     public T? Details { get; set; }
+    [JsonPropertyName("required")] public JsonElement Required { get; set; }
 }
 
 /// <summary>The answer of `ish_ffi_union_variant`.</summary>
@@ -685,7 +686,7 @@ internal static class Runtime
 
     /// <summary>The typed details of an error: Rust's answer (`ish_ffi_error_details`), null when it gives none.</summary>
     internal static T? ErrorDetails<T>(string? code, IReadOnlyDictionary<string, JsonElement> details) where T : class =>
-        Codec.Decode<ErrorDetailsReply<T>>(OpenEnvelope(Library.ErrorDetails(code, Codec.Encode(details)))).Details;
+        Codec.Decode<T>(OpenEnvelope(Codec.Decode<ErrorDetailsReply<T>>(OpenEnvelope(Library.ErrorDetails(code, Codec.Encode(details)))).Required.GetRawText()));
 
     /// <summary>Asks the Rust core which variant of union `unionName` the JSON `value` is.</summary>
     internal static string UnionVariant(string unionName, JsonElement value) =>
@@ -715,11 +716,8 @@ internal static class Runtime
         {
             NativeCall("host.state.require", payload);
         }
-        catch (IshException error)
-        {
-            return ErrorTable.Raise<T>(error);
-        }
-        throw new System.Diagnostics.UnreachableException();
+        catch (IshException error) { return ErrorTable.Raise<T>(error); }
+        return HostErrors.StateUnexpected<T>(subject, state);
     }
 
     /// <summary>The bit a blocking call or-s into the handler mask: Rust then serves its handlers one at a time (the blocking call mask of describe/runtime.json).</summary>

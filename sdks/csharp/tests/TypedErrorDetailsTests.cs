@@ -8,8 +8,8 @@ public static class TypedErrorDetailsTests
         {
             var raised = Check.Throws<Ish.Harness.Errors.BudgetExceededError>(() => Ish.Harness.Runtime.OpenEnvelope(
                 "{\"ok\":false,\"error\":\"x\",\"code\":\"budget_exceeded\",\"details\":" + details + "}"), "budget");
-            Check.That((raised.Details is not null) == present, "presence");
-            if (present) Check.That(raised.Details is { Reason: "r", TotalTokens: 7, TotalCostUsd: 0.5, Kind: null }, "members");
+            Check.That(raised.Details is { Reason: "r", Kind: null }, "members");
+            if (present) Check.That(raised.Details is { TotalTokens: 7, TotalCostUsd: 0.5 }, "values");
         }
     }
 }

@@ -39,7 +39,7 @@ def redacting_format(name: str, fields: list[tuple[str, bool, bool]]) -> str:
     if not any(secret for _, secret, _ in fields):
         return ""
     members = "; ".join(f"{field} any" for field, _, _ in fields)
-    values = ", ".join(f'{field}: core.DebugText(v.{field}, "{"DebugText" if pairs else "DebugValues"}")' if secret else f"{field}: v.{field}"
+    values = ", ".join(f'{field}: core.Redacted(v.{field}, "{"DebugText" if pairs else "DebugValues"}")' if secret else f"{field}: v.{field}"
                        for field, secret, pairs in fields)
     return (f"// Format hides secret members of {name}.\nfunc (v {name}) Format(s fmt.State, verb rune) {{\n"
             f"\tshown := struct {{ {members} }}{{{values}}}\n\tfmt.Fprintf(s, fmt.FormatString(s, verb), shown)\n}}\n\n")

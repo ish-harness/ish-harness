@@ -91,6 +91,8 @@ internal static class HostErrors
     /// <summary>Throws the catalogue's error (a throw that is an expression).</summary>
     internal static T Raise<T>(string code, Exception? cause, params (string Name, object Value)[] details) => throw Make(code, cause, details);
 
+    internal static T StateUnexpected<T>(string subject, string state) => Raise<T>("state_unexpected", null, ("subject", subject), ("state", state));
+
     /// <summary>The statement form of `Raise`.</summary>
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     internal static void Fail(string code, Exception? cause, params (string Name, object Value)[] details) => throw Make(code, cause, details);

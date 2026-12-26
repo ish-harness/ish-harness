@@ -138,7 +138,7 @@ public final class Wire {
   /** The typed details of an error: Rust's answer to `ish_ffi_error_details`, absent when the code has none. */
   public static Optional<JsonNode> readErrorDetails(String code, Map<String, JsonNode> details) {
     JsonNode answer = readEnvelope(Kernel.load().errorDetails(code, text(mapOf(Wire::same).apply(details))));
-    return field(answer, "details");
+    return Optional.of(readEnvelope(text(answer.get("required"))));
   }
 
   /** The text of a JSON value as a message shows it: a string without its quotes, anything else as JSON. */

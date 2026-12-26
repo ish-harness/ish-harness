@@ -187,6 +187,10 @@ fn matches_schema(value: &Value, schema: &Value) -> bool {
 /// kept only when present with its kind, and answered only when every member the class requires (the ones every
 /// one of its codes requires) is present. An unknown code, or details that are not an object, answer `None`.
 pub(crate) fn typed_details(code: &str, details: &Value) -> Option<Value> {
+    typed_members(code, details).and_then(|(members, complete)| complete.then_some(members))
+}
+
+pub(crate) fn typed_members(code: &str, details: &Value) -> Option<(Value, bool)> {
     let catalogue = catalogue();
     let entry = catalogue["codes"]
         .get(code)
@@ -235,7 +239,7 @@ pub(crate) fn typed_details(code: &str, details: &Value) -> Option<Value> {
     for (name, schema) in &members {
         if let Some(value) = given
             .get(*name)
-            .filter(|value| matches_schema(value, schema))
+            .filter(|value| !value.is_null() && matches_schema(value, schema))
         {
             typed.insert((*name).to_owned(), value.clone());
         }
@@ -244,7 +248,7 @@ pub(crate) fn typed_details(code: &str, details: &Value) -> Option<Value> {
         .unwrap_or_default()
         .iter()
         .all(|name| typed.contains_key(*name));
-    complete.then_some(Value::Object(typed))
+    Some((Value::Object(typed), complete))
 }
 
 #[cfg(test)]

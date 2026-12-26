@@ -794,7 +794,7 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     }
     match native_call(crate::ops::HOST_STATE_REQUIRE, &payload.to_string()) {
         Err(error) => error,
-        Ok(_) => unreachable!(),
+        Ok(_) => host_error("state_unexpected", serde_json::json!({"subject": subject, "state": state}).as_object().cloned(), None),
     }
 }
 

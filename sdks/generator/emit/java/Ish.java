@@ -78,10 +78,9 @@ final class Ish {
     Optional.ofNullable(name).ifPresent(given -> payload.put("name", given));
     try {
       Wire.readEnvelope(library().call("host.state.require", Wire.text(payload)));
-    } catch (IshError error) {
-      return error;
-    }
-    throw new AssertionError();
+    } catch (IshError error) { return error; }
+    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
+    return HostErrors.raise("state_unexpected", found, null);
   }
 
   /** Releases a handle (`handle.close`). */

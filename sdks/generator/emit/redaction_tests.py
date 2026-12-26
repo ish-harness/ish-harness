@@ -338,10 +338,10 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 // Only a name-value pair shows its name.
 func TestDebugTextKnowsANameValuePairByItsType(t *testing.T) {{
 	type entry struct{{ Name, Value string }}
-	if shown := core.DebugText([]entry{{{{"{TOKEN}", "{TOKEN}"}}}}, "DebugValues"); strings.Contains(shown, "{TOKEN}") || !strings.Contains(shown, "{HIDDEN}") {{
+	if shown := fmt.Sprint(core.Redacted([]entry{{{{"{TOKEN}", "{TOKEN}"}}}}, "DebugValues")); strings.Contains(shown, "{TOKEN}") || !strings.Contains(shown, "{HIDDEN}") {{
 		t.Fatalf("shown %v", shown)
 	}}
-	if shown := core.DebugText([]types.NameValue{{{{Name: "{NAME}", Value: "{TOKEN}"}}}}, "DebugText"); !strings.Contains(shown, "{NAME}") || !strings.Contains(shown, "{HIDDEN}") {{
+	if shown := fmt.Sprint(core.Redacted([]types.NameValue{{{{Name: "{NAME}", Value: "{TOKEN}"}}}}, "DebugText")); !strings.Contains(shown, "{NAME}") || !strings.Contains(shown, "{HIDDEN}") {{
 		t.Fatalf("shown %v", shown)
 	}}
 }}

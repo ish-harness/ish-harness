@@ -60,7 +60,7 @@ class Emitter(TypesMixin, ClassesMixin):
                         "\n"
                         f"    def __init__(self, message: str, details: {c}Details) -> None:\n"
                         f"        IshError.__init__(self, message, {codes[0]!r}, self._wire_details(details))\n\n"
-                        + f"    @property\n    def details(self) -> {c}Details | None:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
+                        + f"    @property\n    def details(self) -> {c}Details:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
             else:
                 body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r}, {{}})\n"
             blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _type: ClassVar[str] = {c!r}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n\n{body}")
@@ -131,7 +131,7 @@ class IshError(Exception):
         from ._kernel import encode, error_details
 
         members = {self._details_keys[name]: value for name, value in vars(details).items()} if details is not None else {}
-        return error_details(self._codes[0], json.loads(encode(members))) or {}
+        return error_details(self._codes[0], json.loads(encode(members)))["members"]
 
     def _typed_details(self) -> Any:
         from ._kernel import typed_details
