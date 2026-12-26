@@ -28,12 +28,7 @@ const HANDLE_FIELDS: &[&str] = &[
 const HOST_KEYS: &[&str] = &["layers", "ambient_delegation", "context", "handles"];
 
 /// The facts a member of a layer may carry besides its name.
-const MEMBER_KEYS: &[&str] = &[
-    "member",
-    "primitives",
-    "model_arguments",
-    "persistence_hooks",
-];
+const MEMBER_KEYS: &[&str] = &["member", "primitives", "host_model", "persistence_hooks"];
 
 /// What applying the host facts leaves for the host to act on.
 #[derive(Debug, Default)]
@@ -119,7 +114,7 @@ pub(super) fn apply(request: &mut Map<String, Value>, host: &Value) -> Result<Ap
 /// Decides which layer serves each host member and gathers the facts of the members that win.
 ///
 /// `host.layers` is the layers of host members, lowest first (the agent's own, then the run's own). A layer lists
-/// the members it carries, each with its facts (`primitives`, `model_arguments`, `persistence_hooks`): a member that
+/// the members it carries, each with its facts (`primitives`, `host_model`, `persistence_hooks`): a member that
 /// a layer does not list leaves the lower layers' member, a member it lists replaces theirs as a whole, whatever it
 /// holds (an empty list included), exactly as `agent.request.layer` lays ordinary members. The host keeps the
 /// callables of every layer and serves the ones Rust names. The members are kept in the order of their first
@@ -208,7 +203,24 @@ fn resolve_layers(
         applied
             .host_members
             .push(json!({"member": name, "layer": layer}));
-        for fact in ["primitives", "model_arguments", "persistence_hooks"] {
+        if flag(member, "host_model")? {
+            let field = match name {
+                "model_handler" | "async_model_handler" => "model_provider",
+                "draft_model_handler" => "draft_model_provider",
+                _ => {
+                    return Err(invalid_argument(format!(
+                        "agent.request.compose unknown model member '{name}'"
+                    )))
+                }
+            };
+            let slot = gathered
+                .entry("model_arguments")
+                .or_insert_with(|| json!([]));
+            if let Value::Array(arguments) = slot {
+                arguments.push(json!({"field": field, "host_provider": true}));
+            }
+        }
+        for fact in ["primitives", "persistence_hooks"] {
             match member.get(fact) {
                 None | Some(Value::Null) => {}
                 Some(Value::Array(items)) if fact == "primitives" => {
@@ -242,7 +254,10 @@ fn resolve_layers(
     Ok(facts)
 }
 
-fn apply_models(request: &mut Map<String, Value>, host: &Map<String, Value>) -> Result<(), String> {
+pub(super) fn apply_models(
+    request: &mut Map<String, Value>,
+    host: &Map<String, Value>,
+) -> Result<(), String> {
     let op = "agent.request.compose";
     let mut given = HashSet::new();
     for fact in host

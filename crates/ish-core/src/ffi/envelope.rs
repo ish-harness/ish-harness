@@ -490,7 +490,10 @@ mod tests {
         ] {
             let answer =
                 call(|| unsafe { super::super::c_api::ish_ffi_error_details(code, details) });
-            assert_eq!(answer, json!({"ok": true, "data": {"details": null}}));
+            assert_eq!(answer["ok"], true);
+            assert_eq!(answer["data"]["details"], Value::Null);
+            assert_eq!(answer["data"]["members"], json!({}));
+            assert_eq!(answer["data"]["required"]["code"], "envelope_malformed");
         }
     }
 }

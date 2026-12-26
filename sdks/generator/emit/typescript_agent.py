@@ -62,10 +62,8 @@ class AgentMixin:
         for f in funcs:
             is_async = bool(f.get("async_function"))
             wrapped = self.wrap_function({"signature": f["signature"], "async_function": is_async}, "fn", False)
-            call_lines.append(f"  [{lit(f['name'])}, {lit(f['callback'])}, {f['mask']}, (fn: {self.fn_ty(f['signature'], is_async)}) => {wrapped}],")
-        field_of = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}
-        host_models = [f["name"] for f in funcs if f["signature"] == "model"]
-        providers = ", ".join(f"{lit(n)}: {lit(field_of[n])}" for n in host_models)
+            model = str(f["signature"] == "model").lower()
+            call_lines.append(f"  [{lit(f['name'])}, {lit(f['callback'])}, {f['mask']}, {model}, (fn: {self.fn_ty(f['signature'], is_async)}) => {wrapped}],")
         return f"""/** One primitive the host reports to `agent.request.compose`. */
 interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
 
@@ -94,12 +92,9 @@ const LISTS: [name: string, fact: string][] = [
 ];
 
 /** The host functions by member name: the reserved callback each is served under, the bit that names it to Rust and the wrapper of the user's function. */
-const FUNCTIONS: [name: string, callback: string, mask: number, wrap: (fn: never) => Routable][] = [
+const FUNCTIONS: [name: string, callback: string, mask: number, model: boolean, wrap: (fn: never) => Routable][] = [
 {chr(10).join(call_lines)}
-] as [string, string, number, (fn: never) => Routable][];
-
-/** The model argument each host model function provides. */
-const PROVIDERS: {{ [member: string]: string }} = {{ {providers} }};
+] as [string, string, number, boolean, (fn: never) => Routable][];
 
 /** The host members of each layer of a request: the agent's own, then for a run those its options carry. */
 function hostLayers(...sources: (Agent | AgentRunOptions | undefined)[]): Layer[] {{
@@ -129,12 +124,12 @@ function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
 }}
 
 function functionEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, mask, wrap]) => [name, functionMember(name, callback, mask, wrap(given(name) as never))]);
+  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, mask, model, wrap]) => [name, functionMember(name, callback, mask, model, wrap(given(name) as never))]);
 }}
 
-function functionMember(name: string, callback: string, bit: number, handler: Routable): Carried {{
+function functionMember(name: string, callback: string, bit: number, model: boolean, handler: Routable): Carried {{
   const facts: JsonObject = {{ member: name }};
-  if (name in PROVIDERS) facts["model_arguments"] = [{{ field: PROVIDERS[name], host_provider: true }}];
+  if (model) facts["host_model"] = true;
   return {{ facts, handler, callback, bit }};
 }}
 
@@ -193,7 +188,7 @@ function rawLayers(host: RawHost): Layer[] {{
   const given = itemsOf(host.given);
   const first = (callback: string, index: number) => FUNCTIONS.findIndex(([, known]) => known === callback) === index;
   const functions: [string, Carried][] = FUNCTIONS.filter(([, callback], index) => first(callback, index) && given.some(([known]) => known === callback))
-    .map(([name, callback, mask]) => [name, functionMember(name, callback, mask, given.find(([known]) => known === callback)![2])]);
+    .map(([name, callback, mask, model]) => [name, functionMember(name, callback, mask, model, given.find(([known]) => known === callback)![2])]);
   return [new Map(functions), new Map([lists, hooks].flat())];
 }}
 

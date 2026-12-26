@@ -247,8 +247,8 @@ class CallsMixin:
                 rows.append(f"      new Member({name}, {lit(m['callback'])}, 0, false, host -> host.{n}(), host -> hookFacts({name}, {lit(m['fact_field'])}, host.{n}()),\n"
                             f"          host -> List.of(Routes.selected(routesOf(host.{n}(), Routes::function), {lit(m['select'])}, \"host_persistence\")))")
             elif m["kind"] == "function":
-                field = ("draft_model_provider" if m["name"].startswith("draft") else "model_provider") if m["signature"] == "model" else None
-                rows.append(f"      new Member({name}, {lit(m['callback'])}, {m['mask']}, false, host -> host.{n}(), host -> functionFacts({name}, {lit(field) if field else 'null'}), host -> List.of({self.route_expr(m, f'host.{n}()')}))")
+                model = str(m["signature"] == "model").lower()
+                rows.append(f"      new Member({name}, {lit(m['callback'])}, {m['mask']}, false, host -> host.{n}(), host -> functionFacts({name}, {model}), host -> List.of({self.route_expr(m, f'host.{n}()')}))")
         sub = next(m for m in members if m["kind"] == "subagents")
         return (head() + ALL_IMPORTS + "import java.util.stream.Stream;\n\n" + javadoc("Reports the host's facts to `agent.request.compose` and builds the table of functions Rust's answer names.")
                 + "final class Agents {\n"
@@ -268,9 +268,9 @@ class CallsMixin:
                 "    Map<String, Session.Route> routes = new HashMap<>();\n    functions.forEach((name, function) -> routes.put(name, route.apply(function)));\n    return routes;\n  }\n\n"
                 "  private static ObjectNode hookFacts(String member, String fact, Map<String, ?> hooks) {\n"
                 "    ObjectNode facts = Wire.object();\n    facts.put(\"member\", member);\n    facts.set(fact, Wire.listOf(Wire::str).apply(Wire.namesOf(hooks)));\n    return facts;\n  }\n\n"
-                "  private static ObjectNode functionFacts(String member, String provider) {\n"
+                "  private static ObjectNode functionFacts(String member, boolean model) {\n"
                 "    ObjectNode facts = Wire.object();\n    facts.put(\"member\", member);\n"
-                "    Optional.ofNullable(provider).ifPresent(field -> {\n      ObjectNode argument = facts.putArray(\"model_arguments\").addObject();\n      argument.put(\"field\", field);\n      argument.put(\"host_provider\", true);\n    });\n    return facts;\n  }\n\n"
+                "    if (model) facts.put(\"host_model\", true);\n    return facts;\n  }\n\n"
                 "  /** Adds the route of each function or hook member Rust chose (from the layer Rust chose) under its callback name, and returns the bit mask of those members. */\n"
                 "  private static int serveMembers(Map<String, Member> byName, List<Host> layers, JsonNode chosenMembers, Map<String, Session.Route> routes) {\n"
                 "    int mask = 0;\n    for (JsonNode chosen : chosenMembers) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"

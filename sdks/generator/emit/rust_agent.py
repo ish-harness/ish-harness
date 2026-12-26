@@ -56,9 +56,8 @@ class AgentMixin:
                 facts.append(f"        hosts.{n}.as_ref().map(|hooks| serde_json::json!({{\"member\": {name}, {json.dumps(m['fact_field'])}: hooks.keys().collect::<Vec<_>>()}})),\n")
                 routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| (0, {json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), persistence_hook, \"host_persistence\")))),\n")
             else:
-                provider = ("draft_model_provider" if m["name"].startswith("draft") else "model_provider") if m["handler_kind"] == "model" else None
-                given = f"Some({json.dumps(provider)})" if provider else "None"
-                facts.append(f"        function({name}, &hosts.{n}, {given}),\n")
+                model = str(m["handler_kind"] == "model").lower()
+                facts.append(f"        function({name}, &hosts.{n}, {model}),\n")
                 routes.append(f"        ({name}, hosts.{n}.as_ref().map(|h| ({m['mask']}, {json.dumps(m['callback'])}, h.clone().route()))),\n")
         return self.hosts_struct() + '''/// The host members one layer carries, with the facts `agent.request.compose` takes: what the host provides, never which layer serves it.
 fn layer_facts(hosts: &Hosts) -> Result<Json, Error> {
@@ -73,9 +72,9 @@ fn listed<T>(member: &str, items: &Option<Vec<T>>, describe: impl Fn(&T) -> Resu
     Ok(primitives.map(|primitives| serde_json::json!({"member": member, "primitives": primitives})))
 }
 
-/// A function member the layer carries; a model function provides the model argument `provider`.
-fn function<T>(member: &str, given: &Option<T>, provider: Option<&str>) -> Option<Json> {
-    given.as_ref().map(|_| present(serde_json::json!({"member": member, "model_arguments": provider.map(|field| serde_json::json!([{"field": field, "host_provider": true}]))})))
+/// A function member the layer carries; a model function supplies a host model.
+fn function<T>(member: &str, given: &Option<T>, model: bool) -> Option<Json> {
+    given.as_ref().map(|_| present(serde_json::json!({"member": member, "host_model": model})))
 }
 
 /// The handlers of the tools, workflows and host subagents of one layer, by host member and position (none for an item without a handler:

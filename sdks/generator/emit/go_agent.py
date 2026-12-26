@@ -231,8 +231,7 @@ class AgentMixin:
         name = json.dumps(member["name"])
         extra = ""
         if member["handler_kind"] == "model":
-            provider = "draft_model_provider" if "draft" in member["name"] else "model_provider"
-            extra = f", \"model_arguments\": []any{{map[string]any{{\"field\": {json.dumps(provider)}, \"host_provider\": true}}}}"
+            extra = ', "host_model": true'
         return f"\tl.members = append(l.members, map[string]any{{\"member\": {name}{extra}}})\n\tl.routes[{name}] = {route}\n"
 
     def function_route(self, signature: str, expr: str, asynchronous: bool = False) -> str:

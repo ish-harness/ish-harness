@@ -58,11 +58,11 @@ internal sealed class AgentHosts
         Members.Add(carried);
     }
 
-    /// <summary>Carries one host function (served by its route); a model function provides the model argument `provider`.</summary>
-    internal void AddFunction(string member, string callback, uint mask, Route route, string? provider)
+    /// <summary>Carries one host function (served by its route); a model function supplies a host model.</summary>
+    internal void AddFunction(string member, string callback, uint mask, Route route, bool model)
     {
         var carried = new CarriedMember(member, callback, mask) { Route = route };
-        if (provider is not null) carried.Facts["model_arguments"] = new List<object> { new Dictionary<string, object?> { ["field"] = provider, ["host_provider"] = true } };
+        if (model) carried.Facts["host_model"] = true;
         Members.Add(carried);
     }
 }

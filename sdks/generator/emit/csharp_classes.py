@@ -896,9 +896,9 @@ class AgentMixin:
                 asyn = bool(a.get("async_function"))
                 var = camel(m['name'])
                 expr = self.handler_expr(a["signature"], var, asyn)
-                field = ("model_provider" if a["callback"] == "__ish_model" else "draft_model_provider") if a["callback"] in ("__ish_model", "__ish_draft_model") else None
+                model = str(a["signature"] == "model").lower()
                 body = (f"        var {var} = {prop};\n        if ({var} is not null)\n        {{\n"
-                        f"            hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {a['mask']}u, {expr}.AsRoute(), {lit(field) if field else 'null'});\n        }}\n")
+                        f"            hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {a['mask']}u, {expr}.AsRoute(), {model});\n        }}\n")
             calls.append(f"        Host{prop}(hosts);\n")
             helpers.append(head + body + "    }\n\n")
         out.append(f"    /// <summary>The host members this agent carries (the one layer of a run these members make; a run's own options are another layer, and Rust chooses which serves each member).</summary>\n    internal AgentHosts Hosts()\n    {{\n        var hosts = new AgentHosts();\n{''.join(calls)}        return hosts;\n    }}\n\n" + "".join(helpers))

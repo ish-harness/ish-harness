@@ -108,7 +108,7 @@ def primitive_facts(field: dict[str, Any], value: Any) -> dict[str, Any]:
 
 
 def model_facts(field: dict[str, Any]) -> dict[str, Any]:
-    return {"model_arguments": [{"field": MODEL_PROVIDERS[field["name"]], "host_provider": True}]} if field["name"] in MODEL_PROVIDERS else {}
+    return {"host_model": True} if field.get("signature") == "model" else {}
 
 
 def hook_facts(field: dict[str, Any], value: Any) -> dict[str, Any]:
@@ -187,7 +187,6 @@ def compose_request(agent: Any, request: dict[str, Any], run: list[dict[str, Any
     return composed["request"], routes, functools.reduce(lambda bits, field: bits | field["mask"], callback_fields(fields, members), 0)
 
 
-MODEL_PROVIDERS = {"model_handler": "model_provider", "async_model_handler": "model_provider", "draft_model_handler": "draft_model_provider"}
 
 
 def selected_routes(table: dict[str, Route] | None, field: str, subject: str) -> Route:

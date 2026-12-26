@@ -1842,12 +1842,12 @@ for line in sys.stdin:
     }
 
     /// Composes with the facts of one layer holding every host member at once: `host` names the facts of that
-    /// layer (`primitives`, `model_arguments`, `persistence_hooks`) beside the host members that are not layered.
+    /// layer (`primitives`, `host_model`, `persistence_hooks`) beside the host members that are not layered.
     fn compose(request: Value, host: Value) -> Result<Value, String> {
         let mut host = host;
         if let Some(members) = host.as_object_mut() {
             let facts: serde_json::Map<String, Value> =
-                ["primitives", "model_arguments", "persistence_hooks"]
+                ["primitives", "host_model", "persistence_hooks"]
                     .into_iter()
                     .filter_map(|fact| members.remove(fact).map(|value| (fact.to_string(), value)))
                     .collect();
@@ -2018,7 +2018,7 @@ for line in sys.stdin:
 
     #[test]
     fn a_model_handler_beside_an_async_model_handler_is_refused() {
-        let model = |member: &str| json!({"member": member, "model_arguments": [{"field": "model_provider", "host_provider": true}]});
+        let model = |member: &str| json!({"member": member, "host_model": true});
         // In one layer or across layers: both would serve `__ish_model`.
         for layers in [
             json!([{"members": [model("model_handler"), model("async_model_handler")]}]),
@@ -2184,12 +2184,15 @@ for line in sys.stdin:
 
     #[test]
     fn model_facts_replace_the_model_and_the_draft_in_rust() {
-        let facts = |arguments: Value, options: Value| {
+        let facts = |arguments: Value, options: Value| -> Result<Value, String> {
             let mut request = json!({"model": null, "speculative_draft_model": null});
             if !options.is_null() {
                 request["model_config"] = options;
             }
-            compose(request, json!({"model_arguments": arguments}))
+            let mut request = request.as_object().unwrap().clone();
+            let host = serde_json::Map::from_iter([("model_arguments".to_string(), arguments)]);
+            super::super::agent_host_facts::apply_models(&mut request, &host)?;
+            Ok(json!({"request": request}))
         };
         // A host model provider's options are the model; a draft provider is the host draft marker.
         let composed = facts(
@@ -2328,9 +2331,9 @@ for line in sys.stdin:
         // Empty or null model facts are none given: the request keeps its defaults, no error.
         let bare = compose(json!({}), json!({})).unwrap();
         for host in [
-            json!({"model_arguments": []}),
-            json!({"model_arguments": null}),
-            json!({"persistence_hooks": [], "model_arguments": []}),
+            json!({"host_model": false}),
+            json!({"host_model": null}),
+            json!({"persistence_hooks": [], "host_model": false}),
         ] {
             assert_eq!(
                 compose(json!({}), host).unwrap()["request"],
