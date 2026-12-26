@@ -131,18 +131,27 @@ function wireShape(value: unknown, ref: Ref, direction: "encode" | "decode"): un
 
 /** Paths of nulls recorded on decoded host values, separate from user JSON. */
 function recordedNulls(value: unknown): string[][] {
-  const paths: string[][] = [], active = new Set<object>();
-  const visit = (item: unknown, path: string[]): void => {
-    if (typeof item !== "object" || item === null || item instanceof Uint8Array || active.has(item)) return;
-    active.add(item);
-    for (const key of itemsOf(nullsOf(item as JsonObject))) paths.push([...path, key]);
-    for (const source of [item, hiddenOf(item), extraOf(item)]) {
-      for (const [key, child] of Object.entries(source)) visit(child, [...path, key]);
-    }
-    active.delete(item);
-  };
-  try { visit(value, []); } catch (error) { throw hostError("encode_failed", {}, error); }
-  return paths;
+  const found: string[][] = [], paths = new WeakMap<object, string[]>(), seen = new WeakMap<object, string[]>();
+  function reflect(this: object, key: string, _item: unknown): unknown {
+    const raw = (this as JsonObject)[key], path = paths.has(this) ? [...paths.get(this)!, key] : [];
+    if (!hostContainer(raw)) return null;
+    if (ancestor(seen.get(raw), path)) return null;
+    seen.set(raw, path);
+    found.push(...itemsOf(nullsOf(raw as JsonObject)).map(name => [...path, name]));
+    const fields = Object.fromEntries([extraOf(raw), raw, hiddenOf(raw)].flatMap(source => Object.entries(source)));
+    paths.set(fields, path);
+    return fields;
+  }
+  try { JSON.stringify(value, reflect); } catch (error) { throw hostError("encode_failed", {}, error); }
+  return found;
+}
+
+function hostContainer(value: unknown): value is object {
+  return typeof value === "object" && value !== null && !(value instanceof Uint8Array);
+}
+
+function ancestor(previous: string[] | undefined, path: string[]): boolean {
+  return previous !== undefined && previous.length <= path.length && previous.every((part, index) => path[index] === part);
 }
 
 function parseWireJson(text: string): unknown {
@@ -248,9 +257,8 @@ function mergeHostMembers(base: unknown, members: unknown): JsonObject {
 }
 
 function hostMembers(raw: unknown, value: unknown): unknown {
-  if (!codecIsRecord(raw)) return value;
+  if (!codecIsRecord(raw) || ![HIDDEN, EXTRA, NULLS].some(symbol => symbol in raw)) return value;
   const hidden = hiddenOf(raw), extra = extraOf(raw), nulls = nullsOf(raw);
-  if (hidden === NO_MEMBERS && extra === NO_MEMBERS && nulls === undefined) return value;
   const visible = Object.fromEntries(Object.entries(raw));
   const members = mergeHostMembers(extra, mergeHostMembers(visible, hidden));
   const missing = openEnvelope(loadNative().ish_ffi_union_variant("WireMissingNulls", encode({

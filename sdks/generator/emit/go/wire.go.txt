@@ -504,27 +504,43 @@ type callerMember struct {
     Tagged bool `json:"tagged"`
 }
 
-// membersOf describes host fields; Rust selects and orders the JSON members.
-func membersOf(t reflect.Type) ([]callerMember, error) {
-    ids := map[reflect.Type]int{t: 0}
-    types := []reflect.Type{t}
-    graph := make([][]map[string]any, 0)
-    for pos := 0; pos < len(types); pos++ {
-        owner := types[pos]
-        fields := make([]map[string]any, 0, owner.NumField())
-        for index := 0; index < owner.NumField(); index++ {
-            f := owner.Field(index)
-            field := map[string]any{"name": f.Name, "tag": f.Tag.Get("json"), "exported": f.IsExported(), "anonymous": f.Anonymous}
-            if child := pointee(f.Type); f.Anonymous && child.Kind() == reflect.Struct {
-                id, found := ids[child]
-                if !found { id = len(types); ids[child] = id; types = append(types, child) }
-                field["child"] = id
-            }
-            fields = append(fields, field)
-        }
-        graph = append(graph, fields)
+// A reflected type graph contains host facts only. Rust selects the JSON fields.
+type hostTypes struct {
+    ids map[reflect.Type]int
+    types []reflect.Type
+}
+
+func (g *hostTypes) index(t reflect.Type) int {
+    if id, ok := g.ids[t]; ok { return id }
+    id := len(g.types)
+    g.ids[t], g.types = id, append(g.types, t)
+    return id
+}
+
+func (g *hostTypes) field(f reflect.StructField) map[string]any {
+    facts := map[string]any{"name": f.Name, "tag": f.Tag.Get("json"), "exported": f.IsExported(), "anonymous": f.Anonymous}
+    if child := pointee(f.Type); f.Anonymous && child.Kind() == reflect.Struct {
+        facts["child"] = g.index(child)
     }
-    raw, err := json.Marshal(map[string]any{"direction": "go_fields", "types": graph})
+    return facts
+}
+
+func reflectedTypes(t reflect.Type) [][]map[string]any {
+    graph := hostTypes{ids: map[reflect.Type]int{t: 0}, types: []reflect.Type{t}}
+    fields := make([][]map[string]any, 0)
+    for pos := 0; pos < len(graph.types); pos++ {
+        owner := graph.types[pos]
+        members := make([]map[string]any, 0, owner.NumField())
+        for index := 0; index < owner.NumField(); index++ {
+            members = append(members, graph.field(owner.Field(index)))
+        }
+        fields = append(fields, members)
+    }
+    return fields
+}
+
+func membersOf(t reflect.Type) ([]callerMember, error) {
+    raw, err := json.Marshal(map[string]any{"direction": "go_fields", "types": reflectedTypes(t)})
     if err != nil { return nil, err }
     data, err := UnionAnswer(nil, "HostWireShape", raw)
     if err != nil { return nil, err }
@@ -552,8 +568,9 @@ func memberValue(value reflect.Value, index []int, options string) (reflect.Valu
     held, err := value.FieldByIndexErr(index)
     if err != nil { return held, false, nil }
     plan, err := goField(options, held, false)
-    if err == nil && plan.CheckZero { plan, err = goField(options, held, zero(held)) }
-    return held, err == nil && !plan.Omit, err
+    if err != nil { return held, false, err }
+    if plan.CheckZero { plan, err = goField(options, held, zero(held)) }
+    return held, !plan.Omit, err
 }
 
 type fieldDisposition struct {
