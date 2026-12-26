@@ -398,29 +398,35 @@ func ownType(path string) bool {
 
 func markedOwn(value reflect.Value, w within) any {
 	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes)
-	out := map[string]any{}
 	nulls := value.FieldByName("nulls")
+	type member struct { name string; index int; set bool; null bool }
+	members := []member{}
+	facts := []map[string]bool{}
 	for index := range value.NumField() {
-		if name, set := setMember(value, index, generated); set {
-			out[name] = w.mark(value.Field(index))
-		} else if sentNull(value, nulls, name, index) {
-			out[name] = nil // a member Rust sent as null and the host left unset goes back as null; an absent one stays absent
-		}
+		name, kept := JsonMember(value, index)
+		null := sentNull(value, nulls, name, index)
+		if !kept && !null { continue }
+		set := kept && (!generated || !unsetTyped(value.Field(index)))
+		members = append(members, member{name, index, set, null})
+		facts = append(facts, map[string]bool{"set": set, "null": null})
+	}
+	raw, err := json.Marshal(facts)
+	if err != nil { return refused{err} }
+	data, err := UnionAnswer(nil, "WirePresence", raw)
+	if err != nil { return refused{err} }
+	var actions []string
+	if err := json.Unmarshal(data, &actions); err != nil { return refused{err} }
+	out := map[string]any{}
+	for i, action := range actions {
+		m := members[i]
+		if action == "value" { out[m.name] = w.mark(value.Field(m.index)) }
+		if action == "null" { out[m.name] = nil }
 	}
 	return out
 }
 
-// setMember is the JSON name of field index and whether the field is written: a member encoding/json keeps and, in a generated type, one that is set.
-func setMember(value reflect.Value, index int, generated bool) (string, bool) {
-	name, kept := JsonMember(value, index)
-	return name, kept && !(generated && unsetTyped(value.Field(index)))
-}
-
-// sentNull is whether field index (JSON name `name`) is exported and recorded in the struct's nulls map as sent null.
 func sentNull(value, nulls reflect.Value, name string, index int) bool {
-	if !nulls.IsValid() || nulls.Kind() != reflect.Map {
-		return false
-	}
+	if !nulls.IsValid() || nulls.Kind() != reflect.Map { return false }
 	return nulls.MapIndex(reflect.ValueOf(name)).IsValid() && value.Type().Field(index).IsExported()
 }
 

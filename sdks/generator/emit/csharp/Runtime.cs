@@ -399,8 +399,17 @@ internal static class Codec
         {
             var name = property.Name;
             var plain = EmptyUnset(property); // a plain text member is not set while it holds the empty string
-            property.ShouldSerialize = (owner, value) => IsSet(plain ? Core.Plain(value as string) : value) || (Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name));
+            property.ShouldSerialize = (owner, value) => Presence(
+                IsSet(plain ? Core.Plain(value as string) : value),
+                Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name)) != "omit";
         }
+    }
+
+    /// <summary>Rust's wire disposition for a host member.</summary>
+    private static string? Presence(bool set, bool sentNull)
+    {
+        var facts = $"[{{\"set\":{set.ToString().ToLowerInvariant()},\"null\":{sentNull.ToString().ToLowerInvariant()}}}]";
+        return Runtime.OpenEnvelope(Library.UnionVariant("WirePresence", facts))[0].GetString();
     }
 
     /// <summary>Records, in a value decoded from `element`, the known members that arrived as an explicit null (and those of the values inside it).</summary>

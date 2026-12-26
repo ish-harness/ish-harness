@@ -591,6 +591,21 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_decides_wire_presence() {
+        assert_eq!(
+            answer(
+                "WirePresence",
+                r#"[{"set":true,"null":true},{"set":false,"null":true},{"set":false,"null":false}]"#
+            )["data"],
+            json!(["value", "null", "omit"])
+        );
+        assert_eq!(
+            answer("WirePresence", r#"[{"set":true}]"#)["code"],
+            "decode_failed"
+        );
+    }
+
+    #[test]
     fn rust_refuses_null_records() {
         assert_eq!(answer("WireRecord", "null")["code"], "decode_failed");
         assert_eq!(
