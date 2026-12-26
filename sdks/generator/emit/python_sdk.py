@@ -127,13 +127,11 @@ class IshError(Exception):
         IshError.__init__(error, envelope["error"], code, envelope["details"], cause)
         return error
 
-    def _wire_detail(self, value: Any) -> Any:
-        from ._kernel import encode
-
-        return json.loads(encode(value))  # a struct, a list of structs or a plain value: the one encoder writes each
-
     def _wire_details(self, details: Any) -> dict[str, Any]:
-        return {self._details_keys[name]: self._wire_detail(value) for name, value in vars(details).items() if value is not None} if details is not None else {}
+        from ._kernel import encode, error_details
+
+        members = {self._details_keys[name]: value for name, value in vars(details).items()} if details is not None else {}
+        return error_details(self._codes[0], json.loads(encode(members))) or {}
 
     def _typed_details(self) -> Any:
         from ._kernel import typed_details

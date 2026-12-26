@@ -2313,3 +2313,9 @@ def test_typed_error_details_follow_the_catalogue():
             assert (typed.reason, typed.total_tokens, typed.total_cost_usd, typed.kind) == ("r", 7, 0.5, None)
         else:
             assert typed is None
+
+
+def test_constructed_typed_error_uses_catalogue_details():
+    error = errors.BudgetExceededError("budget", errors.BudgetExceededDetails(reason="r", total_tokens=7, total_cost_usd=0.5, kind=4))
+    assert error.details.reason == "r" and error.details.kind is None
+    assert "kind" not in error._raw_details
