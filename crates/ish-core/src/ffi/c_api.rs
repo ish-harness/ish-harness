@@ -5148,7 +5148,7 @@ pub unsafe extern "C" fn ish_ffi_host_stream_wait(
         let text = CStr::from_ptr(request_json)
             .to_str()
             .map_err(|error| invalid_argument(error.to_string()))?;
-        let input = super::parse_request_json(text)?;
+        let input = super::extra_members::parse_entry_request("ish_ffi_host_stream_wait", text)?;
         let cancellation = token_arg(token).map(|token| token.token.clone());
         super::with_call_cancellation(cancellation, || super::foreign_stream::wait(&input))
     }))

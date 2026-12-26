@@ -2,7 +2,6 @@
 //!
 //! A pull holds the turn until its answer has been received. An abandoned pull
 //! drops the turn without advancing the cursor, so the core can replay it.
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::{Mutex, MutexGuard};
@@ -16,12 +15,6 @@ pub struct StreamCursor {
 
 /// A pull's exclusive turn, released when the pull completes or is dropped.
 pub struct StreamTurn<'a>(MutexGuard<'a, Option<u64>>);
-
-#[derive(Deserialize)]
-struct Pulled {
-    event: Option<Value>,
-    sequence: Option<u64>,
-}
 
 impl StreamCursor {
     /// Create a cursor before the first event.
@@ -77,7 +70,9 @@ impl StreamCursor {
         turn: Option<StreamTurn<'_>>,
         answer: Value,
     ) -> Result<Option<Value>, serde_json::Error> {
-        let Pulled { event, sequence } = serde_json::from_value(answer)?;
+        let mut answer: serde_json::Map<String, Value> = serde_json::from_value(answer)?;
+        let sequence = serde_json::from_value(answer.remove("sequence").unwrap_or_default())?;
+        let event = answer.remove("event").filter(|event| !event.is_null());
         if let Some(mut turn) = turn {
             *turn.0 = sequence;
         }

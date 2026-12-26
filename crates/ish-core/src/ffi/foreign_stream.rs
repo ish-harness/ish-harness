@@ -4,7 +4,6 @@
 //! A cancelled or abandoned call never acknowledges its answer. Concurrent
 //! callers may have asked with the same cursor; only one may claim that answer.
 use parking_lot::{Condvar, Mutex};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,11 +19,23 @@ struct Cursor {
 #[derive(Default)]
 struct Cursors(Mutex<HashMap<String, Cursor>>);
 
-#[derive(Deserialize)]
 struct Answer {
     sequence: Option<u64>,
-    #[serde(default)]
     event: Value,
+}
+
+impl Answer {
+    fn read(value: &Value) -> Result<Self, String> {
+        if !value.is_object() {
+            return Err("the answer must be an object".into());
+        }
+        let sequence =
+            serde_json::from_value(value["sequence"].clone()).map_err(|e| e.to_string())?;
+        Ok(Self {
+            sequence,
+            event: value["event"].clone(),
+        })
+    }
 }
 
 impl Cursors {
@@ -174,8 +185,7 @@ pub(super) fn command(input: Value) -> Result<Value, String> {
         Some("receive" | "try_receive") => {
             let asked = serde_json::from_value(input["request"]["after"].clone())
                 .map_err(|e| e.to_string())?;
-            let answer =
-                serde_json::from_value(input["answer"].clone()).map_err(|e| e.to_string())?;
+            let answer = Answer::read(&input["answer"])?;
             let accepted = cursors().receive(stream, asked, answer);
             if !accepted && input["action"] == "receive" {
                 return Err(super::invalid_argument(
