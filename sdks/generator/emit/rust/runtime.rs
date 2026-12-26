@@ -661,76 +661,42 @@ pub(crate) fn present(value: Json) -> Json {
     ish_core::ffi::wire_present(value)
 }
 
-/// The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what the
-/// core needs to answer the event behind it (and the same event again after a pull whose answer reached nobody).
+/// A host binding for a core-owned stream cursor.
 pub(crate) struct Pulls {
     operation: &'static str,
-    after: tokio::sync::Mutex<Option<u64>>,
+    cursor: ish_core::ffi::stream_cursor::StreamCursor,
 }
-
-/// The core's answer to a pull, its event not decoded yet.
-#[derive(Deserialize)]
-struct Pulled {
-    event: Option<Json>,
-    sequence: Option<u64>,
-}
-
-/// The turn of a pull, with the last event handed out.
-type Turn<'a> = tokio::sync::MutexGuard<'a, Option<u64>>;
 
 impl Pulls {
     pub(crate) fn new(operation: &'static str) -> Arc<Pulls> {
-        Arc::new(Pulls { operation, after: tokio::sync::Mutex::new(None) })
+        Arc::new(Pulls { operation, cursor: ish_core::ffi::stream_cursor::StreamCursor::new() })
     }
 
-    /// The turn of a pull; none when its cancellation fires first (the core then refuses the pull).
-    async fn turn(&self, cancel: Option<&Cancellation>) -> Option<Turn<'_>> {
-        let (fire, fired) = tokio::sync::oneshot::channel::<()>();
-        let unlink = cancel.map(|cancel| cancel.on_cancel(move || {
-            let _ = fire.send(());
-        }));
-        let fired = async {
-            // Without a cancellation nothing fires.
-            if fired.await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        };
-        // `select` polls the turn first.
-        let turn = match futures::future::select(Box::pin(self.after.lock()), Box::pin(fired)).await {
-            futures::future::Either::Left((turn, _)) => Some(turn),
-            futures::future::Either::Right(_) => None,
-        };
-        unlink.into_iter().for_each(|unlink| unlink());
-        turn
-    }
+    pub(crate) fn iteration_done(&self) -> bool { self.cursor.iteration_done() }
+    pub(crate) fn end_iteration(&self) { self.cursor.end_iteration(); }
+    pub(crate) fn observed<T>(&self, result: &Result<Option<T>, Error>) { self.cursor.observed(result); }
 
-    fn request(id: &str, turn: &Option<Turn<'_>>) -> Json {
-        present(serde_json::json!({"stream": id, "after": turn.as_ref().and_then(|after| **after)}))
-    }
-
-    /// The event of an answer; none at the end. It is handed out even when it cannot be decoded: its error is raised once, and the next pull
-    /// goes on behind it.
-    fn event<T: DeserializeOwned>(turn: Option<Turn<'_>>, answer: Json) -> Result<Option<T>, Error> {
-        let Pulled { event, sequence } = decode(answer)?;
-        turn.into_iter().for_each(|mut after| *after = sequence);
-        event.map(decode).transpose()
+    fn event<T: DeserializeOwned>(turn: Option<ish_core::ffi::stream_cursor::StreamTurn<'_>>, answer: Json) -> Result<Option<T>, Error> {
+        ish_core::ffi::stream_cursor::StreamCursor::received(turn, answer)
+            .map_err(decode_failed)?.map(decode).transpose()
     }
 
     pub(crate) fn next<T: DeserializeOwned>(&self, id: &str, cancel: Option<&Cancellation>) -> Result<Option<T>, Error> {
-        let turn = settled(self.turn(cancel));
-        let request = Pulls::request(id, &turn);
+        let turn = settled(self.cursor.turn(cancel.map(Cancellation::token_id)));
+        let request = ish_core::ffi::stream_cursor::StreamCursor::request(id, &turn);
         let answer = match cancel {
             None => native_call(self.operation, &encode(&request)?),
             cancel => call_cancellable(self.operation, request, cancel, false),
         };
-        Pulls::event(turn, answer?)
+        Self::event(turn, answer?)
     }
 
     pub(crate) async fn next_async<T: DeserializeOwned>(&self, id: String, cancel: Option<Cancellation>) -> Result<Option<T>, Error> {
-        let turn = self.turn(cancel.as_ref()).await;
-        let (operation, request) = (self.operation, Pulls::request(&id, &turn));
+        let turn = self.cursor.turn(cancel.as_ref().map(Cancellation::token_id)).await;
+        let request = ish_core::ffi::stream_cursor::StreamCursor::request(&id, &turn);
+        let operation = self.operation;
         let answer = cancellable(cancel.as_ref(), move |cancel| call_cancellable(operation, request, cancel, true)).await?;
-        Pulls::event(turn, answer)
+        Self::event(turn, answer)
     }
 }
 

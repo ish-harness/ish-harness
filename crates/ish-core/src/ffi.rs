@@ -625,6 +625,8 @@ mod storage_rules;
 mod stream;
 mod test_pause;
 mod trajectory;
+/// Core-owned cursors for in-process stream consumers.
+pub mod stream_cursor;
 mod unset_members;
 #[cfg(test)]
 mod usage_scope_tests;

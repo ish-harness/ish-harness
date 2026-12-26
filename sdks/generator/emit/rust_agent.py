@@ -271,8 +271,6 @@ pub struct AgentStream {
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
     pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<Pending>>>,
-    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
-    ended: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for AgentStream {
@@ -284,11 +282,11 @@ impl std::fmt::Debug for AgentStream {
 impl AgentStream {
     /// The stream of a session turn over a handle Rust already started: the pull side only (no run is composed or started here).
     pub(crate) fn opened(handle: String) -> AgentStream {
-        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(Held::of_subject(handle, "stream")), _session: Session::new(HashMap::new(), None, Vec::new()), _done: Arc::new(Mutex::new(None)), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)) }
     }
 
     pub(crate) fn start(stream: Held, session: Arc<Session>, receiver: std::sync::mpsc::Receiver<String>) -> AgentStream {
-        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }
+        AgentStream { stream: Arc::new(stream), _session: session, _done: Arc::new(Mutex::new(Some(receiver))), pulls: Pulls::new("agent.stream.advance"), pending: Arc::new(Mutex::new(None)) }
     }
 
     /// The native handle of the stream (the conformance runner closes it behind the stream's back).
@@ -378,27 +376,27 @@ impl AgentStream {
     /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
     /// closed at once), ends the loop.
     fn loop_next(&self) -> Option<Result<StreamEvent, Error>> {
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.pulls.iteration_done() {
             return None;
         }
         let pulled = AgentStream::next(self);
         if pulled.is_err() {
             let _ = self.close();
         }
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }
 
     /// The asynchronous variant of `loop_next`.
     async fn loop_next_async(self) -> Option<Result<StreamEvent, Error>> {
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.pulls.iteration_done() {
             return None;
         }
         let pulled = self.next_async().await;
         if pulled.is_err() {
             let _ = self.close_async().await;
         }
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }
 }
@@ -430,7 +428,7 @@ impl futures::Stream for AgentStream {
         // a pull that outlived the stream's close delivers nothing: the loop ends
         match polled {
             std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {
-                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                this.pulls.end_iteration();
                 std::task::Poll::Ready(None)
             }
             polled => polled,
@@ -453,8 +451,6 @@ pub struct SessionEventStream {{
     stream: Arc<Held>,
     pulls: Arc<Pulls>,
     pending: Arc<Mutex<Option<PendingEvent>>>,
-    /// The loop over the stream reached its end or surfaced a pull's error (and closed the stream): it yields nothing more.
-    ended: Arc<std::sync::atomic::AtomicBool>,
 }}
 
 impl std::fmt::Debug for SessionEventStream {{
@@ -466,7 +462,7 @@ impl std::fmt::Debug for SessionEventStream {{
 impl SessionEventStream {{
     /// The stream over a handle Rust already made (the answer of `AgentSession.events`).
     pub(crate) fn opened(handle: String) -> SessionEventStream {{
-        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pulls: Pulls::new({json.dumps(op)}), pending: Arc::new(Mutex::new(None)), ended: Arc::new(std::sync::atomic::AtomicBool::new(false)) }}
+        SessionEventStream {{ stream: Arc::new(Held::of_subject(handle, "stream")), pulls: Pulls::new({json.dumps(op)}), pending: Arc::new(Mutex::new(None)) }}
     }}
 
     /// The native handle of the stream.
@@ -513,27 +509,27 @@ impl SessionEventStream {{
     /// One step of the loop over the stream: the next event; the end, or a pull that failed (surfaced once, and the stream is
     /// closed at once), ends the loop.
     fn loop_next(&self) -> Option<Result<{item}, Error>> {{
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+        if self.pulls.iteration_done() {{
             return None;
         }}
         let pulled = SessionEventStream::next(self);
         if pulled.is_err() {{
             let _ = self.close();
         }}
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }}
 
     /// The asynchronous variant of `loop_next`.
     async fn loop_next_async(self) -> Option<Result<{item}, Error>> {{
-        if self.ended.load(std::sync::atomic::Ordering::SeqCst) {{
+        if self.pulls.iteration_done() {{
             return None;
         }}
         let pulled = self.next_async().await;
         if pulled.is_err() {{
             let _ = self.close_async().await;
         }}
-        self.ended.fetch_or(!matches!(pulled, Ok(Some(_))), std::sync::atomic::Ordering::SeqCst);
+        self.pulls.observed(&pulled);
         pulled.transpose()
     }}
 }}
@@ -565,7 +561,7 @@ impl futures::Stream for SessionEventStream {{
         // a pull that outlived the stream's close delivers nothing: the loop ends
         match polled {{
             std::task::Poll::Ready(Some(Ok(_))) if this.stream.open_id().is_none() => {{
-                this.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+                this.pulls.end_iteration();
                 std::task::Poll::Ready(None)
             }}
             polled => polled,
