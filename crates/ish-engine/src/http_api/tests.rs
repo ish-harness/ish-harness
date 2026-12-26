@@ -1159,6 +1159,103 @@ async fn two_sessions_in_one_server_are_isolated() {
 
 // ----- SSE resume and the replay-to-live boundary -----
 
+/// Two subagents that stream at once, each in three rounds; a round starts when it is let through.
+struct TwoSubagents(Arc<tokio::sync::Semaphore>);
+
+#[async_trait::async_trait]
+impl ish_data_plane::tool_backend::ToolBackend for TwoSubagents {
+    fn name(&self) -> &str {
+        "delegate"
+    }
+    fn description(&self) -> &str {
+        "starts subagents"
+    }
+    async fn call(&self, _arguments: Value) -> Result<String, String> {
+        let stream = |agent: &'static str| async move {
+            for round in 1..=3u64 {
+                self.0.acquire().await.unwrap().forget();
+                for part in 0..2 {
+                    let event = crate::types::StreamEvent {
+                        event_type: "token".into(),
+                        data: json!(format!("{agent}{round}.{part}")),
+                        sequence: Some(round * 2 - 1 + part),
+                        ..Default::default()
+                    };
+                    assert!(crate::session::forward_child_event(agent, event));
+                    tokio::task::yield_now().await;
+                }
+            }
+        };
+        tokio::join!(stream("c1:a"), stream("c1:b"));
+        Ok("spawned".into())
+    }
+    fn schema_json(&self) -> Option<Value> {
+        Some(json!({"type": "object", "properties": {}}))
+    }
+}
+
+/// Reads until `count` more events of subagents arrived.
+async fn read_subagents(stream: &mut SseStream, frames: &mut Vec<SseFrame>, count: usize) {
+    let mut seen = 0;
+    while seen < count {
+        frames.push(next(stream).await);
+        let event = data(frames.last().unwrap());
+        seen += usize::from(event["parent_tool_call_id"].is_string());
+    }
+}
+
+#[tokio::test]
+async fn a_stream_resumed_while_two_subagents_stream_has_no_gap_or_repeat_of_either() {
+    let rounds = Arc::new(tokio::sync::Semaphore::new(0));
+    let (api, _, _) = api_with(
+        vec![
+            response(None, vec![call("c1", "delegate", json!({}))]),
+            response(Some("ok"), vec![]),
+        ],
+        vec![Arc::new(TwoSubagents(rounds.clone()))],
+        serve_policy(),
+    );
+    let id = create(&api, json!({})).await;
+    let prompt = request(
+        "POST",
+        &format!("/api/sessions/{id}/prompt"),
+        Some(json!({"text": "go"})),
+    );
+    let mut first = sse(&api, prompt).await;
+    rounds.add_permits(2);
+    let mut all = Vec::new();
+    // the connection drops in the middle of the first round
+    read_subagents(&mut first, &mut all, 3).await;
+    drop(first);
+    // both go on while nobody is connected
+    rounds.add_permits(2);
+    let last = *ids(&all).last().unwrap();
+    let events = request("GET", &format!("/api/sessions/{id}/events"), None);
+    let mut again = sse(
+        &api,
+        with_header(events, "Last-Event-ID", &last.to_string()),
+    )
+    .await;
+    read_subagents(&mut again, &mut all, 5).await;
+    rounds.add_permits(2);
+    loop {
+        all.push(next(&mut again).await);
+        if all.last().unwrap().event.as_deref() == Some("turn_end") {
+            break;
+        }
+    }
+    assert_range(&all, all[0].id.unwrap());
+    for agent in ["c1:a", "c1:b"] {
+        let own: Vec<u64> = all
+            .iter()
+            .map(data)
+            .filter(|event| event["parent_tool_call_id"] == agent)
+            .map(|event| event["child_sequence"].as_u64().unwrap())
+            .collect();
+        assert_eq!(own, (1..=6).collect::<Vec<_>>(), "{agent}");
+    }
+}
+
 #[tokio::test]
 async fn a_dropped_stream_resumes_with_last_event_id_without_gap_or_repeat() {
     let bash = FixedTool::new("bash", false, "ran");
