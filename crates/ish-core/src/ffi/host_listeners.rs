@@ -96,8 +96,13 @@ pub(super) fn listener_command(command: Value) -> Result<Value, String> {
         cells.lock().remove(&id)
     } else {
         cells.lock().get(&id).cloned()
-    }
-    .ok_or("unknown listener cell")?;
+    };
+    // A cancellation notice can arrive after the request has retired its listeners.
+    let cell = match cell {
+        Some(cell) => cell,
+        None if action == "cancel" => return Ok(json!({"subscriptions": []})),
+        None => return Err("unknown listener cell".into()),
+    };
     match action {
         "add" => Ok(json!({"subscription": cell.subscribe(()).ok()})),
         "remove" => {
@@ -138,10 +143,27 @@ impl HostListeners<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::HostListeners;
+    use super::{listener_command, HostListeners};
     use crate::ffi::c_api::{
         ish_ffi_cancellation_token_create, ish_ffi_cancellation_token_release,
     };
+
+    #[test]
+    fn cancellation_after_disposal_has_no_callbacks() {
+        let token = ish_ffi_cancellation_token_create();
+        let cell = listener_command(serde_json::json!({"action": "new", "token": token})).unwrap()
+            ["id"]
+            .as_u64()
+            .unwrap();
+        listener_command(serde_json::json!({"action": "add", "id": cell})).unwrap();
+        listener_command(serde_json::json!({"action": "dispose", "id": cell})).unwrap();
+        assert_eq!(
+            listener_command(serde_json::json!({"action": "cancel", "id": cell})).unwrap(),
+            serde_json::json!({"subscriptions": []})
+        );
+        assert!(listener_command(serde_json::json!({"action": "add", "id": cell})).is_err());
+        ish_ffi_cancellation_token_release(token);
+    }
 
     #[test]
     fn cancellation_takes_callbacks_once_and_retirement_drops_them() {
