@@ -568,6 +568,8 @@ pub mod handles;
 mod host_argument_checks;
 mod host_failure;
 mod host_ops;
+mod host_handle;
+pub use host_handle::{HostHandle, HostHandleClosed};
 mod host_persistence;
 mod host_runner;
 mod host_sandbox;
@@ -623,10 +625,10 @@ mod sessions_tests;
 mod ssrf;
 mod storage_rules;
 mod stream;
-mod test_pause;
-mod trajectory;
 /// Core-owned cursors for in-process stream consumers.
 pub mod stream_cursor;
+mod test_pause;
+mod trajectory;
 mod unset_members;
 #[cfg(test)]
 mod usage_scope_tests;

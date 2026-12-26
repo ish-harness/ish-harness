@@ -33,7 +33,7 @@ def python(description: dict) -> str | None:
     close, opened = _has(description)
     if not (close or opened):
         return None
-    out = f"# {BANNER}\n\"\"\"The warnings of an open and of a close.\"\"\"\n\nimport json\nimport os\n\nfrom ish import Fleet, Mailbox, Sandbox\n"
+    out = f"# {BANNER}\n\"\"\"The warnings of an open and of a close.\"\"\"\n\nimport json\nimport os\n\nfrom ish import Fleet, Mailbox, Sandbox\nfrom ish._kernel import host_handle\n"
     if opened:
         out += "\n\ndef test_an_open_with_nothing_to_report_has_no_warning():\n    assert not Mailbox().warnings()\n"
         out += f'''
@@ -56,7 +56,7 @@ def test_close_warnings_are_what_rust_answered_to_close():
     assert sandbox.close_warnings() is None
     sandbox.close()
     assert sandbox._cell.answer["closed"] is True
-    sandbox._cell.answer = json.loads('{ANSWER}')
+    host_handle("answered", id=sandbox._cell.key, answer=json.loads('{ANSWER}'))
     assert [warning.code for warning in sandbox.close_warnings()] == ["{CODE}"]
 '''
     return out
@@ -66,7 +66,7 @@ def typescript(description: dict) -> str | None:
     close, opened = _has(description)
     if not (close or opened):
         return None
-    out = f"// {BANNER}\nimport {{ test }} from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport {{ mkdtempSync, rmSync, symlinkSync, writeFileSync }} from \"node:fs\";\nimport {{ tmpdir }} from \"node:os\";\nimport {{ join }} from \"node:path\";\nimport {{ Fleet, Mailbox, Sandbox }} from \"../dist/index.js\";\n"
+    out = f"// {BANNER}\nimport {{ test }} from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport {{ mkdtempSync, rmSync, symlinkSync, writeFileSync }} from \"node:fs\";\nimport {{ tmpdir }} from \"node:os\";\nimport {{ join }} from \"node:path\";\nimport {{ Fleet, Mailbox, Sandbox }} from \"../dist/index.js\";\nimport {{ loadNative }} from \"../dist/native.js\";\nimport {{ openEnvelope }} from \"../dist/runtime.js\";\n"
     if opened:
         out += "\ntest(\"an open with nothing to report has no warning\", () => {\n  const mailbox = new Mailbox();\n  assert.equal(mailbox.warnings()?.length ? 1 : 0, 0);\n  mailbox.close();\n});\n"
         out += f'''
@@ -102,7 +102,7 @@ test("close_warnings are what Rust answered to close, sync and async", async () 
     await close(sandbox);
     const cell = Object.getOwnPropertySymbols(sandbox).map((key) => sandbox[key]).find((value) => value?.closeAnswer !== undefined);
     assert.equal(cell.closeAnswer.closed, true);
-    cell.closeAnswer = {ANSWER};
+    openEnvelope(loadNative().ish_ffi_union_variant("HostHandle", JSON.stringify({{action: "answered", id: cell.key, answer: {ANSWER}}})));
     assert.deepEqual(sandbox.close_warnings().map((warning) => warning.code), ["{CODE}"]);
   }}
 }});
@@ -114,7 +114,7 @@ def go(description: dict) -> str | None:
     close, opened = _has(description)
     if not (close or opened):
         return None
-    out = f"// {BANNER}\n\npackage ish\n\nimport (\n" + ("\t\"encoding/json\"\n\t\"reflect\"\n\t\"sync/atomic\"\n" if close else "") + "\t\"testing\"\n" + ("\t\"unsafe\"\n" if close else "") + ")\n"
+    out = f"// {BANNER}\n\npackage ish\n\nimport (\n" + ("\t\"encoding/json\"\n\t\"reflect\"\n\t\"github.com/ish-harness/ish-harness/sdks/go/internal/core\"\n" if close else "") + "\t\"testing\"\n"  + ")\n"
     if opened:
         empty = "len(warnings) != 0" if _always_listed(description) else "(warnings != nil && len(*warnings) != 0)"
         out += ("\nfunc TestAnOpenWithNothingToReportHasNoWarning(t *testing.T) {\n\tmailbox, err := NewMailbox(MailboxOptions{})\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n"
@@ -123,22 +123,16 @@ def go(description: dict) -> str | None:
         out += f'''
 func TestCloseWarningsAreWhatRustAnsweredToClose(t *testing.T) {{
 	sandbox, err := NewSandbox(SandboxOptions{{}})
-	if err != nil {{
-		t.Fatal(err)
-	}}
+	if err != nil {{ t.Fatal(err) }}
 	if warnings, err := sandbox.CloseWarnings(); err != nil || warnings != nil {{
 		t.Fatal(warnings, err)
 	}}
-	if err := sandbox.Close(); err != nil {{
-		t.Fatal(err)
-	}}
-	field := reflect.ValueOf(sandbox.cell).Elem().FieldByName("state").Elem().FieldByName("answer")
-	answer := (*atomic.Pointer[json.RawMessage])(unsafe.Pointer(field.UnsafeAddr()))
-	if kept := answer.Load(); kept == nil {{
-		t.Fatal("the answer to close was not kept")
-	}}
-	given := json.RawMessage(`{ANSWER}`)
-	answer.Store(&given)
+	if err := sandbox.Close(); err != nil {{ t.Fatal(err) }}
+	key := reflect.ValueOf(sandbox.cell).Elem().FieldByName("state").Elem().FieldByName("key").Uint()
+	if sandbox.cell.CloseAnswer() == nil {{ t.Fatal("the answer to close was not kept") }}
+	raw, err := json.Marshal(map[string]any{{"action":"answered", "id":key, "answer":json.RawMessage(`{ANSWER}`)}})
+	if err != nil {{ t.Fatal(err) }}
+	if _, err = core.UnionAnswer("HostHandle", raw); err != nil {{ t.Fatal(err) }}
 	if warnings, err := sandbox.CloseWarnings(); err != nil || warnings == nil || len(*warnings) != 1 || (*warnings)[0].Code != "{CODE}" {{
 		t.Fatal(warnings, err)
 	}}
@@ -252,9 +246,11 @@ def csharp(description: dict) -> str | None:
         sandbox.Close();
         const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
         var cell = typeof(Sandbox).GetField("_cell", hidden)!.GetValue(sandbox)!;
-        var answer = cell.GetType().GetField("_answer", hidden)!;
-        Check.That(((JsonElement)answer.GetValue(cell)!).GetProperty("closed").GetBoolean(), "the answer to close was not kept");
-        answer.SetValue(cell, (object)JsonDocument.Parse({json.dumps(ANSWER)}).RootElement.Clone());
+        var key = cell.GetType().GetField("_key", hidden)!.GetValue(cell);
+        var call = cell.GetType().GetMethod("Call", BindingFlags.Static | BindingFlags.NonPublic)!; var answer = (JsonElement)call.Invoke(null, [new {{ action = "answer", id = key }}])!;
+        Check.That(answer.GetProperty("closed").GetBoolean(), "the answer to close was not kept");
+        using var given = JsonDocument.Parse({json.dumps(ANSWER)});
+        call.Invoke(null, [new {{ action = "answered", id = key, answer = given.RootElement }}]);
         Check.Equal("{CODE}", sandbox.CloseWarnings()![0].Code, "the warning read");
     }}
 '''
@@ -296,13 +292,15 @@ def java(description: dict) -> str | None:
     Sandbox sandbox = new Sandbox(new SandboxOptions());
     Assertions.assertNull(sandbox.closeWarnings());
     sandbox.close();
-    Field held = Sandbox.class.getDeclaredField("cell");
-    held.setAccessible(true);
+    Field held = Sandbox.class.getDeclaredField("cell"); held.setAccessible(true);
     Object cell = held.get(sandbox);
-    Field answer = cell.getClass().getDeclaredField("answer");
-    answer.setAccessible(true);
-    Assertions.assertTrue(((JsonNode) answer.get(cell)).get("closed").asBoolean());
-    answer.set(cell, new ObjectMapper().readTree({json.dumps(ANSWER)}));
+    Field key = cell.getClass().getDeclaredField("key"); key.setAccessible(true);
+    var call = cell.getClass().getDeclaredMethod("call", com.fasterxml.jackson.databind.node.ObjectNode.class); call.setAccessible(true);
+    var request = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+    request.put("id", (long) key.get(cell)).put("action", "answer");
+    Assertions.assertTrue(((JsonNode) call.invoke(null, request)).get("closed").asBoolean());
+    request.put("action", "answered").set("answer", new ObjectMapper().readTree({json.dumps(ANSWER)}));
+    call.invoke(null, request);
     Assertions.assertEquals("{CODE}", sandbox.closeWarnings().get(0).getCode());
   }}
 '''
@@ -367,7 +365,7 @@ fn close_warnings_are_what_rust_answered_to_close() {{
     assert!(sandbox.close_warnings().unwrap().is_none());
     sandbox.close().unwrap();
     assert_eq!(sandbox.held.close_answer()["closed"], true);
-    *sandbox.held.answer.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = serde_json::from_str(r#"{ANSWER}"#).unwrap();
+    sandbox.held.answered(serde_json::from_str(r#"{ANSWER}"#).unwrap());
     assert_eq!(sandbox.close_warnings().unwrap().unwrap()[0].code, "{CODE}");
 }}
 '''

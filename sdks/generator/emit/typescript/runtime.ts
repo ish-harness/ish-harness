@@ -1185,22 +1185,19 @@ async function turn(before: Promise<unknown>, cancellation?: Cancellation): Prom
 
 // ---- classes' handles ------------------------------------------------------------------------------------------------
 
-interface Owned { id: string; open: boolean }
-const finalizer = new FinalizationRegistry<Owned>((owned) => releaseOwned(owned));
+function hostHandle(action: string, fields: JsonObject): unknown {
+  return openEnvelope(loadNative().ish_ffi_union_variant("HostHandle", encode({ action, ...fields })) as string | null);
+}
+const finalizer = new FinalizationRegistry<number>((id) => {
+  try {
+    const handle = (hostHandle("dispose", { id }) as { handle: string | null }).handle;
+    if (handle !== null) core().call("@@RELEASE_OP@@", { handle });
+  } catch { /* a finalizer never raises */ }
+});
 /** Where an object keeps what it borrows (the objects it was made from or was given), for as long as it lives. */
 /** Reads `owners`: an asynchronous method that ends in a `finally` block calling it keeps its receiver and arguments reachable until the call settles. */
 export function keepAlive(...owners: unknown[]): void {
   void owners.length;
-}
-
-function releaseOwned(owned: Owned): void {
-  try {
-    owned.open && core().call("@@RELEASE_OP@@", { handle: owned.id });
-  } catch {
-    // a finalizer never raises
-  } finally {
-    owned.open = false;
-  }
 }
 
 /** The key under which a class gives the handle id of its object to another class (created first when it has none). */
@@ -1218,72 +1215,56 @@ export const HANDLE_ASYNC = Symbol("ish.handle.async");
  * the handle it was given. `close()` releases it, and, best effort, so does garbage collection.
  */
 export class HandleCell {
-  private phase: "unset" | "open" | "closed" = "unset";
-  private owned: Owned | undefined;
+  private readonly key: number;
 
-  constructor(
-    private readonly label: string,
-    private readonly subject: string,
-  ) {}
+  constructor(private readonly label: string, private readonly subject: string) {
+    this.key = (hostHandle("new", { handle: "", owned: true }) as { id: number }).id;
+    finalizer.register(this, this.key);
+  }
 
-  /** A cell over a handle that already exists (a stream, a retained object, an object an operation returned); `close` releases it. */
   static of(label: string, id: string, subject: string): HandleCell {
     const cell = new HandleCell(label, subject);
     cell.adopt(id);
     return cell;
   }
 
-  /** Takes the handle `id` as this cell's own. */
+  private handle(action: string): string | null {
+    return (hostHandle(action, { id: this.key }) as { handle: string | null }).handle;
+  }
+
   adopt(id: string): string {
-    this.owned = { id, open: true };
-    this.phase = "open";
-    finalizer.register(this, this.owned, this.owned);
+    hostHandle("adopt", { id: this.key, handle: id });
     return id;
   }
 
-  private assertOpen(): void {
-    if (this.phase === "closed") requireState(core().native, this.subject, "closed", this.label || undefined);
-  }
-
-  /** The handle id; Rust's `handle_closed` error once the class is closed. */
   id(): string {
-    this.assertOpen();
-    return this.owned!.id;
+    const handle = this.handle("read");
+    if (handle === null) return requireState(core().native, this.subject, "closed", this.label || undefined);
+    return handle;
   }
 
-  /** The asynchronous counterpart of `id`. */
-  async idAsync(): Promise<string> {
-    return this.id();
+  async idAsync(): Promise<string> { return this.id(); }
+
+  closed(): boolean { return hostHandle("closed", { id: this.key }) as boolean; }
+
+  get closeAnswer(): unknown {
+    return hostHandle("answer", { id: this.key }) ?? undefined;
   }
 
-  /** Whether close() was called. */
-  closed(): boolean {
-    return this.phase === "closed";
-  }
-
-  /** What Rust answered to the close; undefined before it. */
-  closeAnswer?: unknown;
-
-  /** Releases the handle if one was created (Rust's answer is authoritative); idempotent. */
   close(): void {
-    const owned = this.owned;
-    this.phase = "closed";
-    if (owned === undefined) return;
-    const was = owned.open;
-    owned.open = false;
-    finalizer.unregister(owned);
-    if (was) this.closeAnswer = core().call("@@CLOSE_OP@@", { handle: owned.id });
+    const handle = this.handle("close");
+    if (handle !== null) {
+      const answer = core().call("@@CLOSE_OP@@", { handle });
+      hostHandle("answered", { id: this.key, answer });
+    }
   }
 
-  /** The asynchronous counterpart of close(). */
   async closeAsync(): Promise<void> {
-    const owned = this.owned;
-    this.phase = "closed";
-    if (owned === undefined) return;
-    const was = owned.open;
-    owned.open = false;
-    finalizer.unregister(owned);
-    if (was) this.closeAnswer = await core().callAsync("@@CLOSE_OP@@", { handle: owned.id });
+    const handle = this.handle("close");
+    if (handle !== null) {
+      const answer = await core().callAsync("@@CLOSE_OP@@", { handle });
+      hostHandle("answered", { id: this.key, answer });
+    }
   }
 }
 

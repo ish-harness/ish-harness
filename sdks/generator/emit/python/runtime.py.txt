@@ -1044,31 +1044,42 @@ def release_handle(handle: str | None) -> None:
         native_call(_ops.HANDLE_RELEASE, encode({"handle": handle}))
 
 
+def host_handle(action: str, **members: Any) -> Any:
+    return native_union_answer("HostHandle", {"action": action, **members})
+
+
 class HandleCell:
-    """The handle of a class: closed by `close` (when owned) or, as the finalizer, released to Rust when the class is collected."""
+    """The core's ownership state for a host handle."""
 
     def __init__(self, handle: str, owned: bool, label: str, subject: str) -> None:
-        self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
-        self.answer: Any = None  # what Rust answered to `close`
+        self.key = host_handle("new", handle=handle, owned=owned)["id"]
+        self.label, self.subject = label, subject
 
     def id(self) -> str:
-        if self.closed:
-            error = require(self.subject, "closed", self.label or None)
-            raise error
-        return self.handle
+        handle = host_handle("read", id=self.key)["handle"]
+        if handle is None:
+            raise require(self.subject, "closed", self.label or None)
+        return handle
+
+    @property
+    def answer(self) -> Any: return host_handle("answer", id=self.key)
+
+    @property
+    def closed(self) -> bool: return host_handle("read", id=self.key)["handle"] is None
 
     def close(self) -> None:
-        released, self.closed = self.closed, True
-        if not released and self.owned:
-            self.answer = close_handle(self.handle)
+        handle = host_handle("close", id=self.key)["handle"]
+        if handle is not None:
+            host_handle("answered", id=self.key, answer=close_handle(handle))
 
     def __del__(self) -> None:
         try:
-            released, self.closed = self.closed, True
-            if not released and self.owned:
-                release_handle(self.handle)
+            handle = host_handle("dispose", id=self.key)["handle"]
+            if handle is not None:
+                release_handle(handle)
         except Exception:
             return None
+
 
 
 def layered(base: Any, request: Any, fixed: dict[str, Any] | None) -> dict[str, Any]:

@@ -424,6 +424,7 @@ pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
+        "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),
         "ChildToken" => Some(decode().and_then(|value| {
             let parent = value.as_u64().ok_or("invalid parent token")?;
             cancellation_child(parent).map(|id| json!({"id": id}))

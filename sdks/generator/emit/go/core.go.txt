@@ -403,85 +403,88 @@ func RequireRequest(subject, state string, name *string) map[string]any {
 // ---- the handle of a class ---------------------------------------------------------------------------------------
 
 type HandleState struct {
-	id     string
-	owned  bool
-	closed atomic.Bool
-	answer atomic.Pointer[json.RawMessage]
+	key uint64
+	failure error
 }
 
 type HandleCell struct {
-	state   *HandleState
-	label   *string
+	state *HandleState
+	label *string
 	subject string
 }
 
-// newHandleCell holds a handle; the cleanup releases an owned handle that was never closed.
+func (s *HandleState) command(action string, fields map[string]any) ([]byte, error) {
+	if s.failure != nil { return nil, s.failure }
+	fields["action"], fields["id"] = action, s.key
+	raw, err := json.Marshal(fields)
+	if err != nil { return nil, err }
+	return UnionAnswer("HostHandle", raw)
+}
+
+func (s *HandleState) handle(action string) (*string, error) {
+	raw, err := s.command(action, map[string]any{})
+	var answer struct { Handle *string `json:"handle"` }
+	if err == nil { err = json.Unmarshal(raw, &answer) }
+	return answer.Handle, err
+}
+
+// NewHandleCell holds a handle made by Rust.
 func NewHandleCell(id string, owned bool, label string) *HandleCell {
 	return NewSubjectCell(id, owned, &label, "handle")
 }
 
-// newSubjectCell holds a handle whose closed state Rust words by the subject (handle, stream).
 func NewSubjectCell(id string, owned bool, label *string, subject string) *HandleCell {
-	cell := &HandleCell{state: &HandleState{id: id, owned: owned}, label: label, subject: subject}
-	runtime.AddCleanup(cell, ReleaseHandle, cell.state)
+	state := &HandleState{}
+	raw, err := state.command("new", map[string]any{"handle": id, "owned": owned})
+	var answer struct { ID uint64 `json:"id"` }
+	if err == nil { err = json.Unmarshal(raw, &answer) }
+	state.key, state.failure = answer.ID, err
+	cell := &HandleCell{state: state, label: label, subject: subject}
+	runtime.AddCleanup(cell, ReleaseHandle, state)
 	return cell
 }
 
-// ReleaseHandle is the finalizer of a handle object that was garbage collected without being closed: it tells Rust the SDK no longer refers to the handle
-// (`handle.release`), and Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a live session or run uses until they end).
-func ReleaseHandle(state *HandleState) { _ = state.release() }
-
-func (s *HandleState) release() error {
-	if s.closed.Swap(true) || !s.owned {
-		return nil
-	}
-	_, err := CallNative[any](OpHandleRelease, map[string]any{"handle": s.id})
-	return err
+// ReleaseHandle tells Rust the host no longer refers to a handle.
+func ReleaseHandle(state *HandleState) {
+	handle, err := state.handle("dispose")
+	if err == nil && handle != nil { _, _ = CallNative[any](OpHandleRelease, map[string]any{"handle": *handle}) }
 }
 
-func (s *HandleState) close() error {
-	if s.closed.Swap(true) || !s.owned {
-		return nil
-	}
-	answer, err := CallNative[json.RawMessage](OpHandleClose, map[string]any{"handle": s.id})
-	s.answer.Store(&answer)
-	return err
-}
-
-// CloseAnswer is what Rust answered to Close; nil before it.
-func (c *HandleCell) CloseAnswer() json.RawMessage {
-	if !c.bound() {
-		return nil
-	}
-	if answer := c.state.answer.Load(); answer != nil {
-		return *answer
-	}
-	return nil
-}
-
-// bound is whether the cell holds a handle: the zero value of a class (or of a stream) holds none, and reads as closed.
 func (c *HandleCell) bound() bool { return c != nil && c.state != nil }
 
 func (c *HandleCell) ID() (string, error) {
-	if !c.bound() {
-		name := "handle"
-		return "", Require("handle", "closed", &name)
-	}
-	if c.state.closed.Load() {
-		return "", Require(c.subject, "closed", c.label)
-	}
-	return c.state.id, nil
+	if !c.bound() { name := "handle"; return "", Require("handle", "closed", &name) }
+	id, err := c.state.handle("read")
+	if err != nil { return "", err }
+	if id == nil { return "", Require(c.subject, "closed", c.label) }
+	return *id, nil
 }
 
-// IsClosed is whether the cell holds no open handle: the zero value, or a handle already released.
-func (c *HandleCell) IsClosed() bool { return !c.bound() || c.state.closed.Load() }
+func (c *HandleCell) IsClosed() bool {
+	if !c.bound() { return true }
+	id, err := c.state.handle("read")
+	return err == nil && id == nil
+}
 
-// Close releases the handle; a zero value holds none, so closing it does nothing.
 func (c *HandleCell) Close() error {
-	if !c.bound() {
-		return nil
-	}
+	if !c.bound() { return nil }
 	return c.state.close()
+}
+
+func (s *HandleState) close() error {
+	handle, err := s.handle("close")
+	if err != nil || handle == nil { return err }
+	answer, err := CallNative[json.RawMessage](OpHandleClose, map[string]any{"handle": *handle})
+	if err != nil { return err }
+	_, err = s.command("answered", map[string]any{"answer": answer})
+	return err
+}
+
+func (c *HandleCell) CloseAnswer() json.RawMessage {
+	if !c.bound() { return nil }
+	answer, err := c.state.command("answer", map[string]any{})
+	if err != nil || string(answer) == "null" { return nil }
+	return answer
 }
 
 // ---- the completion session ------------------------------------------------------------------------------------

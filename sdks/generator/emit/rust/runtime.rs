@@ -1010,93 +1010,52 @@ pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
 
-enum HeldState {
-    Open(String, Json),
-    Closed,
-}
+/// A host binding to the core's handle state.
+pub(crate) struct Held(ish_core::ffi::HostHandle);
 
-/// The handle of an object: made when the object is constructed (the creator already ran), closed by `close` or, as the finalizer, released to Rust when the last clone is dropped (Rust closes it once nothing in the core uses it).
-pub(crate) struct Held {
-    label: Option<&'static str>,
-    subject: &'static str,
-    unset: bool,
-    state: Mutex<HeldState>,
-    /// What Rust answered to `close`; null before it.
-    pub(crate) answer: Mutex<Json>,
+fn closed_handle(closed: ish_core::ffi::HostHandleClosed) -> Error {
+    require(closed.subject, "closed", closed.label)
 }
 
 impl Held {
-    /// The placeholder of a handle member nobody set (a class's `Default`): it names no object and is never used.
-    pub(crate) fn unset() -> Held {
-        Held { label: None, subject: "handle", unset: true, state: Mutex::new(HeldState::Closed), answer: Mutex::new(Json::Null) }
+    pub(crate) fn unset() -> Self { Self(ish_core::ffi::HostHandle::unset()) }
+
+    pub(crate) fn is_unset(&self) -> bool { self.0.is_unset() }
+
+    pub(crate) fn open(id: String, response: Json, label: &'static str) -> Self {
+        Self(ish_core::ffi::HostHandle::open(id, response, label))
     }
 
-    pub(crate) fn is_unset(&self) -> bool {
-        self.unset
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> Self {
+        Self(ish_core::ffi::HostHandle::of_subject(id, subject))
     }
 
-    /// A handle that exists: the id the creator answered and its response (`Json::Null` for an object a call returned).
-    pub(crate) fn open(id: String, response: Json, label: &'static str) -> Held {
-        Held { label: Some(label), subject: "handle", unset: false, state: Mutex::new(HeldState::Open(id, response)), answer: Mutex::new(Json::Null) }
-    }
-
-    /// A handle that already exists, worded by its own subject when closed (a stream is `stream_closed`, not `handle_closed`).
-    pub(crate) fn of_subject(id: String, subject: &'static str) -> Held {
-        Held { label: None, subject, unset: false, state: Mutex::new(HeldState::Open(id, Json::Null)), answer: Mutex::new(Json::Null) }
-    }
-
-    fn read(&self) -> Result<(String, Json), Error> {
-        match &*held(&self.state) {
-            HeldState::Open(id, response) => Ok((id.clone(), response.clone())),
-            HeldState::Closed => Err(require(self.subject, "closed", self.label)),
-        }
-    }
-
-    /// The handle id; a closed object fails with Rust's closed error.
     pub(crate) fn id(&self) -> Result<String, Error> {
-        self.read().map(|(id, _)| id)
+        self.0.read().map(|(id, _)| id).map_err(closed_handle)
     }
 
-    /// The creator's response (null for an object a call returned).
     pub(crate) fn response(&self) -> Result<Json, Error> {
-        self.read().map(|(_, response)| response)
+        self.0.read().map(|(_, response)| response).map_err(closed_handle)
     }
 
-    /// The handle id when the handle is open (no error is made for a closed one).
-    pub(crate) fn open_id(&self) -> Option<String> {
-        match &*held(&self.state) {
-            HeldState::Open(id, _) => Some(id.clone()),
-            HeldState::Closed => None,
-        }
-    }
+    pub(crate) fn open_id(&self) -> Option<String> { self.0.open_id() }
 
-    #[allow(dead_code)] // read by the classes whose description names a member of the close answer
-    pub(crate) fn close_answer(&self) -> Json {
-        held(&self.answer).clone()
-    }
+    #[cfg(test)]
+    pub(crate) fn answered(&self, answer: Json) { self.0.answered(answer); }
 
-    /// Closes the handle at once. Idempotent; later uses fail with Rust's `handle_closed` error.
+    #[allow(dead_code)]
+    pub(crate) fn close_answer(&self) -> Json { self.0.close_answer() }
+
     pub(crate) fn close(&self) -> Result<(), Error> {
-        // The lock is released before the native call: a close may wait for handlers that use this same object (they find it closed).
-        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
-        match state {
-            HeldState::Open(id, _) => {
-                let answer = native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string())?;
-                *held(&self.answer) = answer;
-                Ok(())
-            }
-            HeldState::Closed => Ok(()),
-        }
+        self.0.close(|id| native_call(crate::ops::HANDLE_CLOSE, &serde_json::json!({"handle": id}).to_string()))
     }
 }
 
 impl Drop for Held {
-    /// The finalizer: no object of this SDK refers to the handle any more; Rust closes it now, or when the last core user of it ends.
     fn drop(&mut self) {
-        let state = std::mem::replace(&mut *held(&self.state), HeldState::Closed);
-        if let HeldState::Open(id, _) = state {
+        self.0.release(|id| {
             let _ = native_call(crate::ops::HANDLE_RELEASE, &serde_json::json!({"handle": id}).to_string());
-        }
+        });
     }
 }
 

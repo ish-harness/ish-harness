@@ -67,7 +67,7 @@ def test_releasing_a_handle_after_its_close_is_harmless():
     """A release of a closed handle (the finalizer of an object closed before) answers closed=false, every time, and touches no other
     handle; the closed object stays closed."""
     first = Context()
-    handle = first._cell.handle
+    handle = first._cell.id()
     first.close()
     second = Context()
     second.set("k", 1)
@@ -304,7 +304,7 @@ def held_model():
 
 def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     refs = collected(context, context._cell)
     stream = Agent(context=context, model_handler=host_model([1])).stream("x")
     del context
@@ -317,7 +317,7 @@ def test_a_stream_of_a_dropped_agent_still_runs_with_its_context():
 
 def test_a_session_prompted_after_its_agent_and_context_are_unreachable_still_works(model_config):
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     refs = collected(context, context._cell)
     session = Agent(context=context, model_config=model_config).start_session()
     del context  # the agent was a temporary: only the session can reach it now
@@ -360,7 +360,7 @@ def test_a_released_run_claim_lets_the_run_id_be_prepared_again():
 
 def test_closing_a_context_a_session_uses_takes_effect_at_once(model_config):
     context = Context()
-    handle = context._cell.handle
+    handle = context._cell.id()
     session = Agent(context=context, model_config=model_config).start_session()
     assert core_context_is_open(handle)
     context.close()
@@ -1594,7 +1594,7 @@ def test_a_session_released_while_its_turn_runs_stays_open_until_its_prompt_stre
     # A session released by its handle (its object was collected) stays alive until its running turn's prompt stream is read to the
     # end, closed or released. The model holds its reply, so the turn is still running when the session is collected.
     session = Agent(model_config=held_model.config).start_session()
-    handle = session._cell.handle
+    handle = session._cell.id()
     stream = session.prompt("x")
     assert held_model.asked.wait(20), "the turn never reached the model"
     refs = collected(session, session._cell)
@@ -1614,7 +1614,7 @@ def test_an_unread_prompt_stream_keeps_its_unreachable_session_open_until_the_st
     import time
 
     session = Agent(model_config=model_config).start_session()
-    handle = session._cell.handle
+    handle = session._cell.id()
     stream = session.prompt("x")
     refs = collected(session, session._cell)
     del session

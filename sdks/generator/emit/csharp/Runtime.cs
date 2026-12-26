@@ -946,48 +946,46 @@ internal sealed unsafe class Session
 /// <summary>The handle of a class: closed by Close (when owned) or, as the finalizer, told to Rust as no longer referred to when the class is garbage collected.</summary>
 internal sealed class HandleCell
 {
-    private readonly string _id;
-    private readonly bool _owned;
+    private readonly ulong _key;
     private readonly string _label;
-    private int _closed;
 
     internal HandleCell(string id, bool owned, string label)
     {
-        _id = id;
-        _owned = owned;
+        _key = Call(new { action = "new", handle = id, owned }).GetProperty("id").GetUInt64();
         _label = label;
     }
 
-    /// <summary>Whether the handle was closed (a local read: no ABI call).</summary>
-    internal bool IsClosed => Volatile.Read(ref _closed) != 0;
+    private static JsonElement Call(object command) =>
+        Runtime.OpenEnvelope(Library.UnionVariant("HostHandle", Codec.Encode(command)));
 
-    internal string Id() => Volatile.Read(ref _closed) != 0 ? Runtime.Require<string>("handle", "closed", _label) : _id;
+    internal bool IsClosed => Call(new { action = "closed", id = _key }).GetBoolean();
 
-    /// <summary>The id of a stream; a closed stream is Rust's stream_closed state.</summary>
-    internal string OpenStream() => Volatile.Read(ref _closed) != 0 ? Runtime.Require<string>("stream", "closed", null) : _id;
+    private string Read(string subject)
+    {
+        var handle = Call(new { action = "read", id = _key }).GetProperty("handle").GetString();
+        return handle ?? Runtime.Require<string>(subject, "closed", subject == "handle" ? _label : null);
+    }
+
+    internal string Id() => Read("handle");
+    internal string OpenStream() => Read("stream");
 
     internal void Close()
     {
-        GC.SuppressFinalize(this);
-        if (Interlocked.Exchange(ref _closed, 1) != 0 || !_owned) return;
-        _answer = Runtime.NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(_id)}}}");
+        var handle = Call(new { action = "close", id = _key }).GetProperty("handle").GetString();
+        if (handle is null) return;
+        var answer = Runtime.NativeCall("handle.close", Codec.Encode(new { handle }));
+        Call(new { action = "answered", id = _key, answer });
     }
 
-    private object? _answer;
+    internal JsonElement? CloseAnswer => JsonSerializer.Deserialize<JsonElement?>(Call(new { action = "answer", id = _key }).GetRawText());
 
-    /// <summary>What Rust answered to the close; null before it.</summary>
-    internal JsonElement? CloseAnswer => (JsonElement?)Volatile.Read(ref _answer);
-
-    /// <summary>The finalizer: tells Rust the SDK no longer refers to the handle (`%%handle_release%%`), best effort, never raising.</summary>
     ~HandleCell()
     {
-        if (!_owned || Volatile.Read(ref _closed) != 0) return;
         try
         {
-            Runtime.NativeCall("%%handle_release%%", $"{{\"handle\":{Codec.Encode(_id)}}}");
+            var handle = Call(new { action = "dispose", id = _key }).GetProperty("handle").GetString();
+            if (handle is not null) Runtime.NativeCall("%%handle_release%%", Codec.Encode(new { handle }));
         }
-        catch
-        {
-        }
+        catch { }
     }
 }
