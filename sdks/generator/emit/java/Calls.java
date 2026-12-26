@@ -37,7 +37,7 @@ final class Calls {
   static JsonNode open(String entry, JsonNode payload, Session session) {
     try {
       JsonNode data = Wire.readEnvelope(Ish.library().open(entry, Wire.text(payload), session.key, 0));
-      Wire.handleOf(Wire.get(data, "handle", Wire::asString)); // an answer without a handle retains nothing
+      Wire.readEnvelope(Kernel.load().unionVariant("OpenedHandle", Wire.text(data))); // an answer without a handle retains nothing
       return data;
     } catch (IshError error) {
       session.release();

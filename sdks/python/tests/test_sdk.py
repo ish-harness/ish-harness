@@ -2280,8 +2280,9 @@ def test_a_persistence_over_a_storage_function_sends_the_members_of_its_request(
 
 def test_an_open_that_answers_without_a_handle_is_refused_and_retains_nothing(monkeypatch):
     monkeypatch.setattr(_kernel.native_library(), "any_entry", lambda *_: None, raising=False)
+    opened = _kernel.open_envelope
     for data in ({}, {"handle": ""}, {"handle": None}):
-        monkeypatch.setattr(_kernel, "open_envelope", lambda *_, data=data: data)
+        monkeypatch.setattr(_kernel, "open_envelope", lambda text, *rest, data=data, real=opened: data if text is None else real(text, *rest))
         session = _kernel.Session({}, None, None)
         released, release = [], session.release
         session.release = lambda: released.append(True) or release()

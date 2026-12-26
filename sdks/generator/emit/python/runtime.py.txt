@@ -852,7 +852,7 @@ def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 
     session.retain()
     try:
         data = open_envelope(_take(library, getattr(library, entry)(_c_text(payload), _NOTIFY, session.pointer(), timeout_ms)), session)
-        created_handle(data)  # an answer without a handle retains nothing
+        union_answer("OpenedHandle", data)  # an answer without a handle retains nothing
         return data
     except BaseException:
         session.release()
@@ -865,8 +865,10 @@ def adopt(hint: Any, data: Any, session: Session) -> Any:
     try:
         return decode(hint, data)
     except BaseException:
-        handle = data.get("handle") if isinstance(data, dict) else None
-        close_handle(handle) if handle else session.release()
+        try:
+            close_handle(data["handle"])
+        except (KeyError, TypeError):
+            session.release()
         raise
 
 
@@ -1018,7 +1020,7 @@ def run_handlers(operation: str, request: Any, reserved: dict[str, Any], cancel:
 def created_handle(data: Any) -> str:
     """The handle a creator or open call answered (a member the SDK fills and reads; the typed answer does not show it)."""
     handle = data.get("handle") if isinstance(data, dict) else None
-    if not handle:
+    if handle is None:
         raise _host_error("no_handle")
     return handle
 

@@ -254,10 +254,15 @@ fn show<T: Serialize>(f: &mut std::fmt::Formatter<'_>, union: &str, value: &T) -
     }
 }
 
+/// Rust's answer for the JSON `text` under `union` (`ish_ffi_union_variant`): the data of its envelope, or Rust's own error.
+fn union_answer(union: &str, text: &str) -> Result<Json, Error> {
+    let (union, text) = (cstring(union)?, cstring(text)?);
+    decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })
+}
+
 /// What debug text shows of a secret member: Rust's answer (`ish_ffi_union_variant(union, ..)`).
 fn redacted<T: Serialize>(union: &str, value: &T) -> Result<Json, Error> {
-    let (union, text) = (cstring(union)?, cstring(&encode(value)?)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), text.as_ptr())) })?;
+    let data = union_answer(union, &encode(value)?)?;
     Ok(data.get("shown").cloned().unwrap_or(Json::Null))
 }
 
@@ -324,8 +329,7 @@ pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> 
     if !text.contains("e+900") {
         return Ok(text);
     }
-    let (union, raw) = (cstring("BareTokens")?, cstring(&text)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), raw.as_ptr())) })?;
+    let data = union_answer("BareTokens", &text)?;
     Ok(data.get("text").and_then(Json::as_str).map_or(text, str::to_string))
 }
 
@@ -643,7 +647,7 @@ pub(crate) fn decode_envelope(text: Option<String>) -> Result<Json, Error> {
 
 /// The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's `no_handle`.
 pub(crate) fn handle_of(handle: Option<String>) -> Result<String, Error> {
-    handle.filter(|handle| !handle.is_empty()).ok_or_else(|| host_error("no_handle", None, None))
+    handle.ok_or_else(|| host_error("no_handle", None, None))
 }
 
 /// The typed error of a failure envelope.
@@ -659,9 +663,7 @@ pub(crate) fn wait_milliseconds(timeout: Option<f64>) -> Result<u64, Error> {
     struct Limit {
         milliseconds: u64,
     }
-    let (union, value) = (cstring("WaitTimeout")?, cstring(&encode(&Seconds(timeout))?)?);
-    let data = decode_envelope(unsafe { take(ish_core::ffi::c_api::ish_ffi_union_variant(union.as_ptr(), value.as_ptr())) })?;
-    decode::<Limit>(data).map(|limit| limit.milliseconds)
+    decode::<Limit>(union_answer("WaitTimeout", &encode(&Seconds(timeout))?)?).map(|limit| limit.milliseconds)
 }
 
 pub(crate) fn native_call(operation: &str, payload: &str) -> Result<Json, Error> {
@@ -1098,7 +1100,7 @@ pub(crate) fn open_retained(
     let payload = cstring(payload)?;
     let user_data = session.user_data();
     let answer = unsafe { take(open(payload.as_ptr(), Some(notify), user_data, timeout_ms)) };
-    let result = decode_envelope(answer).and_then(|data| handle_in(&data).map(|_| data)); // an answer without a handle retains nothing
+    let result = decode_envelope(answer).and_then(|data| union_answer("OpenedHandle", &encode(&data)?).map(|_| data)); // no handle: nothing is retained
     if result.is_err() {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
     }

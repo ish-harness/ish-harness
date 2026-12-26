@@ -347,7 +347,7 @@ public final class Wire {
 
   /** The handle a creating call answered. */
   public static String handleOf(String answered) {
-    return Optional.ofNullable(answered).filter(handle -> !handle.isEmpty()).orElseThrow(() -> HostErrors.raise("no_handle", Map.of(), null));
+    return Optional.ofNullable(answered).orElseThrow(() -> HostErrors.raise("no_handle", Map.of(), null));
   }
 
   public static Optional<JsonNode> field(JsonNode node, String key) {

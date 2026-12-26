@@ -591,6 +591,28 @@ mod host_value_tests {
     }
 
     #[test]
+    fn an_opened_handle_is_a_text_that_is_not_empty() {
+        assert_eq!(
+            answer("OpenedHandle", "{\"handle\":\"h1\"}"),
+            json!({"ok": true, "data": {"variant": "OpenedHandle"}})
+        );
+        for refused in [
+            "{}",
+            "{\"handle\":\"\"}",
+            "{\"handle\":null}",
+            "{\"handle\":1}",
+            "null",
+            "[]",
+        ] {
+            assert_eq!(
+                answer("OpenedHandle", refused)["code"],
+                "no_handle",
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
     fn the_interrupt_check_interval_is_rusts_answer() {
         // How often a host's blocking wait wakes for its runtime's interrupts is decided here, not in an SDK.
         assert_eq!(

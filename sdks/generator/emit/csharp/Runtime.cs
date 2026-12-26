@@ -682,7 +682,7 @@ internal static class Runtime
     }
 
     /// <summary>The handle a creating call answered: Rust's answer carries it; an answer without one is the catalogue's no_handle.</summary>
-    internal static string HandleOf(string? handle) => string.IsNullOrEmpty(handle) ? HostErrors.Raise<string>("no_handle", null) : handle;
+    internal static string HandleOf(string? handle) => handle ?? HostErrors.Raise<string>("no_handle", null);
 
     /// <summary>The typed details of an error: Rust's answer (`ish_ffi_error_details`), null when it gives none.</summary>
     internal static T? ErrorDetails<T>(string? code, IReadOnlyDictionary<string, JsonElement> details) where T : class =>
@@ -755,7 +755,7 @@ internal static class Runtime
         try
         {
             var data = OpenEnvelope(Session.Open(entry, payload, session), session);
-            HandleOf(Codec.Lenient<HandleReply>(data)?.Handle); // an answer without a handle retains nothing
+            UnionVariant("OpenedHandle", data); // an answer without a handle retains nothing
             return data;
         }
         catch

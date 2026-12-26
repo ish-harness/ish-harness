@@ -881,20 +881,26 @@ func RunOperationAs[R any](cancellation *Cancellation, operation string, request
 	return RunEntryAs[R](cancellation, "ish_ffi_call", map[string]any{"operation": operation, "payload": request}, nil, nil, allowAsync, 0)
 }
 
-// OpenOn opens an object whose host session lives until its closed notice; a failure, or an answer without a handle, releases the session.
-func OpenOn[R any](open func(string, uintptr, uint32) (string, bool), request any, s *Session) (R, error) {
-	var zero R
-	var data []byte
+// openedData is the data of an open call, under the handle of its session, when Rust finds the handle of what was opened in it.
+func openedData(open func(string, uintptr, uint32) (string, bool), request any, handle uintptr) ([]byte, error) {
 	text, err := Encode(request)
 	if err == nil {
 		_, err = LoadedLibrary()
 	}
-	if err == nil {
-		data, err = OpenEnvelope(open(text, uintptr(s.handle), 0))
+	if err != nil {
+		return nil, err
 	}
+	data, err := OpenEnvelope(open(text, handle, 0))
 	if err == nil {
-		_, err = HandleField(data, "handle")
+		_, err = UnionVariant("OpenedHandle", data)
 	}
+	return data, err
+}
+
+// OpenOn opens an object whose host session lives until its closed notice; a failure, or an answer without a handle, releases the session.
+func OpenOn[R any](open func(string, uintptr, uint32) (string, bool), request any, s *Session) (R, error) {
+	var zero R
+	data, err := openedData(open, request, uintptr(s.handle))
 	if err != nil {
 		s.release()
 		return zero, err

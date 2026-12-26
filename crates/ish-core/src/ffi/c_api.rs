@@ -275,6 +275,18 @@ fn call_options(raw: &str) -> Result<Value, String> {
     }
 }
 
+/// `OpenedHandle`: the data an open call answered. It names what was opened by a `handle`, a text that is not empty: the success
+/// envelope, or the host failure `no_handle`.
+fn opened_handle(raw: &str) -> Result<Value, String> {
+    let data = super::parse_host_json(raw).map_err(|error| error.to_string())?;
+    match data.get("handle").and_then(Value::as_str) {
+        Some(handle) if !handle.is_empty() => {
+            Ok(json!({"ok": true, "data": {"variant": "OpenedHandle"}}))
+        }
+        _ => super::host_failure::checked_host_code_envelope("no_handle", json!({})),
+    }
+}
+
 /// Decides which variant of a Rust union (`Condition` or `StorageRequest`) `value_json` belongs to, or classifies a host
 /// value: `JsonNumber` (Integer53, Integer64, WideInteger or Float), `JsonNumbers` (an array of number literals, with the kind of
 /// each as `kinds`) and `WaitTimeout` (Unlimited or Limited, with `milliseconds`). `InterruptCheck` answers how often a host's
@@ -282,6 +294,8 @@ fn call_options(raw: &str) -> Result<Value, String> {
 /// of a secret member, as `shown`. `BareTokens` answers, as
 /// `text`, the JSON text given with the literals that stand for non-finite numbers written as `NaN`, `Infinity` and `-Infinity`.
 /// `CallOptions` refuses (`state_unexpected`) an option a method does not declare.
+/// `OpenedHandle` answers the host failure `no_handle` for the data of an open call that names no handle.
+///
 /// Answers `{"ok":true,"data":{"variant":"<VariantName>"}}` or an `invalid_argument` error envelope.
 ///
 /// # Safety
@@ -298,6 +312,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         let raw = CStr::from_ptr(value_json).to_string_lossy();
         if name == "CallOptions" {
             return answer_text(call_options(&raw).unwrap_or_else(error_envelope));
+        }
+        if name == "OpenedHandle" {
+            return answer_text(opened_handle(&raw).unwrap_or_else(error_envelope));
         }
         if let Some(answered) = host_value_answer(&name, &raw) {
             let answer = match answered {
