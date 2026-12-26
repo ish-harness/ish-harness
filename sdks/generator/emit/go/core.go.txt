@@ -82,7 +82,11 @@ func (t *TokenState) release() {
 func ReleaseTokenState(t *TokenState) { t.release() }
 
 // NewCancellation returns a new, uncancelled Cancellation.
-func NewCancellation() *Cancellation { return &Cancellation{} }
+func NewCancellation() *Cancellation {
+	c := &Cancellation{}
+	c.nativeID()
+	return c
+}
 
 func (c *Cancellation) nativeID() uint64 {
 	if c == nil { return 0 }
@@ -101,9 +105,9 @@ func listenerResult(raw []byte, err error) (listenerReply, error) {
 func (c *Cancellation) mint() *TokenState {
 	if c.token != nil { return c.token }
 	child, err := listenerResult(UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", c.parent))))
-	if err != nil { return &TokenState{} }
+	if err != nil { panic(err) }
 	listeners, err := listenerResult(listenerCommand("new", 0, map[string]any{"token": child.ID}))
-	if err != nil { native.Loaded().TokenRelease(child.ID); return &TokenState{} }
+	if err != nil { native.Loaded().TokenRelease(child.ID); panic(err) }
 	c.token = &TokenState{id: child.ID, listeners: listeners.ID}
 	c.callbacks = make(map[uint64]func())
 	runtime.AddCleanup(c, ReleaseTokenState, c.token)
@@ -523,6 +527,7 @@ func Dispatch(user uintptr, id uint64, name, args string) {
 	if id != 0 {
 		// Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
 		reqCancel := &Cancellation{parent: s.callToken}
+		reqCancel.nativeID()
 		s.track(id, reqCancel)
 		go s.serve(id, name, args, reqCancel)
 		return
