@@ -39,7 +39,12 @@ pub(super) fn wire_beside(mut input: Value) -> Result<Value, String> {
     if open {
         base.insert("extra".to_string(), extra);
     } else {
-        base.extend(extra.as_object().cloned().ok_or("members must be an object")?);
+        base.extend(
+            extra
+                .as_object()
+                .cloned()
+                .ok_or("members must be an object")?,
+        );
     }
     Ok(Value::Object(base))
 }

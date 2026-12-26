@@ -570,15 +570,15 @@ mod host_argument_checks;
 mod host_await;
 mod host_causes;
 mod host_dispatch;
-mod host_open;
-mod host_failure;
-mod host_ops;
 mod host_envelope;
+mod host_failure;
 mod host_handle;
-mod host_routing;
 mod host_listeners;
-pub use host_listeners::HostListeners;
+mod host_open;
+mod host_ops;
+mod host_routing;
 pub use host_handle::{HostHandle, HostHandleClosed};
+pub use host_listeners::HostListeners;
 mod host_persistence;
 mod host_runner;
 mod host_sandbox;
@@ -593,9 +593,9 @@ mod loops;
 #[cfg(test)]
 mod max_connections_tests;
 mod mcp;
+mod mcp_bindings;
 #[cfg(feature = "node-api")]
 mod node_api;
-mod mcp_bindings;
 mod non_finite;
 mod notifier;
 mod overrides;
@@ -617,6 +617,7 @@ pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
     ish_ffi_pump_spawn, ish_ffi_session_id,
 };
+mod foreign_stream;
 #[cfg(test)]
 mod portable_helpers_tests;
 #[cfg(test)]
@@ -639,7 +640,6 @@ mod storage_rules;
 mod stream;
 /// Core-owned cursors for in-process stream consumers.
 pub mod stream_cursor;
-mod foreign_stream;
 mod test_pause;
 mod trajectory;
 mod unset_members;

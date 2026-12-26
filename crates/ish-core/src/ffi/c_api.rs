@@ -468,7 +468,8 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     }
     match name {
         "HostMcpRegister" => Some(
-            decode().and_then(|value| super::mcp_bindings::register(&value, super::global_registry())),
+            decode()
+                .and_then(|value| super::mcp_bindings::register(&value, super::global_registry())),
         ),
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
@@ -5093,12 +5094,17 @@ pub unsafe extern "C" fn ish_ffi_host_stream_wait(
     token: *const IshCancellationToken,
 ) -> *mut c_char {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        if request_json.is_null() { return Err(invalid_argument("request_json is required")); }
-        let text = CStr::from_ptr(request_json).to_str().map_err(|error| invalid_argument(error.to_string()))?;
+        if request_json.is_null() {
+            return Err(invalid_argument("request_json is required"));
+        }
+        let text = CStr::from_ptr(request_json)
+            .to_str()
+            .map_err(|error| invalid_argument(error.to_string()))?;
         let input = super::parse_request_json(text)?;
         let cancellation = token_arg(token).map(|token| token.token.clone());
         super::with_call_cancellation(cancellation, || super::foreign_stream::wait(&input))
-    })).unwrap_or_else(|_| Err("Rust core panicked during stream wait".into()));
+    }))
+    .unwrap_or_else(|_| Err("Rust core panicked during stream wait".into()));
     answer_text(match result {
         Ok(data) => super::success_envelope(data),
         Err(error) => error_envelope(error),

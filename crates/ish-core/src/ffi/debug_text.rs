@@ -27,8 +27,18 @@ pub(super) fn display(value: &Value) -> String {
     match value {
         Value::Null => String::new(),
         Value::String(text) => text.clone(),
-        Value::Array(items) => format!("[{}]", items.iter().map(display).collect::<Vec<_>>().join(", ")),
-        Value::Object(members) => format!("{{{}}}", members.iter().map(|(key, value)| format!("{key} = {}", display(value))).collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(display).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Object(members) => format!(
+            "{{{}}}",
+            members
+                .iter()
+                .map(|(key, value)| format!("{key} = {}", display(value)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
         _ => value.to_string(),
     }
 }

@@ -10,14 +10,22 @@ const MARKS: [(&str, &str); 3] = [
 
 /// The wire marker for a non-finite float.
 pub(super) fn marker(value: f64) -> Option<&'static str> {
-    if value.is_nan() { Some(MARKS[0].0) }
-    else if value == f64::INFINITY { Some(MARKS[1].0) }
-    else if value == f64::NEG_INFINITY { Some(MARKS[2].0) }
-    else { None }
+    if value.is_nan() {
+        Some(MARKS[0].0)
+    } else if value == f64::INFINITY {
+        Some(MARKS[1].0)
+    } else if value == f64::NEG_INFINITY {
+        Some(MARKS[2].0)
+    } else {
+        None
+    }
 }
 
 pub(super) fn token(marker: &str) -> Option<&'static str> {
-    MARKS.iter().find(|(mark, _)| *mark == marker).map(|(_, token)| *token)
+    MARKS
+        .iter()
+        .find(|(mark, _)| *mark == marker)
+        .map(|(_, token)| *token)
 }
 
 /// `text`, a JSON text, with every mark that stands outside a string written as its bare token.
@@ -47,7 +55,11 @@ mod tests {
 
     #[test]
     fn non_finite_values_have_their_wire_tokens() {
-        for (value, expected) in [(f64::NAN, "NaN"), (f64::INFINITY, "Infinity"), (f64::NEG_INFINITY, "-Infinity")] {
+        for (value, expected) in [
+            (f64::NAN, "NaN"),
+            (f64::INFINITY, "Infinity"),
+            (f64::NEG_INFINITY, "-Infinity"),
+        ] {
             assert_eq!(super::marker(value).and_then(super::token), Some(expected));
         }
         assert_eq!(super::marker(1.0), None);

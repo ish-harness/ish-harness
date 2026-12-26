@@ -286,11 +286,16 @@ mod command_tests {
 
     #[test]
     fn native_close_releases_the_cell_once() {
-        let key = command(json!({"action":"new","handle":"missing-handle","owned":true})).unwrap()["id"].clone();
+        let key = command(json!({"action":"new","handle":"missing-handle","owned":true})).unwrap()
+            ["id"]
+            .clone();
         let close = || command(json!({"action":"close_native","id":key})).unwrap();
         let first: serde_json::Value = serde_json::from_str(close().as_str().unwrap()).unwrap();
         assert_eq!(first["ok"], true);
-        assert_eq!(command(json!({"action":"answer","id":key})).unwrap(), first["data"]);
+        assert_eq!(
+            command(json!({"action":"answer","id":key})).unwrap(),
+            first["data"]
+        );
         let repeated: serde_json::Value = serde_json::from_str(close().as_str().unwrap()).unwrap();
         assert_eq!(repeated, json!({"ok":true,"data":null}));
         command(json!({"action":"dispose_native","id":key})).unwrap();
