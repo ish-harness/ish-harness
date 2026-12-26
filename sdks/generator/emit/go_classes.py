@@ -461,6 +461,9 @@ class ClassesMixin:
         # the receiver and the objects given stay reachable for the whole native call
         body = body.replace("\textra := core.NewExtra()\n", "\textra := core.NewExtra()\n\tdefer extra.KeepAlive()\n", 1)
         body += self.payload_go(c, carried, request, registered, m)
+        # tools are registered after the request is layered, as in every SDK: one refused there stops the same calls
+        for block in re.findall(r"\tif err := core\.RegisterEntries\(.*?return ZERO, err\n\t\}\n", body, re.S):
+            body = body.replace(block, "", 1) + block
         later = re.search(r"\textra\.(Set|SetWhen)\((?:(.+?), )?(\"registered_handlers\"), names\)\n", body)
         if later and request is not None:
             # Rust is told the names after it layered the request (the same in every SDK)

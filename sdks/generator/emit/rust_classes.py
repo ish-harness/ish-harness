@@ -484,7 +484,9 @@ class ClassesMixin:
             return "", self.keep_node(c, m, sigs, layered)
         if kind == "handlers":
             routing, register = self.routing(c, m, sigs)
-            pre = routing + f"        let payload = {layered};\n"
+            # tools are registered after the request is layered, as in every SDK: one refused there stops the same calls
+            payload = f"        let payload = {layered};\n"
+            pre = payload + routing if any(p.get("registers") for p in m["params"]) else routing + payload
             return pre, f"crate::runtime::run_handlers({json.dumps(call['op'])}, payload, {json.dumps(register)}, names, routes, {cancel})?"
         if kind in ("callback", "graph_run"):
             entry = self.d["entries"][call["entry"].removeprefix("ish_ffi_")]
