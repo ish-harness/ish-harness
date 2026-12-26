@@ -24,21 +24,22 @@ public final class Cancellation {
   private Native lib;
   private long id;
   private Cleaner.Cleanable cleanable;
-  private long parent;
+  private final long parent;
 
   /** A cancellation nobody has fired. */
-  public Cancellation() {}
+  public Cancellation() { this(0); }
 
   /** The cancellation a handler receives: its own token (fired by the notice of its request) and the token of its call. */
   Cancellation(long parent) {
     this.parent = parent;
+    if (parent != 0) tokenId();
   }
 
   /** The id of the Rust token, created on first use. */
   synchronized long tokenId() {
     if (id == 0) {
       lib = Kernel.load();
-      id = lib.tokenCreate();
+      id = Wire.readEnvelope(lib.unionVariant("ChildToken", Long.toUnsignedString(parent))).path("id").longValue();
       cleanable = CLEANER.register(this, new Release(lib, id));
     }
     return id;
@@ -71,7 +72,7 @@ public final class Cancellation {
   /** Whether the cancellation fired: Rust's token state, read through the native call. */
   public boolean isCancelled() {
     long token = tokenId();
-    return lib.tokenIsCancelled(token) || (parent != 0 && lib.tokenIsCancelled(parent));
+    return lib.tokenIsCancelled(token);
   }
 
   /** Runs `action` when the cancellation fires (at once when it already has); returns an unsubscribe handle. */

@@ -15,11 +15,15 @@ class Cancellation:
     def __init__(self) -> None:
         library = native_library() or load_native()
         self._token = library.ish_ffi_cancellation_token_create()
-        self._parents: tuple[int, ...] = ()
         self._blocking = False
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._callbacks: list[Callable[[], None]] = []
+
+    def _bind_parent(self, parent: int) -> None:
+        child = native_union_answer("ChildToken", parent)["id"]
+        native_library().ish_ffi_cancellation_token_release(self._token)
+        self._token = child
 
     def _release(self) -> None:
         """Releases the Rust token now (the request this token served ended); Rust ignores a token it no longer holds, so the finalizer may release it again."""
@@ -44,7 +48,7 @@ class Cancellation:
     def is_cancelled(self) -> bool:
         """Whether Rust's token is cancelled: by `cancel`, or, for the Cancellation a handler receives, by its request's abandonment or its call's."""
         library = native_library()
-        return any(library.ish_ffi_cancellation_token_is_cancelled_id(token) for token in (self._token, *self._parents))
+        return bool(library.ish_ffi_cancellation_token_is_cancelled_id(self._token))
 
     def wait(self, timeout: float | None = None) -> bool:
         """Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides

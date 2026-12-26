@@ -1342,7 +1342,7 @@ def test_a_handlers_wait_and_on_cancel_see_a_call_that_is_already_cancelled():
     call = Cancellation()
     call.cancel()
     request = Cancellation()
-    request._parents = (call._token,)
+    request._bind_parent(call._token)
     began = time.monotonic()
     assert request.wait(10), "wait answered not cancelled although the call was cancelled"
     assert time.monotonic() - began < 5, "wait slept although the call was cancelled"
@@ -1501,7 +1501,7 @@ def test_a_handlers_wait_returns_at_once_when_its_call_is_already_cancelled():
     call = Cancellation()
     call.cancel()
     handler = _kernel.Cancellation()
-    handler._parents = (call._token,)
+    handler._bind_parent(call._token)
     import time
 
     began = time.monotonic()

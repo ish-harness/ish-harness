@@ -419,6 +419,10 @@ pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
+        "ChildToken" => Some(decode().and_then(|value| {
+            let parent = value.as_u64().ok_or("invalid parent token")?;
+            cancellation_child(parent).map(|id| json!({"id": id}))
+        })),
         "WireBeside" => Some(decode().and_then(super::host_wire::wire_beside)),
         "CallMask" => Some(decode().and_then(|value| {
             let mask = value[0]
@@ -2295,10 +2299,28 @@ pub(crate) fn token_by_id(id: u64) -> Result<Arc<IshCancellationToken>, i32> {
 /// `ish_ffi_cancellation_token_release` and `ish_ffi_spawn_completion`.
 #[no_mangle]
 pub extern "C" fn ish_ffi_cancellation_token_create() -> u64 {
+    register_token(CancellationToken::new())
+}
+
+/// A token cancelled with its parent, but whose own cancellation does not cancel the parent.
+/// Zero denotes no parent. An unknown parent is an error.
+pub fn cancellation_child(parent: u64) -> Result<u64, String> {
+    let token = if parent == 0 {
+        CancellationToken::new()
+    } else {
+        token_by_id(parent)
+            .map_err(|_| "unknown parent token".to_string())?
+            .token
+            .child_token()
+    };
+    Ok(register_token(token))
+}
+
+fn register_token(token: CancellationToken) -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let token = Arc::new(IshCancellationToken {
-        token: CancellationToken::new(),
+        token,
         failure: Arc::new(ParkingMutex::new(None)),
     });
     token_registry().lock().insert(id, token);
@@ -8862,8 +8884,27 @@ mod wire_codec_tests {
 
 #[cfg(test)]
 mod call_envelope_tests {
-    use super::host_value_answer;
+    use super::{
+        cancellation_child, host_value_answer, ish_ffi_cancellation_token_cancel_id,
+        ish_ffi_cancellation_token_is_cancelled_id, ish_ffi_cancellation_token_release,
+    };
     use serde_json::json;
+
+    #[test]
+    fn child_tokens_follow_only_their_parent() {
+        let parent = cancellation_child(0).unwrap();
+        let child = cancellation_child(parent).unwrap();
+        let sibling = cancellation_child(parent).unwrap();
+        assert_eq!(ish_ffi_cancellation_token_cancel_id(child), 0);
+        assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(parent), 0);
+        assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(sibling), 0);
+        assert_eq!(ish_ffi_cancellation_token_cancel_id(parent), 0);
+        assert_eq!(ish_ffi_cancellation_token_is_cancelled_id(sibling), 1);
+        for id in [child, sibling, parent] {
+            ish_ffi_cancellation_token_release(id);
+        }
+        assert!(cancellation_child(parent).is_err());
+    }
 
     #[test]
     fn call_mask_uses_the_core_blocking_bit() {

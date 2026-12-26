@@ -179,7 +179,6 @@ public sealed class Cancellation
     private readonly object _gate = new();
     private readonly ManualResetEventSlim _signal = new(false);
     private readonly ulong _token;
-    private readonly ulong _parent;
     private bool _cancelled;
     private int _released;
     private List<Action> _callbacks = new();
@@ -193,9 +192,9 @@ public sealed class Cancellation
         _token = Library.CancellationTokenCreate();
     }
 
-    internal Cancellation(ulong parent) : this()
+    internal Cancellation(ulong parent)
     {
-        _parent = parent;
+        _token = Runtime.OpenEnvelope(Library.UnionVariant("ChildToken", Codec.Encode(parent))).GetProperty("id").GetUInt64();
     }
 
     ~Cancellation() => Release();
@@ -234,7 +233,7 @@ public sealed class Cancellation
     }
 
     /// <summary>Whether the token Rust holds is cancelled (the call's too, for the Cancellation a handler receives).</summary>
-    public bool IsCancelled() => Library.CancellationTokenIsCancelledId(_token) != 0 || (_parent != 0 && Library.CancellationTokenIsCancelledId(_parent) != 0);
+    public bool IsCancelled() => Library.CancellationTokenIsCancelledId(_token) != 0;
 
     /// <summary>
     /// Blocks until cancelled or the timeout, in seconds, passes (no timeout: the longest wait); whether it was cancelled. Rust decides how

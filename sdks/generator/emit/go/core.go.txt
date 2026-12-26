@@ -50,7 +50,7 @@ type Cancellation struct {
 	next      int
 	callbacks map[int]func()
 	token     *TokenState
-	parents   []uint64
+	parent    uint64
 	local     atomic.Bool
 }
 
@@ -97,12 +97,24 @@ func (c *Cancellation) nativeID() uint64 {
 }
 
 // mint makes the Rust token of the Cancellation; nil when there is no native library.
+func childToken(parent uint64) (uint64, error) {
+	data, err := UnionAnswer("ChildToken", []byte(fmt.Sprintf("%d", parent)))
+	if err != nil {
+		return 0, err
+	}
+	var child struct {
+		ID uint64 `json:"id"`
+	}
+	err = json.Unmarshal(data, &child)
+	return child.ID, err
+}
+
 func (c *Cancellation) mint() *TokenState {
-	lib, err := LoadedLibrary()
-	if err != nil || lib == nil {
+	id, err := childToken(c.parent)
+	if err != nil {
 		return nil
 	}
-	token := &TokenState{id: lib.TokenCreate()}
+	token := &TokenState{id: id}
 	runtime.AddCleanup(c, ReleaseTokenState, token)
 	return token
 }
@@ -153,28 +165,8 @@ func (c *Cancellation) IsCancelled() bool {
 	if c == nil {
 		return false
 	}
-	return CancelledAny(c.tokenIDs()) || c.local.Load()
-}
-
-// tokenIDs are the ids of the Rust tokens this Cancellation reads: its call's and its own.
-func (c *Cancellation) tokenIDs() []uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	ids := slices.Clone(c.parents)
-	if c.token != nil {
-		ids = append(ids, c.token.id)
-	}
-	return ids
-}
-
-// cancelledAny reports whether Rust holds any of the tokens as cancelled (an id of no token reads as not cancelled).
-func CancelledAny(ids []uint64) bool {
-	for _, id := range ids {
-		if native.Loaded().TokenIsCancelledID(id) != 0 {
-			return true
-		}
-	}
-	return false
+	id := c.nativeID()
+	return (id != 0 && native.Loaded().TokenIsCancelledID(id) != 0) || c.local.Load()
 }
 
 // Wait blocks until cancelled or until timeout seconds elapse (nil: the longest wait); reports whether cancelled. Rust decides how long the
@@ -559,7 +551,7 @@ func Dispatch(user uintptr, id uint64, name, args string) {
 	s := cgo.Handle(user).Value().(*Session)
 	if id != 0 {
 		// Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
-		reqCancel := &Cancellation{done: make(chan struct{}), parents: []uint64{s.callToken}}
+		reqCancel := &Cancellation{done: make(chan struct{}), parent: s.callToken}
 		s.track(id, reqCancel)
 		go s.serve(id, name, args, reqCancel)
 		return

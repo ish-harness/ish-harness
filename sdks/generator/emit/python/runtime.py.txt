@@ -603,7 +603,7 @@ class Session:
     def handler_cancellation(self) -> Cancellation:
         """The Cancellation of one request: its own Rust token, the call's token as its parent, and whether the call is blocking."""
         cancel = Cancellation()
-        cancel._parents = (self.parent,)
+        cancel._bind_parent(self.parent)
         cancel._blocking = self.loop is None and not self.allow_async
         return cancel
 

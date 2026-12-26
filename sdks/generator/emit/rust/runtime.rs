@@ -38,8 +38,6 @@ impl std::fmt::Debug for Cancellation {
 struct CancellationInner {
     /// The id of the Rust token this cancellation owns, released when the last clone is dropped.
     token: u64,
-    /// The tokens a handler's cancellation also reads: the token of the call it serves.
-    parents: Vec<u64>,
     state: Mutex<CancellationState>,
     cv: Condvar,
 }
@@ -66,7 +64,6 @@ impl Default for CancellationInner {
     fn default() -> Self {
         Self {
             token: ish_core::ffi::ish_ffi_cancellation_token_create(),
-            parents: Vec::new(),
             state: Mutex::new(CancellationState {
                 cancelled: false,
                 next_id: 0,
@@ -91,15 +88,17 @@ impl Cancellation {
 
     /// The cancellation a handler of a call under the token `call` receives: its own token (cancelled by the notice of its
     /// request) and the call's, both read from Rust.
-    pub(crate) fn of_request(call: u64) -> Self {
-        Self {
+    pub(crate) fn of_request(call: u64) -> Result<Self, Error> {
+        #[derive(Deserialize)]
+        struct Child { id: u64 }
+        let child: Child = decode(union_answer("ChildToken", &call.to_string())?)?;
+        Ok(Self {
             inner: Arc::new(CancellationInner {
-                token: ish_core::ffi::ish_ffi_cancellation_token_create(),
-                parents: vec![call],
+                token: child.id,
                 state: Mutex::new(CancellationState { cancelled: false, next_id: 0, callbacks: BTreeMap::new() }),
                 cv: Condvar::new(),
             }),
-        }
+        })
     }
 
     /// The id of the Rust token this cancellation owns: a call given the cancellation runs under it.
@@ -128,7 +127,7 @@ impl Cancellation {
     /// Whether the Rust token of this cancellation (or, for a handler's, of its call) is cancelled: the state is read from Rust.
     pub fn is_cancelled(&self) -> bool {
         let cancelled = |id: u64| ish_core::ffi::ish_ffi_cancellation_token_is_cancelled_id(id) != 0;
-        cancelled(self.inner.token) || self.inner.parents.iter().any(|id| cancelled(*id))
+        cancelled(self.inner.token)
     }
 
     /// Blocks until cancelled or `timeout` seconds elapse (no timeout: the longest wait); returns whether it was cancelled. Rust decides how long
@@ -793,6 +792,10 @@ impl Session {
 }
 
 
+fn request_cancellation(session: &Session, id: u64) -> Option<Cancellation> {
+    Cancellation::of_request(session.call_token()).map_err(|error| refuse(session, id, error)).ok()
+}
+
 pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (name, args) = (CStr::from_ptr(name).to_string_lossy().into_owned(), CStr::from_ptr(args).to_string_lossy().into_owned());
@@ -800,7 +803,7 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
         let session = Arc::from_raw(user_data as *const Session);
         if id != 0 {
             // Registered here, on Rust's thread, so a __ish_cancel notice that follows always finds the request.
-            let cancel = Cancellation::of_request(session.call_token());
+            let Some(cancel) = request_cancellation(&session, id) else { return };
             let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
             let worker = Arc::clone(&session);
             let spawned = std::thread::Builder::new().spawn(move || {

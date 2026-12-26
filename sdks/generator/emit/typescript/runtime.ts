@@ -455,8 +455,7 @@ const tokenFinalizer = new FinalizationRegistry<{ native: Native; id: Id }>(({ n
  */
 export class Cancellation {
   private readonly native: Native = loadNative();
-  private readonly token: Id = this.native.ish_ffi_cancellation_token_create() as Id;
-  private parent: Id = 0;
+  private token: Id = this.native.ish_ffi_cancellation_token_create() as Id;
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -473,8 +472,7 @@ export class Cancellation {
 
   /** Whether the cancellation fired (Rust's token state). */
   isCancelled(): boolean {
-    const read = (id: Id): boolean => id !== 0 && (this.native.ish_ffi_cancellation_token_is_cancelled_id(id) as number) === 1;
-    return read(this.token) || read(this.parent);
+    return (this.native.ish_ffi_cancellation_token_is_cancelled_id(this.token) as number) === 1;
   }
 
   /** Runs `cb` when cancelled (at once when already cancelled); returns an unsubscribe function. */
@@ -519,7 +517,14 @@ export function tokenIdOf(cancellation: Cancellation | undefined): Id {
 /** The Cancellation of one handler request: its own Rust token, and the token of its call as the parent it also reads. */
 export function requestCancellation(callToken: Id | undefined): Cancellation {
   const cancellation = new Cancellation();
-  if (callToken !== undefined) (cancellation as unknown as { parent: Id }).parent = callToken;
+  if (callToken !== undefined) {
+    const state = cancellation as unknown as { native: Native; token: Id };
+    const child = (openEnvelope(state.native.ish_ffi_union_variant("ChildToken", String(callToken)) as string | null) as { id: Id }).id;
+    tokenFinalizer.unregister(cancellation);
+    state.native.ish_ffi_cancellation_token_release(state.token);
+    state.token = child;
+    tokenFinalizer.register(cancellation, { native: state.native, id: child }, cancellation);
+  }
   return cancellation;
 }
 
