@@ -946,45 +946,20 @@ func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
 	if err != nil || len(kept) == 0 {
 		return base, err
 	}
-	return besideKept(base, kept)
+	return beside(base, kept, false)
 }
 
-func besideKept(base []byte, kept map[string]any) ([]byte, error) {
-	members := map[string]json.RawMessage{}
-	if err := json.Unmarshal(base, &members); err != nil {
-		return nil, err
-	}
-	members, err := keptMembers(members, kept)
-	if err != nil {
-		return nil, err
-	}
-	return EncodePlain(members)
+func beside(base []byte, members map[string]any, open bool) ([]byte, error) {
+    raw, err := EncodeMarked(members)
+    if err != nil { return nil, err }
+    input, err := json.Marshal(map[string]any{"base": json.RawMessage(base), "members": json.RawMessage(raw), "open": open})
+    if err != nil { return nil, err }
+    return UnionAnswer(nil, "WireBeside", input)
 }
 
-func keptMembers(members map[string]json.RawMessage, kept map[string]any) (map[string]json.RawMessage, error) {
-	for key, value := range kept {
-		raw, err := EncodeMarked(value)
-		if err != nil {
-			return nil, err
-		}
-		members[key] = raw
-	}
-	return members, nil
-}
-
-// WithOpenMembers writes the typed members and the unknown members as given: the unknown ones under the member `extra`, which Rust folds beside the
-// known members (a name that is already a member is Rust's invalid_argument).
+// WithOpenMembers sends the extra member to Rust to fold beside the typed members.
 func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
-	members := map[string]json.RawMessage{}
-	raw, err := EncodeMarked(extra)
-	if err == nil {
-		err = json.Unmarshal(base, &members)
-	}
-	if err != nil {
-		return nil, err
-	}
-	members["extra"] = raw
-	return EncodePlain(members)
+    return beside(base, extra, true)
 }
 
 func ObjectFields(raw []byte, known []string) (map[string]any, error) {

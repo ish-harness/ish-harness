@@ -166,11 +166,8 @@ pub(crate) fn {n}_function_async<R: Serialize + 'static, F: Future<Output = Resu
 """ for n, f in ((n, FUNCTIONS[n]) for n in ("lifecycle", "policy")))
         return both + """/// The arguments of a tool call: a JSON object, none when the call had no arguments (Rust refuses anything else before it reaches a host function).
 fn arguments(value: Json) -> Result<Map<String, Json>, Error> {
-    match value {
-        Json::Object(members) => Ok(members),
-        Json::Null => Ok(Map::new()),
-        other => Ok(serde_json::from_value::<Map<String, Json>>(other)?),
-    }
+    let value = crate::runtime::union_answer("ToolArguments", &value.to_string())?;
+    Ok(serde_json::from_value(value)?)
 }
 
 pub(crate) fn tool_function<R: Serialize + 'static>(function: impl Fn(Map<String, Json>, Cancellation) -> Result<R, Error> + Send + Sync + 'static) -> ToolHandler {

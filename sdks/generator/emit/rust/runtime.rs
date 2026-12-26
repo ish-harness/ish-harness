@@ -658,10 +658,7 @@ pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T,
 
 /// The members of an object that are given: an unset member is absent on the wire, never null.
 pub(crate) fn present(value: Json) -> Json {
-    match value {
-        Json::Object(members) => Json::Object(members.into_iter().filter(|(_, member)| !member.is_null()).collect()),
-        other => other,
-    }
+    ish_core::ffi::wire_present(value)
 }
 
 /// The pulls of one stream: one at a time, in the order they were made, each naming in `after` the last event handed out, which is what the

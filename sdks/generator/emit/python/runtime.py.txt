@@ -155,23 +155,19 @@ def _decode_float(_hint: Any, data: Any) -> float:
 
 
 def _decode_list(hint: Any, data: Any) -> Any:
-    if not isinstance(data, list):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:a", data)
     (item,) = typing.get_args(hint)
     read = _decoder(item)
     return [read(item, element) for element in data]
 
 
 def _decode_dict(hint: Any, data: Any) -> Any:
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:o", data)
     _key, item = typing.get_args(hint)
     return {key: decode(item, element) for key, element in data.items()}
 
 
 def _decode_bytes(_hint: Any, data: Any) -> bytes:
-    if not isinstance(data, str):
-        raise _host_error("decode_failed")
     native_union_answer("Base64", data)
     return base64.b64decode(data)
 
@@ -206,8 +202,7 @@ def _decode_literal(_hint: Any, data: Any) -> str:
 
 def _decode_typeddict(cls: type, data: Any) -> Any:
     """A literal type: the members as Rust sent them, the nested values decoded as their types say (unknown members stay)."""
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:o", data)
     hints = _hints(cls)
     return {key: decode(hints[key], value) if key in hints else value for key, value in data.items()}
 
@@ -248,8 +243,7 @@ def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
 
 
 def _decode_struct(cls: type, data: Any) -> Any:
-    if not isinstance(data, dict):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:o", data)
     plan = _plan(cls)
     decoded = cls(**_decoded_members(plan, data))
     _keep_unknown(decoded, plan, data)

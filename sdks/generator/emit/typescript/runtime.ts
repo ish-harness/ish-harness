@@ -358,18 +358,19 @@ function attachShown(out: JsonObject, { secret, pairs }: StructShape): JsonObjec
 }
 
 function decodeStruct(value: unknown, name: string): JsonObject {
-  if (!codecIsRecord(value)) decodeError();
+  unionAnswer(loadNative(), "WireType:o", value);
+  const object = value as JsonObject;
   const shape = SHAPES[name]!;
   const out: JsonObject = {};
   const extra: JsonObject = {};
-  const keys = Object.keys(value);
+  const keys = Object.keys(object);
   const routes = openEnvelope(loadNative().ish_ffi_union_variant("WireRoutes", encode({ keys, routes: shape.route, open: shape.open })) as string | null) as string[];
-  keys.forEach((key, index) => DECODE_MEMBERS[routes[index]!]!(out, extra, key, value[key], shape));
+  keys.forEach((key, index) => DECODE_MEMBERS[routes[index]!]!(out, extra, key, object[key], shape));
   return attachShown(decodeAttachExtra(out, extra, shape), shape);
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
-  if (!codecIsRecord(value)) decodeError();
+  unionAnswer(loadNative(), "WireType:o", value);
   let variant: string;
   try {
     variant = unionVariant(loadNative(), name, value);
@@ -380,11 +381,13 @@ function decodeSum(value: unknown, name: string): JsonObject {
 }
 
 function decodeList(value: unknown, of: Ref): unknown[] {
-  return Array.isArray(value) ? value.map((item) => decodeShape(item, of)) : decodeError();
+  unionAnswer(loadNative(), "WireType:a", value);
+  return (value as unknown[]).map((item) => decodeShape(item, of));
 }
 
 function decodeMap(value: unknown, of: Ref): JsonObject {
-  return codecIsRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, decodeShape(item, of)])) : decodeError();
+  unionAnswer(loadNative(), "WireType:o", value);
+  return Object.fromEntries(Object.entries(value as JsonObject).map(([key, item]) => [key, decodeShape(item, of)]));
 }
 
 const DECODE_WALKS = { s: decodeStruct, u: decodeSum, l: decodeList, m: decodeMap };
