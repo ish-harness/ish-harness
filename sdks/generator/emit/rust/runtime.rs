@@ -413,11 +413,14 @@ pub(crate) fn register_tools(
     struct Plan { handlers: Vec<String>, installations: Vec<Binding> }
     let plan: Plan = decode(answer)?;
     for binding in plan.installations {
-        if let Some(handler) = tools[binding.index].1.clone() { keep_node(nodes, binding.handler, handler); }
+        tools[binding.index].1.clone().into_iter()
+            .for_each(|handler| keep_node(nodes, binding.handler.clone(), handler));
     }
     let kept = stored(nodes);
     for name in plan.handlers {
-        if let Some(handler) = kept.get(&name) { served.1.insert(name.clone(), handler.clone().route()); }
+        if let Some(handler) = kept.get(&name) {
+            served.1.insert(name.clone(), handler.clone().route());
+        }
         served.0.push(name);
     }
     Ok(())
@@ -873,7 +876,7 @@ pub(crate) fn storage_closed(work: Work) {
         Work::Pending(start) => runtime().block_on(start()),
     };
     if let Err(error) = result {
-        let _ = union_answer("HostStorage", &serde_json::json!({"error": error.to_string()}).to_string());
+        let _ = union_answer("HostStorage", &encode_report(&error));
     }
 }
 

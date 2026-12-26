@@ -12,20 +12,20 @@
   "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them).",
   "hand_written": {
     "templates": {
-      "go": 2236,
+      "go": 2184,
       "csharp": 1049,
       "java": 1519,
-      "python": 1185,
-      "typescript": 1088,
-      "rust": 949
+      "python": 1133,
+      "typescript": 1073,
+      "rust": 861
     },
     "emitters": {
-      "go": 2842,
-      "csharp": 1692,
-      "java": 1697,
-      "python": 1058,
-      "typescript": 1737,
-      "rust": 2226,
+      "go": 2805,
+      "csharp": 1671,
+      "java": 1695,
+      "python": 1057,
+      "typescript": 1722,
+      "rust": 2208,
       "shared": 9,
       "tests": 6247
     }
