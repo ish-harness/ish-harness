@@ -299,12 +299,10 @@ public static class SdkTests
     }
 
     [Test]
-    public static void AnUnknownCodeInADirectEnvelopeUsesTheBaseError()
+    public static void AnUnknownNativeErrorCodeIsUnclassified()
     {
-        var unknown = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "not_in_the_catalogue" }, null);
-        Check.That(unknown.GetType() == typeof(IshException) && unknown.Code == "not_in_the_catalogue" && unknown.Message == "x", "base error");
-        var known = ErrorTable.FromEnvelope(new Envelope { Error = "x", Code = "invalid_argument" }, null);
-        Check.That(known.Code == "invalid_argument" && known.Message == "x", "a known code keeps its text");
+        var unknown = Check.Throws<IshException>(() => Ish.Harness.Runtime.OpenEnvelope("""{"ok":false,"error":"x","code":"not_in_the_catalogue"}"""), "unknown code");
+        Check.That(unknown.Code == "unclassified_error" && unknown.Message == "x", "normalized error");
     }
 
     [Test]

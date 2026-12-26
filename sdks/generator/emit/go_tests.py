@@ -104,12 +104,11 @@ func TestAMemberRustSentAsNullIsWrittenBackAsNullAndAnAbsentOneStaysAbsent(t *te
 		t.Fatalf("an absent member written back = %q, %v", written, err)
 	}}
 }}
-// A directly constructed error with an unknown code retains its base fields.
-func TestAnUnknownCodeUsesTheBaseError(t *testing.T) {{
-    code := "not_in_the_catalogue"
-    raised := isherrors.NewError("boom", &code, nil, nil)
+// An unknown native error code is normalized by Rust.
+func TestAnUnknownCodeIsUnclassified(t *testing.T) {{
+    _, raised := core.OpenEnvelope(`{{"ok":false,"error":"x","code":"not_in_the_catalogue"}}`, true)
     var base *isherrors.Error
-    if !errors.As(raised, &base) || base.Code() == nil || *base.Code() != code || base.Message() != "boom" {{
+    if !errors.As(raised, &base) || base.Code() == nil || *base.Code() != "unclassified_error" || base.Message() != "x" {{
         t.Fatalf("unexpected error: %T %v", raised, raised)
     }}
 }}

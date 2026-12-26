@@ -852,9 +852,12 @@ def test_a_member_rust_sent_as_null_is_written_back_as_null_and_an_absent_one_st
     assert json.loads(_kernel.encode(absent)) == {"data": "YWJj"}
 
 
-def test_a_code_outside_the_catalogue_uses_the_base_error():
-    unknown = IshError._from_envelope({"error": "x", "code": "not_in_the_catalogue", "details": {}})
-    assert type(unknown) is IshError and unknown.code == "not_in_the_catalogue" and unknown.message == "x"
+def test_a_code_outside_the_catalogue_is_unclassified():
+    from ish import _kernel
+
+    with pytest.raises(IshError) as caught:
+        _kernel.open_envelope('{"ok":false,"error":"x","code":"not_in_the_catalogue"}')
+    assert caught.value.code == "unclassified_error" and caught.value.message == "x"
     known = IshError._from_envelope({"error": "x", "code": "invalid_argument", "details": {}})
     assert known.code == "invalid_argument" and known.message == "x"
 
