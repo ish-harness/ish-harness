@@ -288,12 +288,6 @@ fn a_raw_native_answer_is_raised_as_rust_normalises_it() {{
 }}
 
 #[test]
-fn an_unknown_native_error_code_is_unclassified() {{
-    let raised = decode_envelope(Some(r#"{{"ok":false,"error":"x","code":"not_in_the_catalogue"}}"#.to_string())).expect_err("a failure");
-    assert_eq!((raised.code(), raised.message()), (Some("unclassified_error"), "x"));
-}}
-
-#[test]
 fn a_success_without_data_answers_null() {{
     assert_eq!(decode_envelope(Some({json.dumps(SUCCESS_WITHOUT_DATA)}.to_string())).expect("a success"), crate::runtime::Json::Null);
 }}

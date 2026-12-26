@@ -7,6 +7,12 @@ use async_trait::async_trait;
 /// requests nested deeper than serde_json's limit (128), so this bound covers every Rust reply.
 pub const HOST_JSON_MAX_DEPTH: usize = 512;
 
+/// Typed error members, or null when the catalogue cannot supply a complete record.
+pub fn typed_error_details(code: Option<&str>, details: &Value) -> Value {
+    code.and_then(|code| super::envelope::typed_details(code, details))
+        .unwrap_or(Value::Null)
+}
+
 /// Decode standard, padded base64 using the wire codec.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
     use base64::Engine as _;

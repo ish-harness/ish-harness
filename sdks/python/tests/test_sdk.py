@@ -2301,3 +2301,15 @@ def test_a_normalized_answer_that_is_no_envelope_is_the_catalogues_malformed_env
     with pytest.raises(IshError) as caught:
         _kernel._open_envelope("{}", library)
     assert caught.value.code == "envelope_malformed"
+
+def test_typed_error_details_follow_the_catalogue():
+
+
+    for details, present in [({"reason": "r", "total_tokens": 7, "total_cost_usd": 0.5, "kind": 4}, True), ({"reason": "r"}, False)]:
+        with pytest.raises(errors.BudgetExceededError) as caught:
+            _kernel.open_envelope(json.dumps({"ok": False, "error": "x", "code": "budget_exceeded", "details": details}))
+        typed = caught.value.details
+        if present:
+            assert (typed.reason, typed.total_tokens, typed.total_cost_usd, typed.kind) == ("r", 7, 0.5, None)
+        else:
+            assert typed is None

@@ -1095,7 +1095,7 @@ def with_member(request: Any, key: str, value: Any) -> dict[str, Any]:
 
 
 def typed_details(error: IshError) -> Any:
-    """The typed record of an error's details: Rust decides the members (ish_ffi_error_details); an empty record when it answers none."""
+    """The typed record of an error's details, or None when Rust answers none."""
     given = error_details(error.code, error._raw_details)
     details_type: Any = error._details_type
-    return details_type() if given is None else decode(details_type, given)
+    return None if given is None else decode(details_type, given)

@@ -517,7 +517,7 @@ class TypesMixin:
             code = v["codes"][0] if v["codes"] else None
             if c != base:
                 variants.append(f"    {c}(Box<{name}>),\n")
-            block = [doc(v["doc"]), f"#[derive(Debug, Clone)]\npub struct {name} {{\n    /// The details members of the error.\n    pub details: {c + 'Details' if v['details'] else 'serde_json::Map<String, Json>'},\n    failure: Failure,\n}}\n\n"]
+            block = [doc(v["doc"]), f"#[derive(Debug, Clone)]\npub struct {name} {{\n    /// The details members of the error.\n    pub details: {f'Option<{c}Details>' if v['details'] else 'serde_json::Map<String, Json>'},\n    failure: Failure,\n}}\n\n"]
             if v["details"]:
                 fields = []
                 for member, spec in v["details"].items():
@@ -552,7 +552,7 @@ class TypesMixin:
             block.append(f"impl std::error::Error for {name} {{\n    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{\n        std::error::Error::source(&self.failure)\n    }}\n}}\n\n")
             block.append(f"impl From<{name}> for Error {{\n    fn from(error: {name}) -> Error {{\n        Error::{c}(Box::new(error))\n    }}\n}}\n\n")
             if v["details"]:
-                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        let details = serde_json::from_value(Json::Object(failure.details.clone())).map_err(|_| host_error(\"envelope_malformed\", None, None))?;\n"
+                wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        let details = crate::runtime::decode(ish_core::ffi::c_api::typed_error_details(failure.code(), &Json::Object(failure.details.clone())))?;\n"
                         f"        Ok(Error::{c}(Box::new({name} {{ details, failure }})))\n    }}")
             else:
                 wrap = (f"fn wrap(failure: Failure) -> Result<Error, Error> {{\n        Ok(Error::{c}(Box::new({name} {{ details: failure.details.clone(), failure }})))\n    }}")
@@ -560,7 +560,7 @@ class TypesMixin:
             if v["details"]:
                 new_args = f"message: impl Into<String>, details: {c}Details"
                 new_body = (f"let members = match serde_json::to_value(&details) {{\n            Ok(Json::Object(members)) => members,\n            _ => serde_json::Map::new(),\n        }};\n"
-                            f"        {name} {{ details, failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), members) }}")
+                            f"        {name} {{ details: Some(details), failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), members) }}")
             elif code:
                 new_args = "message: impl Into<String>"
                 new_body = f"{name} {{ details: serde_json::Map::new(), failure: Failure::of(Some(code_of({json.dumps(c)})), message.into(), serde_json::Map::new()) }}"

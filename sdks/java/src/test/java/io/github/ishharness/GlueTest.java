@@ -560,4 +560,20 @@ class GlueTest {
       assertEquals("alone", layers.get(0).get("session_id").textValue());
     }
   }
+  @Test
+  void typedErrorDetailsFollowTheCatalogue() {
+    for (boolean present : new boolean[] {true, false}) {
+      String details = present ? "{\"reason\":\"r\",\"total_tokens\":7,\"total_cost_usd\":0.5,\"kind\":4}" : "{\"reason\":\"r\"}";
+      var raised = assertThrows(io.github.ishharness.errors.BudgetExceededError.class,
+          () -> Wire.readEnvelope("{\"ok\":false,\"error\":\"x\",\"code\":\"budget_exceeded\",\"details\":" + details + "}"));
+      var typed = raised.getDetails();
+      assertEquals(present, typed != null);
+      if (present) {
+        assertEquals("r", typed.getReason());
+        assertEquals(7L, typed.getTotalTokens());
+        assertEquals(0.5, typed.getTotalCostUsd());
+        assertEquals(null, typed.getKind());
+      }
+    }
+  }
 }

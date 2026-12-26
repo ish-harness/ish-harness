@@ -58,3 +58,41 @@ fn a_failed_handlers_error_is_dropped_once_rust_says_no_error_will_name_it() {
     assert_eq!(kept(), 0, "the fleet keeps its handlers' errors");
     fleet.close().unwrap();
 }
+
+#[test]
+fn typed_error_details_follow_the_catalogue() {
+    for (details, present) in [
+        (
+            serde_json::json!({"reason":"r","total_tokens":7,"total_cost_usd":0.5,"kind":4}),
+            true,
+        ),
+        (serde_json::json!({"reason":"r"}), false),
+    ] {
+        let raw =
+            serde_json::json!({"ok":false,"error":"x","code":"budget_exceeded","details":details})
+                .to_string();
+        let error = crate::runtime::decode_envelope(Some(raw)).expect_err("a failure");
+        let crate::errors::Error::BudgetExceeded(raised) = error else {
+            panic!("wrong error")
+        };
+        assert_eq!(raised.details.is_some(), present);
+        if let Some(typed) = raised.details {
+            assert_eq!(
+                (
+                    typed.reason.as_str(),
+                    typed.total_tokens,
+                    typed.total_cost_usd,
+                    typed.kind.as_str()
+                ),
+                ("r", 7, 0.5, "")
+            );
+        }
+    }
+}
+
+
+#[test]
+fn an_unknown_native_error_code_is_unclassified() {
+    let raised = crate::runtime::decode_envelope(Some(r#"{"ok":false,"error":"x","code":"not_in_the_catalogue"}"#.to_string())).expect_err("a failure");
+    assert_eq!((raised.code(), raised.message()), (Some("unclassified_error"), "x"));
+}

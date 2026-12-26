@@ -499,3 +499,28 @@ func TestAnOpenThatAnswersWithoutAHandleIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedErrorDetailsFollowTheCatalogue(t *testing.T) {
+	if err := core.LoadNative(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		details string
+		present bool
+	}{
+		{`{"reason":"r","total_tokens":7,"total_cost_usd":0.5,"kind":4}`, true},
+		{`{"reason":"r"}`, false},
+	} {
+		_, err := core.OpenEnvelope(`{"ok":false,"error":"x","code":"budget_exceeded","details":`+c.details+`}`, true)
+		var raised *isherrors.BudgetExceededError
+		if !errors.As(err, &raised) {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if (raised.Details != nil) != c.present {
+			t.Fatalf("details: %#v", raised.Details)
+		}
+		if c.present && (raised.Details.Reason != "r" || raised.Details.TotalTokens != 7 || raised.Details.TotalCostUsd != 0.5 || raised.Details.Kind != nil) {
+			t.Fatalf("details: %#v", raised.Details)
+		}
+	}
+}

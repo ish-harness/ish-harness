@@ -60,7 +60,7 @@ class Emitter(TypesMixin, ClassesMixin):
                         "\n"
                         f"    def __init__(self, message: str, details: {c}Details) -> None:\n"
                         f"        IshError.__init__(self, message, {codes[0]!r}, self._wire_details(details))\n\n"
-                        + f"    @property\n    def details(self) -> {c}Details:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
+                        + f"    @property\n    def details(self) -> {c}Details | None:\n        \"\"\"The details members of this error, as Rust reads them from what it sent.\"\"\"\n        return self._typed_details()\n")
             else:
                 body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r}, {{}})\n"
             blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _type: ClassVar[str] = {c!r}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n\n{body}")

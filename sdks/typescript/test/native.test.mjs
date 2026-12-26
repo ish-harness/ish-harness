@@ -1828,3 +1828,15 @@ test("an open that answers without a handle is refused and retains nothing", { t
     assert.equal(sdk.host.sessions.size, before);
   }
 });
+
+test("typed error details follow the catalogue", async () => {
+  const { openEnvelope } = await import("../dist/runtime.js");
+  const { BudgetExceededError } = await import("../dist/error-core.js");
+  for (const [details, present] of [[{reason: "r", total_tokens: 7, total_cost_usd: 0.5, kind: 4}, true], [{reason: "r"}, false]]) {
+    assert.throws(() => openEnvelope(JSON.stringify({ok: false, error: "x", code: "budget_exceeded", details})), (error) => {
+      assert.ok(error instanceof BudgetExceededError);
+      assert.deepEqual(error.details, present ? {reason: "r", total_tokens: 7, total_cost_usd: 0.5} : undefined);
+      return true;
+    });
+  }
+});
