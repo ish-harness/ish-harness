@@ -38,7 +38,7 @@ TOOL_TABLES = """
         var table = new Dictionary<string, ToolHandler>(map);
         return (name, args, cancel, id) =>
         {
-            var key = Codec.Member<string>(Codec.Lenient<Dictionary<string, JsonElement>>(args), field);
+            var key = Runtime.OpenEnvelope(Ish.Harness.Native.Library.UnionVariant("WireSelected:" + field, args.GetRawText())).GetProperty("key").GetString();
             return key is not null && table.TryGetValue(key, out var handler)
                 ? new Pending(handler._isAsync, () => handler.Work(key, args, cancel))
                 : Runtime.Require<Pending>(subject, "not_registered", key);

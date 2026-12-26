@@ -1128,15 +1128,11 @@ func NamedRoute(routes map[string]Route, names []string, name string, given bool
 
 // selectedName is the text of the member `field` of a request's arguments; nil when it has none.
 func selectedName(raw []byte, field string) *string {
-	var members map[string]json.RawMessage
-	var key *string
-	if err := DecodeInto(raw, &members); err != nil {
-		return nil
-	}
-	if value, ok := members[field]; ok {
-		_ = DecodeInto(value, &key)
-	}
-	return key
+	data, err := UnionAnswer("WireSelected:"+field, raw)
+	var reply struct { Key *string `json:"key"` }
+	if err == nil { err = json.Unmarshal(data, &reply) }
+	if err != nil { return nil }
+	return reply.Key
 }
 
 // SelectedRoute serves a reserved callback whose requests name the function to run by the member `field` of their arguments; the functions are the

@@ -137,7 +137,7 @@ class CallsMixin:
             "    return (name, arguments, cancel, id) -> Optional.ofNullable(routes.get(name)).orElseThrow(() -> Ish.require(\"handler\", \"not_registered\", name)).serve(name, arguments, cancel, id);\n  }\n\n"
             "  /** The route of one reserved callback name whose requests pick the function by the member `field` of their arguments. */\n"
             "  static Session.Route selected(Map<String, Session.Route> routes, String field, String subject) {\n"
-            "    return (name, arguments, cancel, id) -> {\n      String key = Wire.field(arguments, field).map(Wire::asString).orElse(null);\n"
+            "    return (name, arguments, cancel, id) -> {\n      String key = Wire.readEnvelope(Kernel.load().unionVariant(\"WireSelected:\" + field, Wire.text(arguments))).path(\"key\").textValue();\n"
             "      return Optional.ofNullable(key).map(routes::get).orElseThrow(() -> Ish.require(subject, \"not_registered\", key)).serve(key, arguments, cancel, id);\n    };\n  }\n}\n")
         return {"Routes.java": routes}
 

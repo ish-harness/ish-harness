@@ -1364,15 +1364,10 @@ export function tableRoute(handlers: Handlers): Route {
   };
 }
 
-function decodeSelectedKey(args: unknown, field: string): string | undefined {
-  const raw = codecIsRecord(args) ? args[field] : undefined;
-  return typeof raw === "string" ? raw : undefined;
-}
-
 /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
 export function selectedRoute(handlers: Handlers, field: string, subject: string): Route {
   return (ctx) => {
-    const key = decodeSelectedKey(ctx.args, field);
+    const key = (openEnvelope(loadNative().ish_ffi_union_variant("WireSelected:" + field, encode(ctx.args)) as string | null) as { key: string | null }).key ?? undefined;
     const handler = key === undefined ? undefined : handlers[key];
     return handler === undefined ? requireState(ctx.core.native, subject, "not_registered", key) : routeOf(handler)(ctx, key!);
   };

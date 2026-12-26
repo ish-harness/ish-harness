@@ -194,7 +194,7 @@ def selected_routes(table: dict[str, Route] | None, field: str, subject: str) ->
     """A route for one reserved callback name whose requests pick the function by the member `field` of their arguments."""
 
     def serve(_name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        key = args.get(field)
+        key = native_union_answer("WireSelected:" + field, args)["key"]
         route = None if table is None else table.get(key)
         if route is None:
             error = require(subject, "not_registered", key)

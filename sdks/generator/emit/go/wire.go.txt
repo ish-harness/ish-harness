@@ -445,9 +445,8 @@ func NullMembers(raw []byte, keys []string) map[string]bool {
 	if err != nil { return nil }
 	var names []string
 	if json.Unmarshal(data, &names) != nil { return nil }
-	var out map[string]bool
+	out := make(map[string]bool, len(names))
 	for _, name := range names {
-		if out == nil { out = make(map[string]bool) }
 		out[name] = true
 	}
 	return out
@@ -957,11 +956,15 @@ func MarshalKept(plain any, kept map[string]any) ([]byte, error) {
 	if err != nil || len(kept) == 0 {
 		return base, err
 	}
+	return besideKept(base, kept)
+}
+
+func besideKept(base []byte, kept map[string]any) ([]byte, error) {
 	members := map[string]json.RawMessage{}
 	if err := json.Unmarshal(base, &members); err != nil {
 		return nil, err
 	}
-	members, err = keptMembers(members, kept)
+	members, err := keptMembers(members, kept)
 	if err != nil {
 		return nil, err
 	}
@@ -997,6 +1000,14 @@ func WithOpenMembers(base []byte, extra map[string]any) ([]byte, error) {
 func ObjectFields(raw []byte, known []string) (map[string]any, error) {
 	var fields map[string]any
 	if err := DecodeInto(raw, &fields); err != nil { return nil, err }
+	names, err := remainingFields(fields, known)
+	if err != nil { return nil, err }
+	extra := make(map[string]any, len(names))
+	for _, key := range names { extra[key] = fields[key] }
+	return extra, nil
+}
+
+func remainingFields(fields map[string]any, known []string) ([]string, error) {
 	var keys []string
 	if fields != nil { keys = make([]string, 0, len(fields)) }
 	for key := range fields { keys = append(keys, key) }
@@ -1004,10 +1015,8 @@ func ObjectFields(raw []byte, known []string) (map[string]any, error) {
 	data, err := UnionAnswer(nil, "WireFields", input)
 	if err != nil { return nil, err }
 	var remaining []string
-	if err = json.Unmarshal(data, &remaining); err != nil { return nil, err }
-	extra := make(map[string]any, len(remaining))
-	for _, key := range remaining { extra[key] = fields[key] }
-	return extra, nil
+	err = json.Unmarshal(data, &remaining)
+	return remaining, err
 }
 
 func UnmarshalOpen(raw []byte, plain any, known []string) (map[string]any, error) {

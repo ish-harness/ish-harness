@@ -512,6 +512,14 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_selects_only_text_callback_names() {
+        assert_eq!(answer("WireSelected:hook", r#"{"hook":"read"}"#)["data"]["key"], "read");
+        for value in [r#"{"hook":4}"#, "null", "{}"] {
+            assert!(answer("WireSelected:hook", value)["data"]["key"].is_null());
+        }
+    }
+
+    #[test]
     fn rust_tracks_explicit_nulls_only() {
         assert_eq!(answer(r#"WireNulls:["a","b","c"]"#, r#"{"a":null,"b":0}"#)["data"], json!(["a"]));
     }
