@@ -299,6 +299,6 @@ internal static unsafe class Library
 
     /// <summary>Runs one retained-session open entry point by name.</summary>
     public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) =>
-        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : HostErrors.Raise<string?>("state_unexpected", null, ("subject", "open_entry"), ("state", "unknown"));
+        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : Ish.Harness.Runtime.Require<string?>("open_entry", "unknown", null);
 }}
 '''

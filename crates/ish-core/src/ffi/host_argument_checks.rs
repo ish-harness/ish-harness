@@ -254,6 +254,12 @@ struct StateRule {
 
 const STATE_RULES: &[StateRule] = &[
     StateRule {
+        subject: "open_entry",
+        state: "unknown",
+        code: "state_unexpected",
+        text: "open_entry is unknown",
+    },
+    StateRule {
         subject: "runner",
         state: "closed",
         code: "runner_closed",
@@ -404,7 +410,13 @@ pub(super) fn require_state(args: &Value) -> Result<Value, String> {
         )));
     }
     let message = rule.text.replace("{name}", name.unwrap_or(""));
-    if rule.code == "invalid_argument" {
+    if rule.code == "state_unexpected" {
+        Err(super::coded_error_with_details(
+            rule.code,
+            message,
+            json!({"subject": subject, "state": state}),
+        ))
+    } else if rule.code == "invalid_argument" {
         Err(super::invalid_argument(message))
     } else {
         Err(super::coded_error(rule.code, message))
@@ -471,6 +483,21 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
 mod tests {
     use super::super::ish_invoke_json;
     use serde_json::{json, Value};
+
+    #[test]
+    fn an_unknown_open_entry_preserves_state_details() {
+        let out = envelope(
+            "host.state.require",
+            json!({"subject": "open_entry", "state": "unknown"}),
+        );
+        assert_eq!(out["ok"], false);
+        assert_eq!(out["code"], "state_unexpected");
+        assert_eq!(out["error"], "open_entry is unknown");
+        assert_eq!(
+            out["details"],
+            json!({"subject": "open_entry", "state": "unknown"})
+        );
+    }
 
     fn call(op: &str, args: Value) -> Result<Value, String> {
         let response: Value =
