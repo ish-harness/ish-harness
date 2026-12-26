@@ -181,16 +181,17 @@ function encodeKnownField(out: JsonObject, key: string, item: unknown, ref: Ref,
   if (item !== null && item !== undefined) out[key] = encodeTyped(item, ref, floats);
 }
 
-/** A plain text member (`unset`) is not set while it holds the empty string. */
-function setText(item: unknown, key: string, shape: StructShape): unknown {
-  return item === "" && shape.unset?.includes(key) ? undefined : item;
-}
-
-/** A declared member: null or undefined is left out, except for a required any-JSON member (`sent`), which goes as JSON null; a plain
- * text member given as the empty string is left out too (`setText`). */
 function encodeDeclaredField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {
-  if (item == null && shape.sent?.includes(key)) out[key] = null;
-  else encodeKnownField(out, key, setText(item, key, shape), shape.fields[key]!, floats);
+  if (item !== null && item !== undefined && item !== "") {
+    out[key] = encodeTyped(item, shape.fields[key]!, floats);
+    return;
+  }
+  const action = openEnvelope(loadNative().ish_ffi_union_variant("WireMember", encode({
+    nullish: item == null, empty_text: item === "", plain: shape.unset?.includes(key) ?? false,
+    sent: shape.sent?.includes(key) ?? false,
+  })) as string | null) as string;
+  if (action === "null") out[key] = null;
+  if (action === "value") out[key] = encodeTyped(item, shape.fields[key]!, floats);
 }
 
 function encodeField(out: JsonObject, key: string, item: unknown, shape: StructShape, floats: TypedFloat[]): void {

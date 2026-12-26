@@ -329,19 +329,19 @@ def _shape_members(hint: Any) -> dict[str, tuple[Any, bool, bool]]:
 _UNDECLARED = (typing.Any, True, False)  # a member the type does not declare goes as given
 
 
-def _set_text(item: Any, empty_unset: bool) -> Any:
-    """A plain text member is not set while it holds the empty string: None then, like a member never given."""
-    return None if empty_unset and item == "" else item
-
-
 def _shaped_members(hint: Any, value: dict[str, Any]) -> dict[str, Any]:
     members = _shape_members(hint)
     out: dict[str, Any] = {}
     for key, given in value.items():
         member, null_sent, empty_unset = members.get(key, _UNDECLARED)
-        item = _set_text(given, empty_unset)
-        if item is not None or null_sent:
-            out[key] = shaped(member, item)
+        if given is None or (isinstance(given, str) and given == ""):
+            action = native_union_answer("WireMember", {
+                "nullish": given is None, "empty_text": isinstance(given, str) and given == "",
+                "plain": empty_unset, "sent": null_sent,
+            })
+            if action == "omit":
+                continue
+        out[key] = shaped(member, given)
     return out
 
 

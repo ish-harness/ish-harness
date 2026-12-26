@@ -591,6 +591,30 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_decides_plain_and_required_member_presence() {
+        for (facts, expected) in [
+            (
+                json!({"nullish":true,"empty_text":false,"plain":false,"sent":true}),
+                "null",
+            ),
+            (
+                json!({"nullish":true,"empty_text":false,"plain":false,"sent":false}),
+                "omit",
+            ),
+            (
+                json!({"nullish":false,"empty_text":true,"plain":true,"sent":false}),
+                "omit",
+            ),
+            (
+                json!({"nullish":false,"empty_text":true,"plain":false,"sent":false}),
+                "value",
+            ),
+        ] {
+            assert_eq!(answer("WireMember", &facts.to_string())["data"], expected);
+        }
+    }
+
+    #[test]
     fn rust_validates_host_record_and_signed_integer_types() {
         for (kind, valid, invalid) in [
             ("o", "{}", "[]"),

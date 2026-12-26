@@ -644,6 +644,30 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
             );
         }
+        if name == "WireMember" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(match input.as_ref() {
+                Some(v)
+                    if ["nullish", "empty_text", "plain", "sent"]
+                        .iter()
+                        .all(|key| v[key].is_boolean()) =>
+                {
+                    let action = if v["nullish"] == true {
+                        if v["sent"] == true {
+                            "null"
+                        } else {
+                            "omit"
+                        }
+                    } else if v["plain"] == true && v["empty_text"] == true {
+                        "omit"
+                    } else {
+                        "value"
+                    };
+                    json!({"ok": true, "data": action})
+                }
+                _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "WireGoField" {
             let input = serde_json::from_str::<Value>(&raw).ok();
             return answer_text(
