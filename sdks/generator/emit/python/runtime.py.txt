@@ -135,26 +135,22 @@ def _relay(hint: Any, data: Any) -> Any:
 
 
 def _decode_str(_hint: Any, data: Any) -> str:
-    if not isinstance(data, str):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:s", data)
     return data
 
 
 def _decode_bool(_hint: Any, data: Any) -> bool:
-    if not isinstance(data, bool):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:b", data)
     return data
 
 
 def _decode_int(_hint: Any, data: Any) -> int:
-    if not isinstance(data, int) or isinstance(data, bool):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:i", data)
     return data
 
 
 def _decode_float(_hint: Any, data: Any) -> float:
-    if not isinstance(data, (int, float)) or isinstance(data, bool):
-        raise _host_error("decode_failed")
+    native_union_answer("WireType:n", data)
     return float(data)
 
 

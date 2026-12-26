@@ -512,6 +512,16 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_validates_wire_scalar_types() {
+        for (kind, value) in [("s", r#""x""#), ("e", r#""value""#), ("b", "false"), ("i", "9223372036854775809"), ("n", "1.0")] {
+            assert_eq!(answer(&format!("WireType:{kind}"), value)["ok"], true);
+        }
+        for (kind, value) in [("i", "1.0"), ("i", "true"), ("s", "null"), ("b", "1")] {
+            assert_eq!(answer(&format!("WireType:{kind}"), value)["code"], "decode_failed");
+        }
+    }
+
+    #[test]
     fn rust_selects_wire_alternatives() {
         let union = r#"WireAlternative:["text","object"]"#;
         assert_eq!(answer(union, r#""name""#)["data"]["index"], 0);

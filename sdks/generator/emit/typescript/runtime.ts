@@ -237,15 +237,8 @@ function decodeBytes(text: string): Uint8Array {
 }
 
 function decodeScalar(value: unknown, kind: string): unknown {
-  const table: Record<string, (v: unknown) => unknown> = {
-    s: (v) => (typeof v === "string" ? v : decodeError()),
-    e: (v) => (typeof v === "string" ? v : decodeError()),
-    b: (v) => (typeof v === "boolean" ? v : decodeError()),
-    i: (v) => (typeof v === "number" || typeof v === "bigint" ? v : decodeError()),
-    n: (v) => (typeof v === "number" ? v : typeof v === "bigint" ? Number(v) : decodeError()),
-    y: (v) => (typeof v === "string" ? decodeBytes(v) : decodeError()),
-  };
-  return table[kind]!(value);
+  unionAnswer(loadNative(), "WireType:" + kind, value);
+  return kind === "y" ? decodeBytes(value as string) : kind === "n" ? Number(value) : value;
 }
 
 export function decodeShape(value: unknown, ref: Ref): unknown {
@@ -1409,7 +1402,7 @@ export function itemsOf<T>(list: Iterable<T> | null | undefined): T[] {
 
 /** A call's options: Rust refuses (`state_unexpected`) an option the method does not declare, never dropping it. */
 export function rejectUnknown(options: object | undefined, allowed: readonly string[]): void {
-  openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(options ?? {}), allowed })) as string | null);
+  openEnvelope(loadNative().ish_ffi_union_variant("CallOptions", encode({ given: Object.keys(Object(options)), allowed })) as string | null);
 }
 
 /** The members a value type is made of: Rust refuses a value that is no plain object and a member the type does not have. */

@@ -477,6 +477,21 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if let Some(kind) = name.strip_prefix("WireType:") {
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            let valid = value.as_ref().is_some_and(|value| match kind {
+                "s" | "e" | "y" => value.is_string(),
+                "b" => value.is_boolean(),
+                "i" => value.as_number().is_some_and(|number| !number.to_string().contains(['.', 'e', 'E'])),
+                "n" => value.is_number(),
+                _ => false,
+            });
+            return answer_text(if valid {
+                json!({"ok": true, "data": null})
+            } else {
+                super::host_failure::host_code_envelope("decode_failed", json!({}))
+            });
+        }
         if let Some(shapes) = name.strip_prefix("WireAlternative:") {
             let shapes = serde_json::from_str::<Vec<String>>(shapes).ok();
             let value = serde_json::from_str::<Value>(&raw).ok();
