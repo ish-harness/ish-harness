@@ -570,10 +570,6 @@ class TypesMixin:
                             f"        {name} {{ details: failure.details.clone(), failure }}")
             block.append(f"impl {name} {{\n    /// {'An' if c[0] in 'AEIOU' else 'A'} {c} error{f' (code {code})' if code else ''}.\n    pub fn new({new_args}) -> {name} {{\n        {new_body}\n    }}\n\n    {wrap}\n}}\n\n")
             blocks.append("".join(block))
-        callback = self.d["errors"]["callback_details"]
-        callback_fields = "".join(
-            f"    {ident(name)}: Option<{'u64' if (spec['type'] if isinstance(spec['type'], str) else [x for x in spec['type'] if x != 'null'][0]) == 'integer' else 'String'}>,\n"
-            for name, spec in callback.items())
         code_rows = "".join(f'    ({json.dumps(code)}, {json.dumps(cls)}, {wraps[cls]}),\n' for code, cls in e["codes"].items())
         each_arms = "".join(f"            Error::{c}($class) => {{\n                let $name = {json.dumps(c)};\n                $body\n            }}\n" for c in [base] + list(classes))
         named_uses = sorted({spec["x-ish-type"] for v in classes.values() for spec in v["details"].values() if spec.get("x-ish-type")})
@@ -585,11 +581,6 @@ use crate::runtime::{{Json, Session}};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
-
-/// The members a failed host callback adds to the details of its error (the description's `callback_details`).
-#[derive(Deserialize)]
-struct CallbackDetails {{
-{callback_fields}}}
 
 /// Builds the class's error from a failure (an error whose typed details do not decode is the catalogue's `envelope_malformed`).
 type Wrap = fn(Failure) -> Result<Error, Error>;
@@ -772,7 +763,7 @@ impl Error {{
     }}
 
     pub(crate) fn with_cause(self, session: &Session) -> Error {{
-        let id = serde_json::from_value::<CallbackDetails>(Json::Object(self.raw_details().clone())).ok().and_then(|named| named.callback_id);
+        let id = ish_core::ffi::c_api::wire_selected_id(&Json::Object(self.raw_details().clone()), "callback_id");
         match (id, session) {{
             (Some(id), session) => {{
                 let cause = session.failure(id).map(|failure| Arc::new(failure) as Arc<dyn std::error::Error + Send + Sync>);

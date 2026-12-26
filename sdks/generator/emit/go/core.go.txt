@@ -774,13 +774,17 @@ func callbackID(details map[string]any) *uint64 {
 	if err != nil {
 		return nil
 	}
-	var named struct {
-		CallbackID *uint64 `json:"callback_id"`
-	}
-	if err := DecodeInto(raw, &named); err != nil {
+	data, err := UnionAnswer("WireSelectedId:callback_id", []byte(raw))
+	if err != nil {
 		return nil
 	}
-	return named.CallbackID
+	answer, err := DecodeAs[struct {
+		Key *uint64 `json:"key"`
+	}](data)
+	if err != nil {
+		return nil
+	}
+	return answer.Key
 }
 
 // runEntry runs a completion entry point to its end under the handlers of s.

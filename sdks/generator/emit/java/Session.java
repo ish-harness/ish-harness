@@ -101,7 +101,8 @@ final class Session implements Native.Sink {
 
   /** The error of a call that failed because of one of its requests carries that request's error as its cause. */
   IshError withCause(IshError error) {
-    Optional.ofNullable(error.getRawDetails().get("callback_id")).filter(JsonNode::isNumber).flatMap(id -> failure(id.asLong())).ifPresent(error::initCause);
+    JsonNode id = Wire.readEnvelope(Ish.library().unionVariant("WireSelectedId:callback_id", Wire.text(Wire.mapOf(Wire::same).apply(error.getRawDetails())))).path("key");
+    Optional.of(id).filter(JsonNode::isNumber).flatMap(value -> failure(value.asLong())).ifPresent(error::initCause);
     return error;
   }
 

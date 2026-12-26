@@ -615,8 +615,10 @@ export class Session {
 
   /** The host error of the callback an error envelope names (details.callback_id), when a host callback of this process raised it. */
   causeOf(details: JsonObject): unknown {
-    const cause = this.core.host.failures.get(String(details.callback_id)) ?? this.kept.get(String(details.callback_id));
-    this.drop(details.callback_id as Id);
+    const id = (openEnvelope(this.core.native.ish_ffi_union_variant("WireSelectedId:callback_id", encode(details)) as string | null) as { key: Id | null }).key;
+    if (id === null) return undefined;
+    const cause = this.core.host.failures.get(String(id)) ?? this.kept.get(String(id));
+    this.drop(id);
     return cause;
   }
 

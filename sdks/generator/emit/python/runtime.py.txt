@@ -418,7 +418,7 @@ def native_union_answer(union_name: str, value: Any) -> Any:
 
 def open_envelope(text: str | None, session: Session | None = None) -> Any:
     """The data of a success envelope, or the typed error of its code (its cause: the host error of the request that failed the call)."""
-    return _open_envelope(text, native_library(), (lambda details: session.failures.pop(details.get("callback_id"), None)) if session is not None else None)
+    return _open_envelope(text, native_library(), (lambda details: session.failures.pop(native_union_answer("WireSelectedId:callback_id", details)["key"], None)) if session is not None else None)
 
 
 def error_details(code: str | None, details: dict[str, Any] | None) -> dict[str, Any]:

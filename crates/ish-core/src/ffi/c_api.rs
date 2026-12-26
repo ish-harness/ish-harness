@@ -405,8 +405,11 @@ fn wait_timeout(value: &Value) -> Result<(&'static str, u64), String> {
 /// is not a timeout: the host waits again until the call ends.
 const INTERRUPT_CHECK_MS: u64 = 50;
 
-/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`), shows (`DebugText`) or
-/// writes (`BareTokens`), or of a host question Rust answers (`InterruptCheck`, whatever the value), or None for another union name.
+/// The unsigned id in a named wire member, when supplied as an integer.
+pub fn wire_selected_id(value: &Value, field: &str) -> Option<u64> {
+    value.get(field).and_then(Value::as_u64)
+}
+
 /// The completion mask for a call, including Rust's blocking-call bit when needed.
 pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
     mask | if allow_async {
@@ -416,6 +419,8 @@ pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
     }
 }
 
+/// The answer data of a host value Rust classifies (`JsonNumber`, `JsonNumbers`, `WaitTimeout`), shows (`DebugText`) or
+/// writes (`BareTokens`), or of a host question Rust answers (`InterruptCheck`, whatever the value), or None for another union name.
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
@@ -637,8 +642,7 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
             let value = serde_json::from_str::<Value>(&raw).ok();
             let key = value
                 .as_ref()
-                .and_then(|v| v.get(field))
-                .and_then(Value::as_u64);
+                .and_then(|value| wire_selected_id(value, field));
             return answer_text(json!({"ok": true, "data": {"key": key}}));
         }
         if let Some(field) = name.strip_prefix("WireSelected:") {
@@ -8889,6 +8893,18 @@ mod call_envelope_tests {
         ish_ffi_cancellation_token_is_cancelled_id, ish_ffi_cancellation_token_release,
     };
     use serde_json::json;
+
+    #[test]
+    fn selected_callback_ids_are_unsigned_integers() {
+        assert_eq!(
+            super::wire_selected_id(&json!({"callback_id": 42}), "callback_id"),
+            Some(42)
+        );
+        assert_eq!(
+            super::wire_selected_id(&json!({"callback_id": "42"}), "callback_id"),
+            None
+        );
+    }
 
     #[test]
     fn child_tokens_follow_only_their_parent() {
