@@ -512,6 +512,11 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_tracks_explicit_nulls_only() {
+        assert_eq!(answer(r#"WireNulls:["a","b","c"]"#, r#"{"a":null,"b":0}"#)["data"], json!(["a"]));
+    }
+
+    #[test]
     fn rust_expands_string_shorthand() {
         assert_eq!(answer("WireShorthand:name", r#""model""#)["data"], json!({"name":"model"}));
         assert_eq!(answer("WireShorthand:name", r#"{"name":"model","extra":1}"#)["data"], json!({"name":"model","extra":1}));

@@ -493,6 +493,15 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 },
             );
         }
+        if let Some(keys) = name.strip_prefix("WireNulls:") {
+            let keys = serde_json::from_str::<Vec<String>>(keys).ok();
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(match (keys, value) {
+                (Some(keys), Some(Value::Object(value))) => json!({"ok": true, "data":
+                    keys.into_iter().filter(|key| value.get(key).is_some_and(Value::is_null)).collect::<Vec<_>>()}),
+                _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if let Some(field) = name.strip_prefix("WireShorthand:") {
             let value = serde_json::from_str::<Value>(&raw).ok();
             return answer_text(match value {

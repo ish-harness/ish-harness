@@ -440,29 +440,16 @@ func CanonicalBytes(raw []byte, key string, value *[]byte) error {
 
 // NullMembers is the members among keys that raw holds as an explicit null (the third state of an optional member: absent, null, set).
 func NullMembers(raw []byte, keys []string) map[string]bool {
-	var members map[string]json.RawMessage
-	if json.Unmarshal(raw, &members) != nil {
-		return nil
-	}
+	encoded, _ := json.Marshal(keys)
+	data, err := UnionAnswer(nil, "WireNulls:"+string(encoded), raw)
+	if err != nil { return nil }
+	var names []string
+	if json.Unmarshal(data, &names) != nil { return nil }
 	var out map[string]bool
-	for _, key := range keys {
-		if heldNull(members, key) {
-			out = withKey(out, key)
-		}
+	for _, name := range names {
+		if out == nil { out = make(map[string]bool) }
+		out[name] = true
 	}
-	return out
-}
-
-func heldNull(members map[string]json.RawMessage, key string) bool {
-	value, ok := members[key]
-	return ok && bytes.Equal(bytes.TrimSpace(value), []byte("null"))
-}
-
-func withKey(out map[string]bool, key string) map[string]bool {
-	if out == nil {
-		out = map[string]bool{}
-	}
-	out[key] = true
 	return out
 }
 
