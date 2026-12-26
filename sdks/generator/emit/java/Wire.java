@@ -240,16 +240,27 @@ public final class Wire {
   /** Records the members of `value` that `object` carried as explicit null. */
   public static void recordNulls(Object value, JsonNode object, Set<String> known) {
     Beside aside = beside(value);
+    ObjectNode nullsOnly = object();
+    object.fields().forEachRemaining(entry -> {
+      if (entry.getValue().isNull()) nullsOnly.putNull(entry.getKey());
+    });
+    JsonNode nulls = readEnvelope(Kernel.load().unionVariant("WireNulls:" + text(MAPPER.valueToTree(known)), text(nullsOnly)));
     synchronized (aside) {
-      object.fields().forEachRemaining(entry -> Optional.of(entry).filter(e -> e.getValue().isNull() && known.contains(e.getKey())).ifPresent(e -> aside.nulls.add(e.getKey())));
+      nulls.forEach(key -> aside.nulls.add(key.textValue()));
     }
   }
 
-  /** Writes back, as null, the members `value` was decoded with as explicit null and that the object does not carry (they are still unset). */
+  /** Restores explicit nulls that were omitted by the host encoder. */
   public static void writeNulls(Object value, ObjectNode object) {
     Beside aside = beside(value);
     synchronized (aside) {
-      aside.nulls.stream().filter(key -> !object.has(key)).forEach(object::putNull);
+      ObjectNode input = object();
+      java.util.List<String> keys = new java.util.ArrayList<>();
+      object.fieldNames().forEachRemaining(keys::add);
+      input.set("keys", MAPPER.valueToTree(keys));
+      input.set("nulls", MAPPER.valueToTree(aside.nulls));
+      JsonNode missing = readEnvelope(Kernel.load().unionVariant("WireMissingNulls", text(input)));
+      missing.forEach(key -> object.putNull(key.textValue()));
     }
   }
 
@@ -448,10 +459,10 @@ public final class Wire {
 
   /** The `extra` of a type a caller builds, from JSON: the members the type does not declare plus the members of a wire member named `extra` (which must be an object). */
   public static Map<String, JsonNode> extraOf(JsonNode node, Set<String> known) {
-    Map<String, JsonNode> all = new LinkedHashMap<>(extra(node, known));
-    all.remove("extra");
-    Optional.ofNullable(get(node, "extra", readMap(Wire::same))).ifPresent(all::putAll);
-    return all;
+    ObjectNode input = object();
+    input.set("object", node);
+    input.set("known", MAPPER.valueToTree(known));
+    return readMap(Wire::same).apply(readEnvelope(Kernel.load().unionVariant("WireExtra", text(input))));
   }
 
   /** A union value from JSON: Rust names the variant (`ish_ffi_union_variant`), the table of the union decodes it; a name the table lacks is the catalogue's decode_failed. */

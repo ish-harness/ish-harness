@@ -591,6 +591,25 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_restores_nulls_and_partitions_extra_members() {
+        assert_eq!(
+            answer("WireMissingNulls", r#"{"keys":["a"],"nulls":["a","b"]}"#)["data"],
+            json!(["b"])
+        );
+        assert_eq!(
+            answer(
+                "WireExtra",
+                r#"{"object":{"a":1,"b":2,"extra":{"c":3}},"known":["a"]}"#
+            )["data"],
+            json!({"b":2,"c":3})
+        );
+        assert_eq!(
+            answer("WireExtra", r#"{"object":{"extra":1},"known":[]}"#)["code"],
+            "decode_failed"
+        );
+    }
+
+    #[test]
     fn rust_decides_wire_presence() {
         assert_eq!(
             answer(

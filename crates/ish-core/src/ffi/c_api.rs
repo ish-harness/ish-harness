@@ -641,6 +641,63 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
             );
         }
+        if name == "WireMissingNulls" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(
+                match input
+                    .as_ref()
+                    .and_then(|v| v.get("keys"))
+                    .and_then(Value::as_array)
+                    .zip(
+                        input
+                            .as_ref()
+                            .and_then(|v| v.get("nulls"))
+                            .and_then(Value::as_array),
+                    ) {
+                    Some((keys, nulls)) => {
+                        json!({"ok": true, "data": nulls.iter().filter(|key| !keys.contains(key)).collect::<Vec<_>>() })
+                    }
+                    None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+                },
+            );
+        }
+        if name == "WireExtra" {
+            let input = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(
+                match input
+                    .as_ref()
+                    .and_then(|v| v.get("object"))
+                    .and_then(Value::as_object)
+                    .zip(
+                        input
+                            .as_ref()
+                            .and_then(|v| v.get("known"))
+                            .and_then(Value::as_array),
+                    ) {
+                    Some((object, known)) => {
+                        let mut extra: serde_json::Map<String, Value> = object
+                            .iter()
+                            .filter(|(key, _)| {
+                                !known.iter().any(|k| k.as_str() == Some(key.as_str()))
+                                    && key.as_str() != "extra"
+                            })
+                            .map(|(key, value)| (key.clone(), value.clone()))
+                            .collect();
+                        match object.get("extra") {
+                            None | Some(Value::Null) => json!({"ok": true, "data": extra}),
+                            Some(Value::Object(held)) => {
+                                extra.extend(held.clone());
+                                json!({"ok": true, "data": extra})
+                            }
+                            _ => {
+                                super::host_failure::host_code_envelope("decode_failed", json!({}))
+                            }
+                        }
+                    }
+                    None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+                },
+            );
+        }
         if name == "WirePresence" {
             let values = serde_json::from_str::<Value>(&raw).ok();
             return answer_text(match values.as_ref().and_then(Value::as_array) {
