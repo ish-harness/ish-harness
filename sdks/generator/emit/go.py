@@ -180,23 +180,8 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         return self.kind_of(t) in ("list", "map", "json", "json_object", "bytes", "union")
 
     def plain_member(self, f: dict) -> bool:
-        """Whether a member is a plain value (zero is not set) rather than a pointer: the description's `plain` flag (rules 13, 21), an enum
-        (Go writes its strings as untyped constants), or a member every answer carries (required and not nullable)."""
-        t = f["type"]
-        if f.get("render"):
-            # The description decides (member optionality): `optional` is the only pointer.
-            return f["render"] != "optional"
-        if self.nilable(t) or self.kind_of(t) == "enum":
-            return True
-        if "plain" in f:
-            if f["plain"] or (f.get("required") and not f.get("nullable")):
-                return True
-            # An optional member that cannot be null and declares no default has its type's zero value as the default (rule 21).
-            return (not f.get("required") and not f.get("nullable") and "default" not in f
-                    and self.kind_of(t) in ("string", "integer", "number", "boolean"))
-        default = f.get("default")
-        zero_default = default is None or default in (0, False, "")
-        return (self.kind_of(t) in ("string", "integer", "number", "boolean") and zero_default) or bool(f.get("required") and not f.get("nullable"))
+        """The description marks the only pointer rendering as optional."""
+        return f["render"] != "optional"
 
     def handle_ty(self, f: dict) -> str:
         """The type of a member that holds an object: an interface of the types package (the classes live in ish, which imports types)."""
