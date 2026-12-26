@@ -127,7 +127,7 @@ def build() -> dict:
     ops = manifest["operations"]
     internal = set(exposure["rust_internal"])
 
-    M = TypeModel()
+    M = TypeModel(load("crates/ish-core/schemas/sdk-surface.json")["member_representation"])
     M.handle_kinds = {k: {"class": v["class"]} for k, v in facades["handle_kinds"].items()}
     M.member_renames = facades["member_renames"]
     M.host_members = facades["host_members"]

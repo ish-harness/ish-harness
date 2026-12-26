@@ -45,7 +45,8 @@ def type_of(name: str) -> dict:
 
 
 class TypeModel:
-    def __init__(self):
+    def __init__(self, representation: dict):
+        self.representation = representation
         self.types: dict[str, dict] = {}
         self.named: set[str] = set()  # the types an `x-ish-type` names
         self.names: set[str] = set()
@@ -289,25 +290,18 @@ class TypeModel:
                 raise SystemExit(f"{key}: x-ish-host member has no entry in facades.json host_members")
             field["host"] = dict(host)
         base = field["type"]
-        # A member is plain when its zero value can stand for "absent": text, lists, maps, objects (struct types), enums, any-JSON, bytes, and
-        # a number or bool whose schema default is the zero value. Only a number or bool whose zero is a meaningful value (no schema default,
-        # or a non-zero one) is optional (a pointer / an Option).
-        plain = base["k"] in ("string", "list", "map", "bytes", "json_object", "json", "type") or (
-            base["k"] in ("boolean", "integer", "number") and field.get("default") is not None and field["default"] in (0, 0.0, False))
-        # Rule 21 is about what a caller writes: only a REQUEST member can be a plain scalar (zero = not set). A response member Rust may omit
-        # (not required, or nullable) is always optional in every SDK, so `plain` is never set on a response member.
-        # ... and only when "" means exactly "absent": a string whose schema gives "" a meaning of its own (minLength >= 1, a pattern or an
-        # enum that excludes it) renders optional so a caller can still send "" and Rust can refuse it (checkpoint_run_id).
+        policy = self.representation
+        plain = base["k"] in policy["plain_kinds"] or (
+            base["k"] in policy["zero_default_kinds"] and field.get("default") is not None
+            and field["default"] in (0, 0.0, False))
         if plain and base["k"] == "string" and self.empty_is_a_value(ps):
             plain = False
         if plain and base["k"] == "type" and self.types.get(base["name"], {}).get("kind") == "enum" \
                 and "" not in {v["value"] for v in self.types[base["name"]]["values"]}:
             plain = False
-        # Any member whose schema default is not its zero value: absent means the default, so the zero value is a real value that must be sendable.
-        # (any-JSON excepted: its unset value is nil, which is no JSON value, so the zero of the language never stands for a default.)
-        if plain and base["k"] != "json" and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
+        if plain and base["k"] not in policy["default_independent_kinds"] and "default" in ps and ps["default"] not in (0, 0.0, False, "", [], {}, None):
             plain = False
-        field["plain"] = bool(plain) and direction != "response"
+        field["plain"] = bool(plain) and direction in policy["plain_directions"]
         if ps.get("x-ish-empty-is-a-value") is True:
             # An empty list or map means something other than absent (the schema says so): a language whose unset value of such a member is the
             # empty one renders it optional, so [] stays sendable.

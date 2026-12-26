@@ -91,5 +91,28 @@
       "ish_ffi_workflow_sequence_run_completion",
       "one durable workflow sequence"
     ]
-  ]
+  ],
+  "member_representation": {
+    "plain_kinds": [
+      "string",
+      "list",
+      "map",
+      "bytes",
+      "json_object",
+      "json",
+      "type"
+    ],
+    "zero_default_kinds": [
+      "boolean",
+      "integer",
+      "number"
+    ],
+    "default_independent_kinds": [
+      "json"
+    ],
+    "plain_directions": [
+      "request",
+      "both"
+    ]
+  }
 }
