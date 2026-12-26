@@ -473,12 +473,10 @@ class ClassesMixin:
             return pre, f"crate::runtime::run_handlers({json.dumps(call['op'])}, payload, \"registered_handlers\", names, routes, {cancel})?"
         if kind == "operation" and any(p.get("stored") for p in m["params"]):
             return "", self.keep_node(c, m, sigs, layered)
-        if self.sends_agent(c, m):
+        if self.sends_agent(c, m) or (kind in ("operation", "self_request") and not cancellable):
             return "", f"crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?)?"
         if kind in ("operation", "self_request"):
-            if cancellable:
-                return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
-            return "", f"crate::runtime::native_call({json.dumps(call['op'])}, &encode(&{layered})?)?"
+            return "", f"crate::runtime::call_cancellable({json.dumps(call['op'])}, {layered}, cancel, allow_async)?"
         if kind == "handlers" and any(p.get("stored_name_member") for p in m["params"]):
             # a function stored on the object (a graph node): Rust learns the node by name, the object serves it at run time
             return "", self.keep_node(c, m, sigs, layered)

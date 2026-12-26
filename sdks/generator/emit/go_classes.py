@@ -747,11 +747,7 @@ class ClassesMixin:
             out.append(f"// {go}WithAsync is the async form of {go}With.\nfunc {recv} {go}WithAsync({wparams}) *Future[{fut}] {{\n" + self.spawn_body(r, impl, pass_args("options", "true"), result))
         return "".join(out)
 
-    def callback_method_go(self, c: dict, m: dict) -> str:
-        return self.operation_method_go(c, m)
-
-    def graph_run_method_go(self, c: dict, m: dict) -> str:
-        return self.operation_method_go(c, m)
+    callback_method_go = graph_run_method_go = operation_method_go
 
     # ---- files ----
     def class_go(self, c: dict) -> str:
