@@ -22,11 +22,6 @@ const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJ
  * Rust then writes as the bare token (`bareTokens`). */
 const NON_FINITE: { [text: string]: unknown } = { NaN: rawJSON("1e+9001"), Infinity: rawJSON("1e+9002"), "-Infinity": rawJSON("1e+9003") };
 
-/** The deepest nesting of containers a value is written with (runtime.json json_codec.max_depth). */
-const MAX_DEPTH = @@MAX_DEPTH@@;
-
-
-
 /** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
  * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
 function encodeRaw(raw: unknown, value: unknown): unknown {
@@ -40,21 +35,9 @@ function encodeNumber(written: unknown): unknown {
   return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
 }
 
-/** Notes that `holder` takes its next member: `open` holds the containers around it, the text's own wrapper first. */
-function enter(open: unknown[], holder: unknown): void {
-  const at = open.lastIndexOf(holder);
-  at < 0 ? open.push(holder) : (open.length = at + 1);
-  if (open.length > MAX_DEPTH + 1) throw hostError("encode_failed", {});
-}
-
-/** The replacer of one text. JSON.stringify goes depth first and calls it on the container each member is in, so a container it was not
- * called on before is inside the last one. */
-function encodeReplacer(): (this: JsonObject, key: string, value: unknown) => unknown {
-  const open: unknown[] = [];
-  return function (this: JsonObject, key: string, value: unknown): unknown {
-    enter(open, this);
-    return encodeNumber(encodeRaw(this[key], value));
-  };
+/** Encode each value as its wire representation. */
+function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown {
+  return encodeNumber(encodeRaw(this[key], value));
 }
 
 /** `text` with the literals of non-finite numbers as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one is not sent. */
@@ -65,7 +48,9 @@ function bareTokens(text: string): string {
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
 export function encode(value: unknown): string {
   try {
-    return bareTokens(JSON.stringify(value === undefined ? null : value, encodeReplacer()) as string);
+    const text = JSON.stringify(value === undefined ? null : value, encodeReplacer) as string;
+    openEnvelope(loadNative().ish_ffi_wire_depth(text) as string | null);
+    return bareTokens(text);
   } catch (error) {
     throw error instanceof IshError ? error : hostError("encode_failed", {}, error);
   }
@@ -149,25 +134,11 @@ function notedFloat(value: number, floats: TypedFloat[]): TypedFloat {
   return float;
 }
 
-function asItIs(value: unknown): unknown {
-  return value;
-}
-
-/** A typed float whose literal is an integer keeps its fraction part (150.0), as every SDK writes a float, so Rust reads a float. */
-function wholeFloat(value: number): unknown {
-  return rawJSON(`${value}.0`);
-}
-
-/** How a typed float is written, by the kind Rust names for its literal (`ish_ffi_union_variant("JsonNumbers", ..)`). */
-const FLOAT_WRITERS: Record<string, (value: number) => unknown> = { Integer53: wholeFloat, Integer64: wholeFloat, WideInteger: wholeFloat, Float: asItIs };
-
-/** Rust names the kind of every typed float of a value in one answer (it is not asked for a value without one) and refuses a non-finite one
- * itself; each float is then written by its kind. */
+/** Rust writes the literals of typed floats together, preserving the float form of whole numbers. */
 function writeFloats(floats: TypedFloat[]): void {
   if (floats.length === 0) return;
-  numberKinds(floats.map((float) => String(float.value))).forEach((kind, index) => {
-    floats[index]!.written = FLOAT_WRITERS[kind]!(floats[index]!.value);
-  });
+  const answer = openEnvelope(loadNative().ish_ffi_union_variant("JsonNumbers", `[${floats.map((float) => String(float.value)).join(",")}]`) as string | null) as { floats: string[] };
+  floats.forEach((float, index) => (float.written = rawJSON(answer.floats[index]!)));
 }
 
 /** `value` as a value of the generated type `ref` is sent (shapes.ts). */
@@ -188,7 +159,7 @@ function encodeWhole(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
 }
 
 function encodeTyped(value: unknown, ref: Ref, floats: TypedFloat[]): unknown {
-  return typeof ref === "object" ? encodeWalk(value, ref, floats) : (ENCODE_SCALARS[ref] ?? asItIs)(value, floats);
+  return typeof ref === "object" ? encodeWalk(value, ref, floats) : ENCODE_SCALARS[ref]?.(value, floats) ?? value;
 }
 
 type EncodeWalk = (value: never, of: never, floats: TypedFloat[]) => unknown;
@@ -265,8 +236,8 @@ const ENCODE_WALKS = { s: encodeStruct, u: encodeUnion, l: encodeList, m: encode
 /** The bytes of a base64 text. Only the base64 text of the bytes is read (standard alphabet, its padding, nothing else): any other text is
  * refused with decode_failed, as every SDK refuses it. */
 function decodeBytes(text: string): Uint8Array {
-  const bytes = Buffer.from(text, "base64");
-  return bytes.toString("base64") === text ? new Uint8Array(bytes) : decodeError();
+  unionVariant(loadNative(), "Base64", text);
+  return new Uint8Array(Buffer.from(text, "base64"));
 }
 
 function decodeScalar(value: unknown, kind: string): unknown {

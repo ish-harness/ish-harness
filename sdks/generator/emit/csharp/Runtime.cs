@@ -24,11 +24,8 @@ internal sealed class FloatConverter<T> : JsonConverter<T> where T : struct, IBi
     public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => T.CreateChecked(reader.GetDouble());
 
     /// <summary>The shortest text that reads back as the same float; a whole float keeps its fraction part (150.0), so Rust reads a float.</summary>
-    private static string WholeFloat(T value)
-    {
-        var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-        return text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
-    }
+    private static string WholeFloat(T value) =>
+        value.ToString("R", System.Globalization.CultureInfo.InvariantCulture) is var text && text.AsSpan().IndexOfAny('.', 'E') < 0 ? text + ".0" : text;
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
@@ -74,10 +71,12 @@ internal sealed class RefusedDate<T> : JsonConverter<T>
 /// other text is refused with decode_failed, as every SDK refuses it.</summary>
 internal sealed class BytesConverter : JsonConverter<byte[]>
 {
-    public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        reader.TokenType == JsonTokenType.String && reader.TryGetBytesFromBase64(out var bytes) && Convert.ToBase64String(bytes) == reader.GetString()
-            ? bytes
-            : HostErrors.Raise<byte[]>("decode_failed", null);
+    public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var text = reader.TokenType == JsonTokenType.String ? reader.GetString()! : HostErrors.Raise<string>("decode_failed", null);
+        Runtime.UnionVariant("Base64", JsonSerializer.SerializeToElement(text));
+        return Convert.FromBase64String(text);
+    }
 
     public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options) => writer.WriteBase64StringValue(value);
 }

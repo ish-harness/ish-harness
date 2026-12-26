@@ -431,20 +431,15 @@ func sentNull(value, nulls reflect.Value, name string, index int) bool {
 // CanonicalBytes refuses a bytes member whose text is not the base64 text of its bytes (standard alphabet, its padding, nothing else) with
 // decode_failed, as every SDK refuses it: encoding/json alone reads past a line break and past unused bits that are not zero.
 func CanonicalBytes(raw []byte, key string, value *[]byte) error {
-	text := MemberText(raw, key)
-	if value == nil || text == nil || *text == base64.StdEncoding.EncodeToString(*value) {
-		return nil
-	}
-	return &Failure{Code: "decode_failed"}
-}
-
-// memberText is the text the JSON object raw holds under key; nil when it holds no text there.
-func MemberText(raw []byte, key string) *string {
-	var members map[string]json.RawMessage
-	var text *string
-	_ = json.Unmarshal(raw, &members)
-	_ = json.Unmarshal(members[key], &text)
-	return text
+    if value == nil || *value == nil {
+        return nil
+    }
+    var members map[string]json.RawMessage
+    if err := json.Unmarshal(raw, &members); err != nil {
+        return err
+    }
+    _, err := UnionVariant(nil, "Base64", members[key])
+    return err
 }
 
 // NullMembers is the members among keys that raw holds as an explicit null (the third state of an optional member: absent, null, set).

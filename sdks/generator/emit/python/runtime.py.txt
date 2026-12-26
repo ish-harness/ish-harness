@@ -16,7 +16,6 @@ import ctypes
 import dataclasses
 import functools
 import inspect
-import itertools
 import json
 import threading
 import types
@@ -72,33 +71,11 @@ def encode(value: Any) -> str:
     value nested deeper than `_ops.MAX_DEPTH` containers is encode_failed, whether the encoder wrote it or ended in its RecursionError."""
     try:
         text = json.dumps(value, separators=(",", ":"), default=_default)
-        refused = text.count("[") + text.count("{") > _ops.MAX_DEPTH and _too_deep(text)
+        library = native_library() or load_native()
+        open_envelope(_take(library, library.ish_ffi_wire_depth(_c_text(text))))
     except (TypeError, ValueError, RecursionError) as error:
         raise _host_error("encode_failed", cause=error) from error
-    if refused:
-        raise _host_error("encode_failed")
     return text
-
-
-_NESTING = bytes.maketrans(b"{}", b"[]")
-_NO_BRACKET = bytes(range(256)).translate(None, b"[]{}")
-_STEPS = {ord("["): 1, ord("]"): -1}
-
-
-def _outside_strings(text: str) -> typing.Iterator[str]:
-    """The parts of JSON text between its strings: a bracket inside a string is text."""
-    position = 0
-    while (quote := text.find('"', position)) != -1:
-        yield text[position:quote]
-        _, position = json.decoder.scanstring(text, quote + 1)
-    yield text[position:]
-
-
-def _too_deep(text: str) -> bool:
-    """Whether the containers of JSON text nest deeper than `_ops.MAX_DEPTH`. `encode` asks for a text with more brackets than that, as any long
-    conversation has: C code finds the strings and the brackets, and only the brackets are counted here."""
-    brackets = "".join(_outside_strings(text)).encode().translate(_NESTING, _NO_BRACKET)
-    return any(map(_ops.MAX_DEPTH.__lt__, itertools.accumulate(map(_STEPS.__getitem__, brackets))))
 
 
 def _reject_non_finite(_token: str) -> Any:
@@ -199,13 +176,8 @@ def _decode_dict(hint: Any, data: Any) -> Any:
 def _decode_bytes(_hint: Any, data: Any) -> bytes:
     if not isinstance(data, str):
         raise _host_error("decode_failed")
-    try:
-        out = base64.b64decode(data, validate=True)
-    except ValueError as error:
-        raise _host_error("decode_failed", cause=error) from error
-    if base64.b64encode(out).decode("ascii") != data:  # only the base64 text of the bytes is read (runtime.json json_codec)
-        raise _host_error("decode_failed")
-    return out
+    native_union_answer("Base64", data)
+    return base64.b64decode(data)
 
 
 def _non_none(hint: Any) -> list[Any]:

@@ -7,6 +7,105 @@ use async_trait::async_trait;
 /// requests nested deeper than serde_json's limit (128), so this bound covers every Rust reply.
 pub const HOST_JSON_MAX_DEPTH: usize = 512;
 
+/// Decode standard, padded base64 using the wire codec.
+pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.decode(text)
+}
+
+/// Serialize a host value with the wire codec's nesting limit.
+pub fn write_wire<T: serde::Serialize + ?Sized>(
+    value: &T,
+    writer: impl std::io::Write,
+) -> Result<(), serde_json::Error> {
+    serde::Serializer::serialize_some(
+        &mut serde_json::Serializer::with_formatter(writer, BoundedText::default()),
+        value,
+    )
+}
+
+/// The containers a value may nest (runtime.json json_codec.max_depth).
+static MAX_DEPTH: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
+    super::abi_operation_schemas()["json_depth"]["written"]
+        .as_u64()
+        .expect("the wire schema declares its depth") as usize
+});
+
+/// Writes compact JSON and stops at the first container past `MAX_DEPTH` (`encode_failed`), so no value is followed deeper than that.
+#[derive(Default)]
+struct BoundedText(usize);
+
+impl BoundedText {
+    fn open<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        bracket: &[u8],
+    ) -> std::io::Result<()> {
+        self.0 += 1;
+        (self.0 <= *MAX_DEPTH)
+            .then_some(())
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        writer.write_all(bracket)
+    }
+
+    fn close<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        bracket: &[u8],
+    ) -> std::io::Result<()> {
+        self.0 -= 1;
+        writer.write_all(bracket)
+    }
+}
+
+impl serde_json::ser::Formatter for BoundedText {
+    fn begin_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.open(writer, b"[")
+    }
+
+    fn end_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"]")
+    }
+
+    fn begin_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.open(writer, b"{")
+    }
+
+    fn end_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
+        self.close(writer, b"}")
+    }
+}
+/// Check the nesting of encoded text without interpreting string contents.
+fn wire_depth(text: &str) -> bool {
+    let mut depth = 0usize;
+    let mut quoted = false;
+    let mut escaped = false;
+    for byte in text.bytes() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                quoted = false;
+            }
+        } else {
+            match byte {
+                b'"' => quoted = true,
+                b'[' | b'{' => {
+                    depth += 1;
+                    if depth > *MAX_DEPTH {
+                        return false;
+                    }
+                }
+                b']' | b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+    }
+    true
+}
+
 /// Standard C-ABI entry point for P/Invoke (C#), JNA/JNI/Panama (Java), Koffi/FFI (TypeScript/Node), cgo (Go).
 #[no_mangle]
 pub extern "C" fn ish_ffi_abi_version() -> u32 {
@@ -185,6 +284,23 @@ fn json_number_kinds(value: &Value) -> Result<Vec<&'static str>, String> {
     numbers.iter().map(json_number_kind).collect()
 }
 
+fn json_float_literals(value: &Value, kinds: &[&str]) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .zip(kinds)
+        .map(|(number, kind)| {
+            let literal = number.to_string();
+            if *kind == "Float" {
+                literal
+            } else {
+                format!("{literal}.0")
+            }
+        })
+        .collect()
+}
+
 /// `WaitTimeout`: how long `Cancellation.wait(timeout)` waits, as `milliseconds` in every answer: a non-negative number of
 /// seconds is `Limited`, rounded up to the millisecond and no more than [`WAIT_TIMER_LIMIT_MS`] (a longer timeout waits that
 /// long); `null` is `Unlimited`, the longest wait; a negative, non-finite or non-number timeout is invalid_argument. Every
@@ -229,11 +345,11 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
                 .and_then(|value| json_number_kind(&value))
                 .map(|variant| json!({"variant": variant})),
         ),
-        "JsonNumbers" => Some(
-            decode()
-                .and_then(|value| json_number_kinds(&value))
-                .map(|kinds| json!({"variant": "JsonNumbers", "kinds": kinds})),
-        ),
+        "JsonNumbers" => Some(decode().and_then(|value| {
+            let kinds = json_number_kinds(&value)?;
+            let floats = json_float_literals(&value, &kinds);
+            Ok(json!({"variant": "JsonNumbers", "kinds": kinds, "floats": floats}))
+        })),
         "WaitTimeout" => Some(decode().and_then(|value| wait_timeout(&value)).map(
             |(variant, milliseconds)| json!({"variant": variant, "milliseconds": milliseconds}),
         )),
@@ -316,6 +432,17 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
         if name == "OpenedHandle" {
             return answer_text(opened_handle(&raw).unwrap_or_else(error_envelope));
         }
+        if name == "Base64" {
+            let valid = serde_json::from_str::<String>(&raw)
+                .ok()
+                .and_then(|text| decode_base64(&text).ok())
+                .is_some();
+            return answer_text(if valid {
+                json!({"ok": true, "data": {"variant": "Base64"}})
+            } else {
+                super::host_failure::host_code_envelope("decode_failed", json!({}))
+            });
+        }
         if let Some(answered) = host_value_answer(&name, &raw) {
             let answer = match answered {
                 Ok(data) => json!({"ok": true, "data": data}),
@@ -343,6 +470,20 @@ fn answer_text(answer: Value) -> *mut c_char {
     CString::new(answer.to_string())
         .unwrap_or_else(|_| CString::new(super::envelope::NUL_BYTE_ENVELOPE).unwrap())
         .into_raw()
+}
+
+/// Check encoded JSON nesting against the wire limit. Release the answer with ish_ffi_free.
+///
+/// # Safety
+/// `raw` must be null or a valid NUL-terminated string.
+#[no_mangle]
+pub unsafe extern "C" fn ish_ffi_wire_depth(raw: *const c_char) -> *mut c_char {
+    let valid = !raw.is_null() && wire_depth(&CStr::from_ptr(raw).to_string_lossy());
+    answer_text(if valid {
+        json!({"ok": true, "data": {"variant": "WireDepth"}})
+    } else {
+        super::host_failure::host_code_envelope("encode_failed", json!({}))
+    })
 }
 
 /// Normalises native answer text `raw` that crossed the boundary (see `ffi/envelope.rs`): a success envelope as it
@@ -8234,6 +8375,34 @@ mod c_storage_and_run_host_tests {
                     "{envelope}"
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod wire_codec_tests {
+    use super::{decode_base64, wire_depth, MAX_DEPTH};
+
+    #[test]
+    fn wire_depth_ignores_quoted_brackets_and_counts_containers() {
+        let limit = *MAX_DEPTH;
+        let nested = |depth| {
+            format!(
+                "{}{}{}",
+                "[".repeat(depth),
+                r#""\\\"[[[{}""#,
+                "]".repeat(depth)
+            )
+        };
+        assert!(wire_depth(&nested(limit)));
+        assert!(!wire_depth(&nested(limit + 1)));
+    }
+
+    #[test]
+    fn base64_requires_canonical_padding_and_bits() {
+        assert_eq!(decode_base64("Zg==").unwrap(), b"f");
+        for invalid in ["Zg", "Zh==", "Zg==\n", "!!!!"] {
+            assert!(decode_base64(invalid).is_err(), "{invalid:?}");
         }
     }
 }

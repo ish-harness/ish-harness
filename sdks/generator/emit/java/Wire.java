@@ -486,15 +486,8 @@ public final class Wire {
    * is refused with decode_failed, as every SDK refuses it. */
   public static byte[] asBytes(JsonNode node) {
     String text = asString(node);
-    try {
-      byte[] bytes = java.util.Base64.getDecoder().decode(text);
-      if (!java.util.Base64.getEncoder().encodeToString(bytes).equals(text)) {
-        throw HostErrors.raise("decode_failed", Map.of(), null);
-      }
-      return bytes;
-    } catch (IllegalArgumentException error) {
-      throw HostErrors.raise("decode_failed", Map.of(), error);
-    }
+    readEnvelope(Kernel.load().unionVariant("Base64", text(node)));
+    return java.util.Base64.getDecoder().decode(text);
   }
 
   public static <T> Function<JsonNode, List<T>> readList(Function<JsonNode, T> decoder) {

@@ -70,8 +70,8 @@ pub(crate) fn normalize(raw: &str) -> Value {
     let mut envelope = Value::Object(envelope);
     finish_failure(&mut envelope);
     let code = envelope["code"].as_str().unwrap_or(UNCLASSIFIED);
-    let known = catalogue()["codes"].get(code).is_some()
-        || catalogue()["host_codes"].get(code).is_some();
+    let known =
+        catalogue()["codes"].get(code).is_some() || catalogue()["host_codes"].get(code).is_some();
     if !known {
         envelope["code"] = json!(UNCLASSIFIED);
     }
@@ -332,7 +332,9 @@ mod tests {
             json!({"ok": false, "error": "x", "code": "budget_exceeded", "details": {"k": 1}})
         );
         assert_eq!(
-            normalize(r#"{"ok":false,"error":"x","code":"not_in_the_catalogue","details":{"k":1}}"#),
+            normalize(
+                r#"{"ok":false,"error":"x","code":"not_in_the_catalogue","details":{"k":1}}"#
+            ),
             json!({"ok":false,"error":"x","code":UNCLASSIFIED,"details":{"k":1}})
         );
         for bad in [
@@ -544,11 +546,12 @@ mod host_value_tests {
                 "[1, 9007199254740993, 1180591620717411303424, 150.0, -1e3]"
             ),
             json!({"ok": true, "data": {"variant": "JsonNumbers",
-                   "kinds": ["Integer53", "Integer64", "WideInteger", "Float", "Float"]}})
+                   "kinds": ["Integer53", "Integer64", "WideInteger", "Float", "Float"],
+                   "floats": ["1.0", "9007199254740993.0", "1180591620717411303424.0", "150.0", "-1e+3"]}})
         );
         assert_eq!(
             answer("JsonNumbers", "[]"),
-            json!({"ok": true, "data": {"variant": "JsonNumbers", "kinds": []}})
+            json!({"ok": true, "data": {"variant": "JsonNumbers", "kinds": [], "floats": []}})
         );
         for refused in ["1", "[1, \"2\"]", "[null]", "{}"] {
             assert_eq!(

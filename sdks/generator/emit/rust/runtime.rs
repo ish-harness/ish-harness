@@ -291,7 +291,7 @@ pub(crate) mod serde_bytes {
     }
 
     pub(crate) fn parse(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
-        STANDARD.decode(text)
+        ish_core::ffi::c_api::decode_base64(text)
     }
 
     pub(crate) fn serialize<S: Serializer>(value: &Vec<u8>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -515,46 +515,9 @@ pub(crate) fn encode_value<T: Serialize + ?Sized>(value: &T) -> Result<Json, Err
 }
 
 fn write_bounded<T: Serialize + ?Sized>(value: &T, writer: impl std::io::Write) -> Result<(), Error> {
-    serde::Serializer::serialize_some(&mut serde_json::Serializer::with_formatter(writer, BoundedText::default()), value).map_err(encode_failed)
+    ish_core::ffi::c_api::write_wire(value, writer).map_err(encode_failed)
 }
 
-/// The containers a value may nest (runtime.json json_codec.max_depth).
-const MAX_DEPTH: usize = %%MAX_DEPTH%%;
-
-/// Writes compact JSON and stops at the first container past `MAX_DEPTH` (`encode_failed`), so no value is followed deeper than that.
-#[derive(Default)]
-struct BoundedText(usize);
-
-impl BoundedText {
-    fn open<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
-        self.0 += 1;
-        (self.0 <= MAX_DEPTH).then_some(()).ok_or(std::io::ErrorKind::InvalidData)?;
-        writer.write_all(bracket)
-    }
-
-    fn close<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, bracket: &[u8]) -> std::io::Result<()> {
-        self.0 -= 1;
-        writer.write_all(bracket)
-    }
-}
-
-impl serde_json::ser::Formatter for BoundedText {
-    fn begin_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.open(writer, b"[")
-    }
-
-    fn end_array<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.close(writer, b"]")
-    }
-
-    fn begin_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.open(writer, b"{")
-    }
-
-    fn end_object<W: ?Sized + std::io::Write>(&mut self, writer: &mut W) -> std::io::Result<()> {
-        self.close(writer, b"}")
-    }
-}
 
 pub(crate) fn decode<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     serde_json::from_value(value).map_err(decode_failed)
