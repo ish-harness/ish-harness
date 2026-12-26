@@ -396,33 +396,43 @@ func ownType(path string) bool {
 	return strings.HasPrefix(path, GeneratedTypes) || strings.HasPrefix(path, InternalTypes)
 }
 
-func markedOwn(value reflect.Value, w within) any {
-	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes)
-	nulls := value.FieldByName("nulls")
-	type member struct { name string; index int; set bool; null bool }
-	members := []member{}
-	facts := []map[string]bool{}
+type ownMember struct { name string; index int }
+func ownMembers(value reflect.Value) ([]ownMember, []map[string]bool) {
+	generated := strings.HasPrefix(value.Type().PkgPath(), GeneratedTypes); nulls := value.FieldByName("nulls")
+	members, facts := []ownMember{}, []map[string]bool{}
 	for index := range value.NumField() {
-		name, kept := JsonMember(value, index)
-		null := sentNull(value, nulls, name, index)
-		if !kept && !null { continue }
-		set := kept && (!generated || !unsetTyped(value.Field(index)))
-		members = append(members, member{name, index, set, null})
-		facts = append(facts, map[string]bool{"set": set, "null": null})
+		if member, fact := ownFact(value, nulls, index, generated); fact != nil {
+			members, facts = append(members, member), append(facts, fact)
+		}
 	}
-	raw, err := json.Marshal(facts)
-	if err != nil { return refused{err} }
-	data, err := UnionAnswer(nil, "WirePresence", raw)
-	if err != nil { return refused{err} }
-	var actions []string
-	if err := json.Unmarshal(data, &actions); err != nil { return refused{err} }
+	return members, facts
+}
+
+func ownFact(value, nulls reflect.Value, index int, generated bool) (ownMember, map[string]bool) {
+	name, kept := JsonMember(value, index); null := sentNull(value, nulls, name, index)
+	if !kept && !null { return ownMember{}, nil }
+	return ownMember{name, index}, map[string]bool{"set": ownSet(value.Field(index), kept, generated), "null": null}
+}
+func ownSet(value reflect.Value, kept, generated bool) bool { return kept && (!generated || !unsetTyped(value)) }
+
+func memberActions(facts []map[string]bool) ([]string, error) {
+	raw, err := json.Marshal(facts); if err != nil { return nil, err }
+	data, err := UnionAnswer(nil, "WirePresence", raw); if err != nil { return nil, err }
+	var actions []string; err = json.Unmarshal(data, &actions); return actions, err
+}
+
+func markedOwn(value reflect.Value, w within) any {
+	members, facts := ownMembers(value); actions, err := memberActions(facts); if err != nil { return refused{err} }
 	out := map[string]any{}
-	for i, action := range actions {
-		m := members[i]
-		if action == "value" { out[m.name] = w.mark(value.Field(m.index)) }
-		if action == "null" { out[m.name] = nil }
-	}
+	for i, action := range actions { writeMember(out, members[i], action, value, w) }
 	return out
+}
+
+func writeMember(out map[string]any, member ownMember, action string, value reflect.Value, w within) {
+	switch action {
+	case "value": out[member.name] = w.mark(value.Field(member.index))
+	case "null": out[member.name] = nil
+	}
 }
 
 func sentNull(value, nulls reflect.Value, name string, index int) bool {
@@ -474,9 +484,12 @@ const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 // markedCaller is a caller's own struct with the members encoding/json writes for it (names, "-", omitempty, omitzero, string, the
 // fields of embedded structs), its values walked by the codec.
 func markedCaller(value reflect.Value, w within) any {
+	members, err := w.members(value.Type()); if err != nil { return refused{err} }
+	return callerFields(value, w, members)
+}
+
+func callerFields(value reflect.Value, w within, members []callerMember) any {
 	out := map[string]any{}
-	members, err := w.members(value.Type())
-	if err != nil { return refused{err} }
 	for _, member := range members {
 		held, sent, err := memberValue(value, member.index, member.options)
 		if err != nil { return refused{err} }
@@ -495,23 +508,23 @@ type callerMember struct {
 
 // membersOf asks Rust which of the host's candidate fields are unambiguous.
 func membersOf(t reflect.Type) ([]callerMember, error) {
-	fields := fieldsByDepth(t)
-	facts := make([]map[string]any, 0, len(fields))
-	for _, field := range fields {
-		facts = append(facts, map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged})
-	}
-	raw, err := json.Marshal(facts)
-	if err != nil { return nil, err }
-	data, err := UnionAnswer(nil, "WireDominant", raw)
-	if err != nil { return nil, err }
-	var indexes []int
-	if err := json.Unmarshal(data, &indexes); err != nil { return nil, err }
+	fields := fieldsByDepth(t); indexes, err := dominantIndexes(fields); if err != nil { return nil, err }
 	out := make([]callerMember, 0, len(indexes))
 	for _, index := range indexes { out = append(out, fields[index]) }
 	return out, nil
 }
 
-// readOnce shares the resolution of a type among the elements of a container.
+func dominantIndexes(fields []callerMember) ([]int, error) {
+	facts := make([]map[string]any, 0, len(fields))
+	for _, field := range fields {
+		facts = append(facts, map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged})
+	}
+	raw, err := json.Marshal(facts); if err != nil { return nil, err }
+	data, err := UnionAnswer(nil, "WireDominant", raw)
+	if err != nil { return nil, err }
+	var indexes []int; err = json.Unmarshal(data, &indexes); return indexes, err
+}
+
 func readOnce(held reflect.Type, members func(reflect.Type) ([]callerMember, error)) func(reflect.Type) ([]callerMember, error) {
 	shared := sync.OnceValues(func() ([]callerMember, error) { return members(held) })
 	return func(t reflect.Type) ([]callerMember, error) {
@@ -622,7 +635,6 @@ func pointee(t reflect.Type) reflect.Type {
 	return t
 }
 
-// memberValue reads the field and asks Rust whether its tag omits it.
 func memberValue(value reflect.Value, index []int, options string) (reflect.Value, bool, error) {
 	held, err := value.FieldByIndexErr(index)
 	if err != nil { return held, false, nil }
@@ -648,8 +660,6 @@ func hasOption(options, option string) bool {
 	return slices.Contains(strings.Split(options, ","), option)
 }
 
-// empty is what omitempty leaves out: false, 0, a nil pointer or interface, an empty array, slice, map or string. A nil function or channel is
-// not left out, as in encoding/json, so it is refused like any other value with no JSON form.
 func empty(value reflect.Value) bool {
 	switch value.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
@@ -662,8 +672,6 @@ func empty(value reflect.Value) bool {
 
 var zeroerType = reflect.TypeFor[interface{ IsZero() bool }]()
 
-// zero is what omitzero leaves out, as encoding/json decides it from the field's declared type: what the IsZero method of the type or of
-// its pointer says, else the zero value (an interface without that method is zero only when it is nil).
 func zero(value reflect.Value) bool {
 	if value.Type().Implements(zeroerType) {
 		return nilHeld(value) || saysZero(value)
@@ -688,7 +696,6 @@ func nilHeld(value reflect.Value) bool {
 	return nilable[value.Kind()] && value.IsNil()
 }
 
-// addressed is value where its address can be taken: itself, else a copy.
 func addressed(value reflect.Value) reflect.Value {
 	if value.CanAddr() {
 		return value
@@ -698,13 +705,10 @@ func addressed(value reflect.Value) reflect.Value {
 	return held
 }
 
-// quotedKinds are the kinds the "string" tag option writes inside a string.
 var quotedKinds = map[reflect.Kind]bool{reflect.Bool: true, reflect.Int: true, reflect.Int8: true, reflect.Int16: true, reflect.Int32: true,
 	reflect.Int64: true, reflect.Uint: true, reflect.Uint8: true, reflect.Uint16: true, reflect.Uint32: true, reflect.Uint64: true,
 	reflect.Uintptr: true, reflect.Float32: true, reflect.Float64: true, reflect.String: true}
 
-// quotable is whether the value, or what one unnamed pointer to it holds, is of those kinds and does not write itself; a non-finite float
-// stays the bare token Rust refuses.
 func quotable(value reflect.Value) bool {
 	held := behindPointer(value)
 	_, own := selfWriter(held)
@@ -722,7 +726,6 @@ func nonFinite(value reflect.Value) bool {
 	return value.CanFloat() && (math.IsNaN(value.Float()) || math.IsInf(value.Float(), 0))
 }
 
-// written is the member value, inside a string when the tag says so.
 func written(value reflect.Value, options string, marked any) any {
 	plan, err := fieldPlan(options, false, false, quotable(value))
 	if err != nil { return refused{err} }
@@ -732,8 +735,6 @@ func written(value reflect.Value, options string, marked any) any {
 	return string(text)
 }
 
-// quotedValue is what is written inside the string: a float as encoding/json writes it (150), for the text is no JSON number whose kind Rust
-// reads; any other value as the codec marked it.
 func quotedValue(held reflect.Value, marked any) any {
 	if held.CanFloat() {
 		return held.Interface()
