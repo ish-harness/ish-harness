@@ -773,7 +773,9 @@ atexit.register(_quiesce)
 def linked(cancellation: Cancellation | None) -> tuple[Cancellation, Callable[[], None]]:
     """The Cancellation of one call: its own token, cancelled with the caller's (when given), and the function that unlinks the two."""
     stop = Cancellation()
-    return stop, _noop if cancellation is None else cancellation.on_cancel(stop.cancel)
+    if cancellation is not None:
+        stop._bind_parent(cancellation._token)
+    return stop, _noop
 
 
 def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation | None, timeout_ms: int = 0, mask: int = 0) -> Any:
