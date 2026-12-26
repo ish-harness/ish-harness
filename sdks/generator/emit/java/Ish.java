@@ -78,7 +78,8 @@ final class Ish {
     try {
       Wire.readEnvelope(library().call("host.state.require", Wire.text(payload)));
     } catch (IshError error) { return error; }
-    throw new AssertionError();
+    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
+    return io.github.ishharness.internal.HostErrors.raise("state_unexpected", found, null);
   }
 
   /** Releases a handle (`handle.close`). */

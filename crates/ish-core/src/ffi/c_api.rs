@@ -57,6 +57,17 @@ pub fn host_failure_report(input: &Value) -> Value {
     report
 }
 
+/// Encode bytes as the canonical standard, padded wire representation.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// Replace the internal floating-point markers in serialized wire text.
+pub fn finish_wire_text(text: &str) -> String {
+    super::non_finite::bare_tokens(text)
+}
+
 /// Decode standard, padded base64 using the wire codec.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
     use base64::Engine as _;
@@ -500,6 +511,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "CallEnvelope" => Some(decode().and_then(super::host_envelope::call_envelope)),
         "HostRegisteredBody" => Some(decode().and_then(super::host_envelope::registered_body)),
         "HostNestedGroup" => Some(decode().and_then(super::host_envelope::nested_group)),
+        "HostPumpSpawn" => Some(decode().and_then(super::pump::host_pump_spawn)),
         "HostLayerCarried" => Some(decode().and_then(super::host_envelope::layer_carried)),
         "HostNestedMember" => Some(decode().and_then(super::host_envelope::nested_member)),
         "JsonNumber" => Some(
@@ -517,6 +529,8 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         )),
         // The text is read as a host's answer is (a non-finite number is allowed): debug text shows its names all the same.
         // `DebugValues` is for a host that knows the value is not a list of its name-value pairs: no name of a pair is shown.
+        "ErrorType" => Some(decode().map(|code| super::envelope::error_type(&code))),
+        "DebugFields" => Some(decode().and_then(super::debug_text::fields)),
         "DebugText" | "DebugValues" => Some(Ok({
             let shown = super::parse_host_json(raw).map_or_else(
                 |_| json!("<redacted>"),
@@ -606,12 +620,34 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 .into_iter()
                 .flatten()
                 .map(|key| {
+                    // `filled` names the members the host fills: they are kept hidden.
+                    if input["filled"]
+                        .as_array()
+                        .is_some_and(|all| all.contains(key))
+                    {
+                        return "hidden";
+                    }
                     key.as_str()
                         .and_then(|key| routes.and_then(|routes| routes.get(key)))
                         .and_then(Value::as_str)
                         .unwrap_or(fallback)
                 })
                 .collect::<Vec<_>>();
+            // `grouped` asks for the keys of each route instead of the route of each key.
+            if input["grouped"] == true {
+                let mut groups = json!({"known": [], "hidden": [], "extra": [], "drop": []});
+                for (key, route) in input["keys"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .zip(&selected)
+                {
+                    if let Some(group) = groups[*route].as_array_mut() {
+                        group.push(key.clone());
+                    }
+                }
+                return answer_text(json!({"ok": true, "data": groups}));
+            }
             return answer_text(json!({"ok": true, "data": selected}));
         }
         if let Some(kind) = name.strip_prefix("WireType:") {
@@ -880,7 +916,7 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                     let actions: Vec<_> = values
                         .iter()
                         .map(|v| {
-                            if v["set"] == true {
+                            if v["set"] == true && v["unset"] != true {
                                 "value"
                             } else if v["null"] == true {
                                 "null"
@@ -900,6 +936,17 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 Some(value) if !value.is_null() => json!({"ok": true, "data": value}),
                 _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
             });
+        }
+        if name == "WireUnknown" {
+            let input = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+            let known: Vec<_> = input["known"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let unknown = super::host_wire::wire_extra(&input["object"], &known);
+            return answer_text(json!({"ok": true, "data": unknown}));
         }
         if name == "WireFields" {
             let input = serde_json::from_str::<Value>(&raw).ok();

@@ -150,7 +150,7 @@ def callback_fields(fields: list[dict[str, Any]], members: dict[str, Any]) -> li
 
 
 def is_async_member(field: dict[str, Any], function: Any) -> bool:
-    return field["name"].startswith("async_") or is_async_function(function)
+    return bool(field.get("async_function")) or is_async_function(function)
 
 
 def callback_routes(fields: list[dict[str, Any]], members: dict[str, Any]) -> dict[str, Route]:

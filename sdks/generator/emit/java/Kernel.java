@@ -23,6 +23,7 @@ import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -46,8 +47,8 @@ public final class Kernel {
 
   private Kernel() {}
 
-  static synchronized boolean isLoaded() {
-    return loaded != null;
+  static synchronized boolean canAnswer(String kind) {
+    return loaded != null && !Set.of("native_null", "envelope_malformed").contains(kind);
   }
 
   /** The operating system key: macos, windows or linux. */

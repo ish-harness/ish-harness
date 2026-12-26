@@ -30,12 +30,12 @@ func init() {
 // ---- the cancellation primitive ----------------------------------------------------------------------------------
 
 // Redacted reads Rust's redaction back into the field's type for host formatting.
-func Redacted[T any](value T, union string) T {
+func Redacted[T any](value T, union string) any {
 	var shown struct { Value T `json:"shown"` }
 	if text, err := Encode(value); err == nil {
-		if data, failure := wire.UnionAnswer(nil, union, []byte(text)); failure == nil { _ = json.Unmarshal(data, &shown) }
+		if data, failure := wire.UnionAnswer(nil, union, []byte(text)); failure == nil && json.Unmarshal(data, &shown) == nil { return shown.Value }
 	}
-	return shown.Value
+	return "%%REDACTED%%"
 }
 
 // Cancellation is the SDK cancellation primitive passed to cancelable calls and host handlers. The state lives in Rust: a Cancellation owns one
@@ -244,7 +244,7 @@ func OpenEnvelopeOn(library *native.Lib, text string, answered bool) ([]byte, er
 func openEnvelopeCause(library *native.Lib, text string, answered bool, s *Session) ([]byte, error) {
 	normalised, ok := library.EnvelopeNormalize(text, answered)
 	if !ok {
-		return nil, HostErrorOn(library, "native_null", nil, nil)
+		return nil, LoaderHostError(&native.Failure{Code: "native_null"})
 	}
 	return readEnvelope(library, normalised, s)
 }
@@ -254,7 +254,7 @@ func readEnvelope(library *native.Lib, text string, s *Session) ([]byte, error) 
 	var answer Envelope
 	// The envelope is read by the library that answered it: while a library is being adopted (its ABI check) it is not the process's yet.
 	if err := wire.DecodeOn(library, []byte(text), &answer); err != nil {
-		return nil, HostErrorOn(library, "envelope_malformed", nil, err)
+		return nil, LoaderHostError(&native.Failure{Code: "envelope_malformed", Cause: err})
 	}
 	if answer.Ok {
 		return OrNull(answer.Data), nil
@@ -307,7 +307,7 @@ func CheckAbi(library *native.Lib) error {
 
 // loaderHostError is the catalogue's error of a loader failure: its code, its details and the operating system's own text as the cause.
 func LoaderHostError(failure *native.Failure) error {
-	return HostErrorOn(nil, failure.Code, failure.Details, failure.Cause)
+	return Raise(fillLoader(loaderMessages[failure.Code], failure.Details), &failure.Code, failure.Details, failure.Cause)
 }
 
 func CallNative[R any](operation string, request any) (R, error) {
@@ -326,6 +326,10 @@ func CallNative[R any](operation string, request any) (R, error) {
 // require is Rust's own error for a state the host found (host.state.require).
 func Require(subject, state string, name *string) error {
 	_, err := CallNative[any](OpHostStateRequire, RequireRequest(subject, state, name))
+	if err == nil {
+		details := map[string]any{"subject": subject, "state": state}
+		return HostError("state_unexpected", details, nil)
+	}
 	return err
 }
 
@@ -998,6 +1002,7 @@ func DecodeEach[T any](raws []json.RawMessage, decoder func([]byte) (T, error)) 
 func lift(err error) error {
 	var failure *wire.Failure
 	if stderrors.As(err, &failure) {
+		if failure.Message != "" { return Raise(failure.Message, &failure.Code, failure.Details, failure.Cause) }
 		return HostError(failure.Code, nil, failure.Cause)
 	}
 	return err
@@ -1660,8 +1665,7 @@ func (e *Extra) Opening(request any) (map[string]json.RawMessage, error) {
 	return WithMembers(given, e.Members)
 }
 
-// Payload is the request as a JSON object, or the first failure. The members the call fixes (its own handle, constants) lie over it: Rust layers
-// them (`agent.request.layer`), as in every SDK; a call that fixes none has nothing to layer.
+// Payload is the request with the members the call fixes laid over it by Rust.
 func (e *Extra) Payload(request any) (any, error) {
 	given, err := e.request(request)
 	if err != nil { return nil, err }

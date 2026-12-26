@@ -229,11 +229,8 @@ func HostError(code string, details map[string]any, cause error) error {{
 	return HostErrorOn(native.Loaded(), code, details, cause)
 }}
 
-// HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be); a code of loaderMessages asks none.
+// HostErrorOn asks the given library, loading it first when necessary.
 func HostErrorOn(library *native.Lib, code string, details map[string]any, cause error) error {{
-	if template, own := loaderMessages[code]; own && (library == nil || code == "native_null" || code == "envelope_malformed") {{
-		return Raise(fillLoader(template, details), &code, details, cause)
-	}}
 	if library == nil {{
 		loaded, err := LoadedLibrary()
 		if err != nil {{
@@ -255,11 +252,10 @@ func fillLoader(template string, details map[string]any) string {{
 // raiseFromRust is the failure Rust's `ish_ffi_host_error` answers for the code and details, raised with the cause. Rust normalises its own answer, so
 // it always has the shape of a failure; a code the errors package does not know is its envelope_malformed.
 func raiseFromRust(library *native.Lib, code string, details map[string]any, cause error) error {{
-	encoded, _ := wire.Encode(details)
+	encoded, err := wire.Encode(details); if err != nil {{ return err }}
 	text, answered := library.HostError(code, encoded)
-	normalised, _ := library.EnvelopeNormalize(text, answered)
-	var answer Envelope
-	_ = wire.DecodeOn(library, []byte(normalised), &answer)
-	return Raise(answer.Error, &answer.Code, answer.Details, cause)
+	_, err = wire.OpenData(library, text, answered)
+	if failure, ok := err.(*wire.Failure); ok {{ return Raise(failure.Message, &failure.Code, failure.Details, cause) }}
+	return err
 }}
 '''

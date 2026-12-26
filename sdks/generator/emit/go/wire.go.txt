@@ -22,18 +22,11 @@ import (
 type Failure struct {
 	Code    string
 	Message string // Rust's text of the failure, when it gave one
+	Details map[string]any
 	Cause   error
 }
 
-func (f *Failure) Error() string {
-	if f.Message != "" {
-		return f.Code + ": " + f.Message
-	}
-	if f.Cause != nil {
-		return f.Code + ": " + f.Cause.Error()
-	}
-	return f.Code
-}
+func (f *Failure) Error() string { return f.Message }
 
 func (f *Failure) Unwrap() error { return f.Cause }
 
@@ -71,9 +64,6 @@ func EncodeMarked(value any) ([]byte, error) {
 // bareTokens is text with the literals of non-finite floats written as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one
 // is not sent.
 func bareTokens(text string) (string, error) {
-	if !strings.Contains(text, "e+900") {
-		return text, nil
-	}
 	data, err := UnionAnswer(nil, "BareTokens", []byte(text))
 	if err != nil {
 		return "", err
@@ -410,9 +400,8 @@ func ownMembers(value reflect.Value) ([]ownMember, []map[string]bool) {
 func ownFact(value, nulls reflect.Value, index int, generated bool) (ownMember, map[string]bool) {
 	name, kept := JsonMember(value, index); null := sentNull(value, nulls, name, index)
 	if !kept && !null { return ownMember{}, nil }
-	return ownMember{name, index}, map[string]bool{"set": ownSet(value.Field(index), kept, generated), "null": null}
+	return ownMember{name, index}, map[string]bool{"set": kept, "unset": generated && unsetTyped(value.Field(index)), "null": null}
 }
-func ownSet(value reflect.Value, kept, generated bool) bool { return kept && (!generated || !unsetTyped(value)) }
 
 func memberActions(facts []map[string]bool) ([]string, error) {
 	raw, err := json.Marshal(facts); if err != nil { return nil, err }
@@ -471,7 +460,8 @@ func NullMembers(raw []byte, keys []string) map[string]bool {
 func JsonMember(value reflect.Value, index int) (string, bool) {
 	field := value.Type().Field(index)
 	name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
-	return name, field.IsExported() && name != "-" && !OmittedZero(options, value.Field(index))
+    _, kept, _ := memberValue(value, []int{index}, options)
+    return name, field.IsExported() && name != "-" && kept
 }
 
 // GeneratedTypes is the package path prefix of the SDK's own types: their members follow the codec's rules, a caller's types do not.
@@ -669,9 +659,6 @@ func unsetTyped(member reflect.Value) bool {
 	return false
 }
 
-func OmittedZero(options string, member reflect.Value) bool {
-	return strings.Contains(options, "omitzero") && member.IsZero()
-}
 
 // MarkedFloat holds a non-finite float as a number literal no float is written as (beyond every float), which Rust writes as the bare token (bareTokens).
 func MarkedFloat(value float64) any {
@@ -733,13 +720,13 @@ func ExactNumber(library *native.Lib, number json.Number) (any, error) {
 	exactNumberKind := map[string]func(json.Number) (any, error){
 		"Integer53":   func(n json.Number) (any, error) { return n.Int64() },
 		"Integer64":   func(n json.Number) (any, error) { return n.Int64() },
-		"WideInteger": func(n json.Number) (any, error) { whole, _ := new(big.Int).SetString(n.String(), 10); return whole, nil },
+		"WideInteger": func(n json.Number) (any, error) { whole := new(big.Int); return whole, whole.UnmarshalText([]byte(n.String())) },
 		"Float":       func(n json.Number) (any, error) { return n.Float64() },
 	}
 	if decode, ok := exactNumberKind[kind]; ok {
 		return decode(number)
 	}
-	return number.Float64()
+	return nil, &Failure{Code: "decode_failed"}
 }
 
 // exactWalk walks value through the kinds of the table.
@@ -952,7 +939,20 @@ func OpenData(library *native.Lib, text string, answered bool) ([]byte, error) {
 	if answer.Ok {
 		return OrNull(answer.Data), nil
 	}
-	return nil, &Failure{Code: answer.Code, Message: answer.Error}
+	return nil, failureOf(library, normalised)
+}
+
+// failureOf is the *Failure of a failure answer; its details keep their numbers exactly.
+func failureOf(library *native.Lib, normalised string) error {
+	var answer struct {
+		Error   string         `json:"error"`
+		Code    string         `json:"code"`
+		Details map[string]any `json:"details"`
+	}
+	if err := DecodeOn(library, []byte(normalised), &answer); err != nil {
+		return &Failure{Code: "envelope_malformed", Cause: err}
+	}
+	return &Failure{Code: answer.Code, Message: answer.Error, Details: answer.Details}
 }
 
 // OrNull is the raw JSON, or the JSON null for none.

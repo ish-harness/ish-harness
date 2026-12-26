@@ -584,7 +584,7 @@ mod host_runner;
 mod host_sandbox;
 mod host_storage;
 mod host_threads;
-mod host_wire;
+pub mod host_wire;
 mod host_wire_shape;
 pub use host_wire::wire_present;
 mod http_listener;

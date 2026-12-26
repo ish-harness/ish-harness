@@ -1544,13 +1544,13 @@ test("a streamed run is not something its store uses: a blocking run on the stor
   const gate = new Int32Array(new SharedArrayBuffer(4));
   const served = await modelServerOnAThread(gate);
   const native = core().native;
-  const { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next } = native;
+  const { ish_ffi_union_variant: union, ish_ffi_pump_next: next } = native;
   const needed = [];
   let pulled;
-  native.ish_ffi_pump_spawn = (...args) => {
-    const status = spawn(...args);
-    if (args[1] === "ish_ffi_agent_run_completion_v2") pulled ??= stream.nextAsync();
-    return status;
+  native.ish_ffi_union_variant = (...args) => {
+    const answer = union(...args);
+    if (args[0] === "HostPumpSpawn" && JSON.parse(args[1]).entry === "ish_ffi_agent_run_completion_v2") pulled ??= stream.nextAsync();
+    return answer;
   };
   native.ish_ffi_pump_next = (own, shared) => {
     const text = next(own, shared);
@@ -1569,7 +1569,7 @@ test("a streamed run is not something its store uses: a blocking run on the stor
     for await (const event of stream) assert.ok(event.event_type);
     assert.equal(stream.result().content, "streamed");
   } finally {
-    Object.assign(native, { ish_ffi_pump_spawn: spawn, ish_ffi_pump_next: next });
+    Object.assign(native, { ish_ffi_union_variant: union, ish_ffi_pump_next: next });
     await served.close();
     stream.close();
     store.close();

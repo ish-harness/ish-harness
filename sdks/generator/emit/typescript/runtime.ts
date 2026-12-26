@@ -6,7 +6,7 @@ import { types } from "node:util";
 import { MessageChannel, threadId, type MessagePort } from "node:worker_threads";
 import { fromEnvelope, hostError, IshError, openText } from "./error-core.js";
 import { loadNative, nodeSide, type Native } from "./native.js";
-import { OPERATIONS, SHAPES, UNIONS, type Ref, type StructShape } from "./shapes.js";
+import { OPERATIONS, SHAPES, type Ref, type StructShape } from "./shapes.js";
 
 /** A JSON object. */
 export type JsonObject = { [key: string]: unknown };
@@ -20,14 +20,15 @@ const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJ
 /** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
  * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
 function encodeRaw(raw: unknown, value: unknown): unknown {
-  if (raw instanceof Uint8Array) return encodeBytes(raw);
+  if (raw instanceof Uint8Array) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString("base64");
   if (raw instanceof Date) return openEnvelope(loadNative().ish_ffi_union_variant("WireDate", "null") as string | null);
   return hostMembers(raw, value);
 }
 
+let floatMarks = 0; // marks written so far: a text with a new one is rewritten by Rust
 /** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its literal (`bareTokens`). */
 function encodeNumber(written: unknown): unknown {
-  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? rawJSON((openEnvelope(loadNative().ish_ffi_union_variant("FloatMark", JSON.stringify(String(written))) as string | null) as { marker: string }).marker) : written;
+  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? (floatMarks++, rawJSON((openEnvelope(loadNative().ish_ffi_union_variant("FloatMark", JSON.stringify(String(written))) as string | null) as { marker: string }).marker)) : written;
 }
 
 /** Encode each value as its wire representation. */
@@ -35,9 +36,9 @@ function encodeReplacer(this: JsonObject, key: string, value: unknown): unknown 
   return encodeNumber(encodeRaw(this[key], value));
 }
 
-/** `text` with the literals of non-finite numbers as bare tokens (`ish_ffi_union_variant("BareTokens", ..)`); a text without one is not sent. */
-function bareTokens(text: string): string {
-  return text.includes("e+900") ? (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text : text;
+/** Replace internal float marks using the core's wire codec. */
+function bareTokens(text: string, marks: number): string {
+  return floatMarks === marks ? text : (openEnvelope(loadNative().ish_ffi_union_variant("BareTokens", text) as string | null) as { text: string }).text;
 }
 
 function callMask(mask: number, allowAsync: boolean): number {
@@ -52,9 +53,9 @@ function callEnvelope(operation: string, payload: string): string {
 /** Compact JSON: bigint values exact, non-finite numbers as the bare tokens NaN, Infinity and -Infinity (Rust refuses them). */
 export function encode(value: unknown): string {
   try {
-    const text = JSON.stringify(value === undefined ? null : value, encodeReplacer) as string;
+    const marks = floatMarks, text = JSON.stringify(value === undefined ? null : value, encodeReplacer) as string;
     openEnvelope(loadNative().ish_ffi_wire_depth(text) as string | null);
-    return bareTokens(text);
+    return bareTokens(text, marks);
   } catch (error) {
     throw error instanceof IshError ? error : hostError("encode_failed", {}, error);
   }
@@ -103,23 +104,6 @@ export function decode(text: string): unknown {
 
 type Walk = (value: never, of: never) => unknown;
 
-/**
- * A value of a generated type with every null member left out: null and unset are the same thing for a typed member, so a
- * request never carries a null member and an answer never has one. The walk follows shapes.ts; members the type does not
- * declare, and the content of an untyped (any JSON) member, are kept exactly as they are.
- */
-function codecIsRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function decodeError(): never {
-  throw hostError("decode_failed");
-}
-
-function encodeBytes(value: unknown): unknown {
-  return value instanceof Uint8Array ? Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64") : value;
-}
-
 /** Ask Rust to walk the shared type catalogue. Host-only storage is exposed by encodeReplacer. */
 function wireShape(value: unknown, ref: Ref, direction: "encode" | "decode"): unknown {
   const native = loadNative();
@@ -151,9 +135,9 @@ function recordedNulls(value: unknown): string[][] {
 function recordedFields(raw: object): object {
   if (![HIDDEN, EXTRA].some(symbol => symbol in raw)) return raw;
   const sources = [extraOf(raw), raw, hiddenOf(raw)];
-  const indices = sources.map((source, index) => Object.fromEntries(Object.keys(source).map(key => [key, index])));
+  const indices = sources.map((source, index) => Object.fromEntries(Object.keys(source).map(key => [key, String(index)])));
   const chosen = mergeHostMembers(indices[0], mergeHostMembers(indices[1], indices[2]));
-  return Object.fromEntries(Object.entries(chosen).map(([key, index]) => [key, (sources[index as number] as JsonObject)[key]]));
+  return Object.fromEntries(Object.entries(chosen).map(([key, index]) => [key, (sources[Number(index)] as JsonObject)[key]]));
 }
 
 function hostContainer(value: unknown): value is object {
@@ -200,7 +184,7 @@ function materializeShape(value: unknown, ref: Ref): unknown {
 }
 
 function decodeTyped(value: unknown, ref: Exclude<Ref, 0>): unknown {
-  if (value === null || value === undefined) decodeError();
+  if (value === null || value === undefined) throw hostError("decode_failed");
   return typeof ref === "string" ? decodeScalar(value, ref) : (DECODE_WALKS[ref[0]] as Walk)(value as never, ref[1] as never);
 }
 
@@ -267,8 +251,8 @@ function mergeHostMembers(base: unknown, members: unknown): JsonObject {
 }
 
 function hostMembers(raw: unknown, value: unknown): unknown {
-  if (!codecIsRecord(raw) || ![HIDDEN, EXTRA, NULLS].some(symbol => symbol in raw)) return value;
-  const hidden = hiddenOf(raw), extra = extraOf(raw), nulls = nullsOf(raw);
+  if (!hostContainer(raw) || Array.isArray(raw) || ![HIDDEN, EXTRA, NULLS].some(symbol => symbol in raw)) return value;
+  const hidden = hiddenOf(raw), extra = extraOf(raw), nulls = nullsOf(raw as JsonObject);
   const visible = Object.fromEntries(Object.entries(raw));
   const members = mergeHostMembers(extra, mergeHostMembers(visible, hidden));
   const missing = openEnvelope(loadNative().ish_ffi_union_variant("WireMissingNulls", encode({
@@ -306,22 +290,24 @@ function redacted(value: unknown, union: string): unknown {
 
 /** What `util.inspect` shows of a value with secret members: a copy under the same class name. `m` is where a class keeps its members. */
 export function shown(value: object, secret: readonly string[], dropped: readonly string[], pairs: readonly string[]): object {
-  const members = Object.entries(value)
-    .filter(([key]) => !dropped.includes(key))
-    .map(([key, item]) => [key, shownMember(key, item, secret, pairs)]);
-  const copy = Object.create(Object.getPrototypeOf(value) as object) as object;
-  Object.defineProperty(copy, INSPECT, { value: undefined }); // shadows the class's own hook: the copy is shown as it is
-  return Object.defineProperties(copy, Object.fromEntries(members.map(([key, item]) => [key as string, { value: item, enumerable: true }])));
-}
-
-function shownMember(key: string, item: unknown, secret: readonly string[], pairs: readonly string[]): unknown {
-  if (key === "m") return shown(item as object, secret, [], pairs);
-  return secret.includes(key) ? redacted(item, pairs.includes(key) ? "DebugText" : "DebugValues") : item;
-}
-
-function attachShown(out: JsonObject, { secret, pairs }: StructShape): JsonObject {
-  if (secret !== undefined) Object.defineProperty(out, INSPECT, { value: () => shown(out, secret, [], pairs!), enumerable: false, configurable: true });
-  return out;
+  try {
+    const plan = openEnvelope(loadNative().ish_ffi_union_variant("DebugFields", JSON.stringify({ keys: Object.keys(value), secret, dropped, pairs })) as string | null) as { fields: { key: string; action: string }[] };
+    const copy = Object.create(Object.getPrototypeOf(value) as object) as Record<string, unknown>;
+    Object.defineProperty(copy, INSPECT, { value: undefined });
+    const display: Record<string, (item: unknown) => unknown> = {
+      nested: item => shown(item as object, secret, [], pairs),
+      pairs: item => redacted(item, "DebugText"),
+      secret: item => redacted(item, "DebugValues"),
+      keep: item => item,
+    };
+    for (const { key, action } of plan.fields) {
+      const item = (value as Record<string, unknown>)[key];
+      Object.defineProperty(copy, key, { value: display[action]!(item), enumerable: true });
+    }
+    return copy;
+  } catch {
+    return Object(redacted(value, "DebugValues")) as object;
+  }
 }
 
 function decodeStruct(value: unknown, name: string): JsonObject {
@@ -333,7 +319,9 @@ function decodeStruct(value: unknown, name: string): JsonObject {
   const keys = Object.keys(object);
   const routes = openEnvelope(loadNative().ish_ffi_union_variant("WireRoutes", encode({ keys, routes: shape.route, open: shape.open })) as string | null) as string[];
   keys.forEach((key, index) => DECODE_MEMBERS[routes[index]!]!(out, extra, key, object[key], shape));
-  return attachShown(decodeAttachExtra(out, extra, shape), shape);
+  const decoded = decodeAttachExtra(out, extra, shape);
+  if (shape.secret !== undefined) Object.defineProperty(decoded, INSPECT, { value: () => shown(decoded, shape.secret!, [], shape.pairs!), configurable: true });
+  return decoded;
 }
 
 function decodeSum(value: unknown, name: string): JsonObject {
@@ -342,9 +330,9 @@ function decodeSum(value: unknown, name: string): JsonObject {
   try {
     variant = unionVariant(loadNative(), name, value);
   } catch {
-    decodeError();
+    throw hostError("decode_failed");
   }
-  return UNIONS[name]?.includes(variant) ? decodeStruct(value, variant) : decodeError();
+  return decodeStruct(value, variant);
 }
 
 function decodeList(value: unknown, of: Ref): unknown[] {
@@ -403,7 +391,8 @@ export function unionVariant(native: Native, unionName: string, value: unknown):
 /** Rust's own error for a state the host found (a handle is closed, a handler is not registered, ...). */
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
-  return openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload)) as never;
+  openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
+  throw hostError("state_unexpected", { subject, state });
 }
 
 // ---- the process: one library, one pump ----------------------------------------------------------------
@@ -984,8 +973,7 @@ const pumpFinalizer = new FinalizationRegistry<{ native: Native; id: unknown }>(
 export class StreamPump {
   private readonly id: unknown;
   private done: string | undefined;
-  /** The calls spawned on the pump: Rust numbers each call's notifications (`call`), the run is call 1. */
-  private calls = 0;
+  private readonly runCall: number;
   /** The asynchronous waits by the number of the call they wait for, and what ends the pump once they are over. */
   private readonly waiting = new Map<number, (envelope: string) => void>();
   private watched = false;
@@ -995,9 +983,9 @@ export class StreamPump {
     const native = core.native;
     this.id = native.ish_ffi_pump_create();
     try {
-      const status = native.ish_ffi_pump_spawn(this.id, call.entry, call.payload, 0, tokenId, 0, callMask(call.mask, false)) as number;
+      const { status, call: runCall } = unionAnswer(native, "HostPumpSpawn", { pump: Number(this.id), entry: call.entry, payload: call.payload, token: tokenId, handlers: callMask(call.mask, false) }) as unknown as { status: number; call: number };
       if (!hostAccepted(native, "spawn", status)) spawnFailed(core, call.session, status);
-      this.calls = 1;
+      this.runCall = runCall;
     } catch (error) {
       native.ish_ffi_pump_release(this.id);
       throw error;
@@ -1013,7 +1001,7 @@ export class StreamPump {
 
   private serve(item: Item): void {
     if (!finalNotice(item)) return serveItem(this.core, this.call, item);
-    if (item.call === 1) this.done = item.args;
+    if (item.call === this.runCall) this.done = item.args;
     this.waiting.get(item.call as number)?.(item.args as string);
   }
 
@@ -1051,9 +1039,9 @@ export class StreamPump {
   /** Spawns one operation on the pump and returns its call number. */
   private spawnCall(operation: string, request: object, cancellation?: Cancellation): number {
     const payload = callEnvelope(operation, encode(request));
-    const status = this.core.native.ish_ffi_pump_spawn(this.id, "ish_ffi_call", payload, 0, tokenIdOf(cancellation), 0, 0) as number;
+    const { status, call } = unionAnswer(this.core.native, "HostPumpSpawn", { pump: Number(this.id), entry: "ish_ffi_call", payload, token: tokenIdOf(cancellation), handlers: 0 }) as unknown as { status: number; call: number };
     if (!hostAccepted(this.core.native, "spawn", status)) spawnFailed(this.core, this.call.session, status);
-    return ++this.calls;
+    return call;
   }
 
   /** One operation of the stream, answered by its own final notice (matched by its call number); the answer is not yet decoded. */
@@ -1073,7 +1061,7 @@ export class StreamPump {
 
   /** `finish` without blocking the thread. A released pump (the stream was closed) is sent no more: there is nothing to wait for. */
   async finishAsync(): Promise<void> {
-    if (this.done === undefined && !this.released) await this.answered(1);
+    if (this.done === undefined && !this.released) await this.answered(this.runCall);
   }
 
   /** The run's response envelope, once the run has ended. */
@@ -1306,9 +1294,11 @@ function routesOf(handlers: Handlers): Map<string, Route> {
   return new Map(given.map(([name, handler]) => [name, routeOf(handler as Routable)]));
 }
 
-/** The names of the handlers given: what the call declares to Rust (`registered_handlers`), whose order Rust decides. */
-export function namesOf(handlers: Handlers): string[] {
-  return Object.keys(handlers).filter((name) => handlers[name] !== undefined);
+/** The request with the handler names Rust registers. */
+export function registeredRequest(request: object, handlers: Handlers, field: string, by?: string, fallback?: boolean, omit?: boolean): JsonObject {
+  const names = Object.entries(handlers).map(([name, handler]) => ({ name, given: handler !== undefined }));
+  const answer = openEnvelope(loadNative().ish_ffi_union_variant("HostRegisteredBody", encode([encode(request), { field, names, by, fallback, omit_when_fallback: omit }])) as string | null) as { text: string };
+  return decode(answer.text) as JsonObject;
 }
 
 /** One route serving every callback name from a table of handlers (a name that is not in the table is not registered). */
@@ -1336,7 +1326,7 @@ export function makeCall(core: Core, entry: string, payload: unknown, handlers: 
 
 /** A blocking call of an operation that serves the named handlers (`registered_handlers`). */
 export function handlersCall(core: Core, operation: string, request: object, handlers: Handlers): Call {
-  const payload = { operation, payload: withMember(request, "registered_handlers", namesOf(handlers)) };
+  const payload = { operation, payload: registeredRequest(request, handlers, "registered_handlers") };
   return makeCall(core, "ish_ffi_call_with_completion_handlers", payload, handlers, undefined, 0, false);
 }
 
@@ -1385,22 +1375,22 @@ export function hideSecrets(type: { prototype: object }, secret: readonly string
 
 type MemberRows = readonly (readonly [name: string, key: string, parent?: string])[];
 
-function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): JsonObject {
+function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, emptyUnset?: boolean): JsonObject {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (given(value)) request = setNested(request, parent, key, value);
+    if (value != null) request = setNested(request, parent, key, value, emptyUnset);
   }
   return request;
 }
 
 /** The members of `from` that are given (not undefined or null), set in `request` under their wire key, inside `parent` when the row names one. */
 export function setGiven(request: JsonObject, from: object | undefined, members: MemberRows): JsonObject {
-  return setWhere(request, from, members, (value) => value != null);
+  return setWhere(request, from, members);
 }
 
 /** The plain text members of `from` that are given (`empty_unset` in api.json: the empty string is not set, like undefined and null), set like `setGiven`. */
 export function setGivenText(request: JsonObject, from: object | undefined, members: MemberRows): JsonObject {
-  return setWhere(request, from, members, (value) => value != null && value !== "");
+  return setWhere(request, from, members, true);
 }
 
 /** The handle members of `from` that are given, set in `request` as the ids of their objects (a list as a list of ids). */
@@ -1420,8 +1410,8 @@ export async function setHandlesAsync(request: JsonObject, from: object | undefi
 }
 
 /** Set a member at the location Rust describes. */
-export function setNested(request: JsonObject, parent: string | undefined, key: string, value: unknown): JsonObject {
-  return (openEnvelope(loadNative().ish_ffi_union_variant("HostNestedMember", encode([request, parent ?? null, key, value])) as string | null) as { request: JsonObject }).request;
+export function setNested(request: JsonObject, parent: string | undefined, key: string, value: unknown, emptyUnset?: boolean): JsonObject {
+  return (openEnvelope(loadNative().ish_ffi_union_variant("HostNestedMember", encode([request, parent ?? null, key, value, emptyUnset])) as string | null) as { request: JsonObject }).request;
 }
 
 /** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */

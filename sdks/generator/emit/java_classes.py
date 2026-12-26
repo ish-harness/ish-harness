@@ -38,7 +38,7 @@ class ClassesMixin(CallsMixin):
             if sig not in FUNCTIONS:
                 raise SystemExit(f"host member {name}: unknown function signature {sig!r}")
             blocking, asynchronous = FUNCTIONS[sig]
-            ty = asynchronous if name.startswith("async_") and asynchronous else blocking
+            ty = asynchronous if host.get("async_function") and asynchronous else blocking
         else:
             raise SystemExit(f"host member {name}: unknown host kind {kind!r}")
         return f"Map<String, {ty}>" if host.get("map") else ty

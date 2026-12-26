@@ -165,7 +165,7 @@ class ClassesMixin:
         # Every key of a host call's shape is written, None or an empty table where the call has none: the kernel supplies nothing.
         extra = [f"via={via!r}", f"functions={functions!r}", f"tools={(tools[0] if tools else None)!r}", f"registers={((registers['op'], registers['kind']) if registers else None)!r}", f"register={register!r}", f"register_omitted={register_omitted}", f"by={by!r}",
                  f"graph={('graph_handle' if kind == 'graph_run' else None)!r}", f"owner_functions={owner_functions}", f"stored={stored_member!r}", f"stored_under={under!r}",
-                 f"completion={(call['completion_entry'] if kind == 'graph_run' else None)!r}"]
+                 f"completion={((self.d['entries'][call['entry'].removeprefix('ish_ffi_')].get('completion_entry') or call['entry'] + '_completion') if kind in ('callback', 'graph_run') else None)!r}"]
         target = call["entry"] if kind in ("callback", "graph_run") else call["op"]
         fn = "await call_host_async" if awaited else "call_host"
         response = f"types.{m['response']}" if m.get("response") else "Any"

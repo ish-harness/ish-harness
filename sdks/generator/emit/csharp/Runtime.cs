@@ -329,7 +329,7 @@ internal static class Codec
         {
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             MaxDepth = int.MaxValue,
-            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, OmitUnsetOfOwnRecords, WriteRecordedNulls } },
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { AddWireOnlyMembers, WriteRecordedNulls } },
         };
         options.Converters.Add(new FloatConverter<double>());
         options.Converters.Add(new FloatConverter<float>());
@@ -385,37 +385,23 @@ internal static class Codec
     private static bool EmptyUnset(JsonPropertyInfo property) =>
         property.AttributeProvider?.IsDefined(typeof(EmptyUnsetAttribute), false) == true;
 
-    /// <summary>The SDK's own records outside the data types leave their null members out; a caller's object is sent exactly as given, its nulls
-    /// included.</summary>
-    private static void OmitUnsetOfOwnRecords(JsonTypeInfo info)
-    {
-        if (!IsOwnRecord(info)) return;
-        foreach (var property in info.Properties.Where(property => !NullSent(property))) // a required any-JSON member is always sent, null as JSON null
-        {
-            property.ShouldSerialize = (_, value) => IsSet(value);
-        }
-    }
-
-    private static bool IsOwnRecord(JsonTypeInfo info) =>
-        info.Kind == JsonTypeInfoKind.Object && info.Type.Assembly == typeof(Codec).Assembly && info.Type.Namespace != "Ish.Harness.Types";
-
     private static void WriteRecordedNulls(JsonTypeInfo info)
     {
-        if (info.Kind != JsonTypeInfoKind.Object || info.Type.Namespace != "Ish.Harness.Types") return;
+        if (info.Kind != JsonTypeInfoKind.Object || !WireOnly.Names.ContainsKey(info.Type)) return;
         foreach (var property in info.Properties.Where(property => !NullSent(property))) // a required any-JSON member is always sent, null as JSON null
         {
             var name = property.Name;
-            var plain = EmptyUnset(property); // a plain text member is not set while it holds the empty string
+            var plain = EmptyUnset(property);
             property.ShouldSerialize = (owner, value) => Presence(
-                IsSet(plain ? Core.Plain(value as string) : value),
-                Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name)) != "omit";
+                IsSet(value), Nulls.TryGetValue(owner, out var recorded) && recorded.Contains(name),
+                plain && value is "") != "omit";
         }
     }
 
     /// <summary>Rust's wire disposition for a host member.</summary>
-    private static string? Presence(bool set, bool sentNull)
+    private static string? Presence(bool set, bool sentNull, bool unset)
     {
-        var facts = JsonSerializer.Serialize(new[] { new { set, @null = sentNull } });
+        var facts = JsonSerializer.Serialize(new[] { new { set, @null = sentNull, unset } });
         return Runtime.OpenEnvelope(Library.UnionVariant("WirePresence", facts))[0].GetString();
     }
 
@@ -692,7 +678,8 @@ internal static class Runtime
     /// <summary>The Rust core's own error for a state the host found (client closed, handler not registered, ...).</summary>
     internal static T Require<T>(string subject, string state, string? name)
     {
-        return Codec.Decode<T>(NativeCall("host.state.require", Codec.Encode(new { subject, state, name })));
+        NativeCall("host.state.require", Codec.Encode(new { subject, state, name }));
+        return HostErrors.StateUnexpected<T>(subject, state);
     }
 
 

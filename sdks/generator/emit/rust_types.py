@@ -202,7 +202,7 @@ class TypesMixin:
         if kind in ("function", "callback"):
             sig = host["signature"]
             return {"ty": f"Option<{FUNCTIONS[sig]['handler']}>", "attrs": ["skip"], "optional": True, "kind": "function",
-                    "boxed": False, "host": True, "signature": sig, "asynchronous": f["name"].startswith("async_")}
+                    "boxed": False, "host": True, "signature": sig, "asynchronous": bool(host.get("async_function"))}
         if kind == "functions_by_name":
             sig = host["signature"]
             return {"ty": f"Option<BTreeMap<String, {FUNCTIONS[sig]['handler']}>>", "attrs": ["skip"], "optional": True, "kind": "functions_by_name",
@@ -375,7 +375,7 @@ class TypesMixin:
         lines.append("    /// Members Rust sent as an explicit null (written back as one).\n    pub(crate) nulls: crate::runtime::Nulls,\n")
         mirror.append("    #[serde(skip)]\n    nulls: crate::runtime::Nulls,\n")
         # a request that sends `extra`: the keys of a flat value that no member knows are its extra (they are sent as the `extra` member)
-        unknown = (f"        // disjoint: struct-keys\n        value.extra.extend(raw.as_object().into_iter().flatten().filter(|(key, _)| ![{', '.join(known)}].contains(&key.as_str())).map(|(key, member)| (key.clone(), member.clone())));\n"
+        unknown = (f"        ish_core::ffi::host_wire::wire_extra_into(&mut value.extra, &raw, &[{', '.join(known)}]);\n"
                    if t["open"] and not t.get("union_member") and t.get("extra") == "send" else "")
         codec = (f"impl Serialize for {n} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n"
                  f"        let mut value = {n}Wire::serialize(self, serde_json::value::Serializer).map_err(serde::ser::Error::custom)?;\n"
@@ -472,8 +472,8 @@ class TypesMixin:
 
     def json_from(self, name: str) -> str:
         """A type is a JSON value where a member takes any JSON (`model_config(ModelConfig::new()...)`)."""
-        return (f"impl From<{name}> for Json {{\n    fn from(value: {name}) -> Json {{\n        serde_json::to_value(&value).unwrap_or(Json::Null)\n    }}\n}}\n\n"
-                f"impl From<&{name}> for Json {{\n    fn from(value: &{name}) -> Json {{\n        serde_json::to_value(value).unwrap_or(Json::Null)\n    }}\n}}\n\n")
+        return (f"impl TryFrom<{name}> for Json {{\n    type Error = crate::errors::Error;\n    fn try_from(value: {name}) -> Result<Json, Self::Error> {{\n        crate::runtime::encode_value(&value)\n    }}\n}}\n\n"
+                f"impl TryFrom<&{name}> for Json {{\n    type Error = crate::errors::Error;\n    fn try_from(value: &{name}) -> Result<Json, Self::Error> {{\n        crate::runtime::encode_value(value)\n    }}\n}}\n\n")
 
     def type_body(self, name: str) -> str:
         t = self.T[name]

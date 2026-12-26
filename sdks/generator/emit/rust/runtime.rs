@@ -226,10 +226,9 @@ fn redacted<T: Serialize>(union: &str, value: &T) -> Result<Json, Error> {
 pub(crate) mod serde_bytes {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    use base64::{engine::general_purpose::STANDARD, Engine};
 
     pub(crate) fn encode(data: &[u8]) -> String {
-        STANDARD.encode(data)
+        ish_core::ffi::c_api::encode_base64(data)
     }
 
     pub(crate) fn parse(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
@@ -241,10 +240,8 @@ pub(crate) mod serde_bytes {
     }
 
     pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
-        match Option::<String>::deserialize(deserializer)? {
-            None => Ok(Vec::new()),
-            Some(text) => parse(&text).map_err(serde::de::Error::custom),
-        }
+        let text = String::deserialize(deserializer)?;
+        parse(&text).map_err(serde::de::Error::custom)
     }
 }
 
@@ -268,11 +265,7 @@ pub(crate) fn encode<T: Serialize + ?Sized>(value: &T) -> Result<String, Error> 
     let mut written = Vec::new();
     ish_core::ffi::c_api::write_wire(value, &mut written).map_err(encode_failed)?;
     let text = String::from_utf8(written).map_err(encode_failed)?;
-    if !text.contains("e+900") {
-        return Ok(text);
-    }
-    let data = union_answer("BareTokens", &text)?;
-    Ok(data.get("text").and_then(Json::as_str).map_or(text, str::to_string))
+    Ok(ish_core::ffi::c_api::finish_wire_text(&text))
 }
 
 /// Puts an option value the host holds into a request layer when it holds one.
@@ -693,7 +686,7 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     }
     match native_call(crate::ops::HOST_STATE_REQUIRE, &payload.to_string()) {
         Err(error) => error,
-        Ok(_) => unreachable!(),
+        Ok(_) => host_error("state_unexpected", serde_json::json!({"subject": subject, "state": state}).as_object().cloned(), None),
     }
 }
 
@@ -1062,15 +1055,11 @@ impl Nulls {
     }
 
     pub(crate) fn of(raw: &Json, known: &[&'static str]) -> Nulls {
-        Nulls(known.iter().copied().filter(|key| raw.get(*key).is_some_and(Json::is_null)).collect())
+        Nulls(ish_core::ffi::host_wire::wire_nulls(raw, known))
     }
 
     pub(crate) fn write(&self, value: &mut Json) {
-        if let Json::Object(members) = value {
-            for key in &self.0 {
-                members.entry(*key).or_insert(Json::Null);
-            }
-        }
+        ish_core::ffi::host_wire::restore_nulls(value, &self.0);
     }
 }
 

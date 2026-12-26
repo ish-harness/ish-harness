@@ -492,61 +492,115 @@ pub unsafe extern "C" fn ish_ffi_pump_spawn(
     callback_timeout_ms: u32,
     handlers: u32,
 ) -> i32 {
-    guarded(super::completion::COMPLETION_INVALID_ARGUMENT, || {
-        let Some(target) = pump(pump_id) else {
-            return 5;
-        };
-        let stream = if events == 0 {
-            None
-        } else {
-            let payload: Value = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
-            match payload.get("stream_handle").and_then(Value::as_str) {
-                Some(handle) => Some(handle.to_owned()),
-                None => return 3,
+    spawn_numbered(
+        pump_id,
+        entry,
+        payload_json,
+        events,
+        token_id,
+        callback_timeout_ms,
+        handlers,
+    )
+    .0
+}
+
+unsafe fn spawn_numbered(
+    pump_id: u64,
+    entry: *const c_char,
+    payload_json: *const c_char,
+    events: u32,
+    token_id: u64,
+    callback_timeout_ms: u32,
+    handlers: u32,
+) -> (i32, Option<u64>) {
+    guarded(
+        (super::completion::COMPLETION_INVALID_ARGUMENT, None),
+        || {
+            let Some(target) = pump(pump_id) else {
+                return (5, None);
+            };
+            let stream = if events == 0 {
+                None
+            } else {
+                let payload: Value =
+                    serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
+                match payload.get("stream_handle").and_then(Value::as_str) {
+                    Some(handle) => Some(handle.to_owned()),
+                    None => return (3, None),
+                }
+            };
+            // The thread that pulls the stream starts before the call: a call whose events nobody could
+            // pull is never spawned.
+            let forward = match stream {
+                Some(handle) => match forward_stream(target.clone(), handle) {
+                    Ok(start) => Some(start),
+                    Err(_) => return (4, None),
+                },
+                None => None,
+            };
+            // Each spawn's notifications are told apart by the call's number on the pump: the host matches the final
+            // `__ish_done` of the call it waits for by that number, never by the shape of the answer.
+            static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+            let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
+            let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
+            let payload = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
+            target
+                .names
+                .lock()
+                .extend(super::handles::handles_named(&payload));
+            registry().calls.lock().insert(key, (pump_id, call));
+            // The host's thread takes from the pump until the call ends: its event loop is blocked meanwhile.
+            let status = spawn_completion(
+                entry,
+                payload_json,
+                None,
+                Some(pump_notify),
+                key as usize as *mut c_void,
+                token_id,
+                callback_timeout_ms,
+                handlers,
+                super::loops::current(),
+            );
+            if status != 0 {
+                // A call that did not start has no number: the next spawn reuses it.
+                registry().calls.lock().remove(&key);
+                target.spawned.fetch_sub(1, Ordering::AcqRel);
             }
-        };
-        // The thread that pulls the stream starts before the call: a call whose events nobody could
-        // pull is never spawned.
-        let forward = match stream {
-            Some(handle) => match forward_stream(target.clone(), handle) {
-                Ok(start) => Some(start),
-                Err(_) => return 4,
-            },
-            None => None,
-        };
-        // Each spawn's notifications are told apart by the call's number on the pump: the host matches the final
-        // `__ish_done` of the call it waits for by that number, never by the shape of the answer.
-        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
-        let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
-        let call = target.spawned.fetch_add(1, Ordering::AcqRel) + 1;
-        let payload = serde_json::from_str(&text(payload_json)).unwrap_or(Value::Null);
-        target
-            .names
-            .lock()
-            .extend(super::handles::handles_named(&payload));
-        registry().calls.lock().insert(key, (pump_id, call));
-        // The host's thread takes from the pump until the call ends: its event loop is blocked meanwhile.
-        let status = spawn_completion(
-            entry,
-            payload_json,
-            None,
-            Some(pump_notify),
-            key as usize as *mut c_void,
-            token_id,
-            callback_timeout_ms,
+            if let (0, Some(start)) = (status, forward) {
+                let _ = start.send(());
+            }
+            (status, (status == 0).then_some(call))
+        },
+    )
+}
+
+/// Spawn a call and return its native pump number together with its status.
+pub(super) fn host_pump_spawn(input: Value) -> Result<Value, String> {
+    use std::ffi::CString;
+    let entry = CString::new(input["entry"].as_str().ok_or("entry must be text")?)
+        .map_err(|_| "entry contains a null byte")?;
+    let payload = CString::new(input["payload"].as_str().ok_or("payload must be text")?)
+        .map_err(|_| "payload contains a null byte")?;
+    let pump = input["pump"].as_u64().ok_or("pump must be an integer")?;
+    let token = input["token"].as_u64().ok_or("token must be an integer")?;
+    let handlers = u32::try_from(
+        input["handlers"]
+            .as_u64()
+            .ok_or("handlers must be an integer")?,
+    )
+    .map_err(|_| "handlers out of range")?;
+    let (status, call) = unsafe {
+        spawn_numbered(
+            pump,
+            entry.as_ptr(),
+            payload.as_ptr(),
+            0,
+            token,
+            0,
             handlers,
-            super::loops::current(),
-        );
-        if status != 0 {
-            // A call that did not start has no number: the next spawn reuses it.
-            registry().calls.lock().remove(&key);
-            target.spawned.fetch_sub(1, Ordering::AcqRel);
-        }
-        if let (0, Some(start)) = (status, forward) {
-            let _ = start.send(());
-        }
-        status
-    })
+        )
+    };
+    Ok(serde_json::json!({"status": status, "call": call}))
 }
 
 /// Route the completion notifications of the session `(notify, user_data)` (a retained session,

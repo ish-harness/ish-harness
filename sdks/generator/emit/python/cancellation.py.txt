@@ -15,7 +15,7 @@ class Cancellation:
         library = native_library() or load_native()
         self._token = library.ish_ffi_cancellation_token_create()
         self._listeners = native_union_answer("HostListeners", {"action": "new", "token": self._token})["id"]
-        self._blocking, self._lock = False, threading.Lock()
+        self._schedule, self._lock = (False, False), threading.Lock()
         self._callbacks: dict[int, Callable[[], None]] = {}
 
     def _command(self, action: str, **members: object) -> Any: return native_union_answer("HostListeners", {"action": action, "id": self._listeners, **members})

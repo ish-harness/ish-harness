@@ -8,6 +8,13 @@ pub(super) fn host_await(input: Value) -> Result<Value, String> {
     let action = input[0].as_str().ok_or("missing await action")?;
     let flag = |index: usize| input[index].as_bool().ok_or("missing await fact");
     let mode = match action {
+        "preinvoke" => {
+            if flag(1)? && !flag(2)? && !flag(3)? {
+                "reject"
+            } else {
+                "direct"
+            }
+        }
         "settle" => {
             if !flag(1)? {
                 "direct"
@@ -50,6 +57,10 @@ mod tests {
     #[test]
     fn selects_host_scheduling_and_stopped_loop_behavior() {
         for (facts, mode) in [
+            (json!(["preinvoke", true, false, false]), "reject"),
+            (json!(["preinvoke", true, true, false]), "direct"),
+            (json!(["preinvoke", false, false, false]), "direct"),
+            (json!(["preinvoke", true, false, true]), "direct"),
             (json!(["settle", false, false, false, false]), "direct"),
             (json!(["settle", true, true, false, false]), "loop"),
             (json!(["settle", true, false, true, false]), "worker"),

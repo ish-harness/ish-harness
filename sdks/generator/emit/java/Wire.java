@@ -250,11 +250,7 @@ public final class Wire {
   /** Records the members of `value` that `object` carried as explicit null. */
   public static void recordNulls(Object value, JsonNode object, Set<String> known) {
     Beside aside = beside(value);
-    ObjectNode nullsOnly = object();
-    object.fields().forEachRemaining(entry -> {
-      if (entry.getValue().isNull()) nullsOnly.putNull(entry.getKey());
-    });
-    JsonNode nulls = readEnvelope(Kernel.load().unionVariant("WireNulls:" + text(MAPPER.valueToTree(known)), text(nullsOnly)));
+    JsonNode nulls = readEnvelope(Kernel.load().unionVariant("WireNulls:" + text(MAPPER.valueToTree(known)), text(object)));
     synchronized (aside) {
       nulls.forEach(key -> aside.nulls.add(key.textValue()));
     }
@@ -456,9 +452,8 @@ public final class Wire {
     return node -> asObject(node).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
   }
 
-  /** The members of an object that a struct does not declare, kept as given. */
   public static Map<String, JsonNode> extra(JsonNode node, Set<String> known) {
-    return node.properties().stream().filter(entry -> !known.contains(entry.getKey())).collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> second, LinkedHashMap::new)); // disjoint: struct-keys
+    return readMap(Wire::same).apply(readEnvelope(Kernel.load().unionVariant("WireUnknown", text(MAPPER.valueToTree(Map.of("object", node, "known", known))))));
   }
 
   /** The `extra` of a type a caller builds, from JSON: the members the type does not declare plus the members of a wire member named `extra` (which must be an object). */

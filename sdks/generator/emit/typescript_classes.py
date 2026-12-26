@@ -83,7 +83,7 @@ class ClassesMixin(AgentMixin):
             return "Tool[]"
         if kind == "subagents":
             return "Subagent[]"
-        return self.fn_ty(p["signature"], str(p.get("name", "")).startswith("async_"))
+        return self.fn_ty(p["signature"], bool(p.get("async_function")))
 
     def param_ty(self, p: dict) -> str:
         if p["kind"] == "member":
@@ -177,7 +177,7 @@ class ClassesMixin(AgentMixin):
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
         head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, streamCursor, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, setNested, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
+                "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, setNested, makeCall, registeredRequest, offload, openAgentHost, openEnvelope, retain,\n"
                 "  registeredHandlers, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, unionAnswer, unionVariant, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'
@@ -395,10 +395,9 @@ class ClassesMixin(AgentMixin):
         register = next((p.get("register_field") for p, _ in self.host_params(m) if p.get("register_field")), None)
         prep = f"    const routes: Handlers = {{ {routes} }};\n"
         if register:
-            primary_name = f"String(request[{lit(by)}])" if by else "undefined"
-            prep += f"    request[{lit(register)}] = [{primary_name}, ...namesOf(routes)];\n"
+            prep += f"    const payload = registeredRequest(request, routes, {lit(register)}, {lit(by) if by else 'undefined'}, true);\n"
         fn = self.wrap_function(primary, self.ident(primary["name"]), is_async)
-        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, request, routes, {fn}, {cancel});\n" + self.result_tail(m))
+        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, {'payload' if register else 'request'}, routes, {fn}, {cancel});\n" + self.result_tail(m))
 
     def graph_run_body(self, c, m, is_async, head, cancel, bind) -> str:
         aw = "await " if is_async else ""
@@ -410,16 +409,12 @@ class ClassesMixin(AgentMixin):
         register = (fb_p or {}).get("register_field", "registered_handlers")
         gname = g["member"]
         prep = f"    const handlers = {self.ident(gname)}[HANDLERS]({'true' if is_async else 'false'}) as Handlers;\n"
-        if fallback and fb_p.get("register_omitted_when_given"):
-            # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
+        if fallback:
             prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
-            prep += f"    if (fallback === undefined) request[{lit(register)}] = namesOf(handlers);\n"
-        elif fallback:
-            prep += f"    const fallback = {fallback} === undefined ? undefined : {self.wrap_function(fb_p, fallback, is_async)};\n"
-            prep += f"    request[{lit(register)}] = namesOf(handlers);\n"
         else:
-            prep += f"    const fallback = undefined;\n    request[{lit(register)}] = namesOf(handlers);\n"
-        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, request, handlers, fallback, {cancel});\n" + self.result_tail(m))
+            prep += "    const fallback = undefined;\n"
+        prep += f"    const payload = registeredRequest(request, handlers, {lit(register)}, undefined, fallback !== undefined, {str(bool((fb_p or {}).get('register_omitted_when_given'))).lower()});\n"
+        return (head + prep + f"    {bind}{aw}callEntry{suffix}({lit(self.completion(call['entry']))}, payload, handlers, fallback, {cancel});\n" + self.result_tail(m))
 
     def connector_body(self, c, m, is_async, head, cancel) -> str:
         call = m["call"]
@@ -455,9 +450,9 @@ class ClassesMixin(AgentMixin):
                 table += (f"    handlers[{lit(m['host']['route'])}] = {handler(given)};\n" if m["positional"]
                           else f"    serveGiven(handlers, {lit(m['host']['route'])}, {given}, (run) => {handler('run')});\n")
         body += (table +
-                 f"    request[{lit(names_field)}] = namesOf(handlers);\n"
+                 f"    const payload = registeredRequest(request, handlers, {lit(names_field)});\n"
                  f"    const session = new Session(core(), new Map(), tableRoute(handlers), [{lit(cr['close_notice'])}]);\n"
-                 f"    const response = retain({lit(cr['completion_entry'])}, request, session) as unknown as {cr['response']};\n"
+                 f"    const response = retain({lit(cr['completion_entry'])}, payload, session) as unknown as {cr['response']};\n"
                  f"    this.created = response;\n    return handleOf(filled(response, {lit(cr['handle_response_field'])}));\n")
         return f"  private create(): string {{\n{body}  }}\n\n"
 

@@ -373,7 +373,7 @@ class Emitter(ClassesMixin):
             "  /** The error of a catalogue kind, worded by Rust from `details`. */\n"
             "  public static IshError raise(String kind, Map<String, JsonNode> details, Throwable cause) {\n"
             "    Optional<String[]> local = Arrays.stream(LOADER).filter(row -> row[0].equals(kind)).findFirst();\n"
-            "    if (local.isPresent() && (!Kernel.isLoaded() || kind.equals(\"native_null\") || kind.equals(\"envelope_malformed\"))) {\n      return withCause(Errors.build(filled(local.get()[1], details), kind, details), cause);\n    }\n"
+            "    if (local.isPresent() && !Kernel.canAnswer(kind)) {\n      return withCause(Errors.build(filled(local.get()[1], details), kind, details), cause);\n    }\n"
             "    Native library = Kernel.load();\n"
             "    String answer = library.hostError(kind, Wire.text(Wire.mapOf(Wire::same).apply(details)));\n"
             "    return withCause(Errors.fromEnvelope(Wire.parse(library.normalize(answer))), cause);\n"
@@ -426,12 +426,11 @@ class Emitter(ClassesMixin):
                     f"  static {d} decode(JsonNode node) {{\n    JsonNode object = Wire.asObject(node);\n    {d} value = new {d}();\n{reads}    return value;\n  }}\n}}\n")
             files[f"errors/{n}.java"] = (
                 head("errors") + ALL_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshError {{\n"
-                + (f"  private final {d} typed;\n\n" if comps else "")
                 + ("" if comps else f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n")
-                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, Wire.readMap(Wire::asJson).apply({d}.encode(details == null ? new {d}() : details)));\n    this.typed = details;\n  }}\n\n" if comps else "")
-                + f"  /** A {cls} error as an error answer carries it (built by the error table, `Wire.maker`). */\n  {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n" + ("    this.typed = null;\n" if comps else "") + "  }\n"
+                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, Wire.readMap(Wire::asJson).apply({d}.encode(details == null ? new {d}() : details)));\n  }}\n\n" if comps else "")
+                + f"  /** A {cls} error as an error answer carries it (built by the error table, `Wire.maker`). */\n  {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n  }}\n"
                 + (f"\n  /** The details of this error, typed as Rust decides (`ish_ffi_error_details`); a member Rust did not send is null. */\n  public {d} getDetails() {{\n"
-                   f"    return typed != null ? typed : Optional.ofNullable(getCode()).flatMap(given -> Wire.readErrorDetails(given, getRawDetails())).map({d}::decode).orElse(null);\n  }}\n" if comps else "")
+                   f"    return Optional.ofNullable(getCode()).flatMap(given -> Wire.readErrorDetails(given, getRawDetails())).map({d}::decode).orElse(null);\n  }}\n" if comps else "")
                 + "}\n")
         return files
 

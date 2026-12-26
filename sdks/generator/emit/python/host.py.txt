@@ -50,21 +50,9 @@ def host_routes(owner: Any, params: dict[str, Any], host: dict[str, Any], shape:
     return declared_routes(host, shape) + tool_routes(owner, host, shape) + stored_routes(owner, params, shape), fallback_route(host, shape)
 
 
-def primary_name(request: dict[str, Any], shape: dict[str, Any], fallback: Route | None) -> str | None:
-    return request.get(shape["by"]) if shape["by"] and fallback is not None else None
-
-
-def registered_names(request: dict[str, Any], shape: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None) -> list[str]:
-    primary = primary_name(request, shape, fallback)
-    return [name for name, _ in routes] + ([] if primary is None else [primary])
-
-
-def register_names(request: dict[str, Any], shape: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None) -> None:
-    """Names the served functions in the request member Rust reads them from (the description's `register_field`); a fallback given
-    leaves them out where `register_omitted_when_given` says so."""
-    omitted = shape["register_omitted"] and fallback is not None
-    if shape["register"] is not None and not omitted:
-        request[shape["register"]] = registered_names(request, shape, routes, fallback)
+def register_names(request: dict[str, Any], shape: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None) -> dict[str, Any]:
+    return registered_request(request, {"field": shape["register"], "names": [name for name, _ in routes],
+                                       "by": shape["by"], "fallback": fallback is not None, "omit_when_fallback": shape["register_omitted"]})
 
 
 def send_stored(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
@@ -74,17 +62,13 @@ def send_stored(owner: Any, operation: str, params: dict[str, Any], options: Map
 
 
 def send_handlers(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
-    register_names(request, shape, routes, fallback)
+    request = register_names(request, shape, routes, fallback)
     return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": request}, None, dict(routes), cancel, loop)
 
 
-def completion_of(operation: str, shape: dict[str, Any]) -> str:
-    return operation + "_completion" if shape["completion"] is None else shape["completion"]
-
-
 def send_entry(owner: Any, operation: str, params: dict[str, Any], options: Mapping[str, object], host: dict[str, Any], shape: dict[str, Any], request: dict[str, Any], routes: list[tuple[str, Route]], fallback: Route | None, cancel: Cancellation | None, loop: Any) -> Any:
-    register_names(request, shape, routes, fallback)
-    return run_call(completion_of(operation, shape), request, fallback, dict(routes), cancel, loop)
+    request = register_names(request, shape, routes, fallback)
+    return run_call(shape["completion"], request, fallback, dict(routes), cancel, loop)
 
 
 HOST_SENDS = {"store": send_stored, "handlers": send_handlers, "callback": send_entry, "graph": send_entry}

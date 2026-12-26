@@ -2,6 +2,40 @@
 
 use serde_json::Value;
 
+/// Names of known members explicitly sent as null.
+pub fn wire_nulls<'a>(value: &Value, known: &[&'a str]) -> Vec<&'a str> {
+    known
+        .iter()
+        .copied()
+        .filter(|key| value.get(*key).is_some_and(Value::is_null))
+        .collect()
+}
+
+/// Restore explicit nulls without overwriting a value subsequently supplied by the host.
+pub fn restore_nulls(value: &mut Value, nulls: &[&str]) {
+    if let Some(members) = value.as_object_mut() {
+        for key in nulls {
+            members.entry(*key).or_insert(Value::Null);
+        }
+    }
+}
+
+/// The members not named by a record's schema.
+pub fn wire_extra(value: &Value, known: &[&str]) -> serde_json::Map<String, Value> {
+    value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !known.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
+/// Add the members of `value` that are not `known` to a host's extra members.
+pub fn wire_extra_into(extra: &mut impl Extend<(String, Value)>, value: &Value, known: &[&str]) {
+    extra.extend(wire_extra(value, known));
+}
+
 /// Omit absent members of a request object, leaving nested values untouched.
 pub fn wire_present(mut value: Value) -> Value {
     if let Some(members) = value.as_object_mut() {
@@ -14,6 +48,23 @@ pub fn wire_present(mut value: Value) -> Value {
 mod tests {
     use super::wire_present;
     use serde_json::json;
+
+    #[test]
+    fn explicit_nulls_and_extra_members_follow_the_schema() {
+        let value = json!({"known": null, "other": null, "value": 1});
+        let nulls = super::wire_nulls(&value, &["known", "missing", "value"]);
+        assert_eq!(nulls, vec!["known"]);
+        assert_eq!(
+            super::wire_extra(&value, &["known"]),
+            json!({"other": null, "value": 1})
+                .as_object()
+                .unwrap()
+                .clone()
+        );
+        let mut written = json!({"known": 2});
+        super::restore_nulls(&mut written, &["known", "missing"]);
+        assert_eq!(written, json!({"known": 2, "missing": null}));
+    }
 
     #[test]
     fn only_top_level_absent_members_are_omitted() {

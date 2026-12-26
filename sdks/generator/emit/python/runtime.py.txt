@@ -41,14 +41,13 @@ def _default(value: Any) -> Any:
     return json.JSONEncoder().default(value)
 
 
+def _dataclass_wire(value: Any) -> dict[str, Any]:
+    return _struct_wire(value) if _is_own(type(value)) else {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
+
+
 def _is_own(cls: type) -> bool:
     """Whether a dataclass is one of this SDK's data types (or derives from one): a caller's own is sent field by field as given."""
     return any(base.__module__.split(".")[0] == __name__.split(".")[0] for base in cls.__mro__)
-
-
-def _dataclass_wire(value: Any) -> dict[str, Any]:
-    """The members of a dataclass as sent: an SDK data type by its schema, a caller's own field by field."""
-    return _struct_wire(value) if _is_own(type(value)) else {f.name: getattr(value, f.name) for f in dataclasses.fields(value)}
 
 
 def _extra_members(obj: Any, plan: _Plan) -> dict[str, Any]:
@@ -109,24 +108,16 @@ def _c_text(text: str) -> bytes:
 class _Plan:
     fields: tuple
     store: str | None
-    keys: frozenset
-
-
-def _field_plan(f: dataclasses.Field, hint: Any) -> tuple:
-    return (f.name, f.metadata.get("key", f.name), hint, _decoder(hint))
-
-
-def _store(cls: Any, hints: dict[str, Any]) -> str | None:
-    """Where an answer keeps the members this SDK version does not know: a hidden attribute (written back as Rust sent them). A type the
-    caller sends has `extra` as a member like any other; Rust writes it beside the known ones."""
-    return "_extra" if issubclass(cls, wire_types._Open) else None
+    routes: dict
+    filled: tuple
 
 
 @functools.cache
 def _plan(cls: Any) -> _Plan:
     hints = _hints(cls)
-    fields = tuple(_field_plan(f, hints[f.name]) for f in dataclasses.fields(cls))
-    return _Plan(fields, _store(cls, hints), frozenset(key for _, key, *_ in fields) | frozenset(getattr(cls, "_filled", ())))
+    fields = tuple((f.name, f.metadata.get("key", f.name), hints[f.name], _decoder(hints[f.name])) for f in dataclasses.fields(cls))
+    routes = {key: "known" for _, key, _, _ in fields}
+    return _Plan(fields, "_extra" if issubclass(cls, wire_types._Open) else None, routes, getattr(cls, "_filled", ()))
 
 
 def _relay(hint: Any, data: Any) -> Any:
@@ -134,24 +125,9 @@ def _relay(hint: Any, data: Any) -> Any:
     return data
 
 
-def _decode_str(_hint: Any, data: Any) -> str:
-    native_union_answer("WireType:s", data)
-    return data
-
-
-def _decode_bool(_hint: Any, data: Any) -> bool:
-    native_union_answer("WireType:b", data)
-    return data
-
-
-def _decode_int(_hint: Any, data: Any) -> int:
-    native_union_answer("WireType:i", data)
-    return data
-
-
-def _decode_float(_hint: Any, data: Any) -> float:
-    native_union_answer("WireType:n", data)
-    return float(data)
+def _decode_scalar(kind: str, convert: Callable, _hint: Any, data: Any) -> Any:
+    native_union_answer("WireType:" + kind, data)
+    return convert(data)
 
 
 def _decode_list(hint: Any, data: Any) -> Any:
@@ -196,10 +172,6 @@ def _decode_alternatives(hint: Any, data: Any) -> Any:
     return data if index is None else _materialize(options[index], data)
 
 
-def _decode_literal(_hint: Any, data: Any) -> str:
-    return _decode_str(_hint, data)
-
-
 def _decode_typeddict(cls: type, data: Any) -> Any:
     """A literal type: the members as Rust sent them, the nested values decoded as their types say (unknown members stay)."""
     native_union_answer("WireType:o", data)
@@ -215,24 +187,20 @@ def _hints(cls: type, extras: bool = False) -> dict[str, Any]:
     return typing.get_type_hints(cls, localns=namespace, include_extras=extras)
 
 
-def _decoded_members(plan: _Plan, data: dict[str, Any]) -> dict[str, Any]:
-    return {attr: read(hint, data[key]) for attr, key, hint, read in plan.fields if key in data}
-
-
 def _remember(decoded: Any, name: str, value: Any) -> None:
     if value:
         object.__setattr__(decoded, name, value)
 
 
-def _keep_unknown(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
-    if plan.store:
-        keys = native_union_answer("WireFields", {"keys": list(data), "known": list(plan.keys)})
-        object.__setattr__(decoded, plan.store, {key: data[key] for key in keys})
+def _picked(data: dict[str, Any], keys: list) -> dict[str, Any]:
+    return {key: data[key] for key in keys}
 
 
-def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
-    # the members the SDK fills (handles) are not shown, and are written back as Rust sent them
-    _remember(decoded, "_kept", {key: data[key] for key in getattr(cls, "_filled", ()) if key in data})
+def _struct_members(cls: type, plan: _Plan, data: dict[str, Any]) -> tuple[dict, dict, dict]:
+    fields = {key: (attr, hint, read) for attr, key, hint, read in plan.fields}
+    routed = native_union_answer("WireRoutes", {"keys": list(data), "routes": plan.routes, "filled": list(plan.filled), "open": bool(plan.store), "grouped": True})
+    known = {fields[key][0]: fields[key][2](fields[key][1], data[key]) for key in routed["known"]}
+    return known, _picked(data, routed["hidden"]), _picked(data, routed["extra"])
 
 
 def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
@@ -245,9 +213,11 @@ def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
 def _decode_struct(cls: type, data: Any) -> Any:
     native_union_answer("WireType:o", data)
     plan = _plan(cls)
-    decoded = cls(**_decoded_members(plan, data))
-    _keep_unknown(decoded, plan, data)
-    _keep_filled(decoded, cls, data)
+    known, hidden, extra = _struct_members(cls, plan, data)
+    decoded = cls(**known)
+    _remember(decoded, "_kept", hidden)
+    if plan.store:
+        object.__setattr__(decoded, plan.store, extra)
     _keep_nulls(decoded, plan, data)
     return decoded
 
@@ -271,16 +241,16 @@ def _decode_named(cls: type, data: Any) -> Any:
 
 
 _DECODERS = {
-    str: _decode_str,
-    int: _decode_int,
-    float: _decode_float,
-    bool: _decode_bool,
+    str: functools.partial(_decode_scalar, "s", str),
+    int: functools.partial(_decode_scalar, "i", int),
+    float: functools.partial(_decode_scalar, "n", float),
+    bool: functools.partial(_decode_scalar, "b", bool),
     list: _decode_list,
     dict: _decode_dict,
     bytes: _decode_bytes,
     typing.Union: _decode_alternatives,
     types.UnionType: _decode_alternatives,
-    typing.Literal: _decode_literal,
+    typing.Literal: functools.partial(_decode_scalar, "s", str),
     typing.Any: _relay,
 }
 
@@ -386,7 +356,7 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
         native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
     except IshError as error:
         return error
-    raise AssertionError
+    return _host_error("state_unexpected", {"subject": subject, "state": state})
 
 
 # ---- the completion session --------------------------------------------------------------------------------------
@@ -394,7 +364,8 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
 
 def refuse_async(registered: bool, rid: int, cancel: Cancellation) -> None:
     """A handler registered as asynchronous is refused before it is invoked when its call is blocking (Rust words the error)."""
-    if registered and cancel._blocking:
+    mode = native_union_answer("HostAwait", ["preinvoke", registered, *cancel._schedule])["mode"]
+    if mode == "reject":
         native_library().ish_ffi_callback_reject_async(rid)
         raise _Settled
 
@@ -532,7 +503,7 @@ class Session:
         """The Cancellation of one request: its own Rust token, the call's token as its parent, and whether the call is blocking."""
         cancel = Cancellation()
         cancel._bind_parent(self.parent)
-        cancel._blocking = self.loop is None and not self.allow_async
+        cancel._schedule = (self.loop is not None, self.allow_async)
         return cancel
 
     def serve(self, rid: int, name: str, args: str, cancel: Cancellation) -> None:
@@ -892,7 +863,8 @@ def run_operation(operation: str, request: Any, cancel: Cancellation | None, loo
 
 def run_handlers(operation: str, request: Any, reserved: dict[str, Any], cancel: Cancellation | None, loop: Any) -> Any:
     """Runs an operation through the handler-taking entry point: Rust plans it and calls the named host handlers."""
-    payload = with_member(request_of(operation, request), "registered_handlers", registered(None, reserved))
+    payload = registered_request(request_of(operation, request), {"field": "registered_handlers",
+        "names": [{"name": name, "given": handler is not None} for name, handler in reserved.items()]})
     return run_call(_ops.CALL_WITH_HANDLERS, {"operation": operation, "payload": payload}, None, routes_of(reserved), cancel, loop)
 
 
@@ -909,11 +881,10 @@ def filled_member(response: Any, key: str) -> str:
     return created_handle({"handle": getattr(response, "_kept", {}).get(key)})
 
 
-def registered(primary: str | None, reserved: dict[str, Any]) -> list[str]:
-    """The callback names a call serves: the one the request names and the reserved names whose handler was given ."""
-    names = [] if primary is None else [primary]
-    names.extend(name for name, handler in reserved.items() if handler is not None)
-    return names
+def registered_request(request: Any, registration: dict[str, Any]) -> Any:
+    """The request with the handler names Rust registers."""
+    answer = native_union_answer("HostRegisteredBody", [encode(request), registration])
+    return parse(answer["text"])
 
 
 def routes_of(reserved: dict[str, Any]) -> dict[str, Route]:
@@ -934,7 +905,7 @@ def selected_route(table: dict[str, Any], field: str, subject: str) -> Route:
     """A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments."""
 
     def serve(_name: str, args: Any, cancel: Cancellation, rid: int) -> Any:
-        key = args.get(field)
+        key = native_union_answer("WireSelected:" + field, args)["key"]
         return _lookup(table, subject, key)._route()(key, args, cancel, rid)
 
     return serve
@@ -983,7 +954,7 @@ class HandleCell:
     def answer(self) -> Any: return host_handle("answer", id=self.key)
 
     @property
-    def closed(self) -> bool: return host_handle("read", id=self.key)["handle"] is None
+    def closed(self) -> bool: return host_handle("closed", id=self.key)
 
     def close(self) -> None:
         handle = host_handle("close", id=self.key)["handle"]

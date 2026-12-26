@@ -74,7 +74,7 @@ class Emitter(ClassesMixin):
             return "Tool[]"
         if kind == "subagents":
             return "Subagent[]"
-        fn = self.fn_ty(h["signature"], name.startswith("async_"))
+        fn = self.fn_ty(h["signature"], bool(h.get("async_function")))
         return f"{{ [name: string]: {fn} }}" if kind == "functions_by_name" else fn
 
     def member_ty(self, f: dict) -> str:
@@ -326,7 +326,7 @@ export const operations = new Operations();
     def shapes_ts(self) -> str:
         """The shape of every struct and union (member key -> what it holds) and the request and response of every operation: a
         typed member that is null is unset, so the SDK leaves it out of a request and reads it as absent in an answer."""
-        rows, unions, union_rows = [], [], []
+        rows = []
         for name in sorted(self.T):
             t = self.T[name]
             if t["kind"] == "struct":
@@ -337,23 +337,6 @@ export const operations = new Operations();
                 secret, pairs = ([f["key"] for f in t["fields"] if f.get(mark)] for mark in ("secret", "pairs"))
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') == 'keep')}, fields: {json.dumps(members, separators=(',', ':'))}"
                             + f", route: {json.dumps(route, separators=(',', ':'))}{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''}{f', secret: {json.dumps(secret)}, pairs: {json.dumps(pairs)}' if secret else ''} }},\n")
-            elif t["kind"] == "union":
-                fields: dict = {}
-                sent = []
-                plain: dict = {}
-                for variant in t["variants"]:
-                    for f in self.T[variant]["fields"]:
-                        shape = self.shape_ref(f["type"])
-                        if fields.setdefault(f["key"], shape) != shape:
-                            raise SystemExit(f"union {name}: the member {f['key']} has two shapes in its variants")
-                        if f.get("null_sent") and f["key"] not in sent:
-                            sent.append(f["key"])
-                        if plain.setdefault(f["key"], bool(f.get("empty_unset"))) != bool(f.get("empty_unset")):
-                            raise SystemExit(f"union {name}: the member {f['key']} is plain text in one variant and not in another")
-                unset = [key for key, is_plain in plain.items() if is_plain]
-                union_rows.append(f"  {json.dumps(name)}: {{ open: false, keep: false, route: {{}}, fields: {json.dumps(fields, separators=(',', ':'))}"
-                                  + f"{f', sent: {json.dumps(sent)}' if sent else ''}{f', unset: {json.dumps(unset)}' if unset else ''} }},\n")
-                unions.append(f"  {json.dumps(name)}: {json.dumps(t['variants'], separators=(',', ':'))},\n")
         ops = []
         for op, o in sorted(self.d["operations"].items()):
             if not o["internal"]:
@@ -366,9 +349,6 @@ export const operations = new Operations();
                 "// `unset`: the plain text members, not set while they hold the empty string, which is never sent.\n"
                 "export interface StructShape { open: boolean; keep: boolean; route: { [key: string]: string }; fields: { [key: string]: Ref }; sent?: string[]; unset?: string[]; secret?: string[]; pairs?: string[] }\n\n"
                 "export const SHAPES: { [type: string]: StructShape } = {\n" + "".join(rows) + "};\n\n"
-                "export const UNIONS: { [type: string]: string[] } = {\n" + "".join(unions) + "};\n\n"
-                "/** The fields of every union: its variants' fields in one table (the generator checks that a key two variants hold has one shape). */\n"
-                "export const UNION_SHAPES: { [type: string]: StructShape } = {\n" + "".join(union_rows) + "};\n\n"
                 "/** The request and the response type of each operation (empty when it has none). */\n"
                 "export const OPERATIONS: { [operation: string]: [Ref, Ref] } = {\n" + "".join(ops) + "};\n")
 

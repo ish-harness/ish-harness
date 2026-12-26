@@ -9,6 +9,35 @@ const PLACEHOLDER: &str = "<redacted>";
 /// The deepest nesting of lists that is shown member by member; a value nested deeper is hidden whole.
 const DEPTH: usize = 64;
 
+/// Plans how a host's own properties are displayed without transporting their values.
+pub(super) fn fields(input: Value) -> Result<Value, String> {
+    let keys = input["keys"].as_array().ok_or("keys must be an array")?;
+    let secret = input["secret"]
+        .as_array()
+        .ok_or("secret must be an array")?;
+    let dropped = input["dropped"]
+        .as_array()
+        .ok_or("dropped must be an array")?;
+    let pairs = input["pairs"].as_array().ok_or("pairs must be an array")?;
+    let fields = keys
+        .iter()
+        .filter(|key| !dropped.contains(key))
+        .map(|key| {
+            let action = if key == "m" {
+                "nested"
+            } else if secret.contains(key) && pairs.contains(key) {
+                "pairs"
+            } else if secret.contains(key) {
+                "secret"
+            } else {
+                "keep"
+            };
+            json!({"key": key, "action": action})
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"fields": fields}))
+}
+
 /// A secret member as debug text shows it: an unset member or an empty text as it is; a text (or a number) as the placeholder;
 /// an object as its keys, each with the placeholder; a list as its items by this rule. With `pairs`, an item that is a
 /// name-value pair shows its name, with the placeholder for the value.
@@ -77,6 +106,21 @@ fn shown_pair(item: &Value) -> Value {
 mod tests {
     use super::shown;
     use serde_json::json;
+
+    #[test]
+    fn host_fields_follow_the_same_display_rules() {
+        let plan = super::fields(json!({"keys":["created","m","key","headers","name"],
+            "secret":["key","headers"], "dropped":["created"], "pairs":["headers"]}))
+        .unwrap();
+        assert_eq!(
+            plan["fields"],
+            json!([
+            {"key":"m","action":"nested"},
+                {"key":"key","action":"secret"}, {"key":"headers","action":"pairs"},
+                {"key":"name","action":"keep"}
+            ])
+        );
+    }
 
     #[test]
     fn debug_text_shows_names_and_never_a_value() {

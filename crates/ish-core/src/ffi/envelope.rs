@@ -24,6 +24,16 @@ fn catalogue() -> &'static Value {
     PARSED.get_or_init(|| serde_json::from_str(CATALOGUE).expect("error-codes.json is JSON"))
 }
 
+/// The catalogue type of a code, or the base error for an unknown code.
+pub(super) fn error_type(code: &Value) -> Value {
+    let entry = code.as_str().and_then(|code| {
+        catalogue()["codes"]
+            .get(code)
+            .or_else(|| catalogue()["host_codes"].get(code))
+    });
+    json!({"type": entry.and_then(|entry| entry["type"].as_str()).unwrap_or("Ish")})
+}
+
 /// Make a failure envelope carry a non-empty string `code` (a missing, null, empty or non-string one becomes
 /// [`UNCLASSIFIED`]) and an object `details`.
 pub(crate) fn finish_failure(envelope: &mut Value) {
