@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.NullNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.ishharness.errors.IshError;
 import io.github.ishharness.internal.Errors;
-import io.github.ishharness.internal.HostErrors;
 import io.github.ishharness.internal.Wire;
 import io.github.ishharness.internal.Kernel;
 import io.github.ishharness.internal.Native;
@@ -79,8 +78,7 @@ final class Ish {
     try {
       Wire.readEnvelope(library().call("host.state.require", Wire.text(payload)));
     } catch (IshError error) { return error; }
-    Map<String, JsonNode> found = Map.of("subject", Wire.str(subject), "state", Wire.str(state));
-    return HostErrors.raise("state_unexpected", found, null);
+    throw new AssertionError();
   }
 
   /** Releases a handle (`handle.close`). */

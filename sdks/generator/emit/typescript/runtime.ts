@@ -403,8 +403,7 @@ export function unionVariant(native: Native, unionName: string, value: unknown):
 /** Rust's own error for a state the host found (a handle is closed, a handler is not registered, ...). */
 export function requireState(native: Native, subject: string, state: string, name?: string): never {
   const payload = encode({ subject, state, name });
-  openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload));
-  throw hostError("state_unexpected", { subject, state });
+  return openEnvelope(native.ish_ffi_call("@@REQUIRE_OP@@", payload)) as never;
 }
 
 // ---- the process: one library, one pump ----------------------------------------------------------------
