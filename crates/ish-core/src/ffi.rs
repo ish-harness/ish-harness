@@ -572,6 +572,8 @@ mod host_persistence;
 mod host_runner;
 mod host_sandbox;
 mod host_threads;
+mod host_wire;
+pub use host_wire::wire_present;
 mod http_listener;
 mod lifecycle;
 mod loops;

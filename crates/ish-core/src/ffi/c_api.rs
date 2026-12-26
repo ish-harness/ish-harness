@@ -419,6 +419,7 @@ pub fn host_call_mask(mask: u32, allow_async: bool) -> u32 {
 fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
     let decode = || super::parse_request_json(raw);
     match name {
+        "WireBeside" => Some(decode().and_then(super::host_wire::wire_beside)),
         "CallMask" => Some(decode().and_then(|value| {
             let mask = value[0]
                 .as_u64()
