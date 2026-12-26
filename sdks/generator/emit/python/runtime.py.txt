@@ -192,20 +192,16 @@ def _fits_text(arg: Any) -> bool:
     return arg is bytes or typing.get_origin(arg) is typing.Literal or str in getattr(arg, "__mro__", ())
 
 
-_FITS: dict[type, Callable[[Any], bool]] = {dict: _fits_object, str: _fits_text}
-
-
-def _fitting(options: list[Any], data: Any) -> list[Any]:
-    fits = _FITS.get(type(data))
-    return options if fits is None else [arg for arg in options if fits(arg)]
+def _alternative_shape(arg: Any) -> str:
+    return "object" if _fits_object(arg) else "text" if _fits_text(arg) else "other"
 
 
 def _decode_alternatives(hint: Any, data: Any) -> Any:
-    """A union of alternatives (`X | None`, an enum's `Literal | Enum`, a string shorthand `Config | str`): the one that fits the JSON value."""
-    if data is None:
-        return None
-    options = _fitting(_non_none(hint), data)
-    return decode(options[0], data) if options else data
+    """The alternative Rust selects from the host type descriptions."""
+    options = _non_none(hint)
+    shapes = json.dumps([_alternative_shape(arg) for arg in options], separators=(",", ":"))
+    index = native_union_answer("WireAlternative:" + shapes, data)["index"]
+    return data if index is None else decode(options[index], data)
 
 
 def _decode_literal(_hint: Any, data: Any) -> str:

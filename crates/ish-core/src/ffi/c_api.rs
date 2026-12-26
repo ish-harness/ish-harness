@@ -477,6 +477,19 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if let Some(shapes) = name.strip_prefix("WireAlternative:") {
+            let shapes = serde_json::from_str::<Vec<String>>(shapes).ok();
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            let index = shapes.as_ref().zip(value.as_ref()).and_then(|(shapes, value)| {
+                if value.is_null() { return None; }
+                let shape = if value.is_object() { Some("object") } else if value.is_string() { Some("text") } else { None };
+                match shape {
+                    Some(shape) => shapes.iter().position(|candidate| candidate == shape),
+                    None => (!shapes.is_empty()).then_some(0),
+                }
+            });
+            return answer_text(json!({"ok": true, "data": {"index": index}}));
+        }
         if name == "HostKind" {
             let input = serde_json::from_str::<Value>(&raw).ok();
             let kind = match input.as_ref().and_then(|v| v.get("tag")).and_then(Value::as_str) {

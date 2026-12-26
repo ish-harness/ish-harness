@@ -512,6 +512,14 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_selects_wire_alternatives() {
+        let union = r#"WireAlternative:["text","object"]"#;
+        assert_eq!(answer(union, r#""name""#)["data"]["index"], 0);
+        assert_eq!(answer(union, "{}")["data"]["index"], 1);
+        assert!(answer(union, "null")["data"]["index"].is_null());
+    }
+
+    #[test]
     fn rust_names_host_value_kinds() {
         for (input, kind) in [
             (r#"{"type":"object","tag":"[object Object]"}"#, "object"),
