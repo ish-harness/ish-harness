@@ -296,9 +296,6 @@ const DECODE_MEMBERS: { [route: string]: MemberDecoder } = {
   drop: () => undefined,
 };
 
-function decodeMember(out: JsonObject, extra: JsonObject, key: string, item: unknown, shape: StructShape): void {
-  DECODE_MEMBERS[Object.hasOwn(shape.route, key) ? shape.route[key]! : shape.open ? "extra" : "drop"]!(out, extra, key, item, shape);
-}
 
 /** The members a `keep` type does not know: kept to round-trip, and not a member of the value (nothing prints or serialises them). */
 const EXTRA = Symbol("ish.extra");
@@ -355,7 +352,9 @@ function decodeStruct(value: unknown, name: string): JsonObject {
   const shape = SHAPES[name]!;
   const out: JsonObject = {};
   const extra: JsonObject = {};
-  for (const [key, item] of Object.entries(value)) decodeMember(out, extra, key, item, shape);
+  const keys = Object.keys(value);
+  const routes = openEnvelope(loadNative().ish_ffi_union_variant("WireRoutes", encode({ keys, routes: shape.route, open: shape.open })) as string | null) as string[];
+  keys.forEach((key, index) => DECODE_MEMBERS[routes[index]!]!(out, extra, key, value[key], shape));
   return attachShown(decodeAttachExtra(out, extra, shape), shape);
 }
 

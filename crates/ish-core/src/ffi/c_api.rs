@@ -477,6 +477,15 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "WireRoutes" {
+            let input = serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null);
+            let routes = input.get("routes");
+            let fallback = if input["open"].as_bool().unwrap_or(false) { "extra" } else { "drop" };
+            let selected = input["keys"].as_array().into_iter().flatten().map(|key| {
+                key.as_str().and_then(|key| routes.and_then(|routes| routes.get(key))).and_then(Value::as_str).unwrap_or(fallback)
+            }).collect::<Vec<_>>();
+            return answer_text(json!({"ok": true, "data": selected}));
+        }
         if let Some(kind) = name.strip_prefix("WireType:") {
             let value = serde_json::from_str::<Value>(&raw).ok();
             let valid = value.as_ref().is_some_and(|value| match kind {

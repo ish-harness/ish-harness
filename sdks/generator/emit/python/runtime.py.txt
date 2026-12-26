@@ -231,7 +231,8 @@ def _remember(decoded: Any, name: str, value: Any) -> None:
 
 def _keep_unknown(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
     if plan.store:
-        object.__setattr__(decoded, plan.store, {key: value for key, value in data.items() if key not in plan.keys})  # disjoint: struct-keys
+        keys = native_union_answer("WireFields", {"keys": list(data), "known": list(plan.keys)})
+        object.__setattr__(decoded, plan.store, {key: data[key] for key in keys})
 
 
 def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
@@ -241,7 +242,9 @@ def _keep_filled(decoded: Any, cls: type, data: dict[str, Any]) -> None:
 
 def _keep_nulls(decoded: Any, plan: _Plan, data: dict[str, Any]) -> None:
     # Rust sent these members as an explicit null: they are written back as one
-    _remember(decoded, "_nulls", frozenset(attr for attr, key, _hint, _read in plan.fields if key in data and data[key] is None))
+    keys = {key: attr for attr, key, _hint, _read in plan.fields}
+    nulls = native_union_answer("WireNulls:" + json.dumps(list(keys)), data)
+    _remember(decoded, "_nulls", frozenset(keys[key] for key in nulls))
 
 
 def _decode_struct(cls: type, data: Any) -> Any:

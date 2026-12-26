@@ -512,6 +512,13 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_routes_known_and_unknown_members() {
+        assert_eq!(answer("WireRoutes", r#"{"keys":["id","hidden","other"],"routes":{"id":"known","hidden":"hidden"},"open":true}"#)["data"],
+            json!(["known", "hidden", "extra"]));
+        assert_eq!(answer("WireRoutes", r#"{"keys":["other"],"routes":{},"open":false}"#)["data"], json!(["drop"]));
+    }
+
+    #[test]
     fn rust_validates_wire_scalar_types() {
         for (kind, value) in [("s", r#""x""#), ("e", r#""value""#), ("b", "false"), ("i", "9223372036854775809"), ("n", "1.0")] {
             assert_eq!(answer(&format!("WireType:{kind}"), value)["ok"], true);
