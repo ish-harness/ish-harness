@@ -641,6 +641,13 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
             );
         }
+        if name == "WireRecord" {
+            let value = serde_json::from_str::<Value>(&raw).ok();
+            return answer_text(match value {
+                Some(value) if !value.is_null() => json!({"ok": true, "data": value}),
+                _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "WireFields" {
             let input = serde_json::from_str::<Value>(&raw).ok();
             let keys = input

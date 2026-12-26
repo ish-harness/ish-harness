@@ -932,8 +932,8 @@ func ExactMap(value reflect.Value, walk func(reflect.Value) error) error {
 
 func DecodeAs[R any](raw []byte) (R, error) {
 	var out R
-	if reflect.TypeFor[R]().Kind() == reflect.Struct && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
-		_, err := ObjectFields(raw, nil); return out, err
+	if reflect.TypeFor[R]().Kind() == reflect.Struct {
+		if _, err := UnionAnswer(nil, "WireRecord", raw); err != nil { return out, err }
 	}
 	if err := DecodeInto(raw, &out); err != nil {
 		return out, &Failure{Code: "decode_failed", Cause: err}

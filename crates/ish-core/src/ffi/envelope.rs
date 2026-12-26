@@ -591,6 +591,15 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_refuses_null_records() {
+        assert_eq!(answer("WireRecord", "null")["code"], "decode_failed");
+        assert_eq!(
+            answer("WireRecord", r#"{"a":null}"#)["data"],
+            json!({"a": null})
+        );
+    }
+
+    #[test]
     fn rust_selects_only_unsigned_callback_ids() {
         assert_eq!(
             answer("WireSelectedId:id", r#"{"id":42}"#)["data"]["key"],
