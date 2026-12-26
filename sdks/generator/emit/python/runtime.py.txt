@@ -852,7 +852,7 @@ def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 
     session.retain()
     try:
         data = open_envelope(_take(library, getattr(library, entry)(_c_text(payload), _NOTIFY, session.pointer(), timeout_ms)), session)
-        union_answer("OpenedHandle", data)  # an answer without a handle retains nothing
+        native_union_answer("OpenedHandle", data)  # an answer without a handle retains nothing
         return data
     except BaseException:
         session.release()
