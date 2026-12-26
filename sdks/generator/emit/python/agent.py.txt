@@ -226,8 +226,9 @@ def validate_agent(agent: Any, fields: list[dict[str, Any]]) -> None:
     native_call(_ops.AGENT_OPTIONS_VALIDATE, encode({"options": own_request(agent)}))
 
 
-def open_agent_host(entry: str, closed: str, routes: dict[str, Route], mask: int, loop: Any) -> str:
+def open_agent_host(entry: str, closed: str, routes: dict[str, Route], mask: int, loop: Any, request: Any) -> str:
     """Opens the agent's functions for the sessions of one call and answers their handle; the routes are kept until Rust's closed notice."""
+    native_union_answer("HostPreflight", request)
     return created_handle(open_call(entry, {"handlers": mask}, None, routes, (closed,), loop)[0])
 
 
@@ -238,8 +239,7 @@ def agent_operation(agent: Any, operation: str, key: str, host_key: str, host: t
     reject_unknown(options, allowed)
     composed, routes, mask = compose_request(agent, own_request(agent), [], fields)
     request = {key: composed, **agent_rows(rows, nested)}
-    encode(request_of(operation, request))  # a request that cannot be sent is refused before anything is opened for it
-    request[host_key] = open_agent_host(*host, routes, mask, loop)
+    request[host_key] = open_agent_host(*host, routes, mask, loop, request_of(operation, request))
     return take(decode(response, native_call(operation, encode(request_of(operation, request)))))
 
 

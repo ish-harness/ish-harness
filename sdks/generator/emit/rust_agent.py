@@ -185,7 +185,7 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
     fn session_parts(&self, payload: &mut Json, agent: &str, host: &str) -> Result<(), Error> {{
         let (composed, routes, mask) = compose(self.own_request()?, &[self.hosts()])?;
         payload[agent] = composed;
-        encode(payload)?; // a request that cannot be sent is refused before anything is opened for it
+        crate::runtime::union_answer("HostPreflight", &encode(payload)?)?;
         let session = Session::new(routes, None, vec![{json.dumps(sessions["closed_notice"])}.to_string()]);
         payload[host] = handle_in(&open_retained(ish_core::ffi::{sessions["entry"]}, &encode(&serde_json::json!({{"handlers": mask}}))?, session, 0)?)?.into();
         Ok(())

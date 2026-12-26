@@ -912,7 +912,7 @@ export function retain(open: string, payload: object, session: Session): { handl
 
 /** Opens the functions of an agent for the sessions of one call and answers their handle; they are served until Rust's closed notice. */
 export function openAgentHost(open: string, closed: string, handlers: Handlers, mask: number, operation: string, request: unknown): string {
-  encode(encodeShape(request, typesOf(operation)[0])); // a request that cannot be sent is refused, as the call would, before anything is opened for it
+  unionAnswer(core().native, "HostPreflight", encodeShape(request, typesOf(operation)[0]));
   return handleOf(retain(open, { handlers: mask }, new Session(core(), routesOf(handlers), undefined, [closed])).handle);
 }
 

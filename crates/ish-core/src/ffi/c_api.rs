@@ -472,6 +472,8 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         ),
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
+        "HostPreflight" => Some(decode().and_then(super::host_open::preflight)),
+        "HostOpenRollback" => Some(decode().and_then(super::host_open::rollback)),
         "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),
         "HostDispatch" => Some(decode().and_then(super::host_dispatch::select)),
         "HostCauses" => Some(decode().and_then(super::host_causes::command)),

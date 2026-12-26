@@ -17,6 +17,20 @@ import org.junit.jupiter.api.Test;
 
 /** The 0.2.0 surface end to end over the native library (ISH_NATIVE_LIBRARY): objects are values, functions are plain functions, nothing opens a client. */
 class SdkTest {
+  @Test
+  void anUnencodableAgentRequestNeverCallsTheModel() {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    var agent = new Agent().withModelHandler((request, chunks) -> {
+      calls.incrementAndGet();
+      return answer(request, chunks);
+    });
+    var invalid = new Object() {
+      public String getBroken() { throw new IllegalStateException("cannot encode"); }
+    };
+    assertThrows(RuntimeException.class, () -> agent.run("hello", new AgentRunRequest().withModelConfig(invalid)));
+    assertEquals(0, calls.get());
+  }
+
   private static ModelResponse answer(HostModelRequest request, ModelChunks chunks) {
     return new ModelResponse().withContent("hello from the host model");
   }

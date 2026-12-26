@@ -8,6 +8,24 @@ namespace Ish.Harness.Tests;
 /// <summary>Behaviour of the generated C# SDK against the in-process core (the same facts as crates/ish-harness/tests/sdk.rs).</summary>
 public static class SdkTests
 {
+    [Test]
+    public static void AnUndecodableOpenAnswerClosesItsHandle()
+    {
+        var session = new Session(null, null, "__ish_agent_host_closed");
+        var data = Runtime.OpenRetained("ish_ffi_agent_host_open_completion", "{}", session);
+        Check.Throws<Exception>(() => Runtime.Opened<int>(data, session), "undecodable answer");
+        var result = Core.Call<JsonElement>("handle.close", new { handle = data.GetProperty("handle").GetString() });
+        Check.That(!result.GetProperty("closed").GetBoolean(), "the handle was already closed");
+    }
+
+    [Test]
+    public static void AnUnencodableAgentRequestNeverCallsTheModel()
+    {
+        var calls = new int[1];
+        Check.Throws<Exception>(() => new Agent(modelHandler: HostModel(calls)).Run("hello", modelConfig: (Action)(() => { })), "unencodable request");
+        Check.Equal(0, calls[0], "the model was not called");
+    }
+
     private static T Host<T>(string json) => JsonSerializer.Deserialize<T>(json)!;
 
     private static Func<HostModelRequest, ModelChunks, ModelResponse> HostModel(int[] calls) => (request, _) =>

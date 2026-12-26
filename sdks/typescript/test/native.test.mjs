@@ -1857,6 +1857,13 @@ test("a date is refused by the core", async () => {
   assert.throws(() => encode(new Date(0)), (error) => error.code === "encode_failed");
 });
 
+test("an unencodable agent request never calls the model", () => {
+  let calls = 0;
+  const agent = new ish.Agent({ model_handler: () => { calls++; return { content: "unused" }; } });
+  assert.throws(() => agent.run("hello", { model_config: new Date(0) }));
+  assert.equal(calls, 0);
+});
+
 test("a graph's named node takes precedence over its fallback", { timeout: TEST_TIMEOUT_MS }, async () => {
   const graph = new ish.Graph({ entry: "a" });
   const calls = [];
@@ -1865,6 +1872,6 @@ test("a graph's named node takes precedence over its fallback", { timeout: TEST_
   const workflow = new ish.Workflow("graph-dispatch");
   const options = { fallback: () => { calls.push("fallback"); return {}; } };
   workflow.runGraph(graph, {}, options);
-  await workflow.runGraphAsync(graph, {}, options);
+  await new ish.Workflow("graph-dispatch-async").runGraphAsync(graph, {}, options);
   assert.deepEqual(calls, ["named", "named"]);
 });

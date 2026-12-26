@@ -749,22 +749,14 @@ internal static class Runtime
         }
         catch
         {
-            try
-            {
-                CloseHandle(Codec.Selected("handle", data.GetRawText()).GetString());
-            }
-            catch
-            {
-            }
-            session.Release();
+            var closed = false;
+            try { closed = OpenEnvelope(Library.UnionVariant("HostOpenRollback", data.GetRawText())).GetProperty("closed").GetBoolean(); }
+            catch { }
+            if (!closed) session.Release();
             throw;
         }
     }
 
-    private static void CloseHandle(string? handle)
-    {
-        if (handle is not null) NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(handle)}}}");
-    }
 
     /// <summary>
     /// A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error. An error whose own text

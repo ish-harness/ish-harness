@@ -21,6 +21,15 @@ from ish._operations import Operations
 from ish.errors import ApprovalRequiredDetails, ApprovalRequiredError, IshError
 
 
+def test_an_unencodable_agent_request_never_opens_a_host(monkeypatch):
+    calls = []
+    monkeypatch.setattr(_kernel, "open_retained", lambda *args: calls.append("opened"))
+    agent = Agent(model_handler=lambda *args: calls.append(args))
+    with pytest.raises((IshError, TypeError, ValueError)):
+        agent.run("hello", model_config=object())
+    assert calls == []
+
+
 def test_a_call_token_inherits_cancellation_without_cancelling_its_parent():
     from ish._kernel import linked
 

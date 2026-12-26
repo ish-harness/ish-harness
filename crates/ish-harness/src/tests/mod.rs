@@ -12,6 +12,7 @@ mod first_pull;
 mod handle_release;
 mod notify_returns;
 mod pull_fault;
+mod retained_request;
 mod request_cancellation;
 mod session_request;
 mod stream_drop;

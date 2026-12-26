@@ -103,12 +103,9 @@ func (a Agent) openHost(top map[string]any) error {
 		return err
 	}
 	top[SESSIONS_MEMBERS] = request
+	if err := core.Preflight(top); err != nil { return err }
 	library, err := core.LoadedLibrary()
-	// a request that cannot be sent is refused before anything is opened for it
-	_, unsent := core.Encode(top)
-	if err = errors.Join(unsent, err); err != nil {
-		return err
-	}
+	if err != nil { return err }
 	session := core.NewSession(nil, routes, nil, true, []string{SESSIONS_NOTICE})
 	raw, err := core.OpenOn[core.Raw](library.SESSIONS_METHOD, map[string]any{"handlers": mask}, session)
 	id, err := core.Created(raw, err, nil, "handle")
@@ -511,7 +508,6 @@ package ish
 
 import (
 	"encoding/json"
-	"errors"
 	"iter"
 	"reflect"
 	"sync/atomic"

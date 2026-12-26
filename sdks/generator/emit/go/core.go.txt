@@ -912,6 +912,13 @@ func UnionVariant(unionName string, raw []byte) (string, error) {
 	return reply.Variant, err
 }
 
+func Preflight(value any) error {
+    raw, err := Encode(value)
+    if err != nil { return err }
+    _, err = UnionAnswer("HostPreflight", []byte(raw))
+    return err
+}
+
 // unionAnswer is Rust's answer to which variant of the union the JSON value is.
 func UnionAnswer(unionName string, raw []byte) ([]byte, error) {
 	if err := RefuseNul(unionName, string(raw)); err != nil {

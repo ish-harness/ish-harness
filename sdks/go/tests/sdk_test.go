@@ -20,6 +20,22 @@ import (
 
 const abcSha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+func TestUnencodableAgentRequestNeverCallsTheModel(t *testing.T) {
+	load(t)
+	calls := 0
+	agent := ish.Agent{ModelHandler: func(types.HostModelRequest, *ish.ModelChunks) (types.ModelResponse, error) {
+		calls++
+		return types.ModelResponse{}, nil
+	}}
+	_, err := agent.RunWith("hello", types.AgentRunRequest{ModelConfig: func() {}})
+	if err == nil {
+		t.Fatal("an unencodable request was accepted")
+	}
+	if calls != 0 {
+		t.Fatal("the model was called")
+	}
+}
+
 // load loads the native library the way the first call of a program does (ISH_NATIVE_LIBRARY, else the bundled copy).
 func load(t *testing.T) {
 	t.Helper()
