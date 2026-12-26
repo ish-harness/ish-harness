@@ -860,15 +860,6 @@ impl Session {
     }
 }
 
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    if let Some(s) = payload.downcast_ref::<&str>() {
-        (*s).to_string()
-    } else if let Some(s) = payload.downcast_ref::<String>() {
-        s.clone()
-    } else {
-        "unknown panic".to_string()
-    }
-}
 
 pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, user_data: *mut c_void) {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -886,7 +877,7 @@ pub(crate) unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *cons
                 }));
                 if let Err(payload) = outcome {
                     // A panicking handler failed its request, as a handler that returned an error does (Rust names the failure).
-                    refuse(&worker, id, Error::new(panic_message(&*payload), None, serde_json::Map::new(), None));
+                    refuse(&worker, id, Error::new(ish_core::ffi::c_api::panic_message(&*payload), None, serde_json::Map::new(), None));
                     let _ = worker.pending.lock().map(|mut pending| pending.remove(&id));
                 }
             });

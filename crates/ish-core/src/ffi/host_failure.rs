@@ -892,3 +892,15 @@ mod catalogue_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod panic_message_tests {
+    use super::super::c_api::panic_message;
+
+    #[test]
+    fn host_panic_payloads_are_reported() {
+        assert_eq!(panic_message(&"message"), "message");
+        assert_eq!(panic_message(&String::from("owned")), "owned");
+        assert_eq!(panic_message(&42_u32), "unknown panic");
+    }
+}

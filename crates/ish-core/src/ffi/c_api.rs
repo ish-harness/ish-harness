@@ -13,6 +13,13 @@ pub fn typed_error_details(code: Option<&str>, details: &Value) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// The message of a Rust host callback panic, including non-string payloads.
+pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload.downcast_ref::<&str>().map(|s| (*s).to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "unknown panic".to_string())
+}
+
 /// Decode standard, padded base64 using the wire codec.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {
     use base64::Engine as _;
