@@ -29,7 +29,7 @@ internal sealed class FloatConverter<T> : JsonConverter<T> where T : struct, IBi
 
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
     {
-        writer.WriteRawValue(T.IsFinite(value) ? WholeFloat(value) : T.IsNaN(value) ? "NaN" : value > T.Zero ? "Infinity" : "-Infinity", true);
+        writer.WriteRawValue(T.IsFinite(value) ? WholeFloat(value) : Runtime.OpenEnvelope(Library.UnionVariant("FloatMark", JsonSerializer.Serialize(value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))).GetProperty("token").GetString()!, true);
     }
 }
 

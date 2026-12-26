@@ -788,15 +788,12 @@ func OmittedZero(options string, member reflect.Value) bool {
 
 // MarkedFloat holds a non-finite float as a number literal no float is written as (beyond every float), which Rust writes as the bare token (bareTokens).
 func MarkedFloat(value float64) any {
-	switch {
-	case math.IsNaN(value):
-		return json.Number("1e+9001")
-	case math.IsInf(value, 1):
-		return json.Number("1e+9002")
-	case math.IsInf(value, -1):
-		return json.Number("1e+9003")
-	}
-	return JsonFloat(value)
+	if !nonFinite(reflect.ValueOf(value)) { return JsonFloat(value) }
+	data, err := UnionAnswer(nil, "FloatMark", []byte(strconv.Quote(strconv.FormatFloat(value, 'g', -1, 64))))
+	if err != nil { return refused{err} }
+	var reply struct { Marker string `json:"marker"` }
+	if err := json.Unmarshal(data, &reply); err != nil { return refused{err} }
+	return json.Number(reply.Marker)
 }
 
 // jsonFloat is a finite float written as encoding/json writes it, with the fraction part a whole float keeps (150.0): a whole float

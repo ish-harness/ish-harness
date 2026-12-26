@@ -21,6 +21,11 @@ pub fn typed_error_details_required(code: Option<&str>, details: &Value) -> Valu
     }
 }
 
+/// The wire marker of a non-finite floating-point value.
+pub fn float_marker(value: f64) -> Option<&'static str> {
+    super::non_finite::marker(value)
+}
+
 /// The message of a Rust host callback panic, including non-string payloads.
 pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload.downcast_ref::<&str>().map(|s| (*s).to_string())
@@ -462,6 +467,13 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
     } else {
         let name = CStr::from_ptr(union_name).to_string_lossy();
         let raw = CStr::from_ptr(value_json).to_string_lossy();
+        if name == "FloatMark" {
+            let mark = serde_json::from_str::<String>(&raw).ok().and_then(|s| s.parse::<f64>().ok()).and_then(float_marker);
+            return answer_text(match mark.and_then(|mark| super::non_finite::token(mark).map(|token| (mark, token))) {
+                Some((mark, token)) => json!({"ok": true, "data": {"marker": mark, "token": token}}),
+                None => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "WireDate" || name == "WireDateRead" {
             let code = if name == "WireDate" { "encode_failed" } else { "decode_failed" };
             return answer_text(super::host_failure::host_code_envelope(code, json!({})));

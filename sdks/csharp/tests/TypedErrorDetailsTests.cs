@@ -2,6 +2,13 @@ namespace Ish.Harness.Tests;
 public static class TypedErrorDetailsTests
 {
     [Test]
+    public static void NonFiniteNumbersUseCoreTokens()
+    {
+        foreach (var (value, token) in new[] { (double.NaN, "NaN"), (double.PositiveInfinity, "Infinity"), (double.NegativeInfinity, "-Infinity") })
+            Check.That(Ish.Harness.Codec.Encode(value) == token, "token");
+    }
+
+    [Test]
     public static void ADateIsRefusedByTheCore()
     {
         var error = Check.Throws<Ish.Harness.Errors.IshException>(() => Ish.Harness.Codec.Encode(DateTime.UnixEpoch), "date");

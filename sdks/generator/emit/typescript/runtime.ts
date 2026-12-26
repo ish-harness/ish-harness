@@ -18,10 +18,6 @@ const BLOCKING_CALL_MASK = @@BLOCKING_MASK@@;
 
 const rawJSON = (JSON as unknown as { rawJSON: (text: string) => unknown }).rawJSON;
 
-/** A non-finite number has no JSON form: it is written as a number literal JSON.stringify never writes (no number reaches that exponent), which
- * Rust then writes as the bare token (`bareTokens`). */
-const NON_FINITE: { [text: string]: unknown } = { NaN: rawJSON("1e+9001"), Infinity: rawJSON("1e+9002"), "-Infinity": rawJSON("1e+9003") };
-
 /** What the codec writes for a value JSON has no form of its own: bytes as base64 text (in any-JSON content as in a typed member), a date refused
  * (runtime.json json_codec: only JSON values are sent; a date is sent as the text the caller chose). `raw` is the value before its toJSON. */
 function encodeRaw(raw: unknown, value: unknown): unknown {
@@ -32,7 +28,7 @@ function encodeRaw(raw: unknown, value: unknown): unknown {
 
 /** A number JSON.stringify has no exact form for: a bigint as its digits, a non-finite number as its literal (`bareTokens`). */
 function encodeNumber(written: unknown): unknown {
-  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? NON_FINITE[String(written)] : written;
+  return typeof written === "bigint" ? rawJSON(written.toString()) : typeof written === "number" && !Number.isFinite(written) ? rawJSON((openEnvelope(loadNative().ish_ffi_union_variant("FloatMark", JSON.stringify(String(written))) as string | null) as { marker: string }).marker) : written;
 }
 
 /** Encode each value as its wire representation. */

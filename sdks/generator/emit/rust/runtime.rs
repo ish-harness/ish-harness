@@ -172,8 +172,7 @@ impl Cancellation {
 /// A non-finite number is sent as the bare token JSON cannot hold (NaN, Infinity): Rust decides it is not a number. Until the text
 /// is written it is a number literal no float is written as (beyond every float), which Rust writes as the token (`encode`).
 fn marked<S: serde::Serializer>(value: f64, serializer: S) -> Result<S::Ok, S::Error> {
-    let marks = [(value.is_nan(), "1e+9001"), (value == f64::INFINITY, "1e+9002"), (value == f64::NEG_INFINITY, "1e+9003")];
-    match marks.iter().find(|(hit, _)| *hit).and_then(|(_, literal)| literal.parse::<serde_json::Number>().ok()) {
+    match ish_core::ffi::c_api::float_marker(value).and_then(|literal| literal.parse::<serde_json::Number>().ok()) {
         Some(number) => serde::Serialize::serialize(&number, serializer),
         None => serializer.serialize_f64(value),
     }
