@@ -133,9 +133,11 @@ class Emitter(ClassesMixin, AgentMixin):
     def wire_only_cs(self) -> str:
         """The members the SDK fills (`render: "filled"`: a handle, the registered handlers) are internal, in no printed or serialised form of a value:
         this table (type, wire key, read, write) is how the codec writes them to Rust and reads them back."""
-        rows, kept = [], []
+        rows, kept, names = [], [], []
         for name in sorted(self.T):
             t = self.T[name]
+            if t["kind"] in ("struct", "union"):
+                names.append(f"        [typeof({self.qn(name)})] = {lit(name)},\n")
             if t["kind"] != "struct":
                 continue
             entries = []
@@ -154,6 +156,7 @@ class Emitter(ClassesMixin, AgentMixin):
         return (BANNER + "#nullable enable\n\nusing System.Text.Json;\n\nnamespace Ish.Harness;\n\n"
                 "/// <summary>The members the SDK fills (a handle, the registered handlers): the codec's table of them by type.</summary>\n"
                 "internal static class WireOnly\n{\n"
+                "    internal static readonly IReadOnlyDictionary<Type, string> Names = new Dictionary<Type, string>\n    {\n" + "".join(names) + "    };\n\n"
                 "    internal static readonly IReadOnlyDictionary<Type, (string Key, Type Type, Func<object, object?> Get, Action<object, object?> Set)[]> Members =\n"
                 "        new Dictionary<Type, (string Key, Type Type, Func<object, object?> Get, Action<object, object?> Set)[]>\n    {\n" + "".join(rows) + "    };\n\n"
                 "    /// <summary>The unknown members of an answer, kept so the value round-trips (no member of the signature), by type.</summary>\n"

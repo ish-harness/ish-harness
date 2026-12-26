@@ -427,12 +427,9 @@ internal static class Codec
             DecodeNullsOfList(list, element);
             return;
         }
-        var info = DecodedInfo(value, element);
-        if (info is not null) DecodeNullsOfMembers(info, value!, element);
+        if (value is not null && element.ValueKind == JsonValueKind.Object && WireOnly.Names.ContainsKey(value.GetType()))
+            DecodeNullsOfMembers(Options.GetTypeInfo(value.GetType()), value, element);
     }
-
-    private static JsonTypeInfo? DecodedInfo(object? value, JsonElement element) =>
-        value is not null && element.ValueKind == JsonValueKind.Object && value.GetType().Namespace == "Ish.Harness.Types" ? Options.GetTypeInfo(value.GetType()) : null;
 
     private static void DecodeNullsOfList(System.Collections.IList list, JsonElement element)
     {
@@ -550,6 +547,8 @@ internal static class Codec
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
         try
         {
+            if (WireOnly.Names.TryGetValue(typeof(T), out var schema) && element.ValueKind is JsonValueKind.Object or JsonValueKind.Null)
+                element = Runtime.OpenEnvelope(Library.UnionVariant("HostWireShape", JsonSerializer.Serialize(new { direction = "decode", type = schema, value = element })));
             var decoded = element.Deserialize<T>(Options) ?? HostErrors.Raise<T>("decode_failed", null);
             DecodeNulls(decoded, element);
             return decoded;
