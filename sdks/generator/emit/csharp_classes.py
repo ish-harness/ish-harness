@@ -896,7 +896,7 @@ class AgentMixin:
                 expr = self.handler_expr(a["signature"], var, asyn)
                 model = str(a["signature"] == "model").lower()
                 body = (f"        var {var} = {prop};\n        if ({var} is not null)\n        {{\n"
-                        f"            hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {a['mask']}u, {expr}.AsRoute(), {model});\n        }}\n")
+                        f"            hosts.AddFunction({lit(m['name'])}, {lit(a['callback'])}, {expr}.AsRoute(), {model});\n        }}\n")
             calls.append(f"        Host{prop}(hosts);\n")
             helpers.append(head + body + "    }\n\n")
         out.append(f"    /// <summary>The host members this agent carries (the one layer of a run these members make; a run's own options are another layer, and Rust chooses which serves each member).</summary>\n    internal AgentHosts Hosts()\n    {{\n        var hosts = new AgentHosts();\n{''.join(calls)}        return hosts;\n    }}\n\n" + "".join(helpers))

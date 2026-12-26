@@ -41,7 +41,7 @@ function bareTokens(text: string): string {
 }
 
 function callMask(mask: number, allowAsync: boolean): number {
-  return (openEnvelope(loadNative().ish_ffi_union_variant("CallMask", JSON.stringify([mask, allowAsync])) as string | null) as { mask: number }).mask;
+  return (openEnvelope(loadNative().ish_ffi_union_variant("CallMask", JSON.stringify([mask >>> 0, allowAsync])) as string | null) as { mask: number }).mask;
 }
 
 /** The operation envelope used by Rust's completion entry. */

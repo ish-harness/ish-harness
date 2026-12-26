@@ -14,13 +14,7 @@ pub(super) fn dispatch(
     })
 }
 
-/// `payload` without its null members: a member the request does not have is absent, never null.
-fn without_null(mut payload: Value) -> Value {
-    if let Some(members) = payload.as_object_mut() {
-        members.retain(|_, member| !member.is_null());
-    }
-    payload
-}
+use super::wire_present;
 
 fn operation_data(operation: &str, payload: Value) -> Result<Value, String> {
     let raw = ish_invoke_json(operation, &payload.to_string());
@@ -450,7 +444,7 @@ pub(super) fn plan_agent_request_in_mode(
     if let Some(handle) = skill_handle {
         let skill_data = operation_data(
             "skills.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "max_active":args.get("max_active_skills").cloned().unwrap_or(Value::Null)
             })),
@@ -469,7 +463,7 @@ pub(super) fn plan_agent_request_in_mode(
     if let Some(handle) = context_handle {
         let context_data = operation_data(
             "context.agent_tools",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "agent_name":agent_name,
                 "default_key":args.get("context_default_key"),
@@ -498,7 +492,7 @@ pub(super) fn plan_agent_request_in_mode(
         (
             "sandbox_handle",
             "sandbox.tools",
-            without_null(json!({"tool_toggles": args.get("tool_toggles")})),
+            wire_present(json!({"tool_toggles": args.get("tool_toggles")})),
         ),
         ("plan_handle", "plan.agent_tools", json!({})),
         (
@@ -716,7 +710,7 @@ pub(super) fn plan_agent_request_in_mode(
             prompt.contains("[Shared Context Active (") || prompt.contains("### Shared Context:");
         let prompt_data = operation_data(
             "context.prompt",
-            without_null(json!({
+            wire_present(json!({
                 "handle":handle,
                 "include_context":context_projections.is_empty() && !context_already_attached,
                 "storage_dir":args.get("context_storage_dir")
@@ -960,6 +954,7 @@ fn compose_agent_request(
         "context_tool_names": planned["context_tool_names"],
         "primitive_order": order,
         "subagent_runs": applied.subagent_runs,
+        "handler_mask": super::agent_host_facts::handler_mask(&applied.host_members),
         "host_members": applied.host_members,
         "host_primitives": applied.host_primitives,
     }))
@@ -1404,12 +1399,12 @@ for line in sys.stdin:
 
     #[test]
     fn a_request_rust_plans_with_never_carries_a_null_member() {
-        let sent = without_null(json!({"handle": "h", "storage_dir": null, "default_key": null}));
+        let sent = wire_present(json!({"handle": "h", "storage_dir": null, "default_key": null}));
         assert_eq!(sent, json!({"handle": "h"}));
         // what is given stays, however empty: false, 0, "" and {} are values
         let given = json!({"handle": "h", "include_context": false, "max_active": 0, "storage_dir": "", "extra": {}});
-        assert_eq!(without_null(given.clone()), given);
-        assert_eq!(without_null(json!("not an object")), json!("not an object"));
+        assert_eq!(wire_present(given.clone()), given);
+        assert_eq!(wire_present(json!("not an object")), json!("not an object"));
     }
 
     #[test]

@@ -184,7 +184,7 @@ def compose_request(agent: Any, request: dict[str, Any], run: list[dict[str, Any
     members = {field["name"]: chosen.get(field["name"]) for field in fields}  # a member no layer carries is unset
     routes = primitive_routes(fields, composed, values, members)
     routes.update(callback_routes(fields, members))  # disjoint: reserved-names
-    return composed["request"], routes, functools.reduce(lambda bits, field: bits | field["mask"], callback_fields(fields, members), 0)
+    return composed["request"], routes, composed["handler_mask"]
 
 
 

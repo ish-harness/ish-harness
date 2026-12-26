@@ -54,11 +54,11 @@ class AgentMixin:
                     sub = m
             elif m["kind"] == "functions_by_name":
                 facts.append(f"        hosts.{n}.as_ref().map(|hooks| serde_json::json!({{\"member\": {name}, {json.dumps(m['fact_field'])}: hooks.keys().collect::<Vec<_>>()}})),\n")
-                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| (0, {json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), persistence_hook, \"host_persistence\")))),\n")
+                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| ({json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), persistence_hook, \"host_persistence\")))),\n")
             else:
                 model = str(m["handler_kind"] == "model").lower()
                 facts.append(f"        function({name}, &hosts.{n}, {model}),\n")
-                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|h| ({m['mask']}, {json.dumps(m['callback'])}, h.clone().route()))),\n")
+                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|h| ({json.dumps(m['callback'])}, h.clone().route()))),\n")
         return self.hosts_struct() + '''/// The host members one layer carries, with the facts `agent.request.compose` takes: what the host provides, never which layer serves it.
 fn layer_facts(hosts: &Hosts) -> Result<Json, Error> {
     let members = [
@@ -90,13 +90,13 @@ fn primitive_handler(hosts: &Hosts, member: &str, index: usize) -> Option<ToolHa
 }
 
 /// The reserved callback, the handler-mask bit and the route of each function member one layer carries.
-fn member_routes(hosts: &Hosts) -> Vec<(&'static str, Option<(u32, &'static str, Route)>)> {
+fn member_routes(hosts: &Hosts) -> Vec<(&'static str, Option<(&'static str, Route)>)> {
     vec![
 ''' + "".join(routes) + '''    ]
 }
 
 /// The reserved callback, the handler-mask bit and the route of the function member `member` of one layer, when the layer carries it.
-fn member_route(hosts: &Hosts, member: &str) -> Option<(u32, &'static str, Route)> {
+fn member_route(hosts: &Hosts, member: &str) -> Option<(&'static str, Route)> {
     member_routes(hosts).into_iter().find(|(name, _)| *name == member).and_then(|(_, route)| route)
 }
 
@@ -132,15 +132,12 @@ fn serve_primitives(chosen: Vec<ChosenPrimitive>, layers: &[Hosts], routes: &mut
 }
 
 /// Adds the route of each function or hook member Rust chose under its callback name, and returns the handler mask of those members.
-fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) -> u32 {
-    let mut mask = 0;
+fn serve_members(chosen: Vec<ChosenMember>, layers: &[Hosts], routes: &mut HashMap<String, Route>) {
     for item in chosen {
-        if let Some((bit, callback, route)) = member_route(&layers[item.layer], &item.member) {
+        if let Some((callback, route)) = member_route(&layers[item.layer], &item.member) {
             routes.insert(callback.to_string(), route);
-            mask |= bit;
         }
     }
-    mask
 }
 
 /// Reports the host members of each layer to `agent.request.compose` and builds the table of handlers of the members Rust chose.
@@ -150,7 +147,8 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
     let mut routes: HashMap<String, Route> = HashMap::new();
     let hosted = serve_primitives(decode(composed["host_primitives"].clone())?, layers, &mut routes);
     routes.insert(''' + json.dumps(sub["callback"]) + '''.to_string(), ToolHandler::selected(hosted, subagent_name, "subagent"));
-    let mask = serve_members(decode(composed["host_members"].clone())?, layers, &mut routes);
+    serve_members(decode(composed["host_members"].clone())?, layers, &mut routes);
+    let mask = decode(composed["handler_mask"].clone())?;
     Ok((composed["request"].clone(), routes, mask))
 }
 

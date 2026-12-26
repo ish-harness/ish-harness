@@ -242,13 +242,13 @@ class CallsMixin:
                 item = m["item"]
                 route = "Routes::tool" if item == "Tool" else "Routes::subagent"
                 callback = lit(m["callback"]) if m["kind"] == "subagents" else "null"
-                rows.append(f"      new Member({name}, {callback}, 0, true, host -> host.{n}(), host -> listFacts({name}, {lit(m['fact'])}, host.{n}(), {item}::getName, {item}::wire, {route}), host -> host.{n}().stream().map({route}).toList())")
+                rows.append(f"      new Member({name}, {callback}, true, host -> host.{n}(), host -> listFacts({name}, {lit(m['fact'])}, host.{n}(), {item}::getName, {item}::wire, {route}), host -> host.{n}().stream().map({route}).toList())")
             elif m["kind"] == "functions_by_name":
-                rows.append(f"      new Member({name}, {lit(m['callback'])}, 0, false, host -> host.{n}(), host -> hookFacts({name}, {lit(m['fact_field'])}, host.{n}()),\n"
+                rows.append(f"      new Member({name}, {lit(m['callback'])}, false, host -> host.{n}(), host -> hookFacts({name}, {lit(m['fact_field'])}, host.{n}()),\n"
                             f"          host -> List.of(Routes.selected(routesOf(host.{n}(), Routes::function), {lit(m['select'])}, \"host_persistence\")))")
             elif m["kind"] == "function":
                 model = str(m["signature"] == "model").lower()
-                rows.append(f"      new Member({name}, {lit(m['callback'])}, {m['mask']}, false, host -> host.{n}(), host -> functionFacts({name}, {model}), host -> List.of({self.route_expr(m, f'host.{n}()')}))")
+                rows.append(f"      new Member({name}, {lit(m['callback'])}, false, host -> host.{n}(), host -> functionFacts({name}, {model}), host -> List.of({self.route_expr(m, f'host.{n}()')}))")
         sub = next(m for m in members if m["kind"] == "subagents")
         return (head() + ALL_IMPORTS + "import java.util.stream.Stream;\n\n" + javadoc("Reports the host's facts to `agent.request.compose` and builds the table of functions Rust's answer names.")
                 + "final class Agents {\n"
@@ -257,7 +257,7 @@ class CallsMixin:
                 "  /** The composed request, the routes by callback name and the callback mask. */\n  record Composed(JsonNode request, Map<String, Session.Route> routes, int mask) {}\n\n"
                 "  /** One host member: its name, the reserved callback that serves it (null for a tool or workflow, served under its own name), the bit that names it to Rust,\n"
                 "   * whether it is a list of primitives, how a layer carries it and what Rust is told of it, and the routes that serve what the layer carries. */\n"
-                "  private record Member(String name, String callback, int mask, boolean list, Function<Host, Object> value, Function<Host, ObjectNode> facts, Function<Host, List<Session.Route>> routes) {}\n\n"
+                "  private record Member(String name, String callback, boolean list, Function<Host, Object> value, Function<Host, ObjectNode> facts, Function<Host, List<Session.Route>> routes) {}\n\n"
                 "  private static final List<Member> MEMBERS = List.of(\n" + ",\n".join(rows) + ");\n\n"
                 "  private Agents() {}\n\n"
                 "  private static <T> ObjectNode listFacts(String member, String kind, List<T> items, Function<T, String> name, Function<T, JsonNode> descriptor, Function<T, Session.Route> route) {\n"
@@ -272,10 +272,10 @@ class CallsMixin:
                 "    ObjectNode facts = Wire.object();\n    facts.put(\"member\", member);\n"
                 "    if (model) facts.put(\"host_model\", true);\n    return facts;\n  }\n\n"
                 "  /** Adds the route of each function or hook member Rust chose (from the layer Rust chose) under its callback name, and returns the bit mask of those members. */\n"
-                "  private static int serveMembers(Map<String, Member> byName, List<Host> layers, JsonNode chosenMembers, Map<String, Session.Route> routes) {\n"
-                "    int mask = 0;\n    for (JsonNode chosen : chosenMembers) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"
+                "  private static void serveMembers(Map<String, Member> byName, List<Host> layers, JsonNode chosenMembers, Map<String, Session.Route> routes) {\n"
+                "    for (JsonNode chosen : chosenMembers) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"
                 "      if (member.list()) {\n        continue;\n      }\n"
-                "      routes.put(member.callback(), member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(0));\n      mask |= member.mask();\n    }\n    return mask;\n  }\n\n"
+                "      routes.put(member.callback(), member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(0));\n    }\n  }\n\n"
                 "  /** Asks Rust to compose the request (`agent.request.compose`) from what the layers carry (the agent's own, then for a run the run's own), and serves the members Rust chose. */\n"
                 "  static Composed compose(JsonNode request, List<Host> layers) {\n"
                 "    ObjectNode payload = Wire.object();\n    payload.set(\"request\", request);\n    ArrayNode described = payload.putObject(\"host\").putArray(\"layers\");\n"
@@ -288,8 +288,8 @@ class CallsMixin:
                 "      Session.Route route = member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(chosen.path(\"index\").asInt());\n"
                 "      (member.callback() == null ? routes : hosted).put(chosen.path(\"name\").asText(), route);\n    }\n"
                 f"    routes.put({lit(sub['callback'])}, Routes.selected(hosted, {lit(sub['select'])}, \"subagent\"));\n"
-                "    int mask = serveMembers(byName, layers, composed.path(\"host_members\"), routes);\n"
-                "    return new Composed(composed.path(\"request\"), routes, mask);\n  }\n}\n")
+                "    serveMembers(byName, layers, composed.path(\"host_members\"), routes);\n"
+                "    return new Composed(composed.path(\"request\"), routes, composed.path(\"handler_mask\").asInt());\n  }\n}\n")
 
     def agent_methods(self, c: dict, m: dict) -> str:
         name, call = m["name"], m["call"]

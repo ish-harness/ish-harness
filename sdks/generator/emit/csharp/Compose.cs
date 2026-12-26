@@ -12,11 +12,10 @@ internal sealed record Primitive(string Kind, string? Name, object? Descriptor, 
 /// <summary>One host member a layer carries: the facts Rust is told of it, and what serves it (the handlers of its primitives, its persistence hooks, or its one route).</summary>
 internal sealed class CarriedMember
 {
-    internal CarriedMember(string name, string? callback, uint mask)
+    internal CarriedMember(string name, string? callback)
     {
         Name = name;
         Callback = callback;
-        Mask = mask;
         Facts = new Dictionary<string, object?> { ["member"] = name };
     }
 
@@ -24,9 +23,6 @@ internal sealed class CarriedMember
 
     /// <summary>The reserved callback that serves the member (a tool or workflow is served under its own name: none).</summary>
     internal string? Callback { get; }
-
-    /// <summary>The bit that names the callback to Rust.</summary>
-    internal uint Mask { get; }
 
     internal Dictionary<string, object?> Facts { get; }
 
@@ -43,7 +39,7 @@ internal sealed class AgentHosts
     /// <summary>Carries a list of primitives (tools, workflows or host subagents); a host subagent list names the reserved callback that selects it by name.</summary>
     internal void AddPrimitives(string member, string? callback, IEnumerable<Primitive> items)
     {
-        var carried = new CarriedMember(member, callback, 0);
+        var carried = new CarriedMember(member, callback);
         var list = items.ToList();
         carried.Facts["primitives"] = list.Select(p => (object)Core.Present(("kind", p.Kind), ("name", p.Name), ("has_executor", p.Handler is not null), ("descriptor", p.Descriptor))).ToList();
         carried.Handlers = list.Select(p => p.Handler).ToList();
@@ -53,15 +49,15 @@ internal sealed class AgentHosts
     /// <summary>Carries the persistence hooks (by hook name): one reserved callback serves them, picking the hook by the name Rust sends.</summary>
     internal void AddHooks(string member, string callback, string fact, Dictionary<string, ToolHandler> hooks)
     {
-        var carried = new CarriedMember(member, callback, 0) { Route = ToolHandler.Selected(hooks, "hook", "host_persistence") };
+        var carried = new CarriedMember(member, callback) { Route = ToolHandler.Selected(hooks, "hook", "host_persistence") };
         carried.Facts[fact] = hooks.Keys.ToList();
         Members.Add(carried);
     }
 
     /// <summary>Carries one host function (served by its route); a model function supplies a host model.</summary>
-    internal void AddFunction(string member, string callback, uint mask, Route route, bool model)
+    internal void AddFunction(string member, string callback, Route route, bool model)
     {
-        var carried = new CarriedMember(member, callback, mask) { Route = route };
+        var carried = new CarriedMember(member, callback) { Route = route };
         if (model) carried.Facts["host_model"] = true;
         Members.Add(carried);
     }
@@ -101,6 +97,9 @@ internal static partial class Core
         [JsonPropertyName("host_primitives")]
         public List<ComposeChosenPrimitive>? HostPrimitives { get; set; }
 
+        [JsonPropertyName("handler_mask")]
+        public uint HandlerMask { get; set; }
+
         [JsonPropertyName("request")]
         public JsonElement? Request { get; set; }
     }
@@ -117,8 +116,7 @@ internal static partial class Core
         var members = composed.HostMembers!.Select(chosen => MemberOf(layers, chosen.Layer, chosen.Member)).Where(member => member.Route is not null).ToList();
         foreach (var member in members) routes[member.Callback!] = member.Route!;
         routes["__ish_host_subagent"] = ToolHandler.Selected(hosted, "subagent_name", "subagent");
-        var mask = members.Aggregate(0u, (bits, member) => bits | member.Mask);
-        return (Codec.Encode(composed.Request), routes, mask);
+        return (Codec.Encode(composed.Request), routes, composed.HandlerMask);
     }
 
     private static CarriedMember MemberOf(IReadOnlyList<AgentHosts> layers, int layer, string? name) => layers[layer].Members.First(candidate => candidate.Name == name);

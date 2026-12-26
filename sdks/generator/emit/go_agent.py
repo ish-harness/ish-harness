@@ -25,6 +25,7 @@ COMPOSE_HEAD = '''type composeReply struct {
 		Index  int    `json:"index"`
 	} `json:"host_primitives"`
 	Request json.RawMessage `json:"request"`
+	Mask uint32 `json:"handler_mask"`
 }
 
 // hostLayer is the host members one layer (the agent's own, or the run's own) carries: the facts reported to `agent.request.compose`, and the routes
@@ -38,7 +39,6 @@ type hostLayer struct {
 // hostCallback is the reserved callback name a function member is served under and the bit that names it to Rust.
 type hostCallback struct {
 	name string
-	mask uint32
 }
 
 // hostFunctions is the host functions of the layers of a call: the agent's own (layer 0) and, for a run, the run's own (layer 1).
@@ -85,8 +85,8 @@ func (a Agent) compose(prompt string, run *types.AgentRunRequest) (json.RawMessa
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	routes, mask := (&hostFunctions{layers: hosts}).serve(reply)
-	return reply.Request, routes, mask, nil
+	routes := (&hostFunctions{layers: hosts}).serve(reply)
+	return reply.Request, routes, reply.Mask, nil
 }
 
 // openHost opens the functions of the composed agent (`SESSIONS_ENTRY`) for the sessions of one call: the members that
@@ -116,24 +116,21 @@ func (a Agent) openHost(top map[string]any) error {
 
 // serve is the routes of the run once Rust chose the layer of each host member: a function or hook member is served under its callback name, a tool or a
 // workflow under its name, a subagent through the one callback that selects it by name.
-func (h *hostFunctions) serve(reply composeReply) (map[string]core.Route, uint32) {
+func (h *hostFunctions) serve(reply composeReply) map[string]core.Route {
 	routes := map[string]core.Route{}
-	mask := h.serveMembers(reply, routes)
+	h.serveMembers(reply, routes)
 	hosted := h.servePrimitives(reply, routes)
 	_ = core.Offer(routes, nil, []core.Offered{{Name: SUBAGENT_CALLBACK, Given: core.Set(hosted), Route: core.SelectedHosted(hosted, SUBAGENT_SELECT, "subagent")}})
-	return routes, mask
+	return routes
 }
 
 // serveMembers adds the route of each function or hook member Rust chose, under its callback name, and returns the handler mask of those members.
-func (h *hostFunctions) serveMembers(reply composeReply, routes map[string]core.Route) uint32 {
-	var mask uint32
+func (h *hostFunctions) serveMembers(reply composeReply, routes map[string]core.Route) {
 	for _, chosen := range reply.HostMembers {
 		if route, ok := h.layers[chosen.Layer].routes[chosen.Member]; ok {
 			routes[hostCallbacks[chosen.Member].name] = route
-			mask |= hostCallbacks[chosen.Member].mask
 		}
 	}
-	return mask
 }
 
 // servePrimitives adds the route of each tool and workflow Rust named, under its name, and returns the host subagents Rust named by name.
@@ -200,10 +197,10 @@ class AgentMixin:
                     f"\tl.members = append(l.members, map[string]any{{\"member\": {json.dumps(name)}, {json.dumps(member['fact_field'])}: core.Names(value)}})\n"
                     f"\tl.routes[{json.dumps(name)}] = core.SelectedRoute(value, func(hook {fn}) core.Route {{\n"
                     f"\t\treturn {self.function_route(member['signature'], 'hook')}\n\t}}, {json.dumps(member['select'])}, \"host_persistence\")\n")
-                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}, 0}},\n")
+                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}}},\n")
             elif kind == "function":
                 ty, body = self.function_ty(member["signature"], "types."), self.callback_block(member)
-                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}, {member['mask']}}},\n")
+                callbacks.append(f"\t{json.dumps(name)}: {{{json.dumps(member['callback'])}}},\n")
             else:
                 continue
             methods.append(f"// add{field} collects the {name} the layer carries (a member the layer does not set is not carried).\n"

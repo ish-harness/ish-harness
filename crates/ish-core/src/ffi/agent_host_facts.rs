@@ -49,6 +49,26 @@ pub(super) struct Applied {
     pub host_primitives: Vec<Value>,
 }
 
+/// The completion callbacks announced by the members selected by Rust.
+pub(super) fn handler_mask(members: &[Value]) -> u32 {
+    use super::completion::*;
+    members
+        .iter()
+        .filter_map(|member| member["member"].as_str())
+        .fold(0, |mask, name| {
+            mask | match name {
+                "policy_handler" => HANDLER_POLICY_DECISION,
+                "on_lifecycle" => HANDLER_LIFECYCLE,
+                "model_handler" => HANDLER_MODEL,
+                "async_model_handler" => HANDLER_ASYNC_MODEL,
+                "draft_model_handler" => HANDLER_DRAFT_MODEL,
+                "on_event" => HANDLER_EVENT,
+                "on_tool_stage" => HANDLER_TOOL_STAGES,
+                _ => 0,
+            }
+        })
+}
+
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
     value
         .as_object()
@@ -536,4 +556,20 @@ fn apply_handles(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod handler_mask_tests {
+    use super::handler_mask;
+    use serde_json::json;
+
+    #[test]
+    fn selected_members_announce_their_callback_kinds() {
+        let members = json!([
+            {"member": "policy_handler"}, {"member": "async_model_handler"},
+            {"member": "on_event"}, {"member": "tools"}, {"member": "on_tool_stage"}
+        ]);
+        assert_eq!(handler_mask(members.as_array().unwrap()), 1 | 64 | 32 | 8);
+        assert_eq!(handler_mask(&[]), 0);
+    }
 }

@@ -63,7 +63,7 @@ class AgentMixin:
             is_async = bool(f.get("async_function"))
             wrapped = self.wrap_function({"signature": f["signature"], "async_function": is_async}, "fn", False)
             model = str(f["signature"] == "model").lower()
-            call_lines.append(f"  [{lit(f['name'])}, {lit(f['callback'])}, {f['mask']}, {model}, (fn: {self.fn_ty(f['signature'], is_async)}) => {wrapped}],")
+            call_lines.append(f"  [{lit(f['name'])}, {lit(f['callback'])}, {model}, (fn: {self.fn_ty(f['signature'], is_async)}) => {wrapped}],")
         return f"""/** One primitive the host reports to `agent.request.compose`. */
 interface Primitive {{ kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }}
 
@@ -80,7 +80,6 @@ interface Carried {{
   handlers?: Routable[];
   handler?: Routable;
   callback?: string;
-  bit: number;
 }}
 
 /** The host members of one layer by name; a member the layer does not carry is not in it. Rust chooses the layer that serves each member. */
@@ -92,9 +91,9 @@ const LISTS: [name: string, fact: string][] = [
 ];
 
 /** The host functions by member name: the reserved callback each is served under, the bit that names it to Rust and the wrapper of the user's function. */
-const FUNCTIONS: [name: string, callback: string, mask: number, model: boolean, wrap: (fn: never) => Routable][] = [
+const FUNCTIONS: [name: string, callback: string, model: boolean, wrap: (fn: never) => Routable][] = [
 {chr(10).join(call_lines)}
-] as [string, string, number, boolean, (fn: never) => Routable][];
+] as [string, string, boolean, (fn: never) => Routable][];
 
 /** The host members of each layer of a request: the agent's own, then for a run those its options carry. */
 function hostLayers(...sources: (Agent | AgentRunOptions | undefined)[]): Layer[] {{
@@ -105,7 +104,7 @@ function hostLayers(...sources: (Agent | AgentRunOptions | undefined)[]): Layer[
 }}
 
 function listMember(name: string, fact: string, items: {{ [DESCRIPTOR](): JsonObject; [HANDLER](): Routable }}[]): Carried {{
-  return {{ facts: {{ member: name, primitives: primitives(fact, items) }}, handlers: items.map((item) => item[HANDLER]()), bit: 0 }};
+  return {{ facts: {{ member: name, primitives: primitives(fact, items) }}, handlers: items.map((item) => item[HANDLER]()) }};
 }}
 
 function listEntries(given: (name: string) => unknown): [string, Carried][] {{
@@ -115,7 +114,7 @@ function listEntries(given: (name: string) => unknown): [string, Carried][] {{
 /** The persistence hooks member: served under one reserved callback that picks the hook by the name Rust sends. */
 function hookMember(hooks: {{ [name: string]: (args: JsonObject, cancellation: Cancellation) => unknown }}): Carried {{
   const routes: Handlers = Object.fromEntries(Object.entries(hooks).map(([name, fn]) => [name, ToolHandler.blocking((_n: string, args: unknown, cancellation: Cancellation) => fn(args as JsonObject, cancellation))]));
-  return {{ facts: {{ member: {lit(hooks['name'])}, {lit(hooks['fact_field'])}: Object.keys(hooks) }}, handler: routed(selectedRoute(routes, {lit(hooks['select'])}, "host_persistence")), callback: {lit(hooks['callback'])}, bit: 0 }};
+  return {{ facts: {{ member: {lit(hooks['name'])}, {lit(hooks['fact_field'])}: Object.keys(hooks) }}, handler: routed(selectedRoute(routes, {lit(hooks['select'])}, "host_persistence")), callback: {lit(hooks['callback'])} }};
 }}
 
 function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
@@ -124,13 +123,13 @@ function hookEntries(given: (name: string) => unknown): [string, Carried][] {{
 }}
 
 function functionEntries(given: (name: string) => unknown): [string, Carried][] {{
-  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, mask, model, wrap]) => [name, functionMember(name, callback, mask, model, wrap(given(name) as never))]);
+  return FUNCTIONS.filter(([name]) => given(name) != null).map(([name, callback, model, wrap]) => [name, functionMember(name, callback, model, wrap(given(name) as never))]);
 }}
 
-function functionMember(name: string, callback: string, bit: number, model: boolean, handler: Routable): Carried {{
+function functionMember(name: string, callback: string, model: boolean, handler: Routable): Carried {{
   const facts: JsonObject = {{ member: name }};
   if (model) facts["host_model"] = true;
-  return {{ facts, handler, callback, bit }};
+  return {{ facts, handler, callback }};
 }}
 
 /** The host facts of `agent.request.compose`: what each layer carries, never which layer serves it. */
@@ -156,7 +155,7 @@ function composeAgent(composed: JsonObject, layers: Layer[]): {{ request: JsonOb
   // Rust asks for each of them through the one callback that names it; an agent without one has no such route.
   const [anyHosted] = Object.keys(hosted);
   if (anyHosted !== undefined) routes[{lit(subagents['callback'])}] = subagent;
-  return {{ request: composed["request"] as JsonObject, routes, mask: carried.reduce((mask, member) => mask | member.bit, 0) }};
+  return {{ request: composed["request"] as JsonObject, routes, mask: composed["handler_mask"] as number }};
 }}
 
 """
@@ -188,27 +187,27 @@ function rawLayers(host: RawHost): Layer[] {{
   const given = itemsOf(host.given);
   const first = (callback: string, index: number) => FUNCTIONS.findIndex(([, known]) => known === callback) === index;
   const functions: [string, Carried][] = FUNCTIONS.filter(([, callback], index) => first(callback, index) && given.some(([known]) => known === callback))
-    .map(([name, callback, mask, model]) => [name, functionMember(name, callback, mask, model, given.find(([known]) => known === callback)![2])]);
+    .map(([name, callback, model]) => [name, functionMember(name, callback, model, given.find(([known]) => known === callback)![2])]);
   return [new Map(functions), new Map([lists, hooks].flat())];
 }}
 
 export function runWire(wire: JsonObject, host: RawHost, cancellation?: Cancellation): AgentRunResponse {{
   const layers = rawLayers(host);
-  const composed = composeAgent(callOp("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const composed = composeAgent(core().call("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
   const core_ = core();
   return decodeShape(core_.runBlocking(makeCall(core_, {lit(run_entry)}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
 }}
 
 export async function runWireAsync(wire: JsonObject, host: RawHost, cancellation?: Cancellation): Promise<AgentRunResponse> {{
   const layers = rawLayers(host);
-  const composed = composeAgent(await callOpAsync("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const composed = composeAgent(await core().callAsync("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
   const core_ = core();
   return decodeShape(await core_.runAsync(makeCall(core_, {lit(run_entry)}, composed.request, composed.routes, undefined, composed.mask, false), cancellation), ["s", "AgentRunResponse"]) as AgentRunResponse;
 }}
 
 export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cancellation): AgentStream {{
   const layers = rawLayers(host);
-  const composed = composeAgent(callOp("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
+  const composed = composeAgent(core().call("agent.request.compose", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);
   const opened = callOp("agent.stream.open", {{}}) as AgentStreamOpenResponse;
   return streamOf(handleOf(opened.stream), composed, {lit(stream_entry)}, cancellation, true);
 }}
@@ -261,7 +260,7 @@ export function streamWire(wire: JsonObject, host: RawHost, cancellation?: Cance
         wire = f"layerAlone({aw}agentOwn{suffix}(this))" if options == "{}" else f"{aw}agentWire{suffix}(this, {prompt}, {options})"
         return (f"    const wire = {wire};\n"
                 f"    const layers = hostLayers({'this' if options == '{}' else f'this, {options}'});\n"
-                f"    const composed = composeAgent({aw}callOp{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
+                f"    const composed = composeAgent({aw}core().call{suffix}(\"agent.request.compose\", {{ request: wire, host: hostFacts(layers) }}) as JsonObject, layers);\n")
 
     def session_method_body(self, c: dict, m: dict, is_async: bool) -> str:
         """`start_session`, `load_session`, `serve_acp`, `serve_http`: the agent composed as a run composes it (no per-run options, no prompt) under
