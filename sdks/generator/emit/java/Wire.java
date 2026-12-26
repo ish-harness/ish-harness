@@ -179,6 +179,12 @@ public final class Wire {
     return request == null ? object() : (ObjectNode) request;
   }
 
+  /** The members Rust sends to an alternative creator. */
+  public static ObjectNode creatorProject(ObjectNode request, String... members) {
+    JsonNode input = MAPPER.valueToTree(Map.of("request", request, "members", members));
+    return (ObjectNode) readEnvelope(Kernel.load().unionVariant("CreatorProject", text(input))).path("request");
+  }
+
   public static <T> Function<List<T>, JsonNode> listOf(Function<T, JsonNode> encoder) {
     return list -> {
       ArrayNode array = NODES.arrayNode();

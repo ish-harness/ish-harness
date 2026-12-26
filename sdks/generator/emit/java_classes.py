@@ -194,8 +194,8 @@ class ClassesMixin(CallsMixin):
             lines.append(f"    if ({lit(alt['when_member'])}.equals({choice})) {{\n      Map<String, Session.Route> routes = new HashMap<>();\n      routes.put(\"__ish_storage\", Routes.storage({member}));\n"
                          f"      Session session = new Session(routes, null, true, List.of({lit(alt['close_notice'])}));\n"
                          + (f"      if ({ident(close['name'])} != null) {{\n        session.onClosed({ident(close['name'])});\n      }}\n" if close else "")
-                         + f"      body.retain({', '.join(lit(f['name']) for f in self.d['types'][alt['request']]['fields'])});\n"
-                         f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, body, session);\n      created = opened;\n"
+                         + f"      ObjectNode connector = Wire.creatorProject(body, {', '.join(lit(f['key']) for f in self.d['types'][alt['request']]['fields'])});\n"
+                         f"      JsonNode opened = Calls.open({lit(alt['completion_entry'])}, connector, session);\n      created = opened;\n"
                          f"      return Wire.handleOf(Wire.get(opened, {lit(alt['handle_response_field'])}, Wire::asString));\n    }}\n")
         lines.append(f"    JsonNode data = Ish.call({lit(creator['op'])}, body);\n    created = data;\n")
         lines.append("    return Wire.handleOf(Wire.get(data, \"handle\", Wire::asString));\n")
