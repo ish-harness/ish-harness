@@ -91,3 +91,9 @@ fn a_wire_date_is_refused_by_the_core() {
     let error = crate::runtime::union_answer("WireDate", "null").unwrap_err();
     assert_eq!(error.code(), Some("encode_failed"));
 }
+
+#[test]
+fn invalid_wire_text_is_refused_by_the_core() {
+    let error = crate::runtime::union_answer("WireInvalidText", "null").unwrap_err();
+    assert_eq!(error.code(), Some("invalid_argument"));
+}

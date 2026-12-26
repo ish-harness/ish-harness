@@ -474,6 +474,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 None => super::host_failure::host_code_envelope("decode_failed", json!({})),
             });
         }
+        if name == "WireInvalidText" {
+            return answer_text(error_envelope(super::parse_request_json(r#""\ud800""#).unwrap_err()));
+        }
         if name == "WireDate" || name == "WireDateRead" {
             let code = if name == "WireDate" { "encode_failed" } else { "decode_failed" };
             return answer_text(super::host_failure::host_code_envelope(code, json!({})));

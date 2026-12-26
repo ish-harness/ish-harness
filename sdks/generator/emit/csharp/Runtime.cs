@@ -48,12 +48,9 @@ internal sealed class TextConverter : JsonConverter<string>
         writer.WriteRawValue("\"" + string.Concat(value.Select(EscapedText)) + "\"", true);
     }
 
-    /// <summary>A member name cannot be written raw: a text with one that is not Unicode is sent as a lone surrogate escape, which Rust refuses.</summary>
-    [ThreadStatic] internal static bool InvalidName;
-
     public override void WriteAsPropertyName(Utf8JsonWriter writer, string value, JsonSerializerOptions options)
     {
-        InvalidName |= string.Concat(value.EnumerateRunes()) != value;
+        if (string.Concat(value.EnumerateRunes()) != value) Runtime.OpenEnvelope(Library.UnionVariant("WireInvalidText", "null"));
         writer.WritePropertyName(value);
     }
 }
@@ -471,9 +468,7 @@ internal static class Codec
     {
         try
         {
-            TextConverter.InvalidName = false;
-            var text = Written(value);
-            return TextConverter.InvalidName ? "\"\\ud800\"" : text;
+            return Written(value);
         }
         catch (Exception error) when (error is JsonException or NotSupportedException or InvalidOperationException or ArgumentException)
         {

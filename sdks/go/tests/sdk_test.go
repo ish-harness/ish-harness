@@ -548,3 +548,16 @@ func TestADateIsRefusedByTheCore(t *testing.T) {
 		t.Fatalf("date: %v", err)
 	}
 }
+
+func TestInvalidTextIsRefusedByTheCore(t *testing.T) {
+	ctx, err := ish.NewContext(ish.ContextOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ctx.Close()
+	for _, value := range []any{"bad\xff", map[string]any{"bad\xff": 1}} {
+		if _, err := ctx.Set("k", value); err == nil || codeOf(t, err) != "invalid_argument" {
+			t.Fatalf("value: %v", err)
+		}
+	}
+}

@@ -44,12 +44,8 @@ func Ptr[T any](value T) *T { return &value }
 
 // ---- the JSON codec ------------------------------------------------------------------------------------------------
 
-// invalidText is how a string that is not UTF-8 is written: its valid text as it is, and each run of other bytes (which encoding/json would write as
-// U+FFFD) as a lone surrogate escape, which Rust refuses with its own invalid_argument.
-func invalidText(text string) json.RawMessage {
-	parts, _ := EncodePlain(strings.Split(strings.ToValidUTF8(text, "\xff"), "\xff")) // no valid text holds that byte; strings are always written
-	return bytes.ReplaceAll(parts[1:len(parts)-1], []byte(`","`), []byte(`\ud800`))
-}
+// A lone surrogate carries an invalid string to Rust without replacing it with valid text.
+func invalidText(_ string) json.RawMessage { return json.RawMessage(`"\ud800"`) }
 
 func EncodePlain(value any) ([]byte, error) {
 	var buffer bytes.Buffer
