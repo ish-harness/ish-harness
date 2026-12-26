@@ -591,6 +591,21 @@ mod host_value_tests {
     }
 
     #[test]
+    fn rust_validates_host_record_and_signed_integer_types() {
+        for (kind, valid, invalid) in [
+            ("o", "{}", "[]"),
+            ("a", "[]", "{}"),
+            ("l", "-1", "18446744073709551615"),
+        ] {
+            assert_eq!(answer(&format!("WireType:{kind}"), valid)["ok"], true);
+            assert_eq!(
+                answer(&format!("WireType:{kind}"), invalid)["code"],
+                "decode_failed"
+            );
+        }
+    }
+
+    #[test]
     fn rust_resolves_host_field_tags_and_dominance() {
         assert_eq!(
             answer(

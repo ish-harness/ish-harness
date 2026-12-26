@@ -527,6 +527,9 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
             let valid = value.as_ref().is_some_and(|value| match kind {
                 "s" | "e" | "y" => value.is_string(),
                 "b" => value.is_boolean(),
+                "l" => value.as_i64().is_some(),
+                "o" => value.is_object(),
+                "a" => value.is_array(),
                 "i" => value
                     .as_number()
                     .is_some_and(|number| !number.to_string().contains(['.', 'e', 'E'])),

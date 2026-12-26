@@ -373,25 +373,17 @@ public final class Wire {
     return HostErrors.raise("decode_failed", Map.of(), null);
   }
 
-  public static String asString(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isTextual).map(JsonNode::textValue).orElseThrow(() -> mismatch(node));
+  /** The host representation of a JSON value of the kind Rust accepts. */
+  private static JsonNode typed(String kind, JsonNode node) {
+    readEnvelope(Kernel.load().unionVariant("WireType:" + kind, node == null ? "null" : text(node)));
+    return node;
   }
 
-  public static Long asLong(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::canConvertToLong).filter(JsonNode::isIntegralNumber).map(JsonNode::longValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static Double asDouble(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isNumber).map(JsonNode::doubleValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static Boolean asBool(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isBoolean).map(JsonNode::booleanValue).orElseThrow(() -> mismatch(node));
-  }
-
-  public static JsonNode asObject(JsonNode node) {
-    return Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch(node));
-  }
+  public static String asString(JsonNode node) { return typed("s", node).textValue(); }
+  public static Long asLong(JsonNode node) { return typed("l", node).longValue(); }
+  public static Double asDouble(JsonNode node) { return typed("n", node).doubleValue(); }
+  public static Boolean asBool(JsonNode node) { return typed("b", node).booleanValue(); }
+  public static JsonNode asObject(JsonNode node) { return typed("o", node); }
 
   public static JsonNode asJson(JsonNode node) {
     return node;
@@ -445,11 +437,11 @@ public final class Wire {
   }
 
   public static <T> Function<JsonNode, List<T>> readList(Function<JsonNode, T> decoder) {
-    return node -> StreamSupport.stream(Optional.ofNullable(node).filter(JsonNode::isArray).orElseThrow(() -> mismatch(node)).spliterator(), false).map(decoder).toList();
+    return node -> StreamSupport.stream(typed("a", node).spliterator(), false).map(decoder).toList();
   }
 
   public static <T> Function<JsonNode, Map<String, T>> readMap(Function<JsonNode, T> decoder) {
-    return node -> Optional.ofNullable(node).filter(JsonNode::isObject).orElseThrow(() -> mismatch(node)).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
+    return node -> asObject(node).properties().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> decoder.apply(entry.getValue()), (first, second) -> second, LinkedHashMap::new));
   }
 
   /** The members of an object that a struct does not declare, kept as given. */
