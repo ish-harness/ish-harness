@@ -902,17 +902,6 @@
           "doc": "One {field, host_provider: true} per given model function. The model options are the request's own `model_config`: Rust reads them from the layered request."
         }
       }
-    },
-    "opaque_members": {
-      "doc": "A request member whose wire value the SDK carries unchanged, as any JSON: the description types it `json`, so a caller (or a case probing Rust's validation) can pass the exact payload Rust must accept or refuse. The typed form stays on responses.",
-      "members": {
-        "AgentRunRequest": {
-          "delegation": "DelegationState: an opaque value a host subagent invocation received; passed back unchanged to a nested run."
-        }
-      }
-    },
-    "renamed_members": {
-      "subagents": "subagent_definitions"
     }
   },
   "retained_sessions": {

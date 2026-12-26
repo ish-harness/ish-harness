@@ -122,12 +122,14 @@ def build() -> dict:
     value_types = load("crates/ish-core/schemas/value-types.json")
     exposure = load("sdks/conformance/operation_exposure.json")
     runtime = json.loads((HERE / "runtime.json").read_text(encoding="utf-8"))
+    surface = load("crates/ish-core/schemas/sdk-surface.json")
+    runtime["agent"].update(surface["agent_type_members"])
     runtime["library"] = native_library.describe()  # the one lookup, defined once in targets/native_library.py
     runtime["json_codec"] |= {"max_depth": catalog["json_depth"]["written"], "read_depth": catalog["json_depth"]["read"]}
     ops = manifest["operations"]
     internal = set(exposure["rust_internal"])
 
-    M = TypeModel(load("crates/ish-core/schemas/sdk-surface.json")["member_representation"])
+    M = TypeModel(surface["member_representation"])
     M.handle_kinds = {k: {"class": v["class"]} for k, v in facades["handle_kinds"].items()}
     M.member_renames = facades["member_renames"]
     M.host_members = facades["host_members"]
@@ -234,7 +236,7 @@ def build() -> dict:
     #  None:   a closed type has no `extra` in any SDK.
     for t in M.types.values():
         if t["kind"] == "struct":
-            t["extra"] = None if not t.get("open") else ("keep" if t.get("direction") == "response" else "send")
+            t["extra"] = None if not t.get("open") else M.representation["open_members_by_direction"][t["direction"]]
 
     M.types["AbiVersion"] = {"kind": "struct", "name": "AbiVersion", "doc": "The ABI version of the native core.", "open": False, "root": None,
                              "string_shorthand": None, "all_optional": False, "direction": "response",
@@ -408,7 +410,7 @@ def build() -> dict:
     # `null_sent` (runtime.json json_codec): a required member of any-JSON type is always sent, and the language's null given for it is sent
     # as JSON null (Rust stores or refuses it, as its schema says); every other member given as the language's null is left out, at any depth.
     def mark_null_sent(f: dict) -> None:
-        if f.get("type", {}).get("k") == "json" and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
+        if f.get("type", {}).get("k") in M.representation["null_sent_kinds"] and f.get("render") == "required" and not f.get("host") and not f.get("handle"):
             f["null_sent"] = True
 
     for t in M.types.values():
@@ -546,7 +548,7 @@ def build() -> dict:
     # out; the SDKs whose member can also be null leave out both.) A text member that can be sent empty is rendered optional, not plain.
     # A required member is sent as the call writes it, the empty string included (a tool's `parameters`: "" means none, and Rust decides that).
     def mark_empty_unset(f: dict) -> None:
-        if f.get("type", {}).get("k") == "string" and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
+        if f.get("type", {}).get("k") in M.representation["empty_unset_kinds"] and f.get("render") == "plain" and not f.get("host") and not f.get("handle"):  # read once every member has its final rendering
             f["empty_unset"] = True
 
     for t in M.types.values():

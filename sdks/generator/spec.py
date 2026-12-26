@@ -79,55 +79,9 @@ def split_param(text: str, index: int) -> Param:
 # C# and Java kernels, which run agent runs and the workflow entry points through it so Rust's cancel notice reaches a
 # running host callback). These ish.h names are not emitted as raw generated bindings; each target binds the entry
 # points it uses itself.
-COMPLETION_MODE_TYPEDEFS = {"ish_completion_callback"}
-COMPLETION_MODE_ENTRY_POINTS = {
-    # The loader's ABI check (it takes two integers, which no raw binding classifies): Rust decides, every SDK's loader calls it.
-    "ish_ffi_abi_check",
-    "ish_ffi_callback_complete",
-    "ish_ffi_callback_fail",
-    "ish_ffi_callback_cancel",
-    "ish_ffi_callback_chunk",
-    "ish_ffi_callback_reject_async",
-    "ish_ffi_callback_answers_later",
-    # A host with event loops (Python, JavaScript) says which loop a thread runs and which loop serves a request; no operation, so no raw binding.
-    "ish_ffi_thread_loop",
-    "ish_ffi_callback_on_loop",
-    # A host runtime that is shutting down stops Rust's notices (the exit of the Python interpreter, the .NET runtime and the JVM); no operation, so no raw binding.
-    "ish_ffi_host_quiesce",
-    "ish_ffi_call_with_completion_handlers",
-    "ish_ffi_agent_run_completion_v2",
-    "ish_ffi_agent_stream_completion_v2",
-    "ish_ffi_cancellation_token_is_cancelled",
-    "ish_ffi_workflow_graph_run_completion",
-    "ish_ffi_workflow_sequence_run_completion",
-    "ish_ffi_workflow_callback_step_run_completion",
-    "ish_ffi_transactional_side_effect_run_completion",
-    "ish_ffi_persistence_open_connector_completion",
-    "ish_ffi_async_jobs_open_fleet_completion",
-    "ish_ffi_http_server_open_completion",
-    "ish_ffi_host_callback_open_completion",
-    "ish_ffi_agent_host_open_completion",
-    "ish_ffi_spawn_completion",
-    "ish_ffi_cancellation_token_create",
-    "ish_ffi_cancellation_token_cancel_id",
-    "ish_ffi_cancellation_token_is_cancelled_id",
-    "ish_ffi_cancellation_token_live_count",
-    "ish_ffi_cancellation_token_fail_id",
-    "ish_ffi_cancellation_token_release",
-    # Host pumps (a JavaScript thread blocked in a native call serves its callbacks): bound by the koffi kernel only.
-    "ish_ffi_pump_create",
-    "ish_ffi_session_id",
-    "ish_ffi_pump_spawn",
-    "ish_ffi_pump_route",
-    "ish_ffi_pump_next",
-    "ish_ffi_pump_release",
-    # Rust-decided ABI check and union variant selection: bound by the kernel only.
-    "ish_ffi_abi_check",
-    "ish_ffi_union_variant",
-    "ish_ffi_envelope_normalize",
-    "ish_ffi_error_details",
-    "ish_ffi_host_error",
-}
+_COMPLETION_BINDINGS = json.loads((ROOT / "crates/ish-core/schemas/sdk-surface.json").read_text())["completion_bindings"]
+COMPLETION_MODE_TYPEDEFS = set(_COMPLETION_BINDINGS["typedefs"])
+COMPLETION_MODE_ENTRY_POINTS = set(_COMPLETION_BINDINGS["entry_points"])
 
 
 def parse_header(raw: str | None = None):
@@ -307,22 +261,3 @@ def facade_field_note(response_schema, field):
         return ""
     desc = response_schema.get("properties", {}).get(field, {}).get("description", "").strip().rstrip(".")
     return f" Returns the response's '{field}' field" + (f": {desc[0].lower() + desc[1:]}." if desc else ".")
-
-
-def surface_functions() -> list[dict]:
-    """The stateless module functions of every SDK (sdks/generator/surface/functions.json): {name, op, result}."""
-    import json
-    return json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["functions"]
-
-
-def surface_constants() -> list[dict]:
-    """The module constants of every SDK (sdks/generator/surface/functions.json `constants`): {name, type, value}, with the
-    version resolved from the workspace Cargo.toml."""
-    import json
-    import re
-    out = []
-    for c in json.loads((ROOT / "sdks/generator/surface/functions.json").read_text(encoding="utf-8"))["constants"]:
-        if c["value"] == "workspace":
-            c = {**c, "value": re.search(r'(?m)^version\s*=\s*"([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8")).group(1)}
-        out.append(c)
-    return out

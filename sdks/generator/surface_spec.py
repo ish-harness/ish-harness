@@ -24,7 +24,6 @@ SCHEMA_JSON = ROOT / "sdks/generator/surface/schema.json"
 OPS_JSON = ROOT / "sdks/c/abi/operations.json"
 ERROR_CODES_JSON = ROOT / "crates/ish-core/schemas/error-codes.json"
 SNAKE = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")
-SDKS = ("python", "typescript", "go", "csharp", "java")
 
 
 class SurfaceSpecError(ValueError):
@@ -111,49 +110,6 @@ def go_constructor_function(canonical_function: str, type_canonicals: set[str]) 
     if canonical_function in type_canonicals:
         return "New" + pascal
     return pascal
-
-
-# Handler records: one per host-callback signature a call can take.  Python/TypeScript spell a handler with a
-# callable, C# and Java with a delegate/interface.  Go has no overloads and no union types, so every handler parameter
-# is a Go interface implemented by two named func types, the net/http HandlerFunc pattern: `<Name>Func` (blocking) and
-# `Async<Name>Func` (returns a Future).  go_handler_names is the one naming rule:
-#   interface  <Name>Handler  with the one method  Handle<Name>
-#   blocking   <Name>Func
-#   async      Async<Name>Func
-# The interface method always returns the handler's *Future (a blocking func returns an already resolved one), so a
-# call settles every handler form the same way.  A parameter whose type is such an interface accepts both forms.
-# params is the Go parameter list, result the Go result of the handler (None: an error only).
-HANDLER_RECORDS: tuple[dict[str, Any], ...] = (
-    {"name": "tool", "params": "ctx context.Context, arguments map[string]any", "result": "any",
-     "doc": "serves a tool or host-subagent callback. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure."},
-    {"name": "host_subagent", "params": "ctx context.Context, task string, context *string", "result": "any",
-     "doc": "serves one host subagent call: the task and its optional context. A string result is returned to the model as is; any other value is JSON-encoded. A returned error is reported to the model as a tool failure."},
-    {"name": "host", "params": "ctx context.Context, args map[string]any", "result": "any",
-     "doc": "serves one named host handler of an operation that dispatches to the host (see crates/ish-core/schemas/host-callbacks.json). args is the JSON object Rust passes; any JSON value may be returned. A returned error is the handler's failure: Rust decides how it is reported."},
-    {"name": "step", "params": "ctx context.Context, name string, input any", "result": "any",
-     "doc": "runs one workflow step: its name and input, its result."},
-    {"name": "executor", "params": "ctx context.Context, input any", "result": "any",
-     "doc": "executes one durable host step or side effect (RunHostStep, WorkflowCallbackStepRunHandler, TransactionalSideEffect.Execute's execute and statusLookup)."},
-    {"name": "policy_decision", "params": "request map[string]any", "result": "any",
-     "doc": "evaluates, and may sanitize, a data-plane payload. The result is JSON-encoded: a bool allows or denies, an object {\"allowed\", \"reason\", \"sanitized_payload\"} also sanitizes."},
-    {"name": "host_model", "params": "ctx context.Context, request HostModelRequest", "result": "ModelResponse",
-     "doc": "serves one model request of a run: Rust's complete request (messages, tools, output schema, options) in, the model's response out."},
-    {"name": "event", "params": "event StreamEvent", "result": None,
-     "doc": "handles one streamed agent event."},
-    {"name": "frame", "params": "frame string", "result": None,
-     "doc": "handles one streamed SSE frame."},
-)
-
-
-def go_handler_names(canonical: str) -> dict[str, str]:
-    """The Go names of one handler record (the single rule documented above)."""
-    n = to_pascal(canonical)
-    return {"interface": f"{n}Handler", "method": f"Handle{n}", "blocking": f"{n}Func", "async": f"Async{n}Func"}
-
-
-# --------------------------------------------------------------------------------------
-# Canonical defaults for the agent_request contract and client completion entry points
-# --------------------------------------------------------------------------------------
 
 
 # The host contract is published with the Rust schemas.
@@ -348,12 +304,12 @@ class SurfaceSpec:
 
         raw_contract = doc["agent_request_contract"]
         policy = sdk_surface()
-        host_fields = tuple(raw_contract.get("host_fields", policy["host_fields"]))
+        host_fields = tuple(policy["host_fields"])
         regs = tuple(
             AgentRegistration(r["singular"], r["plural"], r["field"])
-            for r in raw_contract.get("registrations", policy["registrations"])
+            for r in policy["registrations"]
         )
-        raw_forms = raw_contract.get("call_forms", policy["call_forms"])
+        raw_forms = policy["call_forms"]
         call_forms = tuple(
             AgentCallForm(
                 name=f["name"],
