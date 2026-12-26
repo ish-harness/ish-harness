@@ -246,14 +246,14 @@ class Spec:
         entry = self.host["entry_points"]["ish_ffi_http_server_open"]
         d = entry["dispatch"]
         fixed = list(d["fixed_names"])
-        roles = {"run": "run", "stream": "stream", "events": "events", "next": "stream_next", "close": "stream_close",
-                 "lookup": "approval_lookup", "resume": "approval_resume", "notify": "on_approval_required"}
+        policy = json.loads((ROOT / "crates/ish-core/schemas/sdk-surface.json").read_text())["server"]
+        roles = policy["roles"]
         assert sorted(roles.values()) == sorted(fixed), fixed
         (cancel,) = d["reserved_names"]
         # The approval result key is only described in prose (dispatch.description).
         return {"entry_point": "ish_ffi_http_server_open", "completion_entry_point": entry["completion_form"]["entry_point"],
                 "roles": roles, "cancel_name": cancel, "closed_notice": entry["completion_form"]["closed_notice"],
-                "approval_key": "approval_required"}
+                "approval_key": policy["approval_key"]}
 
 def facade_field_note(response_schema, field):
     """' Returns the response's <field> field: <description>' for a facade method that returns one response field."""

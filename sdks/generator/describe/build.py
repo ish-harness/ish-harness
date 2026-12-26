@@ -242,7 +242,7 @@ def build() -> dict:
                              "string_shorthand": None, "all_optional": False, "direction": "response",
                              "fields": [{"key": "major", "name": "major", "type": {"k": "integer"}, "required": True, "nullable": False, "doc": "", "plain": False},
                                         {"key": "minor", "name": "minor", "type": {"k": "integer"}, "required": True, "nullable": False, "doc": "", "plain": False}]}
-    entry_only = {"agent.run"} | set(host["entry_points"]["ish_ffi_call_with_handlers"]["operations"])
+    entry_only = set(surface["entry_only_operations"]) | set(host["entry_points"]["ish_ffi_call_with_handlers"]["operations"])
     # The internal typed operation layer (what IshClient was): not public, reached by the classes, the kernels and the runners.
     operation_methods = []
     for op in ops:
@@ -345,9 +345,9 @@ def build() -> dict:
     own = {m["name"] for m in agent["members"]}
     runs = [me["options"]["members"] for me in agent["methods"] if me["request"] == "AgentRunRequest"]
     for f in (f for fields in [M.types["AgentRunRequest"]["fields"], *runs] for f in fields if f["name"] in own):
-        if f["type"]["k"] in ("list", "map"):
+        if f["type"]["k"] in M.representation["layer_empty_value_kinds"]:
             f["empty_is_a_value"] = True
-        elif f["type"]["k"] not in ("string", "json"):
+        elif f["type"]["k"] not in M.representation["layer_plain_kinds"]:
             f["plain"] = False
     M.types["AgentRunRequest"]["public_options_of"] = "Agent"
     # AgentStream has no class entry: the options of its `next` are the request of the pull, with the cancellation every cancellable call takes.
@@ -561,7 +561,7 @@ def build() -> dict:
             for me in c[lst]:
                 for p in [*me["params"], *me["options"]["members"]]:
                     mark_empty_unset(p)
-    hidden_types = set(runtime["agent"].get("internal_types", [])) | {"ToolDescriptor", "HostSubagentDescriptor"}
+    hidden_types = set(runtime["agent"].get("internal_types", [])) | set(surface["internal_types"])
     # A type reachable from the public surface is public; a type that carries an internal type is internal itself (the design makes
     # ToolDescriptor and HostSubagentDescriptor internal: Tool/Subagent values replace them), so the request types of the internal
     # operations that take descriptors stop being public instead of exposing an internal type.

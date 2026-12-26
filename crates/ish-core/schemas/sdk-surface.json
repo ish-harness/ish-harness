@@ -124,6 +124,14 @@
     ],
     "empty_unset_kinds": [
       "string"
+    ],
+    "layer_empty_value_kinds": [
+      "list",
+      "map"
+    ],
+    "layer_plain_kinds": [
+      "string",
+      "json"
     ]
   },
   "completion_bindings": {
@@ -185,5 +193,25 @@
     "renamed_members": {
       "subagents": "subagent_definitions"
     }
-  }
+  },
+  "server": {
+    "roles": {
+      "run": "run",
+      "stream": "stream",
+      "events": "events",
+      "next": "stream_next",
+      "close": "stream_close",
+      "lookup": "approval_lookup",
+      "resume": "approval_resume",
+      "notify": "on_approval_required"
+    },
+    "approval_key": "approval_required"
+  },
+  "entry_only_operations": [
+    "agent.run"
+  ],
+  "internal_types": [
+    "ToolDescriptor",
+    "HostSubagentDescriptor"
+  ]
 }
