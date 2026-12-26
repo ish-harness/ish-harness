@@ -530,13 +530,11 @@ pub(crate) fn decode_union<T, E: serde::de::Error>(
         .map_or_else(|| Err(variant_refused(variant)), |(_, decode)| decode(json).map_err(E::custom))
 }
 
-fn selected_name(args: &Json, field: &str) -> Option<String> {
+pub(crate) fn selected_name(args: &Json, field: &str) -> Option<String> {
     let answer = union_answer(&format!("WireSelected:{field}"), &encode(args).ok()?).ok()?;
     serde_json::from_value(answer["key"].clone()).ok().flatten()
 }
 
-pub(crate) fn subagent_name(args: &Json) -> Option<String> { selected_name(args, "subagent_name") }
-pub(crate) fn persistence_hook(args: &Json) -> Option<String> { selected_name(args, "hook") }
 
 fn cstring(text: &str) -> Result<CString, Error> {
     CString::new(text).map_err(|_| host_error("nul_byte", None, None))

@@ -89,6 +89,13 @@ internal static partial class Core
         public int Index { get; set; }
     }
 
+    private sealed record SubagentRoute
+    {
+        [JsonPropertyName("callback")] public string Callback { get; set; } = "";
+        [JsonPropertyName("selector")] public string Selector { get; set; } = "";
+        [JsonPropertyName("subject")] public string Subject { get; set; } = "";
+    }
+
     private sealed record ComposeReply
     {
         [JsonPropertyName("host_members")]
@@ -96,6 +103,9 @@ internal static partial class Core
 
         [JsonPropertyName("host_primitives")]
         public List<ComposeChosenPrimitive>? HostPrimitives { get; set; }
+
+        [JsonPropertyName("host_subagent_route")]
+        public SubagentRoute? Subagent { get; set; }
 
         [JsonPropertyName("handler_mask")]
         public uint HandlerMask { get; set; }
@@ -115,7 +125,8 @@ internal static partial class Core
         var hosted = primitives.Where(served => served.Member.Callback is not null).ToDictionary(served => served.Chosen.Name!, served => served.Handler!);
         var members = composed.HostMembers!.Select(chosen => MemberOf(layers, chosen.Layer, chosen.Member)).Where(member => member.Route is not null).ToList();
         foreach (var member in members) routes[member.Callback!] = member.Route!;
-        routes["__ish_host_subagent"] = ToolHandler.Selected(hosted, "subagent_name", "subagent");
+        var subagent = composed.Subagent!;
+        routes[subagent.Callback] = ToolHandler.Selected(hosted, subagent.Selector, subagent.Subject);
         return (Codec.Encode(composed.Request), routes, composed.HandlerMask);
     }
 

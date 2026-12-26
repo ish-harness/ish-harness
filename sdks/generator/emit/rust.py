@@ -95,7 +95,7 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
     # ---- handlers ----
     def handlers_rs(self) -> str:
         kinds = self.d["runtime"]["handlers"]["kinds"]
-        out = [BANNER, "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::{decode_failed, encode_failed, Error};\nuse crate::runtime::{decode, encode_value, persistence_hook, require, subagent_name, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse crate::wire::*;\nuse serde::Serialize;\nuse serde_json::Map;\nuse std::collections::BTreeMap;\nuse std::future::Future;\nuse std::sync::Arc;\n\n"]
+        out = [BANNER, "#![allow(clippy::all, missing_docs, dead_code, unused_imports)]\n\nuse crate::errors::{decode_failed, encode_failed, Error};\nuse crate::runtime::{decode, encode_value, require, Cancellation, Json, ModelChunks, Route, Work};\nuse crate::types::*;\nuse crate::wire::*;\nuse serde::Serialize;\nuse serde_json::Map;\nuse std::collections::BTreeMap;\nuse std::future::Future;\nuse std::sync::Arc;\n\n"]
 
         def pty(t):
             if t is None:
@@ -141,13 +141,13 @@ class Emitter(TypesMixin, ClassesMixin, ValuesMixin, AgentMixin):
     }
 
     /// A route for one reserved callback name whose requests pick the handler by the member `read` takes from their arguments.
-    pub(crate) fn selected(map: BTreeMap<String, ToolHandler>, read: fn(&Json) -> Option<String>, subject: &'static str) -> Route {
+    pub(crate) fn selected(map: BTreeMap<String, ToolHandler>, field: String, subject: String) -> Route {
         Arc::new(move |_name, args, cancel, _id| {
-            let key = read(&args);
+            let key = crate::runtime::selected_name(&args, &field);
             let found = key.as_ref().and_then(|name| map.get(name));
             match (found, key) {
                 (Some(handler), Some(key)) => handler.work(key, args, cancel),
-                (_, key) => Work::Ready(Err(require(subject, "not_registered", key.as_deref()))),
+                (_, key) => Work::Ready(Err(require(&subject, "not_registered", key.as_deref()))),
             }
         })
     }

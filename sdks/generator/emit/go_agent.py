@@ -24,6 +24,11 @@ COMPOSE_HEAD = '''type composeReply struct {
 		Layer  int    `json:"layer"`
 		Index  int    `json:"index"`
 	} `json:"host_primitives"`
+	Subagent struct {
+        Callback string `json:"callback"`
+        Selector string `json:"selector"`
+        Subject string `json:"subject"`
+    } `json:"host_subagent_route"`
 	Request json.RawMessage `json:"request"`
 	Mask uint32 `json:"handler_mask"`
 }
@@ -120,7 +125,7 @@ func (h *hostFunctions) serve(reply composeReply) map[string]core.Route {
 	routes := map[string]core.Route{}
 	h.serveMembers(reply, routes)
 	hosted := h.servePrimitives(reply, routes)
-	_ = core.Offer(routes, nil, []core.Offered{{Name: SUBAGENT_CALLBACK, Given: core.Set(hosted), Route: core.SelectedHosted(hosted, SUBAGENT_SELECT, "subagent")}})
+	_ = core.Offer(routes, nil, []core.Offered{{Name: reply.Subagent.Callback, Given: core.Set(hosted), Route: core.SelectedHosted(hosted, reply.Subagent.Selector, reply.Subagent.Subject)}})
 	return routes
 }
 

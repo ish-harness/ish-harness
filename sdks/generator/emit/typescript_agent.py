@@ -151,10 +151,11 @@ function composeAgent(composed: JsonObject, layers: Layer[]): {{ request: JsonOb
     if (member.callback !== undefined) routes[member.callback] = member.handler!;
   }}
   const hosted = primitiveRoutes(composed, layers, true);
-  const subagent = routed(selectedRoute(hosted, {lit(subagents['select'])}, {lit(subagents['select'].removesuffix('_name'))}));
+  const spec = composed["host_subagent_route"] as {{ callback: string; selector: string; subject: string }};
+  const subagent = routed(selectedRoute(hosted, spec.selector, spec.subject));
   // Rust asks for each of them through the one callback that names it; an agent without one has no such route.
   const [anyHosted] = Object.keys(hosted);
-  if (anyHosted !== undefined) routes[{lit(subagents['callback'])}] = subagent;
+  if (anyHosted !== undefined) routes[spec.callback] = subagent;
   return {{ request: composed["request"] as JsonObject, routes, mask: composed["handler_mask"] as number }};
 }}
 

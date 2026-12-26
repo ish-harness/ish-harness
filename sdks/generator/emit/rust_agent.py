@@ -54,7 +54,7 @@ class AgentMixin:
                     sub = m
             elif m["kind"] == "functions_by_name":
                 facts.append(f"        hosts.{n}.as_ref().map(|hooks| serde_json::json!({{\"member\": {name}, {json.dumps(m['fact_field'])}: hooks.keys().collect::<Vec<_>>()}})),\n")
-                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| ({json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), persistence_hook, \"host_persistence\")))),\n")
+                routes.append(f"        ({name}, hosts.{n}.as_ref().map(|hooks| ({json.dumps(m['callback'])}, ToolHandler::selected(hooks.clone(), {json.dumps(m['select'])}.to_string(), \"host_persistence\".to_string())))),\n")
             else:
                 model = str(m["handler_kind"] == "model").lower()
                 facts.append(f"        function({name}, &hosts.{n}, {model}),\n")
@@ -146,7 +146,8 @@ fn compose(request: Json, layers: &[Hosts]) -> Result<(Json, HashMap<String, Rou
     let composed: Json = native_call("agent.request.compose", &encode(&serde_json::json!({"request": request, "host": {"layers": described}}))?)?;
     let mut routes: HashMap<String, Route> = HashMap::new();
     let hosted = serve_primitives(decode(composed["host_primitives"].clone())?, layers, &mut routes);
-    routes.insert(''' + json.dumps(sub["callback"]) + '''.to_string(), ToolHandler::selected(hosted, subagent_name, "subagent"));
+    let spec = &composed["host_subagent_route"];
+    routes.insert(decode(spec["callback"].clone())?, ToolHandler::selected(hosted, decode(spec["selector"].clone())?, decode(spec["subject"].clone())?));
     serve_members(decode(composed["host_members"].clone())?, layers, &mut routes);
     let mask = decode(composed["handler_mask"].clone())?;
     Ok((composed["request"].clone(), routes, mask))

@@ -138,8 +138,8 @@ def primitive_routes(fields: list[dict[str, Any]], composed: dict[str, Any], val
     names = {field["name"] for field in subagents}
     hosted = served_primitives(composed, values, names, True)
     routes = served_primitives(composed, values, names, False)
-    for field in subagents:
-        routes[field["callback"]] = selected_routes(hosted, field["select"], field["select"].removesuffix("_name"))
+    route = composed["host_subagent_route"]
+    routes[route["callback"]] = selected_routes(hosted, route["selector"], route["subject"])
     for field in fields_of(fields, "functions_by_name"):
         routes[field["callback"]] = selected_routes(hook_routes(members[field["name"]]), field["select"], "host_persistence")
     return routes

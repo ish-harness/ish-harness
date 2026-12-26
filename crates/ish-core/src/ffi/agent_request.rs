@@ -955,6 +955,8 @@ fn compose_agent_request(
         "primitive_order": order,
         "subagent_runs": applied.subagent_runs,
         "handler_mask": super::agent_host_facts::handler_mask(&applied.host_members),
+        "host_subagent_route": {"callback": super::HOST_SUBAGENT_CALLBACK_NAME,
+            "selector": "subagent_name", "subject": "subagent"},
         "host_members": applied.host_members,
         "host_primitives": applied.host_primitives,
     }))
@@ -1857,6 +1859,16 @@ for line in sys.stdin:
 
     fn compose_layers(request: Value, host: Value) -> Result<Value, String> {
         compose_agent_request(&json!({"request": request, "host": host}), &registry())
+    }
+
+    #[test]
+    fn host_subagent_route_is_supplied_by_rust() {
+        let composed = compose(json!({}), json!({})).unwrap();
+        assert_eq!(
+            composed["host_subagent_route"],
+            json!({"callback": super::super::HOST_SUBAGENT_CALLBACK_NAME,
+                "selector": "subagent_name", "subject": "subagent"})
+        );
     }
 
     #[test]

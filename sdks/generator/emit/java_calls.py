@@ -249,7 +249,6 @@ class CallsMixin:
             elif m["kind"] == "function":
                 model = str(m["signature"] == "model").lower()
                 rows.append(f"      new Member({name}, {lit(m['callback'])}, false, host -> host.{n}(), host -> functionFacts({name}, {model}), host -> List.of({self.route_expr(m, f'host.{n}()')}))")
-        sub = next(m for m in members if m["kind"] == "subagents")
         return (head() + ALL_IMPORTS + "import java.util.stream.Stream;\n\n" + javadoc("Reports the host's facts to `agent.request.compose` and builds the table of functions Rust's answer names.")
                 + "final class Agents {\n"
                 "  /** The functions one layer of a run carries: the agent's own, or the run's own (a member the layer does not carry is null). */\n"
@@ -287,7 +286,8 @@ class CallsMixin:
                 "    for (JsonNode chosen : composed.path(\"host_primitives\")) {\n      Member member = byName.get(chosen.path(\"member\").asText());\n"
                 "      Session.Route route = member.routes().apply(layers.get(chosen.path(\"layer\").asInt())).get(chosen.path(\"index\").asInt());\n"
                 "      (member.callback() == null ? routes : hosted).put(chosen.path(\"name\").asText(), route);\n    }\n"
-                f"    routes.put({lit(sub['callback'])}, Routes.selected(hosted, {lit(sub['select'])}, \"subagent\"));\n"
+                "    JsonNode subagent = composed.path(\"host_subagent_route\");\n"
+                "    routes.put(subagent.path(\"callback\").asText(), Routes.selected(hosted, subagent.path(\"selector\").asText(), subagent.path(\"subject\").asText()));\n"
                 "    serveMembers(byName, layers, composed.path(\"host_members\"), routes);\n"
                 "    return new Composed(composed.path(\"request\"), routes, composed.path(\"handler_mask\").asInt());\n  }\n}\n")
 
