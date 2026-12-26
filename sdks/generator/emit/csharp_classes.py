@@ -369,12 +369,10 @@ class ClassesMixin:
         lines += self.put_items("body_", m, items)
         # The members the class holds under an option of the call (`held`) lie beneath the call's.
         held = puts("held_", m["held"])
-        if pinned or held:
-            # the members the call fixes lie over the request: Rust layers them (`agent.request.layer`), as in every SDK
-            base = "held_" if held else "null"
-            if held:
-                lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
-            lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + f"        body_ = Core.Layered({base}, body_, pinned_);\n")
+        base = "held_" if held else "null"
+        if held:
+            lines.append("        var held_ = new Dictionary<string, object?>();\n" + "".join(held))
+        lines.append("        var pinned_ = new Dictionary<string, object?>();\n" + "".join(pinned) + f"        body_ = Core.Layered({base}, body_, pinned_);\n")
         return "".join(lines)
 
     def head_cs(self, m: dict, static_class: bool) -> tuple:
@@ -498,14 +496,11 @@ class ClassesMixin:
             entry = (e or {}).get("completion_entry") or call["entry"] + "_completion"
             by = ((e or {}).get("dispatch") or {}).get("by")
             if reg and self.has_key(request, reg):
-                if by and self.has_key(request, by):
-                    lines.append(f"        if (body_.TryGetValue({lit(by)}, out var primary_) && primary_ is not null)\n        {{\n            names_.Insert(0, primary_.ToString()!);\n        }}\n")
-                if omit_when:
-                    # the description's flag: with the function given, the names are not sent (Rust serves the unnamed calls with it)
-                    lines.append(f"        if ({omit_when} is null)\n        {{\n            body_[{lit(reg)}] = names_;\n        }}\n")
-                else:
-                    lines.append(f"        body_[{lit(reg)}] = names_;\n")
-            payload = "Codec.Encode(body_)"
+                primary = lit(by) if by and self.has_key(request, by) else "null"
+                omit = f"{omit_when} is not null" if omit_when else "false"
+                payload = f"Core.RegisteredBody(body_, {lit(reg)}, names_, {primary}, {omit})"
+            else:
+                payload = "Codec.Encode(body_)"
         lines.append(f"        return new Prepared({lit(entry)}, {payload}, routes_, {fallback}, 0);\n")
         mod = "private static" if static else "private"
         text = f"    {mod} Prepared {n}Prepare({', '.join(fdecl)})\n    {{\n{''.join(lines)}    }}\n\n"

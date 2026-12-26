@@ -282,7 +282,7 @@ class ClassesMixin:
                 parents.setdefault(m["wire_parent"], []).append(m)
         for parent, members in parents.items():
             sets = "".join(f"\t\t\tcore.SetMember(given, {json.dumps(m['key'])}, c.{pascal_words(m['name'])})\n" for m in members)
-            lines.append(f"\t\t{{\n\t\t\tgiven := map[string]any{{}}\n{sets}\t\t\tcore.SetMember(extra.Members, {json.dumps(parent)}, given)\n\t\t}}\n")
+            lines.append(f"\t\t{{\n\t\t\tgiven := map[string]any{{}}\n{sets}\t\t\textra.Nest({json.dumps(parent)}, given)\n\t\t}}\n")
         for m in hosts:
             field = self.stored_field(c, m)
             if m["host"].get("route"):  # a named function, under its own name
@@ -643,11 +643,7 @@ class ClassesMixin:
         if r["kind"] == "object":
             hf = r.get("handle_field")
             target = self.classes()[r["class"]]
-            keep = ""
             into = "nil"
-            if target.get("properties") or target.get("shadowed_properties"):
-                # the class reads its properties from the creator's answer: an answer of the same shape (a second factory) is kept the same way
-                into = "&object.created"
             if target["kind"] == "stream":
                 return (f"\tanswer, err := {call_expr}\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"
                         f"\tid, err := core.HandleField(answer, {json.dumps(hf)})\n\tif err != nil {{\n\t\treturn ZERO, err\n\t}}\n"

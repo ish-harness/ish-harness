@@ -1433,7 +1433,7 @@ type MemberRows = readonly (readonly [name: string, key: string, parent?: string
 function setWhere(request: JsonObject, from: object | undefined, members: MemberRows, given: (value: unknown) => boolean): void {
   for (const [name, key, parent] of members) {
     const value = (from as JsonObject | undefined)?.[name];
-    if (given(value)) holderOf(request, parent)[key] = value;
+    if (given(value)) setNested(request, parent, key, value);
   }
 }
 
@@ -1463,9 +1463,9 @@ export async function setHandlesAsync(request: JsonObject, from: object | undefi
   }
 }
 
-function holderOf(request: JsonObject, parent: string | undefined): JsonObject {
-  // disjoint: nested-parents
-  return parent === undefined ? request : ((request[parent] ??= {}) as JsonObject);
+/** Set a member at the location Rust describes. */
+export function setNested(request: JsonObject, parent: string | undefined, key: string, value: unknown): void {
+  if (parent === undefined) request[key] = value; else Object.assign(request, (openEnvelope(loadNative().ish_ffi_union_variant("HostNestedMember", encode([request, parent, key, value])) as string | null) as { request: JsonObject }).request);
 }
 
 /** A member the SDK fills (a handle): types never show it, the SDK reads it from the response. */

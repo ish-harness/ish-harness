@@ -315,7 +315,7 @@ class ClassesMixin:
         for parent in sorted({m["wire_parent"] for m in c.get("members", []) if m.get("wire_parent")}):
             inner = "".join(self.offer_stmt(m, f"self.{ident(m['name'])}", "nested") for m in c["members"] if m.get("wire_parent") == parent and not m.get("host"))
             offers += (f"        let mut nested = serde_json::Map::new();\n{inner}"
-                       f"        crate::runtime::offer_plain(&mut members, {json.dumps(parent)}, &nested)?;\n")
+                       f"        crate::runtime::nest_group(&mut members, {json.dumps(parent)}, nested)?;\n")
         member = next((m for m in c["members"] if m.get("host") and m["host"]["kind"] in ("tools", "subagents")), None)
         if member:
             table = (f"        for tool in self.{ident(member['name'])}.iter().flatten() {{\n            if let (Some(name), Some(handler)) = (crate::runtime::Text::name_of(&tool.name), tool.function.clone()) {{\n"

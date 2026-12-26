@@ -252,9 +252,8 @@ def agent_rows(rows: list[tuple[str, Any]], nested: dict[str, list[tuple[str, An
     """The parameters and options that are set, an option with a wire parent inside that object."""
     request = request_rows(rows)
     for parent, parent_rows in nested.items():
-        members = request_rows(parent_rows)
-        if members:
-            request[parent] = members
+        for key, value in request_rows(parent_rows).items():
+            request = native_union_answer("HostNestedMember", [request, parent, key, value])["request"]
     return request
 
 

@@ -442,12 +442,10 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
             let allow_async = value[1].as_bool().ok_or("invalid async flag")?;
             Ok(json!({"mask": host_call_mask(mask, allow_async)}))
         })),
-        "CallEnvelope" => Some(decode().and_then(|value| {
-            let operation = value[0].as_str().ok_or("operation must be text")?;
-            let payload = value[1].as_str().ok_or("payload must be text")?;
-            let body = super::parse_request_json(payload)?;
-            Ok(json!({"text": json!({"operation": operation, "payload": body}).to_string()}))
-        })),
+        "CallEnvelope" => Some(decode().and_then(super::host_envelope::call_envelope)),
+        "HostRegisteredBody" => Some(decode().and_then(super::host_envelope::registered_body)),
+        "HostNestedGroup" => Some(decode().and_then(super::host_envelope::nested_group)),
+        "HostNestedMember" => Some(decode().and_then(super::host_envelope::nested_member)),
         "JsonNumber" => Some(
             decode()
                 .and_then(|value| json_number_kind(&value))

@@ -71,27 +71,27 @@ internal static partial class Core
     /// <summary>A plain text member (`empty_unset` in api.json): the empty string is not set, like null, so the member is not sent.</summary>
     internal static string? Plain(string? value) => value is "" ? null : value;
 
-    /// <summary>Sets a member of the object a request holds under `parent` when it is given; the object exists once one member is.</summary>
+    /// <summary>Sets a nested request member as Rust places it.</summary>
     internal static void PutIn(Dictionary<string, object?> body, string parent, string key, object? value)
     {
-        if (!Codec.IsSet(value)) return;
-        if (!body.TryGetValue(parent, out var nested)) body[parent] = nested = new Dictionary<string, object?>();
-        ((Dictionary<string, object?>)nested!)[key] = value;
+        var request = Runtime.OpenEnvelope(Library.UnionVariant("HostNestedMember", Codec.Encode(new object?[] { body, parent, key, value }))).GetProperty("request");
+        body.Clear();
+        foreach (var member in request.EnumerateObject()) body[member.Name] = member.Value.Clone();
     }
 
     /// <summary>The handle ids of objects (each object creates its handle on first use).</summary>
     internal static List<string>? Handles<T>(IEnumerable<T>? items, Func<T, string> handle) => items?.Select(handle).ToList();
 
-    /// <summary>The payload of an operation run through `ish_ffi_call_with_completion_handlers`: the request with the names of the handlers served.</summary>
-    internal static string HandlersPayload(string operation, object request, IReadOnlyCollection<string> names)
-    {
-        // The request's own text with the names added as its last member (Rust keeps the last of a repeated key): the request is encoded once and
-        // never read back, so what the codec writes (a non-finite float Rust refuses with its own error) reaches Rust as it is.
-        var body = Codec.Encode(request);
-        var names_ = $"\"registered_handlers\":{Codec.Encode(names)}";
-        var payload = body == "{}" ? $"{{{names_}}}" : $"{body[..^1]},{names_}}}";
-        return $"{{\"operation\":{Codec.Encode(operation)},\"payload\":{payload}}}";
-    }
+    /// <summary>The request and registered names as Rust prepares them.</summary>
+    internal static string RegisteredBody(object request, string field, IReadOnlyCollection<string> names, string? by, bool omit) =>
+        HostBody("HostRegisteredBody", new object[] { Codec.Encode(request), new { field, names, by, omit } });
+
+    /// <summary>The completion envelope of an operation with registered handlers.</summary>
+    internal static string HandlersPayload(string operation, object request, IReadOnlyCollection<string> names) =>
+        HostBody("CallEnvelope", new object[] { operation, Codec.Encode(request), new { field = "registered_handlers", names } });
+
+    internal static string HostBody(string kind, object[] input) =>
+        Runtime.OpenEnvelope(Library.UnionVariant(kind, Codec.Encode(input))).GetProperty("text").GetString()!;
 
 }
 

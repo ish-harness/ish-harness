@@ -283,6 +283,13 @@ pub(crate) fn offer<T: Serialize>(layer: &mut serde_json::Map<String, Json>, key
     Ok(())
 }
 
+/// Place a request group under its wire parent as Rust decides.
+pub(crate) fn nest_group(body: &mut serde_json::Map<String, Json>, parent: &str, group: serde_json::Map<String, Json>) -> Result<(), Error> {
+    let answer = union_answer("HostNestedGroup", &encode(&serde_json::json!([body, parent, group]))?)?;
+    *body = decode(answer["request"].clone())?;
+    Ok(())
+}
+
 /// Puts a plain value the host holds into a request layer unless it is its type's default ("not set").
 pub(crate) fn offer_plain<T: Serialize + Default>(layer: &mut serde_json::Map<String, Json>, key: &str, value: &T) -> Result<(), Error> {
     if !ish_core::ffi::c_api::wire_is_default(value) {

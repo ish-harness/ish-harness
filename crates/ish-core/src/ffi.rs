@@ -569,6 +569,7 @@ pub mod handles;
 mod host_argument_checks;
 mod host_failure;
 mod host_ops;
+mod host_envelope;
 mod host_handle;
 mod host_listeners;
 pub use host_listeners::HostListeners;

@@ -53,7 +53,7 @@ class ClassesMixin(AgentMixin):
         if m.get("null_sent"):
             value = f"{value} ?? null"  # a required any-JSON member: undefined, like null, is sent as JSON null (runtime.json json_codec)
         parent = m.get("wire_parent")
-        line = (f"((request[{lit(parent)}] ??= {{}}) as JsonObject)[{lit(m['key'])}] = {value}; // disjoint: nested-parents" if parent
+        line = (f"setNested(request, {lit(parent)}, {lit(m['key'])}, {value});" if parent
                 else self.set_request(m["key"], value))
         return f"{indent}{line}\n" if required else f"{indent}if ({src} !== undefined) {line}\n"
 
@@ -176,8 +176,8 @@ class ClassesMixin(AgentMixin):
     def classes_ts(self) -> str:
         names = [n for n, c in self.d["classes"].items() if not c["internal"]]
         body = "".join(self.class_ts(self.d["classes"][n]) for n in self._ordered(names))
-        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
-                "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
+        head = (BANNER + "import {\n  CELL, Cancellation, DESCRIPTOR, HANDLE, HANDLERS, HANDLER, HANDLE_ASYNC, INSPECT, shown, HandleCell, ModelChunks, Pulls, Session, StreamPump, streamCursor, adopted, keepAlive, callEntry, callEntryAsync, callOp, callOpAsync,\n"
+                "  callWithHandlers, callWithHandlersAsync, serveGiven, typedFunction, construct, core, decodeShape, fireAndForget, filled, handleOf, itemsOf, layer, layerAlone, rejectUnknown, setGiven, setGivenText, setHandles, setHandlesAsync, setNested, makeCall, namesOf, offload, openAgentHost, openEnvelope, retain,\n"
                 "  registeredHandler, routed, routeOf, selectedRoute, spawn, tableRoute, tokenIdOf, unionAnswer, unionVariant, withMember,\n"
                 '  type Call, type Handlers, type JsonObject, type Routable,\n} from "./runtime.js";\n'
                 'import { ToolHandler, StreamHandler, LifecycleHandler, ModelHandler, PolicyDecisionHandler, StorageHandler, StorageCloseHandler } from "./handlers.js";\n'

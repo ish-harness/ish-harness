@@ -1685,13 +1685,24 @@ func AlonePayload(value any, objects func() (map[string]any, error), membersKey 
 	return WithMembers(request, top)
 }
 
-// Nested is the request that holds options under key: nil when no member of the options is set (the call then sends none).
+// Nested is the request with the given options under their wire parent, as Rust places them.
 func Nested(key string, options any) any {
-	members, err := memberObject(options)
-	if err != nil || len(members) == 0 {
-		return nil
-	}
-	return map[string]any{key: members}
+    request, _ := nestedGroup(map[string]any{}, key, options)
+    return request
+}
+
+func nestedGroup(request any, key string, options any) (map[string]any, error) {
+    input, err := EncodeMarked([]any{request, key, options})
+    if err != nil { return nil, err }
+    answer, err := UnionAnswer("HostNestedGroup", input)
+    if err != nil { return nil, err }
+    reply, err := DecodeAs[struct { Request map[string]any `json:"request"` }](answer)
+    return reply.Request, err
+}
+
+// Nest adds a group to the request being built.
+func (e *Extra) Nest(key string, group any) {
+    if e.err == nil { e.Members, e.err = nestedGroup(e.Members, key, group) }
 }
 
 // ---- routes ------------------------------------------------------------------------------------------------------------

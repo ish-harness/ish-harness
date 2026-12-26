@@ -335,7 +335,11 @@ public final class Wire {
 
   /** Sets a member under the object `parent` (made on first use) when the value is set. */
   public static <T> void putIn(ObjectNode object, String parent, String key, T value, Function<T, JsonNode> encoder) {
-    Optional.ofNullable(value).map(encoder).ifPresent(node -> object.withObjectProperty(parent).set(key, node));
+    Optional.ofNullable(value).map(encoder).ifPresent(node -> {
+      JsonNode input = NODES.arrayNode().add(object).add(parent).add(key).add(node);
+      ObjectNode request = (ObjectNode) readEnvelope(Kernel.load().unionVariant("HostNestedMember", text(input))).path("request");
+      object.removeAll().setAll(request);
+    });
   }
 
   /** Sends the members the type does not declare as its `extra` member (Rust folds them into the request); none when there are none. */
