@@ -55,7 +55,6 @@ OWN_PROMPT = "OWNMARKER"  # the agent's own context prompt, which a run option l
 NAN_REQUEST_PY = '{"jsonrpc": "2.0", "id": float("nan"), "method": "tools/list"}'
 NAN_REQUEST_TS = '{ jsonrpc: "2.0", id: NaN, method: "tools/list" }'
 
-
 def python() -> str:
     return f'''# {BANNER}
 """The rules of the JSON codec (describe/runtime.json json_codec), as every SDK tests them."""
@@ -221,7 +220,6 @@ def test_a_non_finite_float_is_refused_by_rust():
     assert caught.value.code == "invalid_argument"
     router.close()
 '''
-
 
 def typescript() -> str:
     return f'''// {BANNER}
@@ -1015,7 +1013,6 @@ func TestAValueThatRefersToItselfIsEncodeFailed(t *testing.T) {{
 }}
 '''
 
-
 def go_members() -> str:
     """The test of the unexported member list of a caller's struct type, inside the codec's package."""
     return f'''// {BANNER}
@@ -1025,6 +1022,7 @@ package wire
 import (
 	"reflect"
 	"testing"
+	"github.com/ish-harness/ish-harness/sdks/go/internal/native"
 )
 
 // listed is a struct type of no package, as a caller's is none of the SDK's.
@@ -1034,6 +1032,8 @@ type listed = struct {{
 }}
 
 func TestTheValuesOfAListOrMapShareTheMembersOfTheirType(t *testing.T) {{
+	if err := native.Load(func(lib *native.Lib) error {{ answer, ok := lib.AbiCheck(native.AbiMajor, native.AbiMinor); _, err := OpenData(lib, answer, ok); return err }}); err != nil {{ t.Fatal(err) }}
+	Library = func() (*native.Lib, error) {{ return native.Loaded(), nil }}
 	item := listed{{1, nil}}
 	for text, value := range map[string]any{{
 		`[{{"Second":null,"first":1}},{{"Second":null,"first":1}}]`:                              []listed{{item, item}},
@@ -1041,12 +1041,8 @@ func TestTheValuesOfAListOrMapShareTheMembersOfTheirType(t *testing.T) {{
 		`{{"a":{{"Second":null,"first":1}},"b":{{"Second":null,"first":1}}}}`:                      map[string]listed{{"a": item, "b": item}},
 		`[{{"Second":[{{"Second":null,"first":1}}],"first":2}},{{"Second":null,"first":1}}]`: []listed{{{{2, []listed{{item}}}}, item}},
 	}} {{
-		reads := 0
-		var refusal error
-		walk := walker{{refusal: &refusal, members: func(t reflect.Type) []callerMember {{
-			reads++
-			return membersOf(t)
-		}}}}
+		reads := 0; var refusal error
+		walk := walker{{refusal: &refusal, members: func(t reflect.Type) ([]callerMember, error) {{ reads++; return membersOf(t) }}}}
 		if written, err := EncodePlain(walk.mark(reflect.ValueOf(value))); err != nil || refusal != nil || string(written) != text {{
 			t.Fatalf("walked %s, %v, %v, want %s", written, err, refusal, text)
 		}}
@@ -1056,7 +1052,6 @@ func TestTheValuesOfAListOrMapShareTheMembersOfTheirType(t *testing.T) {{
 	}}
 }}
 '''
-
 
 def csharp() -> str:
     return f'''// {BANNER}
@@ -1291,7 +1286,6 @@ public static class GeneratedCodecTests
     }}
 }}
 '''
-
 
 def java() -> str:
     return f'''// {BANNER}
@@ -1599,7 +1593,6 @@ class GeneratedCodecTest {{
   }}
 }}
 '''
-
 
 def rust() -> str:
     return f'''// {BANNER}

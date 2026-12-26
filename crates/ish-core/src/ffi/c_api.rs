@@ -641,6 +641,39 @@ pub unsafe extern "C" fn ish_ffi_union_variant(
                 json!({"ok": true, "data": value.filter(Value::is_object).unwrap_or_else(|| json!({}))}),
             );
         }
+        if name == "WireDominant" {
+            let fields = serde_json::from_str::<Vec<Value>>(&raw).ok();
+            return answer_text(match fields {
+                Some(fields)
+                    if fields.iter().all(|f| {
+                        f["name"].is_string() && f["depth"].is_u64() && f["tagged"].is_boolean()
+                    }) =>
+                {
+                    let mut best: std::collections::BTreeMap<&str, (u64, usize, bool)> =
+                        Default::default();
+                    for (index, field) in fields.iter().enumerate() {
+                        let name = field["name"].as_str().unwrap();
+                        let rank = field["depth"].as_u64().unwrap() * 2
+                            + u64::from(field["tagged"] != true);
+                        match best.get_mut(name) {
+                            Some((old, _, shared)) if *old == rank => *shared = true,
+                            Some((old, _, _)) if *old < rank => {}
+                            _ => {
+                                best.insert(name, (rank, index, false));
+                            }
+                        }
+                    }
+                    let mut indexes: Vec<_> = best
+                        .values()
+                        .filter(|(_, _, shared)| !shared)
+                        .map(|(_, index, _)| *index)
+                        .collect();
+                    indexes.sort_unstable();
+                    json!({"ok": true, "data": indexes})
+                }
+                _ => super::host_failure::host_code_envelope("decode_failed", json!({})),
+            });
+        }
         if name == "WireMissingNulls" {
             let input = serde_json::from_str::<Value>(&raw).ok();
             return answer_text(

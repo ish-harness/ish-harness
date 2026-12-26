@@ -124,13 +124,13 @@ type walker struct {
 	containers int
 	pointers   int
 	refusal    *error
-	members    func(reflect.Type) []callerMember
+	members    func(reflect.Type) ([]callerMember, error)
 }
 
 // within is what a value's own walker uses: the walk of a value it holds, and the members of a caller's struct type.
 type within struct {
 	mark    func(reflect.Value) any
-	members func(reflect.Type) []callerMember
+	members func(reflect.Type) ([]callerMember, error)
 }
 
 // marker is how the values of one type or kind are walked.
@@ -475,7 +475,9 @@ const InternalTypes = "github.com/ish-harness/ish-harness/sdks/go/internal"
 // fields of embedded structs), its values walked by the codec.
 func markedCaller(value reflect.Value, w within) any {
 	out := map[string]any{}
-	for _, member := range w.members(value.Type()) {
+	members, err := w.members(value.Type())
+	if err != nil { return refused{err} }
+	for _, member := range members {
 		if held, sent := memberValue(value, member.index, member.options); sent {
 			out[member.name] = written(held, member.options, w.mark(held))
 		}
@@ -491,60 +493,31 @@ type callerMember struct {
 	tagged  bool
 }
 
-// rank orders the fields that share a name: the shallowest first, then the one its tag names.
-func (m callerMember) rank() int {
-	if m.tagged {
-		return 2 * len(m.index)
+// membersOf asks Rust which of the host's candidate fields are unambiguous.
+func membersOf(t reflect.Type) ([]callerMember, error) {
+	fields := fieldsByDepth(t)
+	facts := make([]map[string]any, len(fields))
+	for i, field := range fields {
+		facts[i] = map[string]any{"name": field.name, "depth": len(field.index), "tagged": field.tagged}
 	}
-	return 2*len(m.index) + 1
+	raw, err := json.Marshal(facts)
+	if err != nil { return nil, err }
+	data, err := UnionAnswer(nil, "WireDominant", raw)
+	if err != nil { return nil, err }
+	var indexes []int
+	if err := json.Unmarshal(data, &indexes); err != nil { return nil, err }
+	out := make([]callerMember, 0, len(indexes))
+	for _, index := range indexes { out = append(out, fields[index]) }
+	return out, nil
 }
 
-func membersOf(t reflect.Type) []callerMember {
-	return dominantMembers(fieldsByDepth(t))
-}
-
-// readOnce is members with the ones of the type `held` read once, when they are first needed: the values of one list or map share them.
-func readOnce(held reflect.Type, members func(reflect.Type) []callerMember) func(reflect.Type) []callerMember {
-	shared := sync.OnceValue(func() []callerMember { return members(held) })
-	return func(t reflect.Type) []callerMember {
-		if t == held {
-			return shared()
-		}
+// readOnce shares the resolution of a type among the elements of a container.
+func readOnce(held reflect.Type, members func(reflect.Type) ([]callerMember, error)) func(reflect.Type) ([]callerMember, error) {
+	shared := sync.OnceValues(func() ([]callerMember, error) { return members(held) })
+	return func(t reflect.Type) ([]callerMember, error) {
+		if t == held { return shared() }
 		return members(t)
 	}
-}
-
-// choice is the field of the lowest rank met for one name, and whether another field shares that rank.
-type choice struct {
-	field  callerMember
-	shared bool
-}
-
-// dominantMembers is, of each name, the one field of the lowest rank; a name two fields of that rank share is no member.
-func dominantMembers(fields []callerMember) []callerMember {
-	best := map[string]choice{}
-	for _, field := range fields {
-		best[field.name] = chosen(best[field.name], field)
-	}
-	return unshared(best)
-}
-
-func chosen(held choice, field callerMember) choice {
-	if held.field.index == nil || field.rank() < held.field.rank() {
-		return choice{field: field}
-	}
-	held.shared = held.shared || field.rank() == held.field.rank()
-	return held
-}
-
-func unshared(best map[string]choice) []callerMember {
-	out := []callerMember{}
-	for _, held := range best {
-		if !held.shared {
-			out = append(out, held.field)
-		}
-	}
-	return out
 }
 
 // embeddedDepth is the embedded structs of one depth: each type once, with the path to its first occurrence and how often it occurs.
