@@ -486,6 +486,7 @@ type Session struct {
 	closed     []string
 	done       chan string
 	handle     cgo.Handle
+	causeID    uint64
 	mu         sync.Mutex
 	pending    map[uint64]*Cancellation
 	failures   map[uint64]error
@@ -496,11 +497,14 @@ type Session struct {
 func NewSession(cancellation *Cancellation, routes map[string]Route, fallback Route, allowAsync bool, closed []string) *Session {
 	s := &Session{routes: routes, fallback: fallback, allowAsync: allowAsync, closed: closed,
 		done: make(chan string, 1), pending: map[uint64]*Cancellation{}, failures: map[uint64]error{}, callToken: cancellation.nativeID()}
+	s.causeID = s.causeCommand("new", 0).ID
 	s.handle = cgo.NewHandle(s)
+	runtime.SetFinalizer(s, func(session *Session) { session.causeCommand("forget", 0) })
 	return s
 }
 
 func (s *Session) release() {
+	s.causeCommand("retire", 0)
 	s.handle.Delete()
 }
 
@@ -596,30 +600,44 @@ func (s *Session) untrack(id uint64, cancel *Cancellation) {
 	s.mu.Unlock()
 }
 
+type causeState struct {
+	ID uint64 `json:"session"`
+	Found bool `json:"found"`
+	Remove bool `json:"remove"`
+}
+
+func (s *Session) causeCommand(action string, id uint64) causeState {
+	raw, err := UnionAnswer("HostCauses", []byte(fmt.Sprintf(`{"action":%q,"session":%d,"id":"%d"}`, action, s.causeID, id)))
+	var state causeState
+	if err == nil { _ = json.Unmarshal(raw, &state) }
+	return state
+}
+
 func (s *Session) remember(id uint64, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failures != nil {
+		s.causeCommand("keep", id)
 		s.failures[id] = err
 	}
 }
 
-// Forget drops the error objects the session keeps, and keeps none from now on: its stream is closed, so no error will name them.
+// Forget drops the errors of a closed stream.
 func (s *Session) Forget() {
-	if s == nil {
-		return
-	}
+	if s == nil { return }
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.causeCommand("forget", 0)
 	s.failures = nil
-	s.mu.Unlock()
 }
 
-// failure takes the error object of a failed request: the cause of the one error that names it.
 func (s *Session) failure(id uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.failures[id]
-	delete(s.failures, id)
+	state := s.causeCommand("take_local", id)
+	var err error
+	if state.Found { err = s.failures[id] }
+	if state.Remove { delete(s.failures, id) }
 	return err
 }
 
@@ -689,7 +707,9 @@ func (s *Session) answer(id uint64, value any, err error) {
 func (s *Session) fail(id uint64, err error) {
 	s.remember(id, err)
 	if !hostAccepted("failure", native.Loaded().CallbackFail(id, FailureReport(err))) {
-		s.failure(id)
+		s.mu.Lock()
+		if s.causeCommand("drop", id).Remove { delete(s.failures, id) }
+		s.mu.Unlock()
 	}
 }
 

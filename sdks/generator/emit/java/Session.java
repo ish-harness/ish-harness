@@ -83,6 +83,8 @@ final class Session implements Native.Sink {
   private final boolean allowAsync;
   private final Map<Long, Cancellation> pending = new ConcurrentHashMap<>();
   private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
+  private static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();
+  private final long causeId;
   private final Map<String, Consumer<String>> notices = new ConcurrentHashMap<>();
   private volatile Runnable onClosed = () -> {};
   private volatile long callToken;
@@ -95,6 +97,14 @@ final class Session implements Native.Sink {
     notices.put("__ish_done", this::finish);
     closed.forEach(name -> notices.put(name, this::closedNotice));
     this.key = Ish.library().register(this);
+    this.causeId = cause("new", 0, null).path("session").longValue();
+    long id = causeId;
+    CLEANER.register(this, () -> cause("forget", id, null));
+  }
+
+  private static JsonNode cause(String action, long session, Long id) {
+    String input = "{\"action\":\"" + action + "\",\"session\":" + session + ",\"id\":\"" + id + "\"}";
+    return Wire.readEnvelope(Ish.library().unionVariant("HostCauses", input));
   }
 
   /** The token the call runs under (0: none): the parent of every handler's Cancellation. */
@@ -115,11 +125,14 @@ final class Session implements Native.Sink {
 
   /** The error object of a failed request, for the cause of the call's error. */
   Optional<Throwable> failure(long id) {
-    return Optional.ofNullable(failures.remove(id));
+    JsonNode state = cause("take_local", causeId, id);
+    if (!state.path("found").booleanValue()) return Optional.empty();
+    return Optional.ofNullable(state.path("remove").booleanValue() ? failures.remove(id) : failures.get(id));
   }
 
   /** Ends the session: Rust sends no further notification. */
   void release() {
+    cause("retire", causeId, null);
     Ish.library().unregister(key);
   }
 
@@ -198,9 +211,9 @@ final class Session implements Native.Sink {
   private void fail(long id, Throwable thrown) {
     Throwable error = unwrap(thrown);
     failures.put(id, error);
-    if (!Wire.hostAccepted("failure", Ish.library().callbackFail(id, Wire.text(Errors.report(error))))) {
-      failures.remove(id);
-    }
+    cause("keep", causeId, id);
+    if (!Wire.hostAccepted("failure", Ish.library().callbackFail(id, Wire.text(Errors.report(error)))) &&
+        cause("drop", causeId, id).path("remove").booleanValue()) failures.remove(id);
   }
 
   private static Throwable unwrap(Throwable error) {

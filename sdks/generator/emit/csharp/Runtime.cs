@@ -794,6 +794,7 @@ internal sealed unsafe class Session
     private readonly Dictionary<string, Action<string?>> _notices;
     private readonly ConcurrentDictionary<ulong, Cancellation> _pending = new();
     private readonly ConcurrentDictionary<ulong, Exception> _failures = new();
+    private readonly ulong _causeId;
     private GCHandle _self;
     private Action? _onClosed;
 
@@ -802,6 +803,7 @@ internal sealed unsafe class Session
 
     internal Session(IReadOnlyDictionary<string, Route>? routes, Route? fallback, params string[] closedNotices)
     {
+        _causeId = Causes("new", 0, null).GetProperty("session").GetUInt64();
         _routes = routes ?? NoRoutes;
         _fallback = fallback;
         var notices = new Dictionary<string, Action<string?>> { ["__ish_cancel"] = Cancel, ["__ish_done"] = Finished };
@@ -817,15 +819,33 @@ internal sealed unsafe class Session
 
     internal void Release()
     {
+        Causes("retire", _causeId);
         if (_self.IsAllocated) _self.Free();
+    }
+
+    private static JsonElement Causes(string action, ulong session, ulong? id = null) =>
+        Runtime.OpenEnvelope(Library.UnionVariant("HostCauses", Codec.Encode(new { action, session, id = id?.ToString() })));
+
+    ~Session()
+    {
+        try { Causes("forget", _causeId); }
+        catch { }
     }
 
     /// <summary>Runs the action once the session's closed notice arrived.</summary>
     internal void OnClosed(Action action) => Volatile.Write(ref _onClosed, action);
 
     /// <summary>The host error of a failed request, for the cause of the call's error.</summary>
-    internal Exception? Failure(IReadOnlyDictionary<string, JsonElement>? details) =>
-        JsonSerializer.Deserialize<ulong?>(Codec.SelectedId("callback_id", Codec.Encode(details)).GetRawText()) is { } number && _failures.TryRemove(number, out var error) ? error : null;
+    internal Exception? Failure(IReadOnlyDictionary<string, JsonElement>? details)
+    {
+        var id = JsonSerializer.Deserialize<ulong?>(Codec.SelectedId("callback_id", Codec.Encode(details)).GetRawText());
+        if (id is null) return null;
+        var state = Causes("take_local", _causeId, id);
+        if (!state.GetProperty("found").GetBoolean()) return null;
+        return state.GetProperty("remove").GetBoolean()
+            ? (_failures.TryRemove(id.Value, out var error) ? error : null)
+            : (_failures.TryGetValue(id.Value, out var kept) ? kept : null);
+    }
 
     /// <summary>Starts a completion entry point (ish_ffi_spawn_completion) whose notifications reach this session.</summary>
     internal static void Spawn(string entry, string payload, Session session, ulong token, uint mask)
@@ -912,7 +932,9 @@ internal sealed unsafe class Session
             // The error object is kept (the cause of the call's error that names the request) only while Rust may name it: Rust's answer
             // says so (0), and any other answer (a failure its requester answers itself, a request that already ended) drops it.
             _failures[id] = error;
-            if (!Runtime.HostAccepted("failure", Library.CallbackFail(id, Runtime.Report(error)))) _failures.TryRemove(id, out _);
+            Causes("keep", _causeId, id);
+            if (!Runtime.HostAccepted("failure", Library.CallbackFail(id, Runtime.Report(error))) &&
+                Causes("drop", _causeId, id).GetProperty("remove").GetBoolean()) _failures.TryRemove(id, out _);
         }
         finally
         {

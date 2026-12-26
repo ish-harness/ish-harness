@@ -716,11 +716,18 @@ pub(crate) struct Session {
     closed: Vec<String>,
     on_closed: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     last_failure: Mutex<HashMap<u64, Error>>,
+    cause_id: u64,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        ish_core::ffi::c_api::host_cause_forget(self.cause_id);
+    }
 }
 
 impl Session {
     pub(crate) fn new(routes: HashMap<String, Route>, fallback: Option<Route>, closed: Vec<String>) -> Arc<Session> {
-        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()) })
+        Arc::new(Session { routes, fallback, pending: Mutex::new(HashMap::new()), call: Mutex::new(None), done: Mutex::new(None), closed, on_closed: Mutex::new(None), last_failure: Mutex::new(HashMap::new()), cause_id: ish_core::ffi::c_api::host_cause_session_id() })
     }
 
     /// The pointer Rust keeps as `user_data`: one strong count, released by the terminal notice.
@@ -752,7 +759,10 @@ impl Session {
 
     /// The error object of a failed request, for the cause of the call's error.
     pub(crate) fn failure(&self, id: u64) -> Option<Error> {
-        self.last_failure.lock().ok()?.remove(&id)
+        let (found, remove) = ish_core::ffi::c_api::host_cause_take_local(self.cause_id, id);
+        if !found { return None; }
+        let mut failures = self.last_failure.lock().ok()?;
+        if remove { failures.remove(&id) } else { failures.get(&id).cloned() }
     }
 }
 
@@ -820,6 +830,7 @@ fn off_notify(action: Box<dyn FnOnce() + Send>) {
 }
 
 unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
+    ish_core::ffi::c_api::host_cause_retire(session.cause_id);
     let sender = session.done.lock().ok().and_then(|mut d| d.take());
     sender.iter().for_each(|tx| drop(tx.send(args.clone())));
     Arc::decrement_strong_count(user_data as *const Session);
@@ -827,6 +838,7 @@ unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
 
 unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
     if session.closed.iter().any(|n| n == name) {
+        ish_core::ffi::c_api::host_cause_retire(session.cause_id);
         let action = session.on_closed.lock().ok().and_then(|mut a| a.take());
         action.into_iter().for_each(off_notify);
         Arc::decrement_strong_count(user_data as *const Session)
@@ -878,9 +890,10 @@ fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
 fn refuse(session: &Session, id: u64, error: Error) {
     let text = cstring(&encode_report(&error));
     let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
+    ish_core::ffi::c_api::host_cause_keep(session.cause_id, id);
     let kept = text.is_ok_and(|text| ish_core::ffi::c_api::host_completion_accepted(unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) }));
-    if !kept {
-        session.failure(id);
+    if !kept && ish_core::ffi::c_api::host_cause_drop(session.cause_id, id) {
+        let _ = session.last_failure.lock().map(|mut failures| failures.remove(&id));
     }
 }
 

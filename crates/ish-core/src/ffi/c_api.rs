@@ -208,6 +208,36 @@ pub extern "C" fn ish_ffi_abi_check(major: u32, minor: u32) -> *mut c_char {
         .into_raw()
 }
 
+/// Allocate a process-unique ID for a host's callback failure lifetime.
+pub fn host_cause_session_id() -> u64 {
+    super::pump::ish_ffi_session_id()
+}
+
+/// Retain the callback's host exception for this session.
+pub fn host_cause_keep(session: u64, id: u64) {
+    super::host_causes::keep(session, id);
+}
+
+/// Take a cause belonging to this session.
+pub fn host_cause_take_local(session: u64, id: u64) -> (bool, bool) {
+    super::host_causes::take_local(session, id)
+}
+
+/// Drop an active cause belonging to this session.
+pub fn host_cause_drop(session: u64, id: u64) -> bool {
+    super::host_causes::drop_id(session, id)
+}
+
+/// Retain the session's causes after its stream has finished.
+pub fn host_cause_retire(session: u64) {
+    super::host_causes::retire(session);
+}
+
+/// Release the session's causes, returning the host IDs to discard.
+pub fn host_cause_forget(session: u64) -> Vec<u64> {
+    super::host_causes::forget(session)
+}
+
 /// Rust-side union variant selection for `Condition`, `ContentPart` and `StorageRequest`: returns the variant
 /// struct name or `invalid_argument` if the JSON value does not match any variant.
 pub fn union_variant(union_name: &str, value: &Value) -> Result<&'static str, String> {
@@ -443,6 +473,7 @@ fn host_value_answer(name: &str, raw: &str) -> Option<Result<Value, String>> {
         "CreatorChoice" => Some(decode().and_then(super::creator_plan::choice)),
         "CreatorProject" => Some(decode().and_then(super::creator_plan::project)),
         "HostHandle" => Some(decode().and_then(super::host_handle::host_handle_command)),
+        "HostCauses" => Some(decode().and_then(super::host_causes::command)),
         "HostAwait" => Some(decode().and_then(super::host_await::host_await)),
         "HostListeners" => Some(decode().and_then(super::host_listeners::listener_command)),
         "HostStream" => Some(decode().and_then(super::foreign_stream::command)),
