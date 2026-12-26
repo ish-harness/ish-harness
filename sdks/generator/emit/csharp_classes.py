@@ -402,10 +402,8 @@ class ClassesMixin:
             if stored is not None:
                 # `Graph.add_node(name, function)`: the function is kept on the Graph (never sent) under the node's registered name.
                 fv = next(v for v, q in items if q is stored)
-                key_member = stored["stored_name_member"]
-                name_v = next(v for v, q in items if q.get("key") == key_member)
-                answer = self.fld(resp, "handler") if self.has_key(resp, "handler") else None
-                key = f"reply_.{member(answer['name'], resp)}" if answer else (f"handler ?? {name_v}" if any(v == "handler" for v, _ in items) else name_v)
+                answer = self.fld(resp, stored["stored_under_response_member"])
+                key = f"reply_.{member(answer['name'], resp)}"
                 run += f"        _nodes[{key}] = {self.handler_expr(stored['signature'], fv, False)}.AsRoute();\n"
         else:
             raise SystemExit(f"{cname}.{m['name']}: call kind {kind!r} is emitted by method_entry_cs, not here")
@@ -668,7 +666,7 @@ class ClassesMixin:
             out.append("    internal HandleCell Cell() => _cell;\n\n")
         elif ckind == "borrowed":
             bm = next(m for m in c["members"] if m["name"] == cr["member"] or m["key"] == cr["member"] or m["key"] == cr["member"] + "_handle")
-            out.append(f"    internal string Handle() => {names[bm['name']]}.Handle();\n\n")
+            out.append(f"    internal string Handle() => Runtime.HandleOf({names[bm['name']]}?.Handle());\n\n")
         # properties: a no-argument accessor each, forcing creation
         for p in c.get("properties", []):
             if any(m["name"] == p["name"] for m in c.get("members", [])):
