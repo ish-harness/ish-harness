@@ -524,3 +524,11 @@ func TestTypedErrorDetailsFollowTheCatalogue(t *testing.T) {
 		}
 	}
 }
+
+func TestNulInLoadedNativeArgumentUsesCatalogueError(t *testing.T) {
+	load(t)
+	err := core.RefuseNul("bad\x00name")
+	if codeOf(t, err) != "nul_byte" || err.Error() != core.HostError("nul_byte", nil, nil).Error() {
+		t.Fatalf("unexpected native argument error: %v", err)
+	}
+}

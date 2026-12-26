@@ -384,4 +384,13 @@ public static class SdkTests
         var reference = blobs.Store("", data: [1, 2, 3, 255]).Reference;
         Check.That(blobs.Get(reference!).Data!.SequenceEqual(new byte[] { 1, 2, 3, 255 }), "the bytes round-trip as byte[]");
     }
+
+    [Test]
+    public static void NulInLoadedNativeArgumentUsesCatalogueError()
+    {
+        Ish.Harness.Native.Library.Load();
+        var error = Check.Throws<IshException>(() => Ish.Harness.Runtime.NativeCall("bad\0name", "{}"), "NUL");
+        Check.Equal("nul_byte", error.Code, "code");
+        Check.Equal(Ish.Harness.Errors.HostErrors.Make("nul_byte", null).Message, error.Message, "message");
+    }
 }

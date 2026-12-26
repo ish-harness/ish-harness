@@ -236,7 +236,7 @@ func HostError(code string, details map[string]any, cause error) error {{
 
 // HostErrorOn is HostError asking the given library (nil: the loaded one, loaded first when need be); a code of loaderMessages asks none.
 func HostErrorOn(library *native.Lib, code string, details map[string]any, cause error) error {{
-	if template, own := loaderMessages[code]; own {{
+	if template, own := loaderMessages[code]; own && (library == nil || code != "nul_byte") {{
 		return Raise(fillLoader(template, details), &code, details, cause)
 	}}
 	if library == nil {{

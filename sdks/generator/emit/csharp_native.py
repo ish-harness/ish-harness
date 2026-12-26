@@ -144,7 +144,7 @@ internal static unsafe class Library
     private static readonly object Gate = new();
     private static nint _library;
     /// <summary>Set once the library is bound and its ABI checked: until then another thread's first call waits in `Load` (it must never call an unbound entry point).</summary>
-    private static int _ready;
+    internal static int Ready;
 {"".join(fields)}
     private static readonly IReadOnlyDictionary<string, string> Files = new Dictionary<string, string>
     {{
@@ -234,7 +234,7 @@ internal static unsafe class Library
         {{
             Bind(handle);
             CheckAbi();
-            Volatile.Write(ref _ready, 1);
+            Volatile.Write(ref Ready, 1);
             AppDomain.CurrentDomain.ProcessExit += Quiesce;
         }}
         catch
@@ -263,7 +263,7 @@ internal static unsafe class Library
     private static void Ensure()
     {{
         // The library loads on first use: ISH_NATIVE_LIBRARY, else the bundled copy (no client opens it).
-        if (Volatile.Read(ref _ready) == 0) Load();
+        if (Volatile.Read(ref Ready) == 0) Load();
     }}
 
     // Copies a string as UTF-8 and appends the NUL terminator C expects.
