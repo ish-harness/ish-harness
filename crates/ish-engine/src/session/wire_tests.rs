@@ -336,6 +336,9 @@ async fn notices_compactions_and_subagents_go_to_the_client_that_shows_them() {
             kind::WARNING,
             json!({"code": "test", "message": "look here"}),
         );
+        let open_network = json!({"mode": "workspace", "files": "enforced",
+            "network": "not_enforced", "reason": "no_backend", "limits": []});
+        session.emit(kind::SANDBOX_STATE, open_network);
         let ask = json!({"sessionId": id, "instructions": "short"});
         client.request("_ish/session/compact", ask).await.unwrap();
         let told = |client: &MockClient| {
@@ -360,8 +363,17 @@ async fn notices_compactions_and_subagents_go_to_the_client_that_shows_them() {
             notices.iter().any(|n| n.to_string().contains("look here")),
             of_kind(&own, "compaction_update").len() == 2,
             !children.is_empty(),
+            notices
+                .iter()
+                .any(|n| n.to_string().contains("Commands can use the network")),
         ];
-        assert_eq!(standard, [capable; 3], "{own:?}");
+        assert_eq!(standard, [capable; 4], "{own:?}");
+        // without the capability the state itself still arrives
+        let states = extensions(&client, &id, &answer);
+        let told_open = states.iter().any(|event| {
+            event["kind"] == "sandbox_state" && event["payload"]["network"] == "not_enforced"
+        });
+        assert_eq!(told_open, !capable, "{states:?}");
         for kind in ["warning", "compaction_started", "compaction"] {
             assert_eq!(
                 others.iter().any(|k| k == kind),

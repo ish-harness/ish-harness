@@ -5043,6 +5043,106 @@ async fn a_resume_sends_the_state_and_neither_reads_nor_sends_the_history() {
     s.client.finish().await;
 }
 
+/// A client that does not advertise `plan` gets no plan update: the plan is in the request that asks about it.
+#[tokio::test]
+async fn a_client_without_the_plan_capability_reads_the_plan_in_the_request() {
+    for (capabilities, updates) in [(json!({}), 0), (json!({"plan": {}}), 1)] {
+        let presented = json!({"plan": "1. look closely"});
+        let s = setup(
+            vec![
+                response(None, vec![call("p1", "present_plan", presented)]),
+                response(Some("done"), vec![]),
+            ],
+            vec![],
+            defaults(),
+        );
+        s.client.set_handler(move |method, _| match method {
+            "session/request_permission" => Reply::Result(
+                json!({"outcome": {"outcome": "selected", "optionId": "approve_auto"}}),
+            ),
+            other => Reply::Error(-32601, other.to_string()),
+        });
+        s.client.initialize(capabilities).await;
+        let id = s.client.new_session(json!([])).await;
+        let mode = json!({"sessionId": id, "modeId": "plan"});
+        s.client.request("session/set_mode", mode).await.unwrap();
+        let reply = s.client.prompt(&id, "go").await.unwrap();
+        assert_eq!(reply["stopReason"], "end_turn");
+        let sent = s.client.updates(&id);
+        let plans = sent.iter().filter(|u| u["sessionUpdate"] == "plan_update");
+        assert_eq!(plans.count(), updates, "{sent:?}");
+        let asked = s.client.params_of("session/request_permission");
+        assert!(
+            asked[0].to_string().contains("1. look closely"),
+            "{asked:?}"
+        );
+        s.client.finish().await;
+    }
+}
+
+/// Two sessions of one client, one of them in a turn that waits: each resume answers and sends what is its own.
+#[tokio::test]
+async fn a_resume_of_each_of_two_sessions_tells_only_its_own_state() {
+    let presents = json!({"plan": "1. only mine"});
+    let s = setup(
+        vec![
+            response(Some("looked"), vec![]),
+            response(None, vec![call("p1", "present_plan", presents)]),
+            response(Some("written"), vec![]),
+        ],
+        vec![],
+        defaults(),
+    );
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    s.client.set_handler(move |method, _| match method {
+        "session/request_permission" => {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Reply::Never
+        }
+        other => Reply::Error(-32601, other.to_string()),
+    });
+    s.client.initialize(json!({"plan": {}})).await;
+    let idle = s.client.new_session(json!([])).await;
+    let waiting = s.client.new_session(json!([])).await;
+    s.client.prompt(&idle, "go").await.unwrap();
+    let mode = json!({"sessionId": waiting, "modeId": "plan"});
+    s.client.request("session/set_mode", mode).await.unwrap();
+    let turn = s.client.start_prompt(&waiting, "go");
+    tokio::time::timeout(WAIT, async {
+        while asked.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    for (id, other, running, mode) in [
+        (&idle, &waiting, false, "auto"),
+        (&waiting, &idle, true, "plan"),
+    ] {
+        let before = s.client.updates(id).len();
+        let others = s.client.updates(other).len();
+        let open = json!({"sessionId": id, "cwd": tmp()});
+        let answer = s.client.request("session/resume", open).await.unwrap();
+        // what follows the answer is there once the next request is answered
+        s.client.request("session/list", json!({})).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(answer["_meta"]["ish"]["turn_running"], running);
+        let last = s.host.session(id).unwrap().last_sequence();
+        assert_eq!(answer["_meta"]["ish"]["last_sequence"], last);
+        assert_eq!(answer["modes"]["currentModeId"], mode);
+        let sent = json!(s.client.updates(id).split_off(before)).to_string();
+        assert_eq!(sent.contains("1. only mine"), running, "{sent}");
+        assert_eq!(s.client.updates(other).len(), others);
+    }
+    let cancel = json!({"sessionId": waiting});
+    s.client.notify("session/cancel", cancel);
+    let reply = tokio::time::timeout(WAIT, turn.wait()).await.unwrap();
+    assert_eq!(reply.unwrap()["stopReason"], "cancelled");
+    s.client.finish().await;
+}
+
 /// A turn in `mode` that calls `tool` and then answers, once the request of kind `asked` is open.
 async fn waits_for_the_user(
     mode: &str,

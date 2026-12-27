@@ -1617,6 +1617,52 @@ fn options() -> Vec<ConfigOption> {
 }
 
 #[tokio::test]
+async fn an_option_of_one_session_is_not_that_of_another_open_beside_it_or_loaded_later() {
+    let mut work = work_with(Vec::new(), options());
+    let value = |session: &Session, key: &str| {
+        let all = session.config();
+        all.into_iter().find(|o| o.key == key).unwrap().value
+    };
+    let now = |s: &Session| json!([value(s, "effort"), value(s, "planner"), value(s, "skills")]);
+    let changed = work.start(None, false).await;
+    let other = work.start(None, false).await;
+    changed.set_config("effort", json!("high")).unwrap();
+    changed.set_config("planner", json!(true)).unwrap();
+    changed.set_config("skills", json!(true)).unwrap();
+    assert_eq!(now(&other), json!(["default", false, false]));
+    let id = other.id().to_string();
+    other.close().await;
+    let changed = work.again(changed).await;
+    let other = work.host.load_session(&id, None).await.unwrap().session;
+    assert_eq!(now(&changed), json!(["high", true, true]));
+    assert_eq!(now(&other), json!(["default", false, false]));
+}
+
+/// A copy is a session of its own in a program started after it was made.
+#[tokio::test]
+async fn a_copy_is_loaded_and_goes_on_after_a_restart() {
+    let mut work = work();
+    let source = work.start(Some("ask"), false).await;
+    work.bash(&source, "ls src", "allow_session").await;
+    let id = source.id().to_string();
+    work.host.set_title(&id, "Fish").await.unwrap();
+    let history = source.history();
+    let copy = work.host.fork(&id, None).await.unwrap().session_id;
+    source.close().await;
+    work.host = host(&work.root, work.factory.clone());
+    let copy = work.host.load_session(&copy, None).await.unwrap().session;
+    assert_ne!(copy.id(), id);
+    assert_eq!(copy.history(), history);
+    assert_eq!(copy.mode(), Mode::Ask);
+    let title = work.host.info(copy.id()).unwrap().title;
+    assert!(title.is_some_and(|title| title.starts_with("Fish")));
+    // the rule the source's session was given holds in the copy, which therefore does not ask
+    let turn = work.bash(&copy, "ls src", "allow_once").await;
+    assert!(turn.of("permission_requested").is_empty());
+    assert!(copy.history().len() > history.len());
+}
+
+#[tokio::test]
 async fn the_clients_value_wins_over_the_projects_and_that_over_the_users() {
     let mut work = work_with(Vec::new(), options());
     let user = json!({"model": "model-u", "models": ["model-u", "model-v"], "effort": "low",
