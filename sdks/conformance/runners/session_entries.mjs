@@ -85,6 +85,13 @@ export async function run_session_entries(test_case) {
   const functions = new Observed(test_case);
   const asynchronous = test_case.tools !== undefined;
   const on = caller(asynchronous);
+  let skills;
+  if (test_case.skills !== undefined) {
+    skills = new ish.Skills();
+    for (const skill of test_case.skills) {
+      skills.register(skill.name, skill.content, { description: skill.description });
+    }
+  }
   const agent = new ish.Agent({
     name: "conformance-session",
     instructions: "answer briefly",
@@ -98,6 +105,7 @@ export async function run_session_entries(test_case) {
     max_tool_result_chars: test_case.max_tool_result_chars,
     tools: (test_case.tools ?? []).map((tool) => functions.tool(tool)),
     secret_masker,
+    skills,
   });
   if (test_case.entry === "acp") {
     await on(agent, "serveAcp", { settings_files: test_case.settings_files });

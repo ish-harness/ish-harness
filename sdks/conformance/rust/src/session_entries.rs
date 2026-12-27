@@ -11,11 +11,11 @@ use ish_harness::types::{
     AgentSessionOptions, SessionAnswerPlanRequest, SessionAnswerQuestionRequest,
     SessionCompactRequest, SessionEnqueueRequest, SessionEventsRequest, SessionForkRequest,
     SessionHistoryRequest, SessionHttpServerOptions, SessionServeAcpRequest,
-    SessionServeHttpRequest, SessionStartRequest, TextPart,
+    SessionServeHttpRequest, SessionStartRequest, SkillsRegisterRequest, TextPart,
 };
 use ish_harness::{
     Agent, AgentSession, AgentStream, Persistence, PersistenceOptions, Plan, Sandbox,
-    SandboxOptions, SecretMasker, SecretMaskerOptions, SessionEventStream,
+    SandboxOptions, SecretMasker, SecretMaskerOptions, SessionEventStream, Skills,
 };
 use serde_json::{json, Value};
 use std::io::{BufRead, Read};
@@ -177,6 +177,15 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         let masker = SecretMasker::new(SecretMaskerOptions::new())?;
         masker.register(secret)?;
         agent = agent.secret_masker(&masker);
+    }
+    if let Some(skills) = case["skills"].as_array() {
+        let catalog = Skills::new()?;
+        for skill in skills {
+            let member = |name: &str| skill[name].as_str().unwrap_or_default().to_string();
+            let described = SkillsRegisterRequest::new().description(member("description"));
+            catalog.register_with(member("name"), member("content"), described)?;
+        }
+        agent = agent.skills(catalog);
     }
     match case["entry"].as_str() {
         Some("acp") => agent.serve_acp_with(

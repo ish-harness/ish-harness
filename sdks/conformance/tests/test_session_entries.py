@@ -23,6 +23,12 @@ def test_every_event_kind_of_the_core_has_a_row():
     assert rows == kinds, "a new event kind is one more row of the case"
 
 
+def test_a_resume_may_repeat_exactly_the_kinds_rust_says_hold_now():
+    source = (HERE.parents[1] / "crates/ish-data-plane/src/acp/mapping.rs").read_text(encoding="utf-8")
+    listed = re.findall(r"kind::([A-Z_]+)", re.search(r"pub const STATE_KINDS: \[&str; \d+\] = \[(.*?)\];", source, re.S)[1])
+    assert session_entries.STATE_KINDS == tuple(name.lower() for name in listed)
+
+
 def test_every_row_shows_its_own_kind_and_says_why_an_entry_point_is_left_out():
     for case in CASES.values():
         if case["kind"] != "session_entries":

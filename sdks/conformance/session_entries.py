@@ -52,7 +52,7 @@ import own_home  # noqa: E402
 WAIT_SECONDS = 20
 ENTRIES = ("sdk", "http", "acp")
 ROW_OPTIONS = {"additional_folders", "commands", "interactive", "settings_files"}  # the members of a row's `options` that all six runners hand on
-STATE_KINDS = ("available_commands", "session_info_changed", "usage")  # what says how a session is now
+STATE_KINDS = ("available_commands", "session_info_changed", "usage", "plan", "plan_presented")  # what says how a session is now (Rust's list)
 AUTH_TOKEN = "conformance"  # what every runner gives `Agent.serve_http`
 #: Members whose value is another one in every run. What they are is not lost: `check_log` holds the ones that have to agree to it.
 VOLATILE = {"job_id": "<job>", "pid": "<pid>", "started_at": "<time>", "request_id": "<request>", "duration_ms": "<time>", "latency_ms": "<time>",

@@ -65,6 +65,21 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 		}
 		agent.SecretMasker = masker
 	}
+	if given := asSlice(testCase["skills"]); len(given) > 0 {
+		skills, err := ish.NewSkills()
+		if err != nil {
+			return err
+		}
+		defer closeInto(&closeErr, skills)
+		for _, item := range given {
+			skill := asMap(item)
+			described := types.SkillsRegisterRequest{Description: asString(skill["description"])}
+			if err := skills.RegisterWith(asString(skill["name"]), asString(skill["content"]), described); err != nil {
+				return err
+			}
+		}
+		agent.Skills = skills
+	}
 	switch asString(testCase["entry"]) {
 	case "acp":
 		return agent.ServeAcpWith(types.SessionServeAcpRequest{SettingsFiles: testCase["settings_files"] == true})

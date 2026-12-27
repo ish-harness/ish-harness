@@ -31,10 +31,16 @@ internal sealed class SessionEntries
             masker.Register(secret);
         }
         var functions = new ObservedAgent(testCase);
+        Skills? skills = null;
+        if (testCase["skills"] is JsonArray given)
+        {
+            skills = new Skills();
+            foreach (var skill in given) skills.Register(Js.Str(skill!["name"])!, Js.Str(skill["content"])!, Js.Str(skill["description"]));
+        }
         var agent = new Agent(name: "conformance-session", instructions: "answer briefly", modelConfig: testCase["model"] is null ? modelConfig : null,
             persistence: new Persistence(path: Path.Combine(Text("storage_path"), "sessions.db")), sandbox: new Sandbox(rootDir: Text("workspace")),
             plan: new Plan(), contextWindowTokens: (long)testCase["context_window_tokens"]!,
-            maxToolResultChars: testCase["max_tool_result_chars"]?.GetValue<long>(), secretMasker: masker,
+            maxToolResultChars: testCase["max_tool_result_chars"]?.GetValue<long>(), secretMasker: masker, skills: skills,
             tools: functions.Tools(testCase["tools"]));
         if (testCase["model"] is not null) agent.ModelHandler = functions.Model;
         switch (Text("entry"))

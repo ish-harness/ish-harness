@@ -47,6 +47,14 @@ final class SessionEntries {
       masker.register(testCase.get("secret").asText());
       agent = agent.withSecretMasker(masker);
     }
+    if (testCase.has("skills")) {
+      Skills skills = new Skills();
+      for (JsonNode skill : testCase.get("skills")) {
+        skills.register(skill.get("name").asText(), skill.get("content").asText(),
+            new SkillsRegisterRequest().withDescription(skill.get("description").asText()));
+      }
+      agent = agent.withSkills(skills);
+    }
     String entry = testCase.get("entry").asText();
     if (entry.equals("acp")) {
       agent.serveAcp(new SessionServeAcpRequest().withSettingsFiles(testCase.get("settings_files").asBoolean()));

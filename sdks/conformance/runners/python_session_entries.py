@@ -14,7 +14,7 @@ from typing import Any
 import python_host as host
 from python_sessions import Observed
 
-from ish import Agent, Persistence, Plan, Sandbox, SecretMasker
+from ish import Agent, Persistence, Plan, Sandbox, SecretMasker, Skills
 from ish.errors import IshError
 
 
@@ -70,13 +70,16 @@ def run_session_entries(case: dict) -> None:
     if masker is not None:
         masker.register(case["secret"])
     functions = Observed(case)
+    skills = Skills() if "skills" in case else None
+    for skill in case.get("skills", []):
+        skills.register(skill["name"], skill["content"], description=skill["description"])
     model: dict = {"model_handler": functions.model} if "model" in case else {"model_config": {
         "provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}}
     agent = Agent(
         name="conformance-session", instructions="answer briefly", **model,
         persistence=Persistence(path=os.path.join(case["storage_path"], "sessions.db")), sandbox=Sandbox(root_dir=case["workspace"]), plan=Plan(),
         context_window_tokens=case["context_window_tokens"], tools=functions.tools(case.get("tools", [])),
-        max_tool_result_chars=case.get("max_tool_result_chars"), secret_masker=masker,
+        max_tool_result_chars=case.get("max_tool_result_chars"), secret_masker=masker, skills=skills,
     )
     if case["entry"] == "acp":
         agent.serve_acp(settings_files=case["settings_files"])

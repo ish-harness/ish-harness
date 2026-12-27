@@ -59210,7 +59210,7 @@
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
       "context_window_tokens": 16384,
-      "description": "One row per way of managing a session: its title, a page of its history read backwards and a search; resume (no replay); the output of a background job; a fork at a checkpoint; compaction on request; and slash commands. Each through the SDK's session, the HTTP routes and the ACP requests, with equal logs and equal answers.",
+      "description": "One row per way of managing a session: its title, a page of its history read backwards and a search; resume (no replay), also of a session with a plan or a plan that was presented; the output of a background job; a fork at a checkpoint; compaction on request; and every slash command, a skill of the agent among them. Each through the SDK's session, the HTTP routes and the ACP requests, with equal logs and equal answers.",
       "rows": [
         {
           "row": "title_history_search",
@@ -59474,7 +59474,23 @@
             ],
             [
               "prompt",
+              "/plan"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
               "/compact keep every name"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/review the diff"
             ],
             [
               "until",
@@ -59491,6 +59507,164 @@
           "shows": [
             "token"
           ]
+        },
+        {
+          "row": "undo_the_last_turn",
+          "steps": [
+            [
+              "prompt",
+              "write a note"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/undo"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "token"
+          ]
+        },
+        {
+          "row": "status_command",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "prompt",
+              "/status"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": []
+        },
+        {
+          "row": "resume_after_a_plan",
+          "steps": [
+            [
+              "prompt",
+              "make a plan"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "resume"
+            ],
+            [
+              "prompt",
+              "hello again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan"
+          ]
+        },
+        {
+          "row": "resume_after_a_presented_plan",
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "plan"
+            ],
+            [
+              "prompt",
+              "plan the work"
+            ],
+            [
+              "until",
+              "plan_presented"
+            ],
+            [
+              "answer_plan",
+              "approved",
+              "auto"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ],
+            [
+              "resume"
+            ],
+            [
+              "prompt",
+              "hello again"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan_presented"
+          ]
         }
       ],
       "mock_script": [
@@ -59502,6 +59676,111 @@
                 "message": {
                   "role": "assistant",
                   "content": "a summary of the files"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"p1\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "plan the work",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "p1",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. think\\n2. write\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"call_plan\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"make a plan\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "call_plan",
+                      "type": "function",
+                      "function": {
+                        "name": "update_plan",
+                        "arguments": "{\"steps\": [{\"id\": \"inspect\", \"title\": \"Inspect\", \"status\": \"completed\"}, {\"id\": \"implement\", \"title\": \"Implement\", \"status\": \"in_progress\"}]}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "the diff",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "reviewed"
                 }
               }
             ],
@@ -60034,7 +60313,16 @@
               "token",
               "turn_end",
               "turn_start",
+              "mode_changed",
               "token",
+              "turn_end",
+              "turn_start",
+              "token",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
               "turn_end",
               "session_closed"
             ],
@@ -60056,7 +60344,14 @@
               [
                 "token",
                 {
-                  "text": "No workspace skills found.",
+                  "text": "review: Does review",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "Mode: plan. The agent reads and plans; it changes nothing in this mode.\n\nNo plan yet.",
                   "attempt": 1
                 }
               ],
@@ -60066,10 +60361,181 @@
                   "text": "Nothing to compact: the conversation is short enough as it is.",
                   "attempt": 1
                 }
+              ],
+              [
+                "token",
+                {
+                  "text": "reviewed",
+                  "attempt": 1
+                }
               ]
             ],
+            "model_requests": 2
+          },
+          "undo_the_last_turn": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "files_changed",
+              "turn_end",
+              "turn_start",
+              "checkpoint_created",
+              "checkpoint_restored",
+              "token",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "token",
+                {
+                  "text": "done",
+                  "attempt": 1
+                }
+              ],
+              [
+                "token",
+                {
+                  "text": "Removed <storage>/workspace/note.txt\nWent back to before the latest turn.\nTake this back: restore checkpoint cp-2",
+                  "attempt": 1
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "status_command": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "token",
+              "usage",
+              "turn_end",
+              "turn_start",
+              "token",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [],
             "model_requests": 1
+          },
+          "resume_after_a_plan": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "plan",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan",
+                {
+                  "entries": [
+                    {
+                      "content": "Inspect",
+                      "priority": "medium",
+                      "status": "completed"
+                    },
+                    {
+                      "content": "Implement",
+                      "priority": "medium",
+                      "status": "in_progress"
+                    }
+                  ]
+                }
+              ]
+            ],
+            "model_requests": 3
+          },
+          "resume_after_a_presented_plan": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "plan_presented",
+              "plan_resolved",
+              "mode_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed",
+              "turn_start",
+              "checkpoint_created",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan_presented",
+                {
+                  "revision": 1,
+                  "text": "1. think\n2. write",
+                  "options": [
+                    {
+                      "option_id": "approve_ask",
+                      "name": "Approve, and ask before changes"
+                    },
+                    {
+                      "option_id": "approve_auto",
+                      "name": "Approve, and run without asking"
+                    },
+                    {
+                      "option_id": "reject",
+                      "name": "Reject"
+                    }
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "p1"
+                }
+              ]
+            ],
+            "model_requests": 3
           }
+        }
+      },
+      "skills": [
+        {
+          "name": "review",
+          "description": "Does review",
+          "content": "Read the diff and say what is wrong with it."
+        }
+      ],
+      "expected_on": {
+        "windows": {
+          "rows/undo_the_last_turn/shown/1/1/text": "Removed <storage>\\workspace\\note.txt\nWent back to before the latest turn.\nTake this back: restore checkpoint cp-2"
         }
       }
     },
