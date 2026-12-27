@@ -260,7 +260,12 @@ impl TerminalSession<'_> {
                 // (One that nobody waits for is closed by the host.)
                 () = cancel.cancelled() => return Ok(None),
             };
-            self.session = Current::Open(started.map_err(|error| error.message)?);
+            let session = started.map_err(|error| error.message)?;
+            if let Some(model) = self.chosen_model.as_deref() {
+                let set = session.set_config("model", json!(model));
+                set.map_err(|error| error.message)?;
+            }
+            self.session = Current::Open(session);
             self.container_ready = false;
             self.say_sandbox();
         }
@@ -435,18 +440,20 @@ impl TerminalSession<'_> {
         }
     }
 
-    /// Makes `model` the model of the next turn. `false`: it was not chosen.
-    async fn choose_model(&mut self, model: &str) -> Result<bool, String> {
-        let cancel = self.shared.interrupts.begin_turn();
-        let session = self.started(&cancel).await;
-        self.shared.interrupts.end_turn();
-        let Some(session) = session? else {
-            return Ok(false);
+    /// Makes `model` the model of the next turn. Before the session is started it is only checked and kept: the start
+    /// gives it to the session, so that choosing a model stores nothing. `false`: it was not chosen.
+    fn choose_model(&mut self, model: &str) -> bool {
+        let chosen = match &self.session {
+            Current::ToStart(_, preview) => {
+                let option = preview.config.iter().find(|option| option.key == "model");
+                option.map_or(Ok(()), |option| option.validate(&json!(model)))
+            }
+            Current::Open(session) => session.set_config("model", json!(model)).map(drop),
         };
-        match session.set_config("model", json!(model)) {
-            Ok(_) => {
+        match chosen {
+            Ok(()) => {
                 self.screen.say(&format!("Model of the next turn: {model}"));
-                Ok(true)
+                true
             }
             Err(error) => {
                 let allowed = error.details["allowed_values"].as_array();
@@ -460,7 +467,7 @@ impl TerminalSession<'_> {
                     error.message,
                     allowed.join(", ")
                 ));
-                Ok(false)
+                false
             }
         }
     }
@@ -481,9 +488,6 @@ impl TerminalSession<'_> {
                     self.leave().await;
                     self.session = next;
                     self.say_sandbox();
-                    if let Some(model) = self.chosen_model.clone() {
-                        self.choose_model(&model).await?;
-                    }
                 }
                 self.screen.say("Conversation history cleared.");
             }
@@ -494,12 +498,17 @@ impl TerminalSession<'_> {
                 };
                 let model = config.iter().find(|option| option.key == "model");
                 let model = model.and_then(|option| option.value.as_str());
+                // (what a session that is not started yet will be given)
+                let model = match &self.session {
+                    Current::ToStart(..) => self.chosen_model.as_deref().or(model),
+                    Current::Open(_) => model,
+                };
                 let model = model.filter(|model| !model.is_empty());
                 let model = model.unwrap_or(self.model);
                 self.screen.say(&format!("Current model: {model}"));
             }
             Terminal::Model => {
-                if self.choose_model(arguments).await? {
+                if self.choose_model(arguments) {
                     self.chosen_model = Some(arguments.to_string());
                 }
             }

@@ -886,17 +886,32 @@ async fn only_text_and_skills_reach_the_model() {
 #[tokio::test]
 async fn the_model_command_switches_the_model_of_the_next_turn_and_of_a_new_conversation() {
     let folder = Folder::new("model");
-    let lines = "/model other\n/model\nfirst\n/clear\n/model\n";
+    // Choosing a model is not yet a conversation: nothing is stored.
     let seen = folder
-        .typed(&["--models", "other"], Model::new(vec![says("one")]), lines)
+        .typed(&["--models", "other"], Model::new(vec![]), "/model other\n")
         .await;
     assert!(
         seen.answers.contains("Model of the next turn: other\n"),
         "{}",
         seen.answers
     );
+    assert_eq!(folder.stored().await, Vec::<String>::new());
+
+    let lines = "/model other\n/model\nfirst\n/model\n/clear\n/model\n/clear\n";
+    let seen = folder
+        .typed(&["--models", "other"], Model::new(vec![says("one")]), lines)
+        .await;
     let current = seen.answers.matches("Current model: other\n").count();
-    assert_eq!(current, 2, "{}", seen.answers);
+    assert_eq!(current, 3, "{}", seen.answers);
+    // Only the conversation that was prompted is stored, not the ones `/clear` left empty.
+    assert_eq!(folder.stored().await.len(), 1);
+
+    // The session of a conversation after `/clear` gets the chosen model when it starts.
+    let lines = "first\n/model other\n/clear\nsecond\n/model\n";
+    let answers = Model::new(vec![says("one"), says("two")]);
+    let seen = folder.typed(&["--models", "other"], answers, lines).await;
+    let current = seen.answers.matches("Current model: other\n").count();
+    assert_eq!(current, 1, "{}", seen.answers);
 }
 
 #[tokio::test]
