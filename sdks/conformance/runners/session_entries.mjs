@@ -97,7 +97,7 @@ export async function run_session_entries(test_case) {
     instructions: "answer briefly",
     ...(test_case.model !== undefined
       ? { model_handler: (request) => functions.model(request) }
-      : { model_config: { provider: "openai_chat", name: "gpt-4.1", base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" } }),
+      : { model_config: { provider: "openai_chat", name: "gpt-4.1", ...(test_case.keyless ? {} : { base_url: process.env.ISH_CONFORMANCE_MOCK_URL, api_key: "conformance-test-key" }) } }),
     persistence: new ish.Persistence({ path: join(test_case.storage_path, "sessions.db") }),
     sandbox: new ish.Sandbox({ root_dir: test_case.workspace }),
     plan: new ish.Plan(),

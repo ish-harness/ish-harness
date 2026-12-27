@@ -165,8 +165,12 @@ pub fn run(case: &Value) -> Result<(), InvokeError> {
         .context_window_tokens(case["context_window_tokens"].as_i64().unwrap_or_default())
         .tools(functions.tools(&case["tools"]));
     if case["model"].is_null() {
-        agent = agent.model_config(json!({"provider": "openai_chat", "name": "gpt-4.1",
-            "base_url": crate::env_str("ISH_CONFORMANCE_MOCK_URL"), "api_key": "conformance-test-key"}));
+        let mut config = json!({"provider": "openai_chat", "name": "gpt-4.1"});
+        if case["keyless"].is_null() {
+            config["base_url"] = json!(crate::env_str("ISH_CONFORMANCE_MOCK_URL"));
+            config["api_key"] = json!("conformance-test-key");
+        }
+        agent = agent.model_config(config);
     } else {
         agent = agent.model_handler(move |request, _chunks| functions.model(request));
     }

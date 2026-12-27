@@ -63495,6 +63495,103 @@
       }
     },
     {
+      "id": "a_session_without_a_key_says_so_through_the_sdk_http_and_acp",
+      "kind": "session_entries",
+      "level": "sdk",
+      "items": [
+        "D",
+        "F.events"
+      ],
+      "temperature": null,
+      "temporary_directory": true,
+      "fresh_storage_per_sdk": true,
+      "context_window_tokens": 16384,
+      "description": "A program that gave no API key and has none in its variables is told so by the turn: an `error` event `auth_required` with the variables that would hold one, the same through the SDK, HTTP and ACP.",
+      "keyless": true,
+      "rows": [
+        {
+          "row": "no_key",
+          "steps": [
+            [
+              "prompt",
+              "hello"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "error",
+            "turn_end"
+          ]
+        }
+      ],
+      "mock_script": [],
+      "expected": {
+        "rows": {
+          "no_key": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "error",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "error",
+                {
+                  "code": "auth_required",
+                  "message": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
+                  "details": {
+                    "variables": [
+                      "OPENAI_API_KEY",
+                      "AZURE_AI_KEY"
+                    ]
+                  }
+                }
+              ],
+              [
+                "turn_end",
+                {
+                  "stop_reason": "error",
+                  "result": {
+                    "content": "",
+                    "stop_reason": "error",
+                    "tool_calls_count": 0,
+                    "jobs": []
+                  },
+                  "message": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
+                  "error": {
+                    "code": "auth_required",
+                    "message": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
+                    "details": {
+                      "variables": [
+                        "OPENAI_API_KEY",
+                        "AZURE_AI_KEY"
+                      ]
+                    }
+                  }
+                }
+              ]
+            ],
+            "model_requests": 0
+          }
+        }
+      }
+    },
+    {
       "id": "a_retry_waits_as_long_as_the_provider_asks",
       "kind": "provider_retry",
       "level": "sdk",

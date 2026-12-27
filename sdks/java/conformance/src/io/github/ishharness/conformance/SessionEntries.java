@@ -29,8 +29,10 @@ final class SessionEntries {
   }
 
   static void run(JsonNode testCase, PrintStream stdout) throws IOException {
-    ObjectNode modelConfig = Host.MAPPER.createObjectNode().put("provider", "openai_chat").put("name", "gpt-4.1")
-        .put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL")).put("api_key", "conformance-test-key");
+    ObjectNode modelConfig = Host.MAPPER.createObjectNode().put("provider", "openai_chat").put("name", "gpt-4.1");
+    if (!testCase.has("keyless")) {
+      modelConfig.put("base_url", System.getenv("ISH_CONFORMANCE_MOCK_URL")).put("api_key", "conformance-test-key");
+    }
     Path store = Path.of(testCase.get("storage_path").asText(), "sessions.db");
     SessionFunctions.Observed functions = new SessionFunctions.Observed(testCase);
     Agent agent = new Agent().withName("conformance-session").withInstructions("answer briefly")

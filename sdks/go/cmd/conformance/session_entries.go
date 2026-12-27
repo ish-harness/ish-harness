@@ -37,8 +37,11 @@ func sessionEntries(testCase map[string]any) (closeErr error) {
 	if err != nil {
 		return err
 	}
-	agent := ish.Agent{Name: new("conformance-session"), Instructions: new("answer briefly"),
-		ModelConfig: map[string]any{"provider": "openai_chat", "name": "gpt-4.1", "base_url": os.Getenv("ISH_CONFORMANCE_MOCK_URL"), "api_key": "conformance-test-key"},
+	config := map[string]any{"provider": "openai_chat", "name": "gpt-4.1"}
+	if testCase["keyless"] == nil {
+		config["base_url"], config["api_key"] = os.Getenv("ISH_CONFORMANCE_MOCK_URL"), "conformance-test-key"
+	}
+	agent := ish.Agent{Name: new("conformance-session"), Instructions: new("answer briefly"), ModelConfig: config,
 		Persistence: store, Sandbox: sandbox, Plan: plan, ContextWindowTokens: new(int(window))}
 	if len(asSlice(testCase["tools"])) > 0 {
 		functions := newObservedAgent(testCase)

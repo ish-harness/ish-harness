@@ -73,8 +73,8 @@ def run_session_entries(case: dict) -> None:
     skills = Skills() if "skills" in case else None
     for skill in case.get("skills", []):
         skills.register(skill["name"], skill["content"], description=skill["description"])
-    model: dict = {"model_handler": functions.model} if "model" in case else {"model_config": {
-        "provider": "openai_chat", "name": "gpt-4.1", "base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}}
+    endpoint = {} if "keyless" in case else {"base_url": os.environ["ISH_CONFORMANCE_MOCK_URL"], "api_key": "conformance-test-key"}
+    model: dict = {"model_handler": functions.model} if "model" in case else {"model_config": {"provider": "openai_chat", "name": "gpt-4.1", **endpoint}}
     agent = Agent(
         name="conformance-session", instructions="answer briefly", **model,
         persistence=Persistence(path=os.path.join(case["storage_path"], "sessions.db")), sandbox=Sandbox(root_dir=case["workspace"]), plan=Plan(),

@@ -17,6 +17,9 @@ not fixed: they are compared after the others. `on` gives the `steps` of a syste
 (like the case's `expected_on`). A new event kind or control is one more row. `forms: false`, on a row of ACP alone: its client
 does not announce that it shows forms (`elicitation`).
 
+`keyless`: the agent's model is given no API key and no endpoint, so it has the provider's own and, the harness starting every runner
+without the provider's variables, no key: a turn ends before any request is sent.
+
 A case with `tools` gives the agent functions of its own (see the runners' `session_functions`). They run in the runner's process, so
 each writes its call to a file this module reads: a row then also holds the `calls` that reached a function and which of the tools
 the model was `offered`. For them there are the steps `called` (waits until that call has reached its function) and `release` (lets the

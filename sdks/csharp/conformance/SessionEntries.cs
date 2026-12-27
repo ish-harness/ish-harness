@@ -22,8 +22,12 @@ internal sealed class SessionEntries
     public static void Run(JsonNode testCase)
     {
         string Text(string member) => (string)testCase[member]!;
-        var modelConfig = Js.Obj(("provider", "openai_chat"), ("name", "gpt-4.1"),
-            ("base_url", Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL")), ("api_key", "conformance-test-key"));
+        var modelConfig = Js.Obj(("provider", "openai_chat"), ("name", "gpt-4.1"));
+        if (testCase["keyless"] is null)
+        {
+            modelConfig["base_url"] = Environment.GetEnvironmentVariable("ISH_CONFORMANCE_MOCK_URL");
+            modelConfig["api_key"] = "conformance-test-key";
+        }
         SecretMasker? masker = null;
         if (Js.Str(testCase["secret"]) is { } secret)
         {
