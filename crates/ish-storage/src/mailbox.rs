@@ -686,12 +686,12 @@ impl SqliteMailbox {
             .into_iter()
             .collect();
         let mut conn = Connection::open(path)?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
             None,
             "busy_timeout",
             crate::wal::WalSqliteSettings::default().busy_timeout_ms(),
         )?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(
             None,
             "synchronous",

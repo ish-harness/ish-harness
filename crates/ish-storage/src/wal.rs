@@ -731,9 +731,10 @@ impl SqliteWalLogger {
             )
         })?;
         let mut conn = Connection::open(path)?;
+        // first, so that the statements below wait for a lock as long as the caller said
+        conn.pragma_update(None, "busy_timeout", settings.busy_timeout_ms())?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", settings.synchronous())?;
-        conn.pragma_update(None, "busy_timeout", settings.busy_timeout_ms())?;
         crate::upgrade::upgrade(&mut conn, |conn| {
             conn.execute_batch(INIT_SCHEMA)?;
             snapshots::ensure_snapshot_revision(conn)?;
@@ -4504,6 +4505,28 @@ mod connector_parity_tests {
 #[cfg(test)]
 mod database_file_tests {
     use super::*;
+
+    #[test]
+    fn opening_a_locked_database_waits_as_long_as_the_settings_say() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("held.db");
+        let holder = Connection::open(&file).unwrap();
+        holder
+            .execute_batch("CREATE TABLE held (value); BEGIN EXCLUSIVE;")
+            .unwrap();
+        let settings = WalSqliteSettings {
+            busy_timeout_ms: Some(0),
+            ..WalSqliteSettings::default()
+        };
+        let started = std::time::Instant::now();
+        let mode = WalMode::DiskSync;
+        let opened =
+            SqliteWalLogger::new_with_settings(&file, mode, 16, OverflowPolicy::Reject, settings);
+        assert!(opened.is_err());
+        // (the wait of a connection that was told none is SQLite's binding's five seconds)
+        let waited = started.elapsed();
+        assert!(waited < std::time::Duration::from_secs(4), "{waited:?}");
+    }
 
     /// The file SQLite itself reports for the store `dsn` opens (`None`: in memory).
     fn opened_file(dsn: &str) -> Option<PathBuf> {
