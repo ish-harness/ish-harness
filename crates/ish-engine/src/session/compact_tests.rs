@@ -119,6 +119,38 @@ async fn a_compaction_on_request_summarises_with_the_model_and_the_next_turn_goe
     assert_eq!(usage.filter(|e| e.kind == "usage").count(), 1);
 }
 
+/// The same across a restart: another host over the same store goes on from the summary.
+#[tokio::test]
+async fn a_compaction_holds_in_a_program_started_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("sessions.db");
+    let model = ScriptModel::new(script(vec![response(Some(SUMMARY), vec![])]));
+    let open = || {
+        SessionHost::new(SessionHostConfig {
+            store: Arc::new(SessionStore::open(&db).unwrap()),
+            factory: factory(&model),
+            jobs: Arc::new(NoJobs),
+        })
+    };
+    let first = open();
+    let session = two_turns(&first).await;
+    let before = session.history().len();
+    let compacted = session.compact_now(None).await.unwrap().report.unwrap();
+    assert!(compacted.compacted && compacted.messages_after < before);
+    let history = session.history();
+    let id = session.id().to_string();
+    session.close().await;
+    drop((session, first));
+
+    let second = open();
+    let loaded = second.load_session(&id, None).await.unwrap().session;
+    assert_eq!(loaded.history(), history);
+    drain(loaded.prompt(text("Go on")).await.unwrap()).await;
+    let seen = model.seen.lock().last().cloned().unwrap();
+    assert!(seen.history.contains(SUMMARY) && seen.history.contains("Go on"));
+    assert!(!seen.history.contains("contents"), "{}", seen.history);
+}
+
 #[tokio::test]
 async fn a_failed_summary_leaves_the_conversation_as_it_was() {
     // no reply at all, and a reply that calls a tool instead
