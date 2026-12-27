@@ -36,6 +36,7 @@ def test_every_row_shows_its_own_kind_and_says_why_an_entry_point_is_left_out():
         assert set(case["expected"]["rows"]) == {row["row"] for row in case["rows"]}
         for row in case["rows"]:
             assert ("entries" in row) == bool(row.get("why")), row["row"]
+            assert "forms" not in row or row.get("entries") == ["acp"], f"{row['row']}: only ACP has client capabilities"
             seen = case["expected"]["rows"][row["row"]]
             assert {kind for kind, _ in seen["shown"]} == set(row["shows"]), f"{row['row']} names a kind that its log does not have"
     for name, seen in EVENTS["expected"]["rows"].items():

@@ -14,7 +14,8 @@ A row: `row` (its name), `steps`, and, only where an entry point has no such thi
 `end_job`, `close`, `load`). `shows` names the events whose payloads the expectation holds; of the others it holds the kinds. `beside`
 names the kinds that something beside the turn writes (the watcher of background jobs), so that their place among the turn's events is
 not fixed: they are compared after the others. `on` gives the `steps` of a system where the product offers something else by design
-(like the case's `expected_on`). A new event kind or control is one more row.
+(like the case's `expected_on`). A new event kind or control is one more row. `forms: false`, on a row of ACP alone: its client
+does not announce that it shows forms (`elicitation`).
 
 A case with `tools` gives the agent functions of its own (see the runners' `session_functions`). They run in the runner's process, so
 each writes its call to a file this module reads: a row then also holds the `calls` that reached a function and which of the tools
@@ -437,12 +438,12 @@ class HttpEntry(Entry):
 
 
 class AcpEntry(Entry):
-    def __init__(self, *arguments):
+    def __init__(self, *arguments, forms=True):
         super().__init__(*arguments)
         self.received, self.answers, self.asked, self.count, self.prompted = self.lines(), {}, {}, 0, None
         self.resumed = 0
         self.messages = acp_messages.Messages()
-        capabilities = {"elicitation": {"form": {}}}  # without it a question is no request the client can answer
+        capabilities = {"elicitation": {"form": {}}} if forms else {}  # without it a question is no request the client can answer
         version = self.request("initialize", protocolVersion=1, clientCapabilities=capabilities)["protocolVersion"]
         if version != 1:
             raise AssertionError(f"the agent speaks version {version} of the protocol")
@@ -802,15 +803,15 @@ def run_row(entry, row, case, errors):
     return sorted(log, key=lambda event: event[0] in row.get("beside", [])), seen
 
 
-def run_entry(sdk, case, name, tools, settings_files=False):
+def run_entry(sdk, case, name, tools, settings_files=False, forms=True):
     """The logs of the rows of `case` that entry point `name` has, each with what the model and the agent's functions saw of it, in one
     process of the SDK's runner. An ACP client cannot ask for the settings files, the server is started with them: the rows that want
-    them (`settings_files`) have a server of their own."""
+    them (`settings_files`) have a server of their own, as do those whose client announces no `forms`."""
     rows = [row for row in case["rows"] if name in row.get("entries", ENTRIES)
-            and (name != "acp" or bool(row.get("options", {}).get("settings_files")) == settings_files)]
+            and (name != "acp" or (bool(row.get("options", {}).get("settings_files")), row.get("forms", True)) == (settings_files, forms))]
     if not rows:
         return {}
-    place = f"{name}-settings" if settings_files else name
+    place = f"{name}{'-settings' if settings_files else ''}{'' if forms else '-without-forms'}"
     storage = str(Path(case["storage_path"]) / place)
     os.makedirs(os.path.join(storage, "workspace"))
     storage = os.path.realpath(storage)
@@ -832,7 +833,7 @@ def run_entry(sdk, case, name, tools, settings_files=False):
                                 stderr=errors, start_new_session=os.name != "nt")
     row = None
     try:
-        entry, logs = CLIENTS[name](process, state, storage), {}
+        entry, logs = CLIENTS[name](process, state, storage, **({} if forms else {"forms": False})), {}
         for row in rows:
             logs[row["row"]] = run_row(entry, row, case, errors_path)
         row = None
@@ -861,6 +862,7 @@ def run_session_entries(sdk, case, tools):
     case = {**case, "rows": [{**row, **row.get("on", {}).get(system, {})} for row in case["rows"]]}
     logs = {name: run_entry(sdk, case, name, tools) for name in ENTRIES}
     logs["acp"].update(run_entry(sdk, case, "acp", tools, settings_files=True))
+    logs["acp"].update(run_entry(sdk, case, "acp", tools, forms=False))
     observed = {}
     for row in case["rows"]:
         name, entries = row["row"], row.get("entries", ENTRIES)

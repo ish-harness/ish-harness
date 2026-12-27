@@ -59665,9 +59665,173 @@
           "shows": [
             "plan_presented"
           ]
+        },
+        {
+          "row": "no_question_without_forms",
+          "entries": [
+            "acp"
+          ],
+          "why": "Only an ACP client says what it can show; an SDK or HTTP program answers every question itself.",
+          "forms": false,
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "prompt",
+              "ask without forms"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "tool_end"
+          ]
+        },
+        {
+          "row": "a_plan_without_forms_is_asked_as_a_permission",
+          "entries": [
+            "acp"
+          ],
+          "why": "Only an ACP client says what it can show; an SDK or HTTP program answers every question itself.",
+          "forms": false,
+          "options": {
+            "interactive": true
+          },
+          "steps": [
+            [
+              "set_mode",
+              "plan"
+            ],
+            [
+              "prompt",
+              "plan without forms"
+            ],
+            [
+              "until",
+              "plan_presented"
+            ],
+            [
+              "answer_plan",
+              "approved",
+              "ask"
+            ],
+            [
+              "until",
+              "turn_end"
+            ],
+            [
+              "close"
+            ],
+            [
+              "until",
+              "session_closed"
+            ]
+          ],
+          "shows": [
+            "plan_presented",
+            "plan_resolved"
+          ]
         }
       ],
       "mock_script": [
+        {
+          "match": "\"tool_call_id\": \"nf_q\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "ask without forms",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "nf_q",
+                      "type": "function",
+                      "function": {
+                        "name": "ask_user",
+                        "arguments": "{\"question\": \"Which colour?\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "\"tool_call_id\": \"nf_p\"",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "done"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
+        {
+          "match": "plan without forms",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "nf_p",
+                      "type": "function",
+                      "function": {
+                        "name": "present_plan",
+                        "arguments": "{\"plan\": \"1. think\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 3,
+              "completion_tokens": 2
+            }
+          }
+        },
         {
           "match": "keep every name",
           "body": {
@@ -60523,6 +60687,91 @@
               ]
             ],
             "model_requests": 3
+          },
+          "no_question_without_forms": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "tool_end",
+                {
+                  "id": "nf_q",
+                  "locations": [],
+                  "name": "ask_user",
+                  "kind": "other",
+                  "refused": "unknown_tool",
+                  "status": "failed",
+                  "result": "Unknown tool 'ask_user'. Available tools: activate_skill, bash, edit, read, read_skill, search_skills, update_plan, write."
+                }
+              ]
+            ],
+            "model_requests": 2
+          },
+          "a_plan_without_forms_is_asked_as_a_permission": {
+            "kinds": [
+              "sandbox_state",
+              "available_commands",
+              "mode_changed",
+              "turn_start",
+              "checkpoint_created",
+              "session_info_changed",
+              "usage",
+              "tool_start",
+              "plan_presented",
+              "plan_resolved",
+              "mode_changed",
+              "tool_end",
+              "token",
+              "usage",
+              "turn_end",
+              "session_closed"
+            ],
+            "shown": [
+              [
+                "plan_presented",
+                {
+                  "revision": 1,
+                  "text": "1. think",
+                  "options": [
+                    {
+                      "option_id": "approve_ask",
+                      "name": "Approve, and ask before changes"
+                    },
+                    {
+                      "option_id": "approve_auto",
+                      "name": "Approve, and run without asking"
+                    },
+                    {
+                      "option_id": "reject",
+                      "name": "Reject"
+                    }
+                  ],
+                  "request_id": "<request>",
+                  "tool_call_id": "nf_p"
+                }
+              ],
+              [
+                "plan_resolved",
+                {
+                  "request_id": "<request>",
+                  "outcome": "approved",
+                  "mode": "ask"
+                }
+              ]
+            ],
+            "model_requests": 2
           }
         }
       },
