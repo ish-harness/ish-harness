@@ -3,6 +3,7 @@
 use super::*;
 use crate::acp::{host, open_store};
 use crate::cli::parse_options_from;
+use ish_data_plane::events::ContentPart;
 use ish_data_plane::types::{ModelResponse, ToolCall};
 use ish_engine::session::commands::advertised;
 use ish_engine::session::SessionStore;
@@ -1127,4 +1128,47 @@ fn only_a_session_takes_the_plan_mode_and_only_the_terminal_goes_on_with_one() {
     assert!(parse(&["run", "x", "--mode", "plan"]).is_err());
     assert!(parse(&["serve-mcp", "--mode", "plan"]).is_err());
     assert!(parse(&["run", "x", "--resume", "id"]).is_err());
+}
+
+/// The effort values `ish code` offers are those of the model its `--provider-api` calls, and an effort chosen for
+/// the model before still runs a turn: the model layer sends it as the nearest one the new model takes.
+#[tokio::test]
+async fn the_effort_values_follow_the_model_and_a_kept_effort_still_runs() {
+    let folder = Folder::new("effort");
+    let flags = ["--model", "claude-opus-4-8", "--models", "claude-haiku-4-5"];
+    let all = json!(["default", "none", "low", "medium", "high", "xhigh", "max"]);
+    let of_haiku = json!(["default", "none", "low", "medium", "high", "max"]);
+    for (api, of_the_other) in [(Some("anthropic"), of_haiku), (None, Value::Null)] {
+        let api: Vec<&str> = api
+            .into_iter()
+            .flat_map(|api| ["--provider-api", api])
+            .collect();
+        let options = folder.options(&[&flags[..], &api].concat());
+        let store = SessionStore::open_in_memory().unwrap();
+        let model = Model::new(vec![says("done")]);
+        let host = host(&options, env(), store, Some(model), None).unwrap();
+        let session = host.start_session(Default::default()).await.unwrap();
+        let efforts = || {
+            let effort = session.config().into_iter().find(|o| o.key == "effort");
+            json!(effort.unwrap().allowed_values)
+        };
+        let before = efforts();
+        session.set_config("effort", json!("max")).unwrap();
+        session
+            .set_config("model", json!("claude-haiku-4-5"))
+            .unwrap();
+        match of_the_other {
+            // Chat Completions takes every word, whatever the model is named.
+            Value::Null => assert_eq!(efforts(), before),
+            of_the_other => {
+                assert_eq!(before, all);
+                assert_eq!(efforts(), of_the_other);
+                let refused = session.set_config("effort", json!("xhigh"));
+                assert!(refused.is_err());
+            }
+        }
+        let parts = vec![ContentPart::Text { text: "go".into() }];
+        let ended = session.prompt(parts).await.unwrap().finish().await.unwrap();
+        assert_eq!(ended.payload["stop_reason"], "end_turn", "{ended:?}");
+    }
 }
