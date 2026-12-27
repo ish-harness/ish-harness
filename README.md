@@ -136,7 +136,7 @@ Tools are plain functions: `Tool("get_weather", "Current weather for a city.", "
 - **Virtual Data Plane and Blackboard:** persistent or in-memory context, documents, bounded retrieval, blob/object handles, scratchpads, and shared agent tools.
 - **Sandboxed filesystem and permissions:** rooted filesystem tools, deterministic `eval_code` via `sandbox.eval_expression`, process/WASI execution, and Rust-owned permission checks.
 - **Durable workflows and approvals:** replayable steps, SQLite-backed snapshots, approval/resume, execution claims, checkpoints, and reconciliation APIs. Deterministic pipelines use the separate, unified `Workflow` primitive; model-driven agents are not forced into a fixed workflow.
-- **Protocols:** MCP, ACP, A2A, and AG-UI protocol helpers and transport adapters.
+- **Protocols:** MCP, ACP, and A2A protocol helpers and transport adapters. `AguiEvent` and `AguiStream` are a generic queue of agent events with SSE formatting and an event list of ish's own, not the AG-UI wire format.
 - **Control Plane:** the optional `ish-server` HTTP/SSE daemon provides operational APIs, metrics, authentication, and SQLite inspection commands.
 
 ## What is included
