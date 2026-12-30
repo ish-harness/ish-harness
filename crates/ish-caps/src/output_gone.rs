@@ -114,15 +114,33 @@ pub(crate) fn remove(folder: &Path) -> io::Result<()> {
 /// [`remove`], with `empty` to take a folder away once: for what has an order to keep.
 pub(crate) fn remove_by(folder: &Path, empty: fn(&Path) -> io::Result<()>) -> io::Result<()> {
     remove_aside(folder)?;
-    let aside = aside(folder);
-    let removed = match fs::rename(folder, &aside) {
-        Ok(()) => remove_within(&aside, REMOVAL_WAITS, empty),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        // Windows moves no folder in which a file is open
-        Err(_) => remove_within(folder, REMOVAL_WAITS, empty),
-    };
+    let move_aside = |from: &Path, to: &Path| fs::rename(from, to);
+    let removed = remove_moved(folder, REMOVAL_WAITS, move_aside, empty);
     crate::output_mask::forget_removed();
     removed
+}
+
+/// Move `folder` aside with `rename` and take it away with `empty`. Windows moves no folder in which a file
+/// is open: it is then emptied where it is, and moved before the next time, so that what writes into it by
+/// its name does not keep it there.
+fn remove_moved(
+    folder: &Path,
+    waits: Duration,
+    mut rename: impl FnMut(&Path, &Path) -> io::Result<()>,
+    empty: impl Fn(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let aside = aside(folder);
+    let mut moved = false;
+    remove_within(folder, waits, |folder| {
+        if !moved {
+            match rename(folder, &aside) {
+                Ok(()) => moved = true,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+                Err(_) => {}
+            }
+        }
+        empty(if moved { &aside } else { folder })
+    })
 }
 
 /// Remove `folder` with all that is in it, once. A link in its place, whoever put it there and when, is
@@ -186,6 +204,34 @@ mod tests {
         assert_eq!((times, folder.exists()), (3, false));
         // one that is not there is no error
         remove(&folder).unwrap();
+    }
+
+    /// One that cannot be moved at once, as on Windows while a file in it is open, is moved when it can be:
+    /// what writes into it by its name all the while does not keep it.
+    #[test]
+    fn a_folder_that_could_not_be_moved_at_once_is_moved_later() {
+        let base = tempfile::tempdir().unwrap();
+        let folder = base.path().join("session");
+        fs::create_dir(&folder).unwrap();
+        let mut tries = 0;
+        let rename = |from: &Path, to: &Path| {
+            tries += 1;
+            if tries == 1 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            fs::rename(from, to)
+        };
+        remove_moved(&folder, REMOVAL_WAITS, rename, |emptied| {
+            // a masking's marks, made by the folder's name before the folder itself goes
+            if fs::write(folder.join(".ish-masked"), "s 4 bash-1.out\n").is_ok()
+                && emptied == folder
+            {
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+            remove_all(emptied)
+        })
+        .unwrap();
+        assert_eq!(fs::read_dir(base.path()).unwrap().count(), 0);
     }
 
     /// It is moved aside at once, and what a removal that was cut short left there goes with the next.
