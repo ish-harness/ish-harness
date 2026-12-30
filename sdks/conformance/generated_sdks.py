@@ -45,22 +45,51 @@ UNCALLED = {
     "typescript": ("operations.ts", "shapes.ts"),
     "go": ("ish/internal/ops/ops.go", "internal/core/ops.go"),
     "csharp": ("Operations.g.cs",),
-    "java": ("Operations.java",),
+    "java": ("io/github/ishharness/Operations.java",),
     "rust": ("operations.rs",),
 }
-# Public operations an SDK reaches through a native entry that does not take their name, by what calls that entry: the host
-# stream command's opening actions (`agent.stream.open`), and the handle cell's close, which the Rust SDK calls in the core
-# (`handle.close`). `agent.run` has its entry name in runtime.json (`entry_names`).
-THROUGH_AN_ENTRY = {
-    "agent.stream.open": re.compile(r"""\baction["']?\s*[:=,]\s*["'](?:start|open)["']"""),
-    "handle.close": re.compile(r"""["'`]close_native["'`]|\bish_core::ffi::close_held\("""),
+# The call forms: the functions of each SDK that send the operation named in their argument to Rust. A name that is an argument of
+# one of these is called; a name anywhere else (a constant nobody passes on, an error message, a docstring, a type) is not.
+CALL_FORMS = {
+    "python": r"call|call_async|call_host|call_host_async|open_operation|agent_operation|agent_operation_async|native_call|run_call"
+              r"|session\.spawn|Pulls",
+    "typescript": r"callOp|callOpAsync|callWithHandlers|callWithHandlersAsync|\.call|\.callAsync|\.ish_ffi_call|pumped\.take"
+                  r"|pumped\.takeAsync|Pulls|makeCall|streamOf",
+    "go": r"core\.Call|core\.CallCause|core\.CallHandlers|core\.CallCancellable|core\.CallRouted|core\.NewPulls"
+          r"|core\.RunEntryAs|openStream|Call",
+    "csharp": r"Core\.Call|Core\.HandlersPayload|Runtime\.NativeCall|Runtime\.RunEntryAsync|Prepared|Pulls",
+    "java": r"Ish\.call|call|Calls\.run|Calls\.start|Calls\.envelope|PullQueue",
+    "rust": r"crate::runtime::native_call|crate::runtime::call_cancellable|crate::runtime::run_handlers|native_call|Pulls::new"
+            r"|run_entry_call|spawn_entry",
 }
-# The code that may name an operation: for Go also the internal packages beside `ish`, where the handle's close is.
+# A method of the Java classes that sends the operation given as its first parameter, by the call that does so.
+JAVA_WRAPPER = re.compile(r"\b(perform\d+)\(String operation\b(.*?)\n  }", re.S)
+# Operations an SDK reaches through a native entry that does not take their name, by the call of that entry: the host stream
+# command's opening actions (`agent.stream.open`), the host rule that plans a registration (`mcp.server.register`) and the handle
+# cell's close and finalizer commands (`handle.close`, `handle.release`; the Rust SDK closes in the core). `agent.run` has its
+# entry name in runtime.json (`entry_names`).
+HOST_STREAM = r"""(?:["']HostStream["']|\bPulls\.Cursor\()"""
+OPENING = r"""\baction["']?\s*[:=,]\s*["'](?:start|open)["']"""
+
+
+def _command(action: str) -> str:
+    """The call of a handle cell's command `action`, in the forms the SDKs write it."""
+    return (rf"""\b(?:command|_native|handleCall|askHandle\[\w+\]|action)\((?:\w+,\s*)?["']{action}["']"""
+            rf"""|\b(?:Send|Call)\(new\s*\{{\s*action\s*=\s*["']{action}["']""")
+
+
+THROUGH_AN_ENTRY = {
+    "agent.stream.open": re.compile(rf"{HOST_STREAM}[^;]{{0,120}}?{OPENING}|{OPENING}[\s\S]{{0,450}}?{HOST_STREAM}"),
+    "mcp.server.register": re.compile(r"""(?i:union\w*)(?:\[\w+\])?\(\s*(?:\w+\(\),\s*)?["']HostMcpRegister["']"""),
+    "handle.close": re.compile(_command("close_native") + r"""|\bish_core::ffi::close_held\("""),
+    "handle.release": re.compile(_command("dispose_native")),
+}
+# The code that may call an operation: for Go also the internal packages beside `ish`, where the handle's close is.
 CODE_SOURCES = {**SOURCES, "go": ("sdks/go", "*.go")}
 # Comments are matched to be dropped; the groups are the literals.
 TOKENS = re.compile(r"""//[^\n]*|/\*.*?\*/|("(?:\\.|[^"\\\n])*")|(`[^`]*`)|('(?:\\[^'\n]*|[^'\\\n])')""", re.S)
 SCRIPT_TOKENS = re.compile(r"""//[^\n]*|/\*.*?\*/|("(?:\\.|[^"\\\n])*")|(`[^`]*`)|('(?:\\.|[^'\\\n])*')""", re.S)
-PYTHON_TOKENS = re.compile(r"""\#[^\n]*|(\"\"\"(?:\\.|.)*?\"\"\")|("(?:\\.|[^"\\\n])*")|('(?:\\.|[^'\\\n])*')""", re.S)
+PYTHON_TOKENS = re.compile(r"""\#[^\n]*|(\"\"\"(?:\\.|.)*?\"\"\"|'''(?:\\.|.)*?''')|("(?:\\.|[^"\\\n])*")|('(?:\\.|[^'\\\n])*')""", re.S)
 
 
 @functools.lru_cache(maxsize=1)
@@ -91,29 +120,115 @@ def spelled(sdk: str, namespaces: set[str]) -> set[str]:
     if not paths:
         raise ValueError(f"{sdk}: no source files matching {root}/{pattern}")
     for path in paths:
-        if EXCLUDED_PARTS & set(path.relative_to(ROOT / root).parts):
-            continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         names |= {m.group(1) for m in LITERAL.finditer(text) if m.group(1).split(".")[0] in namespaces}
         names |= {op for op in entry_names() if spells_entry(text, op)}
     return names
-def named_by_code(sdk: str) -> set[str]:
-    """The operations the SDK's code names outside its uncalled layer and its tests: as a text of its own, comments aside, or by
-    what calls the native entry that stands for it."""
-    root, pattern = CODE_SOURCES[sdk]
+
+
+def _blanked(sdk: str, source: str) -> tuple[str, list[tuple[int, int, str]]]:
+    """`source` with comments and literals blanked (same offsets), and the literals as (start, end, value)."""
     tokens = {"python": PYTHON_TOKENS, "typescript": SCRIPT_TOKENS}.get(sdk, TOKENS)
-    texts: set[str] = set()
-    code: list[str] = []
+    literals: list[tuple[int, int, str]] = []
+
+    def blank(match: re.Match[str]) -> str:
+        found = next((group for group in match.groups() if group), None)
+        if found:
+            literals.append((match.start(), match.end(), found[1:-1]))
+        return re.sub(r"[^\n]", " ", match.group(0))
+
+    return tokens.sub(blank, source), literals
+
+
+def _callee(code: str, start: int, end: int) -> str:
+    """What is called with the expression at `start`..`end` of blanked code as a whole argument ("" when it is not one)."""
+    if code[end:end + 400].lstrip()[:1] not in (",", ")"):
+        return ""
+    before = code[max(0, start - 4000):start].rstrip()
+    if before[-1:] not in ("(", ","):
+        return ""
+    depth, at = 0, len(before) - 1
+    while at >= 0:
+        if before[at] in ")]}":
+            depth += 1
+        elif before[at] in "([{":
+            if not depth:
+                break
+            depth -= 1
+        at -= 1
+    if at < 0 or before[at] != "(":
+        return ""
+    head = before[max(0, at - 400):at].rstrip()
+    while head[-1:] in (">", "]"):  # type arguments
+        closing = head[-1]
+        opening, depth, at = {">": "<", "]": "["}[closing], 0, len(head) - 1
+        while at >= 0:
+            depth += (head[at] == closing) - (head[at] == opening)
+            if not depth:
+                break
+            at -= 1
+        head = head[:max(at, 0)].rstrip().removesuffix("::")
+    name = re.search(r"[\w.:]+=?$", head)
+    return name.group(0) if name else ""
+
+
+def _is_form(sdk: str, callee: str, wrappers: set[str]) -> bool:
+    if callee in wrappers:
+        return True
+    # A form that starts with "." is a method of whatever object precedes it.
+    return any(re.fullmatch(rf".*{form}" if form.startswith(r"\.") else form, callee) for form in CALL_FORMS[sdk].split("|"))
+
+
+def code_files(sdk: str) -> list[tuple[Path, str]]:
+    """(path under the root, text) of the SDK's code: its tests and build output aside."""
+    root, pattern = CODE_SOURCES[sdk]
+    found = []
     for path in sorted((ROOT / root).rglob(pattern)):
         relative = path.relative_to(ROOT / root)
-        if not path.is_file() or EXCLUDED_PARTS & set(relative.parts) or relative.as_posix() in UNCALLED[sdk] or path.stem.endswith(("_test", "_tests")):
+        if path.is_file() and not EXCLUDED_PARTS & set(relative.parts) and not path.stem.endswith(("_test", "_tests")):
+            found.append((relative, path.read_text(encoding="utf-8", errors="ignore")))
+    return found
+
+
+def called_by_code(sdk: str) -> set[str]:
+    """The operations the SDK's code calls outside its uncalled layer and its tests: named in an argument of one of its call
+    forms (the name itself, or a constant that holds it), or through the call of the native entry that stands for it."""
+    files = code_files(sdk)
+    operations = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
+    entries = {entry: op for op, entry in entry_names().items()}
+    blanked = {relative: _blanked(sdk, source) for relative, source in files}
+    constants: dict[str, str] = {}
+    wrappers: set[str] = set()
+    for relative, (code, literals) in blanked.items():
+        for start, _, value in literals:
+            declared = re.search(r"(\w+)\s*(?::\s*&(?:'static\s+)?str\s*)?=\s*$", code[max(0, start - 200):start])
+            if value in operations and declared:
+                constants[declared.group(1)] = value
+        if sdk == "java":
+            wrappers |= {name for name, body in JAVA_WRAPPER.findall(code)
+                         if any(_is_form(sdk, _callee(body, m.start(), m.end()), set()) for m in re.finditer(r"\boperation\b", body))}
+    called: set[str] = set()
+    opened: list[str] = []
+    for relative, source in files:
+        if relative.as_posix() in UNCALLED[sdk]:
             continue
-        source = path.read_text(encoding="utf-8", errors="ignore")
-        texts |= {found[1:-1] for match in tokens.finditer(source) for found in match.groups() if found}
-        code.append(tokens.sub(lambda match: match.group(0) if any(match.groups()) else " ", source))
-    whole = "\n".join(code)
-    through = {op for op, caller in THROUGH_AN_ENTRY.items() if caller.search(whole)}
-    return texts | through | {op for op, entry in entry_names().items() if entry in texts}
+        code, literals = blanked[relative]
+        for start, end, value in literals:
+            name = entries.get(value, value)
+            if name in operations and _is_form(sdk, _callee(code, start, end), wrappers):
+                called.add(name)
+        for match in re.finditer(r"\w+", code) if constants else ():
+            if match.group(0) not in constants:
+                continue
+            start = match.start()  # widened over what qualifies the constant (`_ops.`, `crate::ops::`)
+            while start and (code[start - 1].isalnum() or code[start - 1] in "_.:"):
+                start -= 1
+            if _is_form(sdk, _callee(code, start, match.end()), wrappers):
+                called.add(constants[match.group(0)])
+        # For the entry forms the literals stay and the comments go.
+        tokens = {"python": PYTHON_TOKENS, "typescript": SCRIPT_TOKENS}.get(sdk, TOKENS)
+        opened.append(tokens.sub(lambda match: " " if not any(match.groups()) or match.group(0).startswith(('"""', "'''")) else match.group(0), source))
+    return called | {op for op, caller in THROUGH_AN_ENTRY.items() if any(caller.search(text) for text in opened)}
 
 
 SUMMARY = ("python, typescript, go, csharp, java and rust are generated SDKs: every file is generated, enforced by "
@@ -130,6 +245,22 @@ def verify() -> list[str]:
     return [*problems, *operation_problems()]
 
 
+def required_operations() -> set[str]:
+    """The operations every SDK is meant to call, read from the description: the public ones; those the methods and creators of
+    the public classes call and their functions register (the emitters write no internal class's method); the finalizers' release;
+    and the runtime's own calls (`runtime_operations`)."""
+    description = json.loads(DESCRIPTION.read_text(encoding="utf-8"))
+    runtime = description["runtime"]
+    required = {op for op, spec in description["operations"].items() if spec["public"]}
+    required |= {runtime["finalizers"]["operation"], *runtime["runtime_operations"]["operations"]}
+    for noun in description["classes"].values():
+        if noun["internal"]:
+            continue
+        required |= {(method.get("call") or {}).get("op") for method in noun["methods"]} | {(noun.get("creator") or {}).get("op")}
+        required |= {param["registers"]["op"] for method in noun["methods"] for param in method["params"] if param.get("registers")}
+    return required - {None}
+
+
 def operation_problems() -> list[str]:
     """Problems with the operation set each SDK spells (empty when every SDK spells exactly the manifest)."""
     operations = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
@@ -138,8 +269,9 @@ def operation_problems() -> list[str]:
     if set(described) != operations:
         return ["the description's operations differ from the manifest"]
     internal = {op for op, spec in described.items() if spec["internal"]}
-    public = {op for op, spec in described.items() if spec["public"]}
-    failures: list[str] = []
+    required = required_operations()
+    failures: list[str] = [f"{sdk}: the uncalled operation layer names {name}, which the SDK does not have"
+                           for sdk, names in UNCALLED.items() for name in names if not (ROOT / CODE_SOURCES[sdk][0] / name).is_file()]
     unreached: dict[str, set[str]] = {}
     for sdk in SOURCES:
         names = spelled(sdk, namespaces)
@@ -148,8 +280,8 @@ def operation_problems() -> list[str]:
         unreached[sdk] = operations - names
         for name in sorted(unreached[sdk] - internal):
             failures.append(f"{sdk}: operation '{name}' is in the manifest, is not internal and is not spelled by the SDK")
-        for name in sorted(public - named_by_code(sdk)):
-            failures.append(f"{sdk}: public operation '{name}' is named by no code outside the uncalled operation layer")
+        for name in sorted(required - called_by_code(sdk)):
+            failures.append(f"{sdk}: operation '{name}' is called by no code outside the uncalled operation layer")
     if len({frozenset(v) for v in unreached.values()}) > 1:
         failures.append("the SDKs do not reach the same operations: " + "; ".join(f"{sdk} misses {len(v)}" for sdk, v in unreached.items()))
     return failures

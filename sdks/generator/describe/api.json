@@ -153518,6 +153518,16 @@
     "A failure the host found itself (library_not_found, library_load_failed, native_null, ...) is the catalogue's host error of error-codes.json `host_codes`: its code, its message and its details; the operating system's own text is only the cause."
    ]
   },
+  "runtime_operations": {
+   "description": "The operations the runtime of every SDK calls itself: no method of a class names them, so the operation gate (sdks/conformance/generated_sdks.py) takes them from here.",
+   "operations": [
+    "agent.request.compose",
+    "agent.request.layer",
+    "agent.stream.advance",
+    "agent.stream.demand",
+    "agent.stream.result"
+   ]
+  },
   "finalizers": {
    "operation": "handle.release",
    "description": "Every class that owns a handle (facade, stream, fleet, server) tells Rust the SDK no longer refers to it when the object is garbage collected or dropped without close(): the finalizer/destructor/Cleaner/Drop calls handle.release once and never raises. Rust decides what that means (it closes a handle nothing in the core uses, and keeps one a session, stream, eval run, server, fleet or run in progress still uses until the last of them ends). An explicit close() is handle.close, at once; it is idempotent and detaches the finalizer. A class that borrows a handle never closes or releases it."

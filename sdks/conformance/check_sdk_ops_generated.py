@@ -10,8 +10,10 @@ literals that are operation names and requires
    own layers that no host call reaches), and the set of unreached operations is the same for every SDK, and
 3. sdks/generator/check_generated.py passes (checked-in output equals generator output, banners, no operation name in the loader
    and native-binding files), and
-4. every operation api.json marks public is named by code outside the SDK's uncalled typed layer (which spells them all), by
-   its own name or by what calls the native entry that stands for it, so a method that loses its call fails here.
+4. every operation the description says an SDK is meant to call (generated_sdks.required_operations) is called by the SDK's
+   code outside its uncalled typed layer (which spells them all): its name, or a constant holding it, is an argument of one of the
+   SDK's call forms, or the native entry that stands for it is called. A name in a constant nobody passes on, a message or a
+   docstring is no call.
 
 Together these make each SDK's operation set exactly the Rust manifest and make an SDK that invents, mistypes or drops an
 operation fail CI.
