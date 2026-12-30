@@ -59,7 +59,7 @@ SUPPORTED = {
     "maxLength", "pattern", "maxItems", "minItems", "format", "$defs", "$ref", "contentEncoding", "exclusiveMinimum",
     "exclusiveMaximum",
     # ISH annotations for the SDK generators; they do not constrain a value.
-    "x-ish-string-shorthand", "x-ish-name", "x-ish-type", "x-ish-secret",
+    "x-ish-string-shorthand", "x-ish-name", "x-ish-type", "x-ish-secret", "x-ish-secret-extra",
     "x-ish-judged-by-reader",
     # Why the names of this object are not fixed (the caller's own, or a message sent on as it is): the check of names stops here.
     "x-ish-free-form",
