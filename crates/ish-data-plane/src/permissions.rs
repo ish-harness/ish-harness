@@ -245,6 +245,12 @@ fn plain_form(path: &str, names: Names) -> (Form, String) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The rules whose links were asked to be followed on this thread.
+    static RESOLVED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 const NAMES: Names = Names {
     ignore_case: cfg!(any(windows, target_os = "macos")),
     windows: cfg!(windows),
@@ -771,6 +777,8 @@ impl PermissionsManager {
     /// The deny pattern with the links of its leading segments without a wildcard followed, if that
     /// names another place.
     fn resolved_rule(&self, pattern: &str, names: Names) -> Option<String> {
+        #[cfg(test)]
+        RESOLVED.with(|asked| asked.borrow_mut().push(pattern.to_string()));
         let segments: Vec<&str> = pattern.split('/').collect();
         let fixed = segments
             .iter()
@@ -1763,6 +1771,24 @@ mod target_tests {
             let rules = manager(&[(&pattern, "read", "allow")], "deny").with_root_dir(root.clone());
             assert!(!rules.explain("read", "vault/key").allowed, "{pattern}");
         }
+    }
+
+    /// Without a workspace folder a rule that names a drive is also read without it, for a path written from the
+    /// root. The links of that reading are not followed: that would be on the drive of the process, not the rule's.
+    #[test]
+    fn the_reading_of_a_drive_rule_without_its_drive_follows_no_links() {
+        let windows = super::Names {
+            ignore_case: true,
+            windows: true,
+        };
+        let rules = manager(&[("D:/alias/**", "read", "deny")], "allow");
+        super::RESOLVED.with(|asked| asked.borrow_mut().clear());
+        let decision = rules.decide("read", Target::Path("/alias/secret"), windows);
+        assert!(!decision.allowed);
+        assert_eq!(
+            super::RESOLVED.with(|asked| asked.borrow().clone()),
+            ["D:/alias/**"]
+        );
     }
 
     /// What looks like a drive or a Windows separator, read with the names of each system.
