@@ -273,21 +273,34 @@ fn json_text(value: &serde_json::Value) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| value.to_string())
 }
 
+/// The body members whose options `extra_body` and `extra` write one by one, over what Rust wrote there.
+pub(crate) const MERGED_BODY_OBJECTS: [&str; 3] =
+    ["stream_options", "chat_template_kwargs", "generationConfig"];
+
 pub(crate) fn merge_extra_body(body: &mut Value, extra_body: Option<&Value>) -> Result<(), String> {
+    merge_body_members(body, extra_body, "extra_body")
+}
+
+/// Write the members a caller gave under `label` into a request body. A member Rust wrote is refused, except an
+/// object of [`MERGED_BODY_OBJECTS`], whose options are written one by one.
+pub(crate) fn merge_body_members(
+    body: &mut Value,
+    extra_body: Option<&Value>,
+    label: &str,
+) -> Result<(), String> {
     let Some(extra_body) = extra_body else {
         return Ok(());
     };
     let extra = extra_body
         .as_object()
-        .ok_or_else(|| "ModelConfigurationError: extra_body must be a JSON object".to_string())?;
+        .ok_or_else(|| format!("ModelConfigurationError: {label} must be a JSON object"))?;
     let body_object = body.as_object_mut().ok_or_else(|| {
         "ModelConfigurationError: generated provider request body must be a JSON object".to_string()
     })?;
     for (key, value) in extra {
-        if key == "stream_options" || key == "chat_template_kwargs" {
+        if MERGED_BODY_OBJECTS.contains(&key.as_str()) {
             let options = value.as_object().ok_or_else(|| {
-                format!("ModelConfigurationError: extra_body.{key} must be a JSON object")
-                    .to_string()
+                format!("ModelConfigurationError: {label}.{key} must be a JSON object").to_string()
             })?;
             let existing = body_object
                 .entry(key.clone())
@@ -301,7 +314,7 @@ pub(crate) fn merge_extra_body(body: &mut Value, extra_body: Option<&Value>) -> 
             }
         } else if body_object.contains_key(key) {
             return Err(format!(
-                "ModelConfigurationError: extra_body cannot override provider request field '{key}'"
+                "ModelConfigurationError: {label} cannot override provider request field '{key}'"
             ));
         } else {
             body_object.insert(key.clone(), value.clone());

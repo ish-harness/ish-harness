@@ -2,7 +2,8 @@
 
 use super::host_argument_checks::model_config_members;
 use super::ish_invoke_json_from_host;
-use super::sessions_tests::store;
+use super::sessions_tests::{store, Model};
+use super::sse_fixtures::{chat_reply, chat_tool_call_reply};
 use serde_json::{json, Value};
 
 const REFUSED: &str = "unknown option 'modle'; options are [";
@@ -107,7 +108,7 @@ fn an_agents_configuration_and_its_sessions_refuse_an_unknown_key() {
 fn a_key_of_extra_is_not_an_unknown_member() {
     let mut config = json!({"name": "m", "extra": {"x_vendor": 1}});
     model_config_members("agent.run", "request.model_config", &mut config, true).unwrap();
-    assert_eq!(config, json!({"name": "m", "x_vendor": 1}));
+    assert_eq!(config, json!({"name": "m", "extra": {"x_vendor": 1}}));
 }
 
 #[test]
@@ -130,6 +131,201 @@ fn the_options_of_a_host_model_provider_are_its_own() {
     let mut config = json!({"modle": 1, "extra": {"x_vendor": 1}});
     model_config_members("agent.run", "request.model_config", &mut config, false).unwrap();
     assert_eq!(config, json!({"modle": 1, "x_vendor": 1}));
+}
+
+/// The members of the `extra` the tests below give: a plain value, a nested one and a null, all as given.
+fn extra() -> Value {
+    json!({"x_vendor": 1, "x_nested": {"a": [true, null]}, "x_null": null, "x_empty": ""})
+}
+
+/// A configuration of `provider` served by `model`, with [`extra`].
+fn served(provider: &str, model: &Model) -> Value {
+    json!({"provider": provider, "name": "fixture", "base_url": model.url, "api_key": "fixture", "extra": extra()})
+}
+
+/// The body of the first request `model` received.
+fn sent(model: &Model) -> Value {
+    let requests = model.requests.lock().unwrap();
+    let request = requests.first().expect("no request reached the model");
+    let (_, body) = request.split_once("\r\n\r\n").unwrap();
+    serde_json::from_str(body).unwrap()
+}
+
+fn assert_carries_extra(body: &Value) {
+    for (key, value) in extra().as_object().unwrap() {
+        assert_eq!(body.get(key), Some(value), "{key} in {body}");
+    }
+    assert!(body.get("extra").is_none(), "{body}");
+}
+
+fn done() -> Model {
+    Model::scripted(vec![chat_reply("done", 3, 2)])
+}
+
+#[test]
+fn every_protocol_sends_the_members_of_extra() {
+    // The fixture answers as the chat protocol does: the other protocols fail on the answer, after the request.
+    for provider in ["openai_chat", "openai_responses", "anthropic", "gemini"] {
+        let model = done();
+        call(
+            "model.generate",
+            json!({"prompt": "hi", "model_config": served(provider, &model)}),
+        );
+        assert_carries_extra(&sent(&model));
+    }
+}
+
+#[test]
+fn a_run_and_its_cascade_members_send_the_members_of_extra() {
+    for cascade in [false, true] {
+        let model = done();
+        let mut config = served("openai_chat", &model);
+        if cascade {
+            // an empty one beside the providers says nothing
+            config = json!({"providers": [config], "extra": {}});
+        }
+        let out = call(
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": config}),
+        );
+        assert_eq!(out["ok"], true, "{out}");
+        assert_carries_extra(&sent(&model));
+    }
+}
+
+#[test]
+fn a_streamed_turn_of_a_session_sends_the_members_of_extra() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = done();
+    let agent = json!({
+        "model_config": served("openai_chat", &model),
+        "persistence_handle": store(&dir),
+    });
+    let opened = call("session.start", json!({"agent": agent}));
+    let session = opened["data"]["handle"].clone();
+    let turn = call("session.prompt", json!({"handle": session, "text": "go"}));
+    let stream = turn["data"]["stream"].as_str().unwrap();
+    while !call("agent.stream.advance", super::stream::behind(stream))["data"]["event"].is_null() {}
+    assert_carries_extra(&sent(&model));
+    call("handle.close", json!({"handle": session}));
+}
+
+#[test]
+fn a_subagent_sends_the_members_of_its_own_extra() {
+    let child = done();
+    let parent = Model::scripted(vec![
+        chat_tool_call_reply("task", &json!({"subagent_name": "c", "prompt": "go"})),
+        chat_reply("done", 3, 2),
+    ]);
+    let mut config = served("openai_chat", &parent);
+    config.as_object_mut().unwrap().remove("extra");
+    let out = call(
+        "agent.run",
+        json!({
+            "user_prompt": "hi",
+            "model_config": config,
+            "subagents": [{"name": "c", "description": "d", "instructions": "i", "model": served("openai_chat", &child)}],
+        }),
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    assert_carries_extra(&sent(&child));
+    assert!(sent(&parent).get("x_vendor").is_none());
+}
+
+#[test]
+fn a_normalized_subagent_keeps_the_extra_of_its_model() {
+    let model = json!({"name": "m", "extra": extra()});
+    let out = call(
+        "subagent.definition.normalize",
+        json!({"definition": {"name": "c", "description": "d", "instructions": "i", "model": model}}),
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(
+        out["data"]["definition"]["model"]["extra"],
+        extra(),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_draft_model_sends_the_members_of_extra() {
+    let model = done();
+    let draft =
+        crate::engine::speculative::draft_model(&served("openai_chat", &model), None).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let history = [crate::types::ChatMessage::user("hi")];
+    runtime.block_on(draft.generate(&history)).unwrap();
+    assert_carries_extra(&sent(&model));
+}
+
+#[test]
+fn the_options_of_extra_are_written_over_those_of_the_objects_rust_writes() {
+    let model = done();
+    let mut config = served("openai_chat", &model);
+    config["extra"] = json!({"stream_options": {"x_option": 1}});
+    config["extra_body"] = json!({"stream_options": {"y_option": 2}, "x_body": 3});
+    call(
+        "model.generate",
+        json!({"prompt": "hi", "model_config": config}),
+    );
+    let body = sent(&model);
+    assert_eq!(
+        body["stream_options"],
+        json!({"include_usage": true, "x_option": 1, "y_option": 2})
+    );
+    assert_eq!(body["x_body"], 3);
+}
+
+#[test]
+fn a_member_that_would_be_lost_is_refused() {
+    for (extra, extra_body, error) in [
+        (
+            json!({"x": 1}),
+            json!({"x": 2}),
+            "extra and extra_body both set 'x'",
+        ),
+        (
+            json!({"stream_options": {"o": 1}}),
+            json!({"stream_options": {"o": 2}}),
+            "extra and extra_body both set 'stream_options.o'",
+        ),
+        (
+            json!({"messages": []}),
+            Value::Null,
+            "extra cannot override provider request field 'messages'",
+        ),
+        (
+            json!({"stream": false}),
+            Value::Null,
+            "extra cannot override provider request field 'stream'",
+        ),
+    ] {
+        let mut config = good();
+        config["extra"] = extra;
+        config["extra_body"] = extra_body;
+        let out = call(
+            "model.generate",
+            json!({"prompt": "hi", "model_config": config}),
+        );
+        assert_eq!(out["ok"], false, "{out}");
+        assert!(out["error"].as_str().unwrap().contains(error), "{out}");
+    }
+}
+
+#[test]
+fn an_extra_beside_the_members_of_a_cascade_is_refused() {
+    let out = call(
+        "agent.run",
+        json!({"user_prompt": "hi", "model_config": {"providers": [good()], "extra": {"x_vendor": 1}}}),
+    );
+    assert_eq!(out["code"], "invalid_argument", "{out}");
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .contains("is not read beside providers"),
+        "{out}"
+    );
 }
 
 /// The keys that `code` reads from a model configuration, by the forms `ish_models` reads them in.
@@ -155,6 +351,8 @@ fn every_key_rust_reads_from_a_model_configuration_is_a_member_and_every_member_
     read.extend(keys_read(&until(&transport[from..], "\n    }\n")));
     // another spelling of `name`, which is no member
     assert!(read.remove("model"), "{read:?}");
+    // the further members of an open type, which the schema does not list
+    assert!(read.remove("extra"), "{read:?}");
     for schema in [
         "/operations/model.config/response_schema/$defs/ModelConfig/properties",
         "/operations/agent.run/request_schema/$defs/ModelConfig/properties",

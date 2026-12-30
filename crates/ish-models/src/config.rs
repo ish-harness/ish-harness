@@ -439,6 +439,7 @@ pub(crate) fn provider_from_config(
             config.get("extra_body").filter(|value| !value.is_null()),
             optional_bool(config, "stream_options_include_usage")?,
         )
+        .with_extra_members(config.get("extra"))
         .with_anthropic_prompt_caching(prompt_caching)
         .with_retry_attempts(retries)
         .with_transport_options(crate::transport::TransportOptions::from_config(config)?)

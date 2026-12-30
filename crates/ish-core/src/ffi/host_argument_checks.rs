@@ -87,11 +87,12 @@ pub(super) fn unknown_option(key: &str, path: &str, names: Vec<&str>) -> String 
 }
 
 /// A model configuration given as a plain object, where Rust reads it: a key that is not a member is refused as the
-/// typed form refuses it (`host.options.validate` of kind `model_config`), and the keys of `extra` are written
-/// beside the members. `model` is read as `name` (a cascade member carries it). `refuse_unknown` is false for the options of a host model provider, which are the
-/// host's own, and only then may the configuration be something else than an object. The members of a cascade are
-/// configurations too: there is at least one, none is itself a cascade, and nothing stands beside them (it would
-/// not be read).
+/// typed form refuses it (`host.options.validate` of kind `model_config`), and a key of `extra` that names a member
+/// is refused. `extra` stays a member of its own: the provider model sends what it holds in every request body.
+/// `model` is read as `name` (a cascade member carries it). `refuse_unknown` is false for the options of a host model
+/// provider, which are the host's own: the keys of `extra` are written beside them. Only then may the configuration
+/// be something else than an object. The members of a cascade are configurations too: there is at least one, none is
+/// itself a cascade, and nothing stands beside them (it would not be read).
 pub(super) fn model_config_members(
     op: &str,
     path: &str,
@@ -116,8 +117,7 @@ pub(super) fn model_config_members(
             return Err(unknown_option(key, path, names));
         }
     }
-    // Refused under its own name, before its members are written beside the others. What is no
-    // object is refused for its type first.
+    // Refused under its own name. What is no object is refused for its type below.
     let extra = object.get("extra").filter(|extra| match extra {
         Value::Object(members) => !members.is_empty(),
         _ => false,
@@ -127,7 +127,7 @@ pub(super) fn model_config_members(
             "{at}.extra is not read beside providers: set it on each member"
         )));
     }
-    // `extra` is written beside the members: it may not say what only ish's own members say.
+    // `extra` may not say what only ish's own members say.
     if refuse_unknown {
         let extra = object.get("extra").and_then(Value::as_object);
         let smuggled = |key: &&str| extra.is_some_and(|extra| extra.contains_key(*key));
@@ -138,7 +138,20 @@ pub(super) fn model_config_members(
         }
     }
     let declares = |key: &str| (key != "extra" && names.contains(&key)) || read(key);
-    super::extra_members::flatten(op, object, &declares, path)?;
+    if refuse_unknown {
+        // Writing `extra` out, on a copy, is what finds a key that names a member.
+        super::extra_members::flatten(op, &mut object.clone(), &declares, path)?;
+        // An empty one says nothing, beside the providers of a cascade too.
+        if object
+            .get("extra")
+            .and_then(Value::as_object)
+            .is_some_and(|extra| extra.is_empty())
+        {
+            object.remove("extra");
+        }
+    } else {
+        super::extra_members::flatten(op, object, &declares, path)?;
+    }
     if refuse_unknown {
         super::request_walk::declared("ModelConfig", object, path)?;
     }

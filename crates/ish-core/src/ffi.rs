@@ -8794,10 +8794,8 @@ fn ish_invoke_json_unmutated(
                 // as the one child of a run, whose model is then made
                 let child = json!({"subagents": [checked]});
                 agent_definition::make_subagent_models(&child, None)?;
-                let mut checked = child["subagents"][0].clone();
-                agent_definition::keep_extra(definition, &mut checked);
-                let definition =
-                    crate::subagents::normalize_definition(&checked).map_err(caller_mistake)?;
+                let definition = crate::subagents::normalize_definition(&child["subagents"][0])
+                    .map_err(caller_mistake)?;
                 Ok(json!({"definition": definition}))
             }
             "subagent.task.normalize" => {

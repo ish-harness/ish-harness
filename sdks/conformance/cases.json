@@ -3951,6 +3951,53 @@
       }
     },
     {
+      "id": "provider_anthropic_extra_members_reach_the_request_body",
+      "kind": "single_response",
+      "level": "sdk",
+      "provider": "anthropic",
+      "root_model": "claude-3-5-sonnet",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+        "provider_request": [
+          {
+            "path_suffix": "/v1/messages",
+            "headers": {
+              "x-api-key": "conformance-test-key",
+              "anthropic-version": "2023-06-01"
+            },
+            "body": {
+              "model": "claude-3-5-sonnet",
+              "max_tokens": 8192,
+              "temperature": null,
+              "stream": true,
+              "x_vendor_field": {
+                "a": [
+                  1,
+                  true
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "model_options": {
+        "extra": {
+          "x_vendor_field": {
+            "a": [
+              1,
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "anthropic_prompt_caching_override",
       "kind": "single_response",
       "level": "sdk",
@@ -4216,6 +4263,81 @@
                 "effort": "low"
               },
               "service_tier": "priority"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "provider_extra_members_reach_the_request_body",
+      "kind": "single_response",
+      "level": "sdk",
+      "provider": "openai_responses",
+      "root_model": "gpt-4.1",
+      "temperature": null,
+      "model_options": {
+        "max_output_tokens": 123,
+        "reasoning_effort": "low",
+        "store": true,
+        "extra_headers": {
+          "x-conformance-tenant": "blue"
+        },
+        "extra_body": {
+          "service_tier": "priority"
+        },
+        "timeout": 17.5,
+        "prompt_cost_per_million_tokens": 1,
+        "completion_cost_per_million_tokens": 2,
+        "cached_prompt_cost_per_million_tokens": 0.5,
+        "cache_write_cost_per_million_tokens": 1.5,
+        "cost_rate_provenance": {
+          "source": "fixture",
+          "revision": "v1",
+          "expires_at_unix": 4000000000
+        },
+        "extra": {
+          "x_vendor_field": {
+            "a": [
+              1,
+              true
+            ]
+          },
+          "x_vendor_flag": "on"
+        }
+      },
+      "expected": {
+        "request_temperatures": [
+          null
+        ],
+        "content": "ok",
+        "model_calls": 1,
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+        "total_cost_usd": 7e-06,
+        "provider_request": [
+          {
+            "path_suffix": "/v1/responses",
+            "headers": {
+              "authorization": "Bearer conformance-test-key",
+              "x-conformance-tenant": "blue"
+            },
+            "body": {
+              "model": "gpt-4.1",
+              "stream": true,
+              "store": true,
+              "max_output_tokens": 123,
+              "reasoning": {
+                "effort": "low"
+              },
+              "service_tier": "priority",
+              "x_vendor_field": {
+                "a": [
+                  1,
+                  true
+                ]
+              },
+              "x_vendor_flag": "on"
             }
           }
         ]

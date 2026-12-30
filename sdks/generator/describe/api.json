@@ -8155,7 +8155,7 @@
   "ModelConfig": {
    "kind": "struct",
    "name": "ModelConfig",
-   "doc": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. agent.run takes it as model_config; model is the string form. A member that is not listed here is refused (invalid_argument) wherever Rust reads the configuration, except `model`, read as `name`; the options of a host model provider are its own. `extra` holds further members; a key of `extra` that names a member listed here, or `model`, is refused.",
+   "doc": "An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. agent.run takes it as model_config; model is the string form. A member that is not listed here is refused (invalid_argument) wherever Rust reads the configuration, except `model`, read as `name`; the options of a host model provider are its own. `extra` holds further members: a built-in provider sends them in the body of every request as given, a host model provider gets them among its options. As for `extra_body`, a key that names a body field the provider writes itself is refused when the model is called, except `stream_options`, `chat_template_kwargs` and `generationConfig`, whose options are written one by one over what is there. A key of `extra` that names a member listed here, or `model`, `host` or `extra`, or that `extra_body` sets too, is refused. A cascade takes `extra` on its members, not beside `providers`.",
    "fields": [
     {
      "key": "connect_timeout",

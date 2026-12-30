@@ -53,6 +53,39 @@ pub(crate) struct RunChoices {
 /// (the next request that carries one is refused once and the blocks are learned again).
 const MAX_DROPPED_THINKING: usize = 16_384;
 
+/// The request body fields that neither `extra_body` nor `extra` may name, whether or not a request carries them.
+fn protected_body_members(provider: &str) -> &'static [&'static str] {
+    match provider {
+        "openai_chat" => &[
+            "model",
+            "messages",
+            "temperature",
+            "max_completion_tokens",
+            "stream",
+            "tools",
+        ],
+        "openai_responses" => &[
+            "model",
+            "input",
+            "max_output_tokens",
+            "stream",
+            "tools",
+            "store",
+        ],
+        "anthropic" => &[
+            "model",
+            "messages",
+            "system",
+            "max_tokens",
+            "temperature",
+            "stream",
+            "tools",
+        ],
+        "gemini" => &["contents", "systemInstruction", "tools"],
+        _ => &[],
+    }
+}
+
 /// Provider protocol adapter used by language bindings. It keeps HTTP request
 /// and response semantics in Rust while bindings provide only configuration.
 pub struct ProviderModel {
@@ -95,6 +128,8 @@ pub struct ProviderModel {
     observer: Option<Arc<dyn ModelObserver>>,
     extra_headers: HeaderMap,
     extra_body: Option<Value>,
+    /// The members of the configuration's `extra`: sent in the body of every request as given.
+    extra_members: Option<Value>,
     stream_options_include_usage: Option<bool>,
     gateway_config_error: Option<String>,
     choices: Arc<RunChoices>,
@@ -138,6 +173,7 @@ impl ProviderModel {
             observer: None,
             extra_headers: HeaderMap::new(),
             extra_body: None,
+            extra_members: None,
             stream_options_include_usage: None,
             gateway_config_error: None,
             choices: Arc::new(RunChoices::default()),
@@ -232,18 +268,7 @@ impl ProviderModel {
                         .into(),
                 );
             }
-            let protected = match self.provider.as_str() {
-                "openai_chat" => &[
-                    "model",
-                    "messages",
-                    "temperature",
-                    "max_completion_tokens",
-                    "stream",
-                    "tools",
-                ][..],
-                "openai_responses" => &["model", "input", "max_output_tokens", "stream", "tools", "store"][..],
-                _ => &[][..],
-            };
+            let protected = protected_body_members(&self.provider);
             object
                 .keys()
                 .find(|key| protected.contains(&key.as_str()))
@@ -274,6 +299,47 @@ impl ProviderModel {
         self.extra_body = extra_body.cloned();
         self.stream_options_include_usage = stream_options_include_usage;
         self.gateway_config_error = error;
+        self
+    }
+
+    /// The `extra` of a model configuration, whose members go into the body of every request of every protocol, as
+    /// given. They follow the rules of `extra_body` for what Rust writes itself; a member that `extra_body` sets too
+    /// is refused, as neither would win. Set after [`Self::with_gateway_options`].
+    pub fn with_extra_members(mut self, extra: Option<&Value>) -> Self {
+        let Some(extra) = extra.filter(|value| !value.is_null()) else {
+            return self;
+        };
+        let error = match extra.as_object() {
+            None => Some("ModelConfigurationError: extra must be a JSON object".to_string()),
+            Some(members) => {
+                let protected = protected_body_members(&self.provider);
+                let gateway = self.extra_body.as_ref().and_then(Value::as_object);
+                members.iter().find_map(|(key, value)| {
+                    if protected.contains(&key.as_str()) {
+                        return Some(format!(
+                            "ModelConfigurationError: extra cannot override provider request field '{key}'"
+                        ));
+                    }
+                    let other = gateway?.get(key)?;
+                    let both = if crate::MERGED_BODY_OBJECTS.contains(&key.as_str()) {
+                        let option = value
+                            .as_object()?
+                            .keys()
+                            .find(|option| other.get(option.as_str()).is_some())?;
+                        format!("{key}.{option}")
+                    } else {
+                        key.clone()
+                    };
+                    Some(format!(
+                        "ModelConfigurationError: extra and extra_body both set '{both}'"
+                    ))
+                })
+            }
+        };
+        if let Some(error) = error {
+            self.gateway_config_error.get_or_insert(error);
+        }
+        self.extra_members = Some(extra.clone());
         self
     }
 
@@ -557,12 +623,14 @@ impl ProviderModel {
     }
 
     fn build_body(&self, input: &BuildInput<'_>) -> Result<Value, String> {
-        match self.provider.as_str() {
+        let mut body = match self.provider.as_str() {
             "anthropic" => crate::proto_anthropic::request_body(input),
             "gemini" => crate::proto_gemini::request_body(input),
             "openai_responses" => crate::proto_responses::request_body(input),
             _ => crate::proto_chat::request_body(input),
-        }
+        }?;
+        crate::merge_body_members(&mut body, self.extra_members.as_ref(), "extra")?;
+        Ok(body)
     }
 
     fn new_parser(&self) -> Box<dyn StreamParser> {

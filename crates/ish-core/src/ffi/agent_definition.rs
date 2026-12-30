@@ -380,39 +380,6 @@ pub(super) fn subagent_model_members(definition: &mut Value, at: &str) -> Result
     Ok(())
 }
 
-/// Write `checked`, a definition [`subagent_model_members`] read, as `given` was written where a run would
-/// read it differently: the keys of a model's `extra` go back under `extra`, for beside the members they are
-/// unknown. Whole numbers stay as they were read.
-pub(super) fn keep_extra(given: &Value, checked: &mut Value) {
-    let Some(checked) = checked.as_object_mut() else {
-        return;
-    };
-    if let (Some(given), Some(model)) = (given.get("model"), checked.get_mut("model")) {
-        keep_model_extra(given, model);
-    }
-    if let Some(Value::Array(children)) = checked.get_mut("subagents") {
-        for (index, child) in children.iter_mut().enumerate() {
-            keep_extra(&given["subagents"][index], child);
-        }
-    }
-}
-
-/// [`keep_extra`] for a model configuration and the members of its cascade.
-fn keep_model_extra(given: &Value, checked: &mut Value) {
-    let Some(checked) = checked.as_object_mut() else {
-        return;
-    };
-    if let Some(extra) = given.get("extra").and_then(Value::as_object) {
-        checked.retain(|key, _| !extra.contains_key(key));
-        checked.insert("extra".into(), Value::Object(extra.clone()));
-    }
-    if let Some(Value::Array(members)) = checked.get_mut("providers") {
-        for (index, member) in members.iter_mut().enumerate() {
-            keep_model_extra(&given["providers"][index], member);
-        }
-    }
-}
-
 /// Make the models of the sub-agents under `definition`, as a run makes them: what a run would refuse of one is
 /// refused here. `run_timeout` is the run's model's.
 pub(super) fn make_subagent_models(
