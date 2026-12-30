@@ -108,9 +108,10 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
         Vec::new()
     } else {
         let timeout = request.get("timeout").and_then(Value::as_f64);
-        crate::models::model_backend_from_config(&model_config, timeout)
-            .map_err(super::caller_mistake)?
-            .settings()
+        let model = crate::models::model_backend_from_config(&model_config, timeout)
+            .map_err(super::caller_mistake)?;
+        super::refuse_built_model(model.as_ref())?;
+        model.settings()
     };
     let max_turns = request
         .get("max_turns")

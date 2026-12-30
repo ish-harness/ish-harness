@@ -162,6 +162,8 @@ Before, the string was sent to the agent's provider as a model name, a prefix in
 
 **`model.provider.normalize` keeps `extra` as a member of its answer**, and takes `extra_body`, which its typed request now has. It refuses of both what a run refuses of its `model_config`: under `extra`, `host`, `extra`, a member of `ModelConfig`, a field the provider writes and a name `extra_body` sets too, and an `extra` or `extra_body` that is no object. 0.2.0 wrote the keys of `extra` beside the other members. `ModelProviderNormalizeResponse` declares `extra` and `extra_body`.
 
+**A model configuration is refused where it is checked.** `model.cascade.normalize` (every member), `agent.configuration` and `session.start` refuse what a run refuses of a model configuration, `extra_body` and `extra_headers` included, with the run's code and text. 0.2.0 answered, and the first request of the model failed. The model of a sub-agent is still judged so at its own first request, as in a run.
+
 **`model.provider.normalize` refuses `max_tokens`** (`invalid_argument`); write `max_output_tokens`. It was taken and dropped.
 
 **Smaller.** `agent.configuration` refuses a `timeout` that a run refuses, also with a host model. `subagent.definition.normalize` returns a model's whole numbers as such (`5.0` as `5`).

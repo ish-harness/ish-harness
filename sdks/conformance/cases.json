@@ -17934,6 +17934,217 @@
       }
     },
     {
+      "id": "model_configuration_checks_refuse_as_a_run",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "Every operation that checks the model of a run or a cascade without calling it refuses its extra_body as a run does: model.cascade.normalize for every member, agent.configuration and session.start; model.generate as well.",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "model": "m",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "k",
+              "extra_body": {
+                "model": "o"
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "generate",
+          "operation": "model.generate",
+          "payload": {
+            "prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "model": "m",
+              "base_url": "http://127.0.0.1:9/v1",
+              "api_key": "k",
+              "extra_body": {
+                "model": "o"
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_chat",
+                "model": "m"
+              },
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "extra_body": {
+                  "model": "o"
+                }
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "configuration",
+          "operation": "agent.configuration",
+          "payload": {
+            "agent": {
+              "model_config": {
+                "providers": [
+                  {
+                    "provider": "openai_chat",
+                    "model": "m"
+                  },
+                  {
+                    "provider": "openai_chat",
+                    "model": "m",
+                    "base_url": "http://127.0.0.1:9/v1",
+                    "api_key": "k",
+                    "extra_body": {
+                      "model": "o"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "session",
+          "operation": "session.start",
+          "payload": {
+            "agent": {
+              "model_config": {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "extra_body": {
+                  "model": "o"
+                }
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade_provider",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "anthropic",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "extra_body": {
+                  "g": 1
+                }
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade_no_object",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "extra_body": []
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade_twice",
+          "operation": "model.cascade.normalize",
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_chat",
+                "model": "m",
+                "base_url": "http://127.0.0.1:9/v1",
+                "api_key": "k",
+                "extra": {
+                  "g": 1
+                },
+                "extra_body": {
+                  "g": 2
+                }
+              }
+            ]
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "run": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "generate": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "configuration": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "session": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade_provider": {
+            "error": "ModelConfigurationError: extra_body is supported only by OpenAI-compatible providers",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade_no_object": {
+            "error": "ModelConfigurationError: extra_body must be a JSON object",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cascade_twice": {
+            "error": "ModelConfigurationError: extra and extra_body both set 'g'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
+        }
+      }
+    },
+    {
       "id": "rust_owned_agent_run_configuration_error_codes",
       "kind": "basic",
       "level": "sdk",

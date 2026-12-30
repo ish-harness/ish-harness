@@ -3896,7 +3896,7 @@ pub(crate) fn approved(args: &Value) -> Result<bool, String> {
 
 /// A refusal of what the caller declared: `invalid_argument`, unless it has a code where it was made.
 pub(crate) fn caller_mistake(error: String) -> String {
-    if error.starts_with(CODED_ERROR_PREFIX) {
+    if error.starts_with(CODED_ERROR_PREFIX) || error.starts_with(TYPED_RUNNER_ERROR_PREFIX) {
         error
     } else {
         invalid_argument(error)
@@ -5546,6 +5546,26 @@ struct HostCalls {
     extras: HostRunExtras,
     /// The turn these callbacks belong to: every adapter built on them holds a share of it.
     keep: HostShare,
+}
+
+/// The error of a model configuration that refuses every request, as the run's first model call answers it.
+fn configuration_failure(error: String) -> String {
+    typed_runner_error_text(&crate::runner::CoreRunnerError::ModelFailure(
+        crate::models::ModelError::Configuration(error),
+    ))
+}
+
+/// Refuses of a built model what its first request would refuse of its configuration.
+fn refuse_built_model(model: &dyn crate::models::ModelBackend) -> Result<(), String> {
+    model
+        .refused_configuration()
+        .map_or(Ok(()), |error| Err(configuration_failure(error)))
+}
+
+/// Refuses of a model configuration what a run of it refuses, without calling a model.
+fn refuse_model_config(config: &Value) -> Result<(), String> {
+    let model = crate::models::model_backend_from_config(config, None).map_err(caller_mistake)?;
+    refuse_built_model(model.as_ref())
 }
 
 /// The refusal of a run, a launch or a job for a member that cannot be read.
@@ -7916,9 +7936,6 @@ fn ish_invoke_json_unmutated(
                         &mut provider.clone(),
                         true,
                     )?;
-                    if let Some(error) = crate::models::extra::config_error(provider) {
-                        return Err(crate::ffi::invalid_argument(error));
-                    }
                     let mut item = provider.as_object().cloned().ok_or_else(|| {
                         crate::ffi::invalid_type("Model cascade providers must be objects")
                     })?;
@@ -7938,6 +7955,7 @@ fn ish_invoke_json_unmutated(
                             )
                         })?;
                     item.insert("model".into(), Value::String(model));
+                    refuse_model_config(provider)?;
                     normalized.push(Value::Object(item));
                 }
                 Ok(json!({"providers": normalized}))
@@ -8009,12 +8027,7 @@ fn ish_invoke_json_unmutated(
                     .filter(|value| !value.is_null())
                     .and_then(|body| crate::models::extra::body_error(provider, body))
                 {
-                    // As the run's first model call answers it.
-                    return Err(typed_runner_error_text(
-                        &crate::runner::CoreRunnerError::ModelFailure(
-                            crate::models::ModelError::Configuration(error),
-                        ),
-                    ));
+                    return Err(configuration_failure(error));
                 }
                 let defer_runtime_validation = args
                     .get("defer_runtime_validation")

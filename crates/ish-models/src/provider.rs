@@ -1927,6 +1927,10 @@ impl ProviderModel {
 
 #[async_trait]
 impl ModelBackend for ProviderModel {
+    fn refused_configuration(&self) -> Option<String> {
+        self.gateway_config_error.clone()
+    }
+
     fn cost_rate_requirements(&self) -> Vec<crate::CostRateRequirement> {
         if self.has_provider_cost_rates() {
             vec![crate::CostRateRequirement::ProviderSpecific(

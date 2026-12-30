@@ -721,3 +721,49 @@ fn model_provider_normalize_takes_and_refuses_extra_as_a_run_does() {
         assert_eq!(normalized["error"], run["error"], "{members}");
     }
 }
+
+#[test]
+fn every_way_a_model_configuration_is_checked_refuses_what_a_run_refuses() {
+    for members in [
+        json!({"extra_body": []}),
+        json!({"extra_body": {"model": "o"}}),
+        json!({"extra_body": {"stream_options": 1}}),
+        json!({"provider": "anthropic", "extra_body": {"g": 1}}),
+        json!({"extra": {"g": 1}, "extra_body": {"g": 2}}),
+        json!({"extra_headers": {"authorization": "x"}}),
+    ] {
+        let mut config = json!({"provider": "openai_chat", "model": "m",
+            "base_url": "http://127.0.0.1:9/v1", "api_key": "k", "retry_attempts": 0});
+        for (key, value) in members.as_object().unwrap() {
+            config[key] = value.clone();
+        }
+        let run = call(
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": config}),
+        );
+        assert_eq!(run["ok"], false, "{members}: {run}");
+        let second = json!({"providers": [{"provider": "openai_chat", "model": "m"}, config]});
+        for (op, payload) in [
+            (
+                "model.generate",
+                json!({"prompt": "hi", "model_config": config}),
+            ),
+            ("model.cascade.normalize", json!({"providers": [config]})),
+            ("model.cascade.normalize", second.clone()),
+            (
+                "agent.configuration",
+                json!({"agent": {"model_config": config}}),
+            ),
+            (
+                "agent.configuration",
+                json!({"agent": {"model_config": second}}),
+            ),
+            ("session.start", json!({"agent": {"model_config": config}})),
+        ] {
+            let out = call(op, payload);
+            assert_eq!(out["ok"], false, "{members} {op}: {out}");
+            assert_eq!(out["code"], run["code"], "{members} {op}: {out}");
+            assert_eq!(out["error"], run["error"], "{members} {op}: {out}");
+        }
+    }
+}

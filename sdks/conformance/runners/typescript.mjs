@@ -453,23 +453,24 @@ function entry_only(operation, payload, asynchronous, registered = undefined) {
 }
 
 /** A typed response as the wire has it: the members its type does not name are kept in `extra`, which the wire has beside the
- * named ones. */
-function wire(value) {
+ * named ones. `folds` is false where no value can be such a bag: there a member called `extra` is data. */
+function wire(value, folds = true) {
   if (value instanceof Uint8Array) return Buffer.from(value).toString("base64");
-  if (Array.isArray(value)) return value.map(wire);
+  if (Array.isArray(value)) return value.map((item) => wire(item, folds));
   const proto = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
   if (proto !== Object.prototype && proto !== null) return value;
   const { extra, ...named } = value;
-  return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...extraOf(value), ...named, ...hiddenOf(value) }).map(([key, item]) => [key, wire(item)]));
+  const members = folds || extra === undefined ? { ...(extra ?? {}), ...extraOf(value), ...named, ...hiddenOf(value) } : { ...extraOf(value), ...value, ...hiddenOf(value) };
+  return Object.fromEntries(Object.entries(members).map(([key, item]) => [key, wire(item, folds)]));
 }
 
-/** The answer of `operation` as the wire has it. A closed type that declares `extra` has it as a member of its own. */
+/** The answer of `operation` as the wire has it. A type that is closed or keeps unknown members off the value, and holds
+ * no other type, has no such bag: its `extra` members (its own, or those of its JSON, a schema's properties) stay. */
 function wire_answer(operation, value) {
   const ref = OPERATIONS[operation];
   const shape = Array.isArray(ref) ? SHAPES[ref[1]] : undefined;
-  if (shape === undefined || shape.open || !("extra" in shape.fields) || value?.extra === undefined) return wire(value);
-  const { extra, ...rest } = value;
-  return { ...wire(rest), extra: wire(extra) };
+  const plain = shape !== undefined && (shape.keep || !shape.open) && Object.values(shape.fields).every((field) => !Array.isArray(field));
+  return wire(value, !plain);
 }
 
 /** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */

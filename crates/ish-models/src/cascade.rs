@@ -221,6 +221,12 @@ impl ModelCascade {
 
 #[async_trait]
 impl ModelBackend for ModelCascade {
+    fn refused_configuration(&self) -> Option<String> {
+        self.providers
+            .iter()
+            .find_map(|provider| provider.refused_configuration())
+    }
+
     fn cost_rate_requirements(&self) -> Vec<CostRateRequirement> {
         if self.providers.is_empty() {
             return vec![CostRateRequirement::AgentFallback];

@@ -337,6 +337,11 @@ pub trait ModelBackend: Send + Sync {
             .await
             .map_err(ModelError::from_legacy)
     }
+    /// Why this backend's configuration refuses every request: what its first request would answer, without one. A
+    /// cascade answers for its first refused member.
+    fn refused_configuration(&self) -> Option<String> {
+        None
+    }
     /// Describe every rate source that may be used for a turn. `AgentFallback`
     /// means the runner's configured rates apply; a provider-specific estimate
     /// must carry its own provenance and cannot silently borrow the fallback.
