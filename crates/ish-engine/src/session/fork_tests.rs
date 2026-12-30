@@ -1930,7 +1930,12 @@ async fn opening_the_store_removes_what_a_dead_process_left_of_a_copy() {
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    panic!("it was not removed");
+    panic!(
+        "it was not removed: {} {} {}",
+        lost.path(&lost.id).exists(),
+        results.exists(),
+        kept.join(".ish-fork").exists()
+    );
 }
 
 /// A conversation a restore can take back is the copy's too, with the archives it names.

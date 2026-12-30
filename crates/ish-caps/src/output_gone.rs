@@ -108,13 +108,18 @@ pub(crate) fn remove_aside(folder: &Path) -> io::Result<bool> {
 
 /// Remove `folder`, a real folder, and all that is in it. Links in it are not followed.
 pub(crate) fn remove(folder: &Path) -> io::Result<()> {
+    remove_by(folder, remove_all)
+}
+
+/// [`remove`], with `empty` to take a folder away once: for what has an order to keep.
+pub(crate) fn remove_by(folder: &Path, empty: fn(&Path) -> io::Result<()>) -> io::Result<()> {
     remove_aside(folder)?;
     let aside = aside(folder);
     let removed = match fs::rename(folder, &aside) {
-        Ok(()) => remove_within(&aside, REMOVAL_WAITS, remove_all),
+        Ok(()) => remove_within(&aside, REMOVAL_WAITS, empty),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         // Windows moves no folder in which a file is open
-        Err(_) => remove_within(folder, REMOVAL_WAITS, remove_all),
+        Err(_) => remove_within(folder, REMOVAL_WAITS, empty),
     };
     crate::output_mask::forget_removed();
     removed

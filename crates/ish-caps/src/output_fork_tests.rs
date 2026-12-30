@@ -398,6 +398,36 @@ fn the_results_beside_the_store_are_looked_at_too() {
     assert!(results.join("a/mcp-x.out").exists());
 }
 
+/// A masking writes its marks in any folder it looks at, by the folder's name, also while a sweep removes
+/// that folder: the folder goes all the same.
+#[test]
+fn a_swept_folder_goes_while_marks_are_written_in_it() {
+    let base = tempfile::tempdir().unwrap();
+    let store = base.path().join("s.db");
+    fs::write(&store, "").unwrap();
+    let file = ish_data_plane::paths::canonicalize(&store).unwrap();
+    let results = base.path().join("s.db.mcp");
+    for round in 0..200 {
+        let folder = results.join(round.to_string());
+        fs::create_dir_all(&folder).unwrap();
+        for n in 0..20 {
+            fs::write(folder.join(format!("bash-{n}.out")), "x").unwrap();
+        }
+        fs::write(folder.join(NOTE), format!("{round}\n{}", file.display())).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = crate::private::append_file(&folder.join(MARKS));
+                }
+            });
+            sweep_in(&[&results], &store, |_| Some(false));
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert_eq!(fs::read_dir(&results).unwrap().count(), 0, "round {round}");
+    }
+}
+
 /// A copy made of a session whose own note is still there does not take that note for its own.
 #[test]
 fn the_note_of_the_source_stays_with_it() {

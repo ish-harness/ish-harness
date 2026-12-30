@@ -509,21 +509,24 @@ fn sweep_in(roots: &[&Path], store: &Path, stored: impl Fn(&str) -> Option<bool>
     }
 }
 
-/// Remove `folder`, its note last: a removal that is cut short is finished by the next sweep.
+/// Remove `folder`, its note last: a removal that is cut short is finished by the next sweep. It is moved
+/// aside first and emptied again when something is made in it all the same ([`crate::output_gone`]): a
+/// masking that looks at the folder meanwhile writes its marks there.
 fn remove_noted(folder: &Path) {
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+    let _ = crate::output_gone::remove_by(folder, remove_note_last);
+}
+
+fn remove_note_last(folder: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(folder)?.flatten() {
         if entry.file_name() == NOTE {
             continue;
         }
-        let removed = match entry.file_type() {
+        gone(match entry.file_type() {
             Ok(kind) if kind.is_dir() => fs::remove_dir_all(entry.path()),
             _ => fs::remove_file(entry.path()).or_else(|_| fs::remove_dir(entry.path())),
-        };
-        if gone(removed).is_err() {
-            return;
-        }
+        })?;
     }
-    let _ = fs::remove_dir_all(folder);
+    fs::remove_dir_all(folder)
 }
 
 fn gone(removed: io::Result<()>) -> io::Result<()> {
