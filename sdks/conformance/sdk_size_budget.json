@@ -27,7 +27,7 @@
       "typescript": 1685,
       "rust": 2071,
       "shared": 9,
-      "tests": 6245
+      "tests": 6244
     }
   },
   "hand_written_note": "The text the SDKs are generated from, counted under sdks/generator/emit: `templates` are the source files of emit/<sdk>/, `emitters` the modules emit/<sdk>*.py (`shared`: the modules that write for several SDKs, `tests`: every *_tests.py). A ratchet: --update only lowers a number; a higher count needs the number raised here in a reviewed change.",
