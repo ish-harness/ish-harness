@@ -84,6 +84,10 @@ an `ask` rule names: with `git push` rejected, `some-wrapper git push` is asked.
 Such a rule can therefore also stop a harmless command, whose words only name the rejected one or a program that runs
 others (`mytool env x`).
 
+On Windows no command line is read into rules. A command `allow` rule allows nothing there, so in `ask` mode each command
+is asked about and no answer allows it again. `reject` and `ask` rules still hold: a command they name is refused or
+asked about, and any other is asked about too.
+
 A `tool` rule is about one of ish's own tools, an `app_tool` rule about a function the application registered. The two
 may have one name and are different tools: neither rule says anything about the other. A rule about a function that
 was kept for a project by an answer holds for the agent of that name only; agents without a name share theirs, also two

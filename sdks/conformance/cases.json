@@ -29620,7 +29620,7 @@
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
-      "description": "GET /api/sessions/{id} of a stored session that is not open names ish's own files in its folder and says that commands are compared with the rules, as for an open one.",
+      "description": "GET /api/sessions/{id} of a stored session that is not open names ish's own files in its folder and says that commands are compared with the rules, as for an open one. On Windows no command line is read into rules, so it says each command is asked about.",
       "operation_sequence": [
         {
           "key": "store",
@@ -29700,6 +29700,7 @@
             },
             "contains": [
               "\"command_rules\":\"matched\"",
+              "\"command_rules\":\"asked\"",
               "sessions.db\""
             ]
           }
@@ -29721,6 +29722,11 @@
           "record": false
         }
       ],
+      "expected_on": {
+        "windows": {
+          "operation_sequence_results/info/contains": ["\"command_rules\":\"asked\"", "sessions.db\""]
+        }
+      },
       "expected": {
         "request_temperature": null,
         "content": "ok",
@@ -67531,7 +67537,7 @@
       "id": "a_prefix_rule_covers_no_attached_value_that_is_run_later",
       "kind": "session_entries",
       "level": "sdk",
-      "description": "A command_prefix rule allows `echo`. A value attached to a one-dash option is checked like a separate one: `-oplain.txt` runs under the rule without a question, `-o.ish`, which names what ish reads its rules from, is asked about.",
+      "description": "A command_prefix rule allows `echo`. A value attached to a one-dash option is checked like a separate one: `-oplain.txt` runs under the rule without a question, `-o.ish`, which names what ish reads its rules from, is asked about. On Windows no command line is read into rules: both are asked about, with no answer that allows more than once.",
       "temperature": null,
       "temporary_directory": true,
       "fresh_storage_per_sdk": true,
@@ -67640,6 +67646,12 @@
       "rows": [
         {
           "row": "plain_value",
+          "on": {
+            "windows": {
+              "steps": [["set_mode", "ask"], ["prompt", "plain"], ["until", "permission_requested"], ["answer_permission", "allow_once"], ["until", "turn_end"], ["close"], ["until", "session_closed"]],
+              "shows": ["permission_requested", "permission_resolved", "tool_end"]
+            }
+          },
           "options": {
             "settings_files": true,
             "interactive": true
@@ -67710,6 +67722,7 @@
           ]
         }
       ],
+      "expected_on": {"windows": {"rows/plain_value/kinds": ["sandbox_state", "available_commands", "mode_changed", "turn_start", "checkpoint_created", "session_info_changed", "usage", "tool_start", "permission_requested", "permission_resolved", "tool_end", "token", "usage", "turn_end", "session_closed"], "rows/plain_value/shown": [["permission_requested", {"tool": "bash", "kind": "execute", "title": "echo -oplain.txt", "arguments": {"command": "echo -oplain.txt"}, "locations": [], "options": [{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}, {"option_id": "reject_once", "name": "Reject once", "kind": "reject_once"}], "request_id": "<request>", "tool_call_id": "call_plain"}], ["permission_resolved", {"request_id": "<request>", "tool_call_id": "call_plain", "outcome": "allow_once"}], ["tool_end", {"id": "call_plain", "name": "bash", "status": "completed", "kind": "execute", "locations": [], "result": "-oplain.txt\n"}]], "rows/value_run_later/shown/0/1/options": [{"option_id": "allow_once", "name": "Allow once", "kind": "allow_once"}, {"option_id": "reject_once", "name": "Reject once", "kind": "reject_once"}]}},
       "expected": {
         "rows": {
           "plain_value": {
