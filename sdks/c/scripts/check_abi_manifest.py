@@ -67,6 +67,7 @@ RUST_SCHEMA_KEYWORDS = {
     "x-ish-empty-is-refused",
     # Annotation: the member holds a credential, so no SDK's debug text shows its value.
     "x-ish-secret",
+    "x-ish-secret-extra",
     # Annotation: a fact of the call the SDK writes into the request, a member of no SDK type.
     "x-ish-sent-by-sdk",
     # Annotation: the walk of a request leaves this required string to its reader.
