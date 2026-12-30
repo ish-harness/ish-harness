@@ -342,11 +342,6 @@ pub trait ModelBackend: Send + Sync {
     fn refused_configuration(&self) -> Option<String> {
         None
     }
-    /// Why no call of this backend can succeed, as far as its configuration says. A cascade moves on from a refused
-    /// member, so it answers only when every member is refused, with the first one's error.
-    fn never_succeeds(&self) -> Option<String> {
-        self.refused_configuration()
-    }
     /// Describe every rate source that may be used for a turn. `AgentFallback`
     /// means the runner's configured rates apply; a provider-specific estimate
     /// must carry its own provenance and cannot silently borrow the fallback.
