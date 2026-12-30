@@ -693,7 +693,7 @@ impl PermissionsManager {
                         .then(|| has_drive(cp).then(|| &cp[2..]))
                         .flatten()
                         .filter(|_| share == Some(false));
-                    let denied = [Some(cp), slashed.as_deref(), any_of_it]
+                    let denied = [Some(cp), slashed.as_deref()]
                         .into_iter()
                         .chain(workspace.iter().map(Option::as_deref))
                         .flatten()
@@ -707,7 +707,10 @@ impl PermissionsManager {
                                     self.denies(&resolved, &spellings, tree, names)
                                 })
                             })
-                        });
+                        })
+                        // That reading is of a path written without a drive: following its links would
+                        // place it on the drive of the process, which the rule does not name.
+                        .or_else(|| self.denies(any_of_it?, &spellings, tree, names));
                     denied
                 };
                 if let Some(matched) = matched {
