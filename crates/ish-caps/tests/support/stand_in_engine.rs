@@ -317,8 +317,16 @@ fn copy(home: &Path, target: &str) {
 }
 
 /// Removes the folder of a container that was stopped. Two removals of one container may run at once, as with an
-/// engine: the one that moves the folder away removes it, and the other has nothing left to do.
+/// engine: the one that moves the folder away removes it, and the other has nothing left to do. They move it one after
+/// the other, for on Windows two renames at once can both succeed, the second taking the folder from the first.
 fn remove(home: &Path, container: &Container) {
+    let turn = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join("removing"))
+        .unwrap();
+    turn.lock().unwrap();
     let gone = home.join(format!("removed-{}", std::process::id()));
     if fs::rename(&container.folder, &gone).is_err() {
         return;
