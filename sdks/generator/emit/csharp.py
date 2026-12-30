@@ -273,8 +273,11 @@ class Emitter(ClassesMixin, AgentMixin):
                 name = member(f["name"], n)
                 value = f"global::Ish.Harness.Redacted.Text({name}, \"{'DebugText' if f.get('pairs') else 'DebugValues'}\")" if f.get("secret") else name
                 rows.append(f"{name} = {{({value})}}")
+        if t.get("secret_extra"):
+            rows.append('Extra = {(global::Ish.Harness.Redacted.Text(Extra, "DebugValues"))}')
+        members = ", ".join(rows)
         return (f"    /// <summary>The members by name; a secret member shows its names and never a value.</summary>\n"
-                f'    public override string ToString() => $"{n} {{{{ {", ".join(rows + ['Extra = {(global::Ish.Harness.Redacted.Text(Extra, "DebugValues"))}'] * bool(t.get("secret_extra")))} }}}}";\n\n')
+                f'    public override string ToString() => $"{n} {{{{ {members} }}}}";\n\n')
 
     def union_cs(self, t: dict) -> str:
         n = t["name"]

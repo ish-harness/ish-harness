@@ -653,8 +653,9 @@ def error_details(description: dict) -> str:
         for member, spec in v["details"].items():
             if spec.get("x-ish-list") and spec.get("x-ish-type"):
                 n, d, item = f"{pascal(cls)}Error", f"{pascal(cls)}Details", spec["x-ish-type"]
+                required = "".join(f'.{setter(ident(m))}("r")' for m in v["required"])
                 tests.append(f"  @Test\n  void {ident(cls)[:1].lower() + ident(cls)[1:]}{pascal(member)}IsAListOf{item}() {{\n"
-                             f"    {d} details = new {d}().{setter(ident(member))}(List.of(new {item}(), new {item}())){''.join(f'.{setter(ident(m))}(\"r\")' for m in v['required'])};\n"
+                             f"    {d} details = new {d}().{setter(ident(member))}(List.of(new {item}(), new {item}())){required};\n"
                              f"    {n} error = new {n}(\"m\", details);\n"
                              f"    assertEquals(2, error.getDetails().{getter(ident(member))}().size());\n"
                              f"    assertTrue(error.getRawDetails().get({lit(member)}).isArray());\n"
