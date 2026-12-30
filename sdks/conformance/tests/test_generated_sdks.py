@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import collections
 import importlib.util
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -37,3 +40,59 @@ def test_a_file_the_generator_does_not_write_is_reported_even_with_a_copied_bann
     finally:
         rogue.unlink()
     assert any("zz_handwritten.go is not written by the generator" in problem for problem in problems)
+
+
+def _tokens(sdk: str) -> re.Pattern[str]:
+    return {"python": generated_sdks.PYTHON_TOKENS, "typescript": generated_sdks.SCRIPT_TOKENS}.get(sdk, generated_sdks.TOKENS)
+
+
+def _code(sdk: str):
+    """The files of the SDK the gate takes as its code: (path under the root, text, whether it counts)."""
+    root, glob = generated_sdks.CODE_SOURCES[sdk]
+    for path in sorted((generated_sdks.ROOT / root).rglob(glob)):
+        relative = path.relative_to(generated_sdks.ROOT / root)
+        if path.is_file() and not generated_sdks.EXCLUDED_PARTS & set(relative.parts):
+            counts = relative.as_posix() not in generated_sdks.UNCALLED[sdk] and not path.stem.endswith(("_test", "_tests"))
+            yield relative, path.read_text(encoding="utf-8"), counts
+
+
+def _without(tmp_path: Path, monkeypatch, sdk: str, take_out) -> list[str]:
+    """The gate's problems on a copy of the SDK's code after `take_out` (text -> text) ran over what counts as its code."""
+    copy = tmp_path / "copy"
+    changed = False
+    for relative, text, counts in _code(sdk):
+        altered = take_out(text) if counts else text
+        changed |= altered != text
+        (copy / relative).parent.mkdir(parents=True, exist_ok=True)
+        (copy / relative).write_text(altered, encoding="utf-8")
+    assert changed
+    monkeypatch.setitem(generated_sdks.CODE_SOURCES, sdk, (str(copy), generated_sdks.CODE_SOURCES[sdk][1]))
+    return generated_sdks.operation_problems()
+
+
+def _lost(sdk: str, operation: str) -> list[str]:
+    return [f"{sdk}: public operation '{operation}' is named by no code outside the uncalled operation layer"]
+
+
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_a_public_operation_that_loses_its_method_call_fails_the_gate(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    # The operation the code names least often (one method's calls). Its name stays in the uncalled layer, which the earlier
+    # requirement is content with.
+    public = {op for op, spec in json.loads(generated_sdks.DESCRIPTION.read_text(encoding="utf-8"))["operations"].items() if spec["public"]}
+    public -= {*generated_sdks.entry_names(), *generated_sdks.THROUGH_AN_ENTRY}
+    named = collections.Counter(found[1:-1] for _, text, counts in _code(sdk) if counts
+                                for match in _tokens(sdk).finditer(text) for found in match.groups() if found and found[1:-1] in public)
+    operation = min(named, key=lambda op: (named[op], op))
+
+    def take_out(text: str) -> str:
+        return _tokens(sdk).sub(lambda match: '""' if any(found and found[1:-1] == operation for found in match.groups()) else match.group(0), text)
+
+    assert _without(tmp_path, monkeypatch, sdk, take_out) == _lost(sdk, operation)
+
+
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_a_lost_stream_opening_fails_the_gate(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    opening = generated_sdks.THROUGH_AN_ENTRY["agent.stream.open"]
+    problems = _without(tmp_path, monkeypatch, sdk, lambda text: opening.sub('action": "none"', text))
+    # Python and Java also name the operation itself where they open a stream, so only the name is left to them.
+    assert problems == ([] if sdk in ("python", "java") else _lost(sdk, "agent.stream.open"))

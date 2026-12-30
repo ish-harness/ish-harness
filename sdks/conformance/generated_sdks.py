@@ -38,6 +38,29 @@ SOURCES = {
 }
 LITERAL = re.compile(r"""["'`]([a-z_0-9]+(?:\.[a-z_0-9]+)+)["'`]""")
 RUNTIME = ROOT / "sdks/generator/describe/runtime.json"
+# The typed layer of each SDK that no code calls, and the tables of names beside it (the TypeScript shapes, Go's constants). They
+# spell every operation, so a name there is no sign that the SDK reaches the operation.
+UNCALLED = {
+    "python": ("_operations.py",),
+    "typescript": ("operations.ts", "shapes.ts"),
+    "go": ("ish/internal/ops/ops.go", "internal/core/ops.go"),
+    "csharp": ("Operations.g.cs",),
+    "java": ("Operations.java",),
+    "rust": ("operations.rs",),
+}
+# Public operations an SDK reaches through a native entry that does not take their name, by what calls that entry: the host
+# stream command's opening actions (`agent.stream.open`), and the handle cell's close, which the Rust SDK calls in the core
+# (`handle.close`). `agent.run` has its entry name in runtime.json (`entry_names`).
+THROUGH_AN_ENTRY = {
+    "agent.stream.open": re.compile(r"""\baction["']?\s*[:=,]\s*["'](?:start|open)["']"""),
+    "handle.close": re.compile(r"""["'`]close_native["'`]|\bish_core::ffi::close_held\("""),
+}
+# The code that may name an operation: for Go also the internal packages beside `ish`, where the handle's close is.
+CODE_SOURCES = {**SOURCES, "go": ("sdks/go", "*.go")}
+# Comments are matched to be dropped; the groups are the literals.
+TOKENS = re.compile(r"""//[^\n]*|/\*.*?\*/|("(?:\\.|[^"\\\n])*")|(`[^`]*`)|('(?:\\[^'\n]*|[^'\\\n])')""", re.S)
+SCRIPT_TOKENS = re.compile(r"""//[^\n]*|/\*.*?\*/|("(?:\\.|[^"\\\n])*")|(`[^`]*`)|('(?:\\.|[^'\\\n])*')""", re.S)
+PYTHON_TOKENS = re.compile(r"""\#[^\n]*|(\"\"\"(?:\\.|.)*?\"\"\")|("(?:\\.|[^"\\\n])*")|('(?:\\.|[^'\\\n])*')""", re.S)
 
 
 @functools.lru_cache(maxsize=1)
@@ -74,6 +97,25 @@ def spelled(sdk: str, namespaces: set[str]) -> set[str]:
         names |= {m.group(1) for m in LITERAL.finditer(text) if m.group(1).split(".")[0] in namespaces}
         names |= {op for op in entry_names() if spells_entry(text, op)}
     return names
+def named_by_code(sdk: str) -> set[str]:
+    """The operations the SDK's code names outside its uncalled layer and its tests: as a text of its own, comments aside, or by
+    what calls the native entry that stands for it."""
+    root, pattern = CODE_SOURCES[sdk]
+    tokens = {"python": PYTHON_TOKENS, "typescript": SCRIPT_TOKENS}.get(sdk, TOKENS)
+    texts: set[str] = set()
+    code: list[str] = []
+    for path in sorted((ROOT / root).rglob(pattern)):
+        relative = path.relative_to(ROOT / root)
+        if not path.is_file() or EXCLUDED_PARTS & set(relative.parts) or relative.as_posix() in UNCALLED[sdk] or path.stem.endswith(("_test", "_tests")):
+            continue
+        source = path.read_text(encoding="utf-8", errors="ignore")
+        texts |= {found[1:-1] for match in tokens.finditer(source) for found in match.groups() if found}
+        code.append(tokens.sub(lambda match: match.group(0) if any(match.groups()) else " ", source))
+    whole = "\n".join(code)
+    through = {op for op, caller in THROUGH_AN_ENTRY.items() if caller.search(whole)}
+    return texts | through | {op for op, entry in entry_names().items() if entry in texts}
+
+
 SUMMARY = ("python, typescript, go, csharp, java and rust are generated SDKs: every file is generated, enforced by "
            "sdks/generator/check_generated.py (generated banner on every file, no operation names in the loader and native "
            "binding) and by operation tables equal to the Rust manifest (check_sdk_ops_generated.py)")
@@ -96,6 +138,7 @@ def operation_problems() -> list[str]:
     if set(described) != operations:
         return ["the description's operations differ from the manifest"]
     internal = {op for op, spec in described.items() if spec["internal"]}
+    public = {op for op, spec in described.items() if spec["public"]}
     failures: list[str] = []
     unreached: dict[str, set[str]] = {}
     for sdk in SOURCES:
@@ -105,6 +148,8 @@ def operation_problems() -> list[str]:
         unreached[sdk] = operations - names
         for name in sorted(unreached[sdk] - internal):
             failures.append(f"{sdk}: operation '{name}' is in the manifest, is not internal and is not spelled by the SDK")
+        for name in sorted(public - named_by_code(sdk)):
+            failures.append(f"{sdk}: public operation '{name}' is named by no code outside the uncalled operation layer")
     if len({frozenset(v) for v in unreached.values()}) > 1:
         failures.append("the SDKs do not reach the same operations: " + "; ".join(f"{sdk} misses {len(v)}" for sdk, v in unreached.items()))
     return failures

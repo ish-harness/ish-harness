@@ -9,7 +9,9 @@ literals that are operation names and requires
 2. every manifest operation is spelled by the SDK unless the description marks it `internal` (an operation Rust uses between its
    own layers that no host call reaches), and the set of unreached operations is the same for every SDK, and
 3. sdks/generator/check_generated.py passes (checked-in output equals generator output, banners, no operation name in the loader
-   and native-binding files).
+   and native-binding files), and
+4. every operation api.json marks public is named by code outside the SDK's uncalled typed layer (which spells them all), by
+   its own name or by what calls the native entry that stands for it, so a method that loses its call fails here.
 
 Together these make each SDK's operation set exactly the Rust manifest and make an SDK that invents, mistypes or drops an
 operation fail CI.
