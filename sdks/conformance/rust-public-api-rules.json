@@ -500,6 +500,14 @@
     },
     {
       "crate": "ish_models",
+      "source": "extra.rs",
+      "link": {
+        "kind": "operation_group",
+        "id": "model."
+      }
+    },
+    {
+      "crate": "ish_models",
       "source": "config.rs",
       "link": {
         "kind": "operation_group",
