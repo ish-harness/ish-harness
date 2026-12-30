@@ -7995,6 +7995,9 @@ fn ish_invoke_json_unmutated(
                         "unknown option 'max_tokens'; the limit of a reply is max_output_tokens",
                     ));
                 }
+                if let Some(error) = crate::models::extra::config_error(&args) {
+                    return Err(crate::ffi::invalid_argument(error));
+                }
                 let mut result = args.as_object().cloned().unwrap_or_default();
                 let defer_runtime_validation = args
                     .get("defer_runtime_validation")

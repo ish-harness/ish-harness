@@ -201,7 +201,9 @@ pub(super) fn fold_entry(name: &str, args: &mut Value) -> Result<(), String> {
     let Some(schema) = schema else {
         return Ok(());
     };
-    if !args.is_object() {
+    // What `model.provider.normalize` takes is one model configuration, flat: it keeps its `extra`, as every
+    // configuration does, so that its answer (and the trace of it) holds those keys under `extra`.
+    if !args.is_object() || op == "model.provider.normalize" {
         return Ok(());
     }
     fold_node(op, schema, schema, args, "request", 0)

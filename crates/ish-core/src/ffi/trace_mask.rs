@@ -141,6 +141,14 @@ fn members(root: &Value, schema: &Value, value: &mut Value, depth: usize) {
     match value {
         Value::Object(object) => {
             let properties = node.get("properties").and_then(Value::as_object);
+            // What a model adds to its request bodies is no member of a schema: it is hidden wherever one is typed.
+            if properties.is_some_and(is_model) {
+                for name in ["extra", "extra_body"] {
+                    if let Some(value) = object.get_mut(name) {
+                        hide(value);
+                    }
+                }
+            }
             let others = node.get("additionalProperties").filter(|v| v.is_object());
             for (name, value) in object.iter_mut() {
                 let declared = properties.and_then(|declared: &Map<_, _>| declared.get(name));
@@ -157,6 +165,12 @@ fn members(root: &Value, schema: &Value, value: &mut Value, depth: usize) {
         }
         _ => {}
     }
+}
+
+/// Whether the members of an object are those of a model: an endpoint, and whose it is or which model is meant.
+fn is_model(properties: &Map<String, Value>) -> bool {
+    let has = |name: &str| properties.contains_key(name);
+    has("base_url") && (has("provider") || has("model"))
 }
 
 /// Whether a typed member under `schema` is marked secret, so that a secret mark on `schema` says which.
@@ -331,15 +345,18 @@ mod tests {
     fn what_an_operation_answers_with_is_traced_without_its_secrets() {
         let model = json!({"provider": "openai_chat", "name": "shown-model", "model": "shown-model",
             "base_url": "http://127.0.0.1:9/v1", "api_key": "traced-1", "extra_headers": {"x-shown": "traced-2"}});
-        let flat =
-            json!({"provider": "openai_chat", "model": "shown-model", "api_key": "traced-1"});
+        let flat = json!({"provider": "openai_chat", "model": "shown-model", "api_key": "traced-1",
+            "extra_body": {"auth": "traced-8"}});
+        // (`model.config` takes no `extra`)
+        let mut provider = flat.clone();
+        provider["extra"] = json!({"routing_secret": "traced-7"});
         let definition =
             json!({"name": "shown-child", "model": {"name": "shown-model", "api_key": "traced-1"}});
         let run = json!({"prompt": "shown", "model_config": {"name": "shown-model", "api_key": "traced-1"},
             "known_secrets": ["traced-3"]});
         for (op, request) in [
             ("model.config", flat.clone()),
-            ("model.provider.normalize", flat),
+            ("model.provider.normalize", provider),
             ("model.cascade.normalize", json!({"providers": [model]})),
             ("agent.request.compose", json!({"request": run})),
             ("agent.request.layer", json!({"layers": [run]})),
@@ -364,7 +381,104 @@ mod tests {
             let line = answered(op, &response);
             assert!(!line.contains("traced-"), "{op}: {line}");
             assert!(line.contains("\"ok\":true"), "{op}: {line}");
+            let line = traced(op, &request);
+            assert!(!line.contains("traced-"), "{op}: {line}");
         }
+    }
+
+    /// The members that say a schema may type a model. Wider than [`super::is_model`] on purpose.
+    const OF_A_MODEL: [&str; 7] = [
+        "api_key",
+        "base_url",
+        "provider",
+        "providers",
+        "extra_headers",
+        "extra_body",
+        "reasoning_effort",
+    ];
+
+    /// What has some of those members and is no model configuration: it takes nothing for a request body.
+    const NO_MODEL: [(&str, &str); 12] = [
+        ("agent.run", ""),
+        ("agent.run", "model_usages/[]"),
+        ("agent.stream.result", "model_usages/[]"),
+        ("model.cascade.normalize", ""),
+        ("model.cascade.normalize", "data"),
+        ("model.decide", "data"),
+        ("model.generate", ""),
+        ("model.generate", "data"),
+        ("model.provider.resolve", "data"),
+        ("otel.exporter.create", ""),
+        ("otel.resolve_exporter", ""),
+        ("remote_agent.run", ""),
+    ];
+
+    /// The paths of the objects under `schema` that declare a member of a model.
+    fn models(root: &Value, schema: &Value, path: Vec<String>, out: &mut Vec<Vec<String>>) {
+        if path.len() > 8 {
+            return;
+        }
+        let node = super::resolve(root, schema);
+        for branch in super::branches(node) {
+            models(root, branch, path.clone(), out);
+        }
+        let properties = node["properties"].as_object();
+        if properties.is_some_and(|all| OF_A_MODEL.iter().any(|name| all.contains_key(*name))) {
+            out.push(path.clone());
+        }
+        for (name, property) in properties.into_iter().flatten() {
+            let below = [path.clone(), vec![name.clone()]].concat();
+            models(root, property, below, out);
+        }
+        for (key, step) in [("items", "[]"), ("additionalProperties", "*")] {
+            if let Some(below) = node.get(key).filter(|below| below.is_object()) {
+                models(root, below, [path.clone(), vec![step.into()]].concat(), out);
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_model_adds_is_hidden_wherever_a_schema_types_a_model() {
+        let operations = super::super::abi_operation_schemas()["operations"]
+            .as_object()
+            .unwrap();
+        let mut seen = 0;
+        for (op, entry) in operations {
+            for response in [false, true] {
+                let key = ["request_schema", "response_schema"][usize::from(response)];
+                let schema = &entry[key];
+                let mut paths = Vec::new();
+                models(schema, schema, Vec::new(), &mut paths);
+                for path in paths {
+                    let joined = path.join("/");
+                    let listed = |at: &str| NO_MODEL.contains(&(op.as_str(), at));
+                    // an answer's root is listed as `data`
+                    if listed(match (response, joined.as_str()) {
+                        (true, "") => "data",
+                        _ => &joined,
+                    }) {
+                        continue;
+                    }
+                    let added =
+                        json!({"extra": {"a": "traced-1"}, "extra_body": {"b": "traced-2"}});
+                    let value = path
+                        .iter()
+                        .rev()
+                        .fold(added, |inner, step| match step.as_str() {
+                            "[]" => json!([inner]),
+                            name => json!({ name: inner }),
+                        });
+                    let line = if response {
+                        answered(op, &json!({"ok": true, "data": value}).to_string())
+                    } else {
+                        traced(op, &value)
+                    };
+                    assert!(!line.contains("traced-"), "{op} {key} {joined:?}: {line}");
+                    seen += 1;
+                }
+            }
+        }
+        assert!(seen > 10, "{seen}");
     }
 
     #[test]
