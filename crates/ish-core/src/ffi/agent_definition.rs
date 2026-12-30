@@ -366,6 +366,11 @@ pub(super) fn checked_agent(agent: &Value, host_model: bool) -> Result<Value, St
     }
     // The draft's and the sub-agents' models.
     make_subagent_models(&prepared, config.model_timeout).map_err(super::caller_mistake)?;
+    refuse_nested_models(
+        &prepared,
+        config.speculative_draft_model.as_deref(),
+        config.model_timeout,
+    )?;
     if let Some(tools) = agent.get("tools").and_then(Value::as_array) {
         super::validate_unique_tool_names(tools)?;
     }
@@ -382,6 +387,34 @@ pub(super) fn subagent_model_members(definition: &mut Value, at: &str) -> Result
         for (index, child) in children.iter_mut().enumerate() {
             subagent_model_members(child, &format!("{at}.subagents[{index}]"))?;
         }
+    }
+    Ok(())
+}
+
+/// Refuses a draft model or a sub-agent's model, at any depth, that can never succeed for its provider, under the code
+/// and text of the run's own. Called after the run's own model is judged; what a model's construction refuses is
+/// refused before that.
+pub(super) fn refuse_nested_models(
+    definition: &Value,
+    draft: Option<&dyn crate::models::ModelBackend>,
+    run_timeout: Option<f64>,
+) -> Result<(), String> {
+    let refuse = |model: &dyn crate::models::ModelBackend| {
+        model
+            .never_succeeds()
+            .map_or(Ok(()), |error| Err(super::configuration_failure(error)))
+    };
+    if let Some(draft) = draft {
+        refuse(draft)?;
+    }
+    let children = definition.get("subagents").and_then(Value::as_array);
+    for child in children.into_iter().flatten() {
+        if let Some(model) = child.get("model").filter(|model| !unset_model(model)) {
+            let built = crate::engine::speculative::draft_model(model, run_timeout)
+                .map_err(super::caller_mistake)?;
+            refuse(built.as_ref())?;
+        }
+        refuse_nested_models(child, None, run_timeout)?;
     }
     Ok(())
 }

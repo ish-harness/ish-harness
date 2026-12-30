@@ -767,3 +767,80 @@ fn every_way_a_model_configuration_is_checked_refuses_what_a_run_refuses() {
         }
     }
 }
+
+#[test]
+fn a_draft_or_subagent_model_that_can_never_succeed_is_refused_before_any_call() {
+    let stub = Model::new("ok");
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    let main =
+        json!({"name": "m", "provider": "openai_chat", "base_url": stub.url, "api_key": "k"});
+    let with = |members: Value| {
+        let mut model = main.clone();
+        for (key, value) in members.as_object().unwrap() {
+            model[key] = value.clone();
+        }
+        model
+    };
+    let child = |model: &Value| json!({"name": "c", "description": "d", "model": model});
+    let places = |model: &Value| {
+        let parent = json!({"name": "p", "description": "d", "subagents": [child(model)]});
+        [
+            json!({"model_config": main, "speculative_draft_model": model}),
+            json!({"model_config": main, "subagents": [child(model)]}),
+            json!({"model_config": main, "subagents": [parent]}),
+        ]
+    };
+    let stream = |mut definition: Value| {
+        let handle = call("agent.stream.open", json!({}))["data"]["stream"].clone();
+        definition["stream_handle"] = handle.clone();
+        // The run starts at the first pull of its stream and ends once the stream is read.
+        let running = std::thread::spawn(move || call("agent.run", definition));
+        let pull = || crate::ffi::stream::behind(handle.as_str().unwrap());
+        while !call("agent.stream.advance", pull())["data"]["event"].is_null() {}
+        call("agent.stream.close", json!({ "stream": handle }));
+        running.join().unwrap()
+    };
+    for members in [
+        json!({"extra_body": []}),
+        json!({"extra_headers": {"authorization": "x"}}),
+        json!({"provider": "anthropic", "extra_body": {"g": 1}}),
+        json!({"store": true}),
+    ] {
+        let bad = with(members.clone());
+        let own = call(
+            "agent.configuration",
+            json!({"agent": {"model_config": bad}}),
+        );
+        assert_eq!(own["code"], "model_failure", "{members}: {own}");
+        for mut definition in places(&bad) {
+            let configured = call("agent.configuration", json!({ "agent": definition }));
+            definition["persistence_handle"] = json!(persistence);
+            let session = call("session.start", json!({ "agent": definition }));
+            definition["user_prompt"] = json!("hi");
+            let run = call("agent.run", definition.clone());
+            for out in [configured, session, run, stream(definition.clone())] {
+                assert_eq!(out["ok"], false, "{members} {definition}: {out}");
+                assert_eq!(out["code"], own["code"], "{members}: {out}");
+                assert_eq!(out["error"], own["error"], "{members}: {out}");
+            }
+        }
+        // A cascade moves on from a refused member, so one that has another can succeed.
+        for definition in places(&json!({"providers": [bad, main]})) {
+            let out = call("agent.configuration", json!({ "agent": definition }));
+            assert_eq!(out["ok"], true, "{members}: {out}");
+        }
+        for definition in places(&json!({"providers": [bad, bad]})) {
+            let out = call("agent.configuration", json!({ "agent": definition }));
+            assert_eq!(out["error"], own["error"], "{members}: {out}");
+        }
+    }
+    // A model that only lacks a key, or that names nothing of its own, is not refused.
+    for definition in places(&json!({"provider": "anthropic", "model": "m"}))
+        .into_iter()
+        .chain([json!({"model_config": main, "subagents": [{"name": "c", "description": "d"}]})])
+    {
+        let out = call("agent.configuration", json!({ "agent": definition }));
+        assert_eq!(out["ok"], true, "{out}");
+    }
+}

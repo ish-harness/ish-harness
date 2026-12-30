@@ -5867,6 +5867,12 @@ fn agent_parts(
             tools.push(dispatch);
         }
     }
+    // Refused before any model call, not when the draft or the sub-agent first asks its provider.
+    agent_definition::refuse_nested_models(
+        args,
+        config.speculative_draft_model.as_deref(),
+        config.model_timeout,
+    )?;
     Ok(AgentParts {
         model,
         tools,
@@ -8837,6 +8843,7 @@ fn ish_invoke_json_unmutated(
                 // as the one child of a run, whose model is then made
                 let child = json!({"subagents": [checked]});
                 agent_definition::make_subagent_models(&child, None)?;
+                agent_definition::refuse_nested_models(&json!({"subagents": [child]}), None, None)?;
                 let definition = crate::subagents::normalize_definition(&child["subagents"][0])
                     .map_err(caller_mistake)?;
                 Ok(json!({"definition": definition}))

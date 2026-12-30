@@ -113,6 +113,11 @@ fn resolve(args: &Value, reg: &UniversalHandleRegistry) -> Result<Value, String>
         super::refuse_built_model(model.as_ref())?;
         model.settings()
     };
+    super::agent_definition::refuse_nested_models(
+        &request,
+        config.speculative_draft_model.as_deref(),
+        config.model_timeout,
+    )?;
     let max_turns = request
         .get("max_turns")
         .and_then(Value::as_u64)
