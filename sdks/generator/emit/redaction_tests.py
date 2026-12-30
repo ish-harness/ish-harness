@@ -548,11 +548,11 @@ public static class GeneratedRedactionTests
     private static object Holding(Type type)
     {{
         if (type == typeof(string)) return $"http://127.0.0.1/{{Token}}";
-        if (type == typeof(object)) return new Dictionary<string, object> {{ ["api_key"] = Token }};
         if (type == typeof(ModelConfig)) return new ModelConfig {{ ApiKey = Token }};
         if (type == typeof(ModelProvider)) return new ModelProvider {{ Model = "m", ApiKey = Token }};
         if (type == typeof(SubagentDefinition)) return new SubagentDefinition {{ Name = "a", Model = Holding(typeof(object)) }};
         if (type == typeof(NameValue)) return new NameValue {{ Name = Name, Value = Token }};
+        if (type.GetGenericArguments().Length == 0) return System.Text.Json.JsonSerializer.Deserialize("{{\\"api_key\\":\\"" + Token + "\\"}}", type)!;
         if (type.GetGenericArguments().Length == 2) {{
             var map = (System.Collections.IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(type.GetGenericArguments()))!;
             map[Name] = Token; return map;
@@ -678,12 +678,11 @@ class GeneratedRedactionTest {{
     }}
     return switch (((Class<?>) type).getSimpleName()) {{
       case "String" -> "http://127.0.0.1/" + TOKEN;
-      case "Object" -> Map.of("api_key", TOKEN);
       case "NameValue" -> new NameValue().withName(NAME).withValue(TOKEN);
       case "ModelConfig" -> new ModelConfig().withApiKey(TOKEN);
       case "ModelProvider" -> new ModelProvider().withModel("m").withApiKey(TOKEN);
       case "SubagentDefinition" -> new SubagentDefinition().withName("a").withModel(holding(Object.class));
-      default -> throw new IllegalArgumentException(type.getTypeName());
+      default -> new com.fasterxml.jackson.databind.ObjectMapper().convertValue(Map.of("api_key", TOKEN), (Class<?>) type);
     }};
   }}
 
