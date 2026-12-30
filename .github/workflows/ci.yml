@@ -387,17 +387,18 @@ jobs:
           # The macOS runner's own keychain may want its password, in a dialog nobody can answer:
           # the test gets an unlocked keychain of its own as the default, for this step only.
           if [ "$RUNNER_OS" = macOS ]; then
-            keychain="$RUNNER_TEMP/ish-ci.keychain-db"
+            # A bare name: it is made in ~/Library/Keychains, where the system looks for keychains.
+            keychain=ish-ci.keychain
             password="$(uuidgen)"
-            before="$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/"$//')"
+            before="$(security default-keychain | sed -e 's/^ *"//' -e 's/"$//')"
             listed=()
-            while IFS= read -r line; do listed+=("$line"); done < <(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+            while IFS= read -r line; do listed+=("$line"); done < <(security list-keychains | sed -e 's/^ *"//' -e 's/"$//')
             security create-keychain -p "$password" "$keychain"
-            trap 'security default-keychain -d user -s "$before"; security list-keychains -d user -s "${listed[@]}"; security delete-keychain "$keychain"' EXIT
+            trap 'security default-keychain -s "$before"; security list-keychains -s "${listed[@]}"; security delete-keychain "$keychain"' EXIT
             security set-keychain-settings "$keychain"
             security unlock-keychain -p "$password" "$keychain"
-            security list-keychains -d user -s "$keychain" "${listed[@]}"
-            security default-keychain -d user -s "$keychain"
+            security list-keychains -s "$keychain" "${listed[@]}"
+            security default-keychain -s "$keychain"
           fi
           cargo test -p ish-code --locked --lib --no-run
           # Should the test still run after 15 s, its keychain call hangs: record where, for this log.
@@ -407,7 +408,7 @@ jobs:
               sleep 15
               pid="$(pgrep -f 'out/ish_code-' | head -n 1)" || exit 0
               echo "== the keychain call hangs"
-              security default-keychain -d user; security list-keychains -d user; security show-keychain-info "$keychain"
+              security default-keychain; security list-keychains; security show-keychain-info "$keychain"
               pgrep -fl 'SecurityAgent|securityd' || true
               security add-generic-password -s ish-ci-probe -a probe -w not-a-secret "$keychain" & probe=$!
               sleep 5
@@ -419,7 +420,8 @@ jobs:
           fi
           status=0
           cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key --nocapture 2>&1 | tee "$RUNNER_TEMP/system-store-test.log" || status=$?
-          if [ -n "$watcher" ]; then wait "$watcher" || true; fi
+          # A test that is done leaves the watcher asleep: its sleep is ended, and it with it.
+          if [ -n "$watcher" ]; then pkill -P "$watcher" -x sleep || true; wait "$watcher" || true; fi
           [ "$status" = 0 ]
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. 1 passed' "$RUNNER_TEMP/system-store-test.log"
