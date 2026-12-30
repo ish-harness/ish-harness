@@ -8532,6 +8532,7 @@
    "open": true,
    "root": null,
    "string_shorthand": "name",
+   "secret_extra": true,
    "required_order": [],
    "direction": "both",
    "all_optional": false,
@@ -8846,6 +8847,7 @@
    "open": true,
    "root": null,
    "string_shorthand": null,
+   "secret_extra": true,
    "required_order": [
     "model"
    ],

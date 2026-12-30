@@ -120,7 +120,7 @@ def test_debug_text_of_a_class_shows_no_credential_it_holds(name, member, value)
 
 
 def test_debug_text_shows_names_and_no_secret_value():
-    config = types.ModelConfig(api_key=TOKEN, extra_headers={{NAME: TOKEN}}, extra_body={{"pairs": TOKEN}})
+    config = types.ModelConfig(api_key=TOKEN, extra_headers={{NAME: TOKEN}}, extra_body={{"pairs": TOKEN}}, extra={{"x": TOKEN}})
     answer = types.SecurityMaskerResolveResponse(secret=TOKEN)
     agent = Agent(known_secrets=[TOKEN])
     for value in (config, answer, agent):
@@ -191,7 +191,7 @@ function hidden(value) {{
 test("util.inspect shows names and no secret value", () => {{
   const sent = {{ name: "s", env: [{{ name: NAME, value: TOKEN }}], headers: [{{ name: NAME, value: TOKEN }}] }};
   const spec = decodeShape(sent, ["s", "McpServerSpec"]);
-  const config = decodeShape({{ api_key: TOKEN, extra_headers: {{ [NAME]: TOKEN }} }}, ["s", "ModelConfig"]);
+  const config = decodeShape({{ api_key: TOKEN, extra_headers: {{ [NAME]: TOKEN }}, extra: {{ x: TOKEN }} }}, ["s", "ModelConfig"]);
   for (const value of [spec, spec.env[0], config, {{ nested: [config] }}]) assert.ok(hidden(value).includes("{HIDDEN}"));
   assert.ok(hidden(spec).includes(NAME) && hidden(config).includes(NAME));
   assert.equal(JSON.stringify(spec), JSON.stringify(sent));
@@ -313,7 +313,7 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	}}
 	defer exporter.Close()
 	spec := types.McpServerSpec{{Name: "s", Env: pairs, Headers: pairs}}
-	config := types.ModelConfig{{ApiKey: &key, ExtraHeaders: &extra}}
+	config := types.ModelConfig{{ApiKey: &key, ExtraHeaders: &extra, Extra: map[string]any{{"x": token}}}}
 	remote := ish.RemoteAgent{{ApiKey: token}}
 	options := ish.OtelExporterOptions{{Headers: map[string]string{{name: token}}, ApiKey: new(token)}}
 	for _, value := range []any{{spec, &spec, pairs, config, &config, remote, &remote, options, exporter}} {{
@@ -450,7 +450,7 @@ public static class GeneratedRedactionTests
     {{
         var pairs = new List<NameValue> {{ new() {{ Name = Name, Value = Token }} }};
         var spec = new McpServerSpec {{ Name = "s", Env = pairs, Headers = pairs }};
-        var config = new ModelConfig {{ ApiKey = Token, ExtraHeaders = new Dictionary<string, string> {{ [Name] = Token }} }};
+        var config = new ModelConfig {{ ApiKey = Token, ExtraHeaders = new Dictionary<string, string> {{ [Name] = Token }}, Extra = new() {{ ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(Token) }} }};
         foreach (var value in new object[] {{ spec, pairs[0], config, new RemoteAgent(apiKey: Token) }})
         {{
             Check.That(!value.ToString()!.Contains(Token), value.ToString()!);
@@ -625,7 +625,7 @@ class GeneratedRedactionTest {{
   void debugTextShowsNamesAndNoSecretValue() {{
     NameValue pair = new NameValue().withName(NAME).withValue(TOKEN);
     McpServerSpec spec = new McpServerSpec().withName("s").withEnv(List.of(pair)).withHeaders(List.of(pair));
-    ModelConfig config = new ModelConfig().withApiKey(TOKEN).withExtraHeaders(Map.of(NAME, TOKEN));
+    ModelConfig config = new ModelConfig().withApiKey(TOKEN).withExtraHeaders(Map.of(NAME, TOKEN)).withExtra(Map.of("x", com.fasterxml.jackson.databind.node.TextNode.valueOf(TOKEN)));
     for (Object value : new Object[] {{spec, pair, config, new RemoteAgent().withApiKey(TOKEN)}}) {{
       assertFalse(value.toString().contains(TOKEN), value.toString());
     }}
@@ -774,7 +774,7 @@ fn debug_text_shows_names_and_no_secret_value() {{
     let mut spec = McpServerSpec::default();
     (spec.env, spec.headers) = (vec![pair.clone()], vec![pair.clone()]);
     let mut config = ModelConfig::new();
-    (config.api_key, config.extra_headers) = (Some(TOKEN.into()), Some(json!({{NAME: TOKEN}})));
+    (config.api_key, config.extra_headers) = (Some(TOKEN.into()), Some(json!({{NAME: TOKEN}}))); config.extra.insert("x".into(), json!(TOKEN));
     let remote = RemoteAgent {{ api_key: TOKEN.into(), ..Default::default() }};
     for text in [format!("{{pair:?}}"), format!("{{spec:?}}"), format!("{{config:#?}}"), format!("{{remote:?}}")] {{
         assert!(!text.contains(TOKEN) && text.contains("{HIDDEN}"), "{{text}}");

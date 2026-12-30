@@ -384,7 +384,7 @@ class TypesMixin:
         lines.append("}\n\n")
         if hidden:
             shown = "".join(debug_field(self.fident(f), f) for f in t["fields"] if f.get("render") != "filled")
-            extra = "            .field(\"extra\", &self.extra)\n" if t["open"] and not t.get("union_member") and not keeps else ""
+            extra = debug_field("extra", {"secret": t.get("secret_extra")}) if t["open"] and not t.get("union_member") and not keeps else ""
             lines.append(f"/// What the value holds, without the handles the class fills (they are never shown).\nimpl std::fmt::Debug for {n} {{\n    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n        f.debug_struct({json.dumps(n)})\n{shown}{extra}            .finish()\n    }}\n}}\n\n")
         lines.append("".join(mirror) + "}\n\n")
         lines.append(codec)

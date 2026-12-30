@@ -85,7 +85,8 @@ test("the extra of a send type goes to Rust as given, in the request, for Rust t
   const done = spawnSync(process.execPath, ["--input-type=module", "-e", program], { env: { ...process.env, ISH_ABI_TRACE_FILE: trace }, encoding: "utf8" });
   assert.equal(done.status, 0, done.stderr);
   const sent = readFileSync(trace, "utf8").split("\n").filter((line) => line.startsWith("agent.run\t")).map((line) => JSON.parse(line.slice("agent.run\t".length)));
-  assert.deepEqual(sent[0].speculative_draft_model, { name: "draft", extra: { zz_future: 1 } });
+  // the trace keeps the names under `extra` and none of the values
+  assert.deepEqual(sent[0].speculative_draft_model, { name: "draft", extra: { zz_future: "<redacted>" } });
 });
 
 test("a text is sent as it is, whatever it looks like", () => {

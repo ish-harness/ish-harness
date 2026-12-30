@@ -203,6 +203,7 @@ class TypeModel:
         entry = {"kind": "struct", "name": name, "doc": schema.get("description", ""), "fields": fields,
                  "open": schema.get("additionalProperties", True) is not False, "root": root,
                  "string_shorthand": schema.get("x-ish-string-shorthand"),
+                 **({"secret_extra": True} if schema.get("x-ish-secret-extra") is True else {}),
                  "required_order": [k for k in schema.get("x-ish-required-order", schema.get("required", [])) if k in props]}
         if existing is None:
             self.types[name] = entry  # reserve before the members so recursive references resolve

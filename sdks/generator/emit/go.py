@@ -371,7 +371,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
                 lines.append("\t// Extra holds the members this SDK version does not know: the caller may send them beside the known ones.\n\tExtra map[string]any `json:\"extra,omitempty\"`\n")
             lines.append("\t// extra keeps the names the type lacks, written back beside the members; it is not a member of the type.\n\textra map[string]any `json:\"-\"`\n")
         lines.append("}\n\n")
-        lines.append(redacting_format(n, [(self.member_name(n, f), bool(f.get("secret")), bool(f.get("pairs"))) for f in t["fields"] if f.get("render") != "filled"]))
+        lines.append(redacting_format(n, [(self.member_name(n, f), bool(f.get("secret")), bool(f.get("pairs"))) for f in t["fields"] if f.get("render") != "filled"] + [("Extra", True, False)] * bool(t.get("secret_extra"))))
         unions = self.union_fields(t)
         binary = any(t.get("direction") != "request" and f.get("key") and f["type"].get("k") == "bytes" for f in t["fields"])
         keeps = t["open"] and not t.get("union_member")

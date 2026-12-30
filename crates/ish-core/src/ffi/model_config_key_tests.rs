@@ -655,7 +655,7 @@ fn a_trace_keeps_the_names_of_extra_and_none_of_its_values() {
         ),
         ("model.config", model.clone(), hidden.clone()),
     ] {
-        super::mask_model_body_members(op, &mut traced);
+        super::trace_mask::model_body_members(op, &mut traced);
         assert_eq!(traced, expected, "{op}");
     }
 }

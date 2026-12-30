@@ -124,12 +124,13 @@ pub fn validate_json(instance: &Value, schema: &Value) -> Vec<String> {
 /// host keeps and never sends) and `x-ish-per-run: true` (a member of one run, not of the agent definition) and `x-ish-empty-is-a-value: true` (an
 /// empty list is a value that differs from an absent member, so every SDK keeps the two apart) and `x-ish-empty-is-refused: <what leaving it
 /// out does>` (Rust refuses the empty value and leaving the member out permits nothing it would not, so SDKs may leave it out) and `x-ish-secret: true` (the member
-/// holds or may hold a credential: the debug text of every SDK shows its names and never its values) and `x-ish-sent-by-sdk: true` (a
+/// holds or may hold a credential: the debug text of every SDK shows its names and never its values) and `x-ish-secret-extra: true`
+/// (on an open object: the members SDKs keep in `extra` are shown the same way) and `x-ish-sent-by-sdk: true` (a
 /// fact of the call the SDK writes into the request, `close_function`: no SDK type has the member) and `x-ish-judged-by-reader: true`
 /// (the walk of a request leaves the
 /// required string to its reader: Rust hands it back and takes it as given, or the reader refuses it in its own words) and `x-ish-free-form:
 /// <why>` (the names of this object are not fixed, so the check of names in answers stops there); validation ignores the
-/// last nine. Host-supplied schemas (MCP tools,
+/// last ten. Host-supplied schemas (MCP tools,
 /// evaluations) keep using [`validate_json`], where those keywords stay unsupported and fail closed.
 pub fn validate_catalog_json(instance: &Value, schema: &Value) -> Vec<String> {
     validate_at(instance, schema, &Ctx::catalog(schema))
@@ -208,6 +209,7 @@ const EXTENDED_KEYWORDS: &[&str] = &[
     "x-ish-empty-is-a-value",
     "x-ish-empty-is-refused",
     "x-ish-secret",
+    "x-ish-secret-extra",
     "x-ish-sent-by-sdk",
     "x-ish-judged-by-reader",
     "x-ish-free-form",
@@ -388,6 +390,7 @@ fn validate_schema_at(schema: &Value, ctx: &Ctx, path: &str, errors: &mut Vec<St
         "x-ish-per-run",
         "x-ish-empty-is-a-value",
         "x-ish-secret",
+        "x-ish-secret-extra",
         "x-ish-sent-by-sdk",
     ] {
         if object

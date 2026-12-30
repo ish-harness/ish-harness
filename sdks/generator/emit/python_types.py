@@ -298,7 +298,7 @@ class TypesMixin:
                 default = f' = field(default=None, metadata={{"key": {json.dumps(key)}}})' if name != key else " = None"
                 lines.append(comment(f["doc"], "    ", "#: ") + f"    {name}: {ty} | None{default}\n")
         filled = [f["key"] for f in t["fields"] if f.get("filled")]
-        secret = tuple(ident(f["name"]) for f in ordered if f.get("secret"))
+        secret = tuple(ident(f["name"]) for f in ordered if f.get("secret")) + (("extra",) if t.get("secret_extra") else ())
         if secret:
             pairs = tuple(ident(f["name"]) for f in ordered if f.get("pairs"))
             lines.append(f"\n    def __repr__(self) -> str:\n        return _redacted_repr(self, {secret!r}{f', {pairs!r}' if pairs else ''})\n")

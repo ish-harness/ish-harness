@@ -92,9 +92,10 @@ fn the_request_rust_receives_holds_the_argument_and_the_class_not_the_requests_o
     };
     assert_eq!(composed.len(), 2, "{seen}");
     assert_eq!(given(0), (&json!([]), &json!({})), "{seen}");
+    // the trace writes no secret: the one that reached Rust is the agent's, as the call gave none
     assert_eq!(
         given(1),
-        (&json!(["agent-secret-1"]), &json!({"note": "agent"})),
+        (&json!(["<redacted>"]), &json!({"note": "agent"})),
         "{seen}"
     );
     let layers: Vec<usize> = seen

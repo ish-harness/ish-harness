@@ -1964,6 +1964,7 @@
                     }
                   },
                   "additionalProperties": true,
+                  "x-ish-secret-extra": true,
                   "title": "ModelProvider"
                 },
                 "x-ish-secret": true
@@ -2016,6 +2017,7 @@
               }
             },
             "additionalProperties": true,
+            "x-ish-secret-extra": true,
             "x-ish-string-shorthand": "name"
           },
           "ToolDescriptor": {

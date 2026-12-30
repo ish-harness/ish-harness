@@ -18,7 +18,7 @@ struct Shape<'a> {
     model_config: bool,
 }
 
-fn resolve<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
+pub(super) fn resolve<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
     let mut node = schema;
     for _ in 0..16 {
         let Some(reference) = node.get("$ref").and_then(Value::as_str) else {

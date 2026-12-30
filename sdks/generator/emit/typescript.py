@@ -155,7 +155,7 @@ class Emitter(ClassesMixin):
         lines.append("}\n\n")
         if t.get("string_shorthand"):
             n, member = t["name"], t["string_shorthand"]
-            secret, pairs = ([f.get("key") or f["name"] for f in t["fields"] if f.get(mark)] for mark in ("secret", "pairs"))
+            secret, pairs = ([f.get("key") or f["name"] for f in t["fields"] if f.get(mark)] + ["extra"] * bool(mark == "secret" and t.get("secret_extra")) for mark in ("secret", "pairs"))
             lines.append(f"export class {n} {{\n  /** The value of the members given. Rust refuses a value that is no object of members, and a member it does not know (`extra` holds one). */\n"
                          f"  constructor(members?: {n}) {{\n    checkMembers({lit(n)}, {lit(snake_words(n))}, members, arguments.length);\n    return Object.create(new.target.prototype, Object.getOwnPropertyDescriptors(Object(members)));\n  }}\n\n"
                          f"  /** The value naming only its `{member}` (the schema's string shorthand): Rust resolves the rest. */\n"
@@ -336,7 +336,7 @@ export const operations = new Operations();
             if t["kind"] == "struct":
                 members = {f["key"]: self.shape_ref(f["type"]) for f in t["fields"]} | ({"extra": 0} if t.get("extra") == "send" else {})  # its member, so an unknown name stays off the value
                 route = {f["key"]: ("hidden" if f.get("shown") is False else "known") for f in t["fields"]} | ({"extra": "known"} if t.get("extra") == "send" else {})
-                secret, pairs = ([f["key"] for f in t["fields"] if f.get(mark)] for mark in ("secret", "pairs"))
+                secret, pairs = ([f["key"] for f in t["fields"] if f.get(mark)] + ["extra"] * bool(mark == "secret" and t.get("secret_extra")) for mark in ("secret", "pairs"))
                 rows.append(f"  {json.dumps(name)}: {{ open: {json.dumps(bool(t['open']))}, keep: {json.dumps(t.get('extra') in ('keep', 'send'))}, fields: {json.dumps(members, separators=(',', ':'))}"
                             + f", route: {json.dumps(route, separators=(',', ':'))}{f', secret: {json.dumps(secret)}, pairs: {json.dumps(pairs)}' if secret else ''} }},\n")
         ops = []
