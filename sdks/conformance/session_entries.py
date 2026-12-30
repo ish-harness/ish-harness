@@ -1040,6 +1040,8 @@ def run_entry(sdk, case, name, tools, server_of=(False, True, "{}"), place=None)
     server, state, url = tools.start_mock(served)
     env = {**os.environ, "ISH_CONFORMANCE_MOCK_URL": url, "ISH_NATIVE_LIBRARY": str(tools.case_library(case)), "DOTNET_ROLL_FORWARD": "Major",
            "PYTHONPATH": str(tools.ROOT / "sdks" / "python" / "src"), "ISH_CONFORMANCE_CASE_JSON": json.dumps(served, separators=(",", ":"))}
+    # The Java and C# runners read the description beside this file when they start, whatever the case.
+    env["ISH_CONFORMANCE_FILLED_MEMBERS"] = str(tools.HERE / "filled_members.json")
     env.update(own_home.variables(os.path.join(storage, "home")))
     tools.scrub_credentials(env)
     env.update(case.get("environment", {}))
