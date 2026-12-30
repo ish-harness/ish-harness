@@ -258,7 +258,7 @@ class Emitter(ClassesMixin, AgentMixin, TestsMixin):
         self.pkg_now = package
         summary = "Package types holds the request, response and data types of the ISH SDK." if public else "Package inner holds the types only the internal layer of the SDK names."
         extra = f'\t"{MODULE}/ish/types"\n' if not public else ""
-        if any(f.get("secret") for n, t in self.T.items() if self.is_public(n) == public for f in t.get("fields", [])):
+        if any(t.get("secret_extra") or any(f.get("secret") for f in t.get("fields", [])) for n, t in self.T.items() if self.is_public(n) == public):
             extra += '\t"fmt"\n'
         sink = "var _ types.Tool\n" if not public else ""
         reflected = ""

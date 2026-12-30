@@ -334,7 +334,7 @@ class TypesMixin:
         if no_default:
             derives = derives.replace(", Default", "")  # (`has_no_default`): the required members are the caller's
         keeps = t["open"] and not t.get("union_member") and t.get("extra") == "keep"
-        hidden = keeps or any(f.get("render") == "filled" or f.get("secret") for f in t["fields"])
+        hidden = keeps or bool(t.get("secret_extra")) or any(f.get("render") == "filled" or f.get("secret") for f in t["fields"])
         if hidden:
             derives = derives.replace("Debug, ", "")
         vis = "pub" if t.get("public", True) else "pub(crate)"

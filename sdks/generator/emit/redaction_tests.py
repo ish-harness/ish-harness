@@ -160,11 +160,11 @@ def test_debug_text_shows_no_url_that_may_carry_a_credential():
 
 
 def test_debug_text_of_a_provider_entry_shows_its_key_names_alone():
-    answer = decode(types.ModelCascadeNormalizeResponse, {{"providers": [{{"provider": "openai", "model": "never-shown", "api_key": TOKEN}}]}})
-    config = types.ModelConfig(providers=[types.ModelProvider(provider="openai", model="never-shown", api_key=TOKEN)])
+    answer = decode(types.ModelCascadeNormalizeResponse, {{"providers": [{{"provider": "openai", "model": "never-shown", "api_key": TOKEN, "extra": {{"x": TOKEN}}}}]}})
+    config = types.ModelConfig(providers=[types.ModelProvider(provider="openai", model="never-shown", extra={{"x": TOKEN}})])
     for value in (answer, config):
         text = repr(value)
-        assert "api_key" in text and "model" in text and TOKEN not in text and "never-shown" not in text, text
+        assert "model" in text and "extra" in text and TOKEN not in text and "never-shown" not in text, text
 '''
 
 
@@ -192,7 +192,7 @@ test("util.inspect shows names and no secret value", () => {{
   const sent = {{ name: "s", env: [{{ name: NAME, value: TOKEN }}], headers: [{{ name: NAME, value: TOKEN }}] }};
   const spec = decodeShape(sent, ["s", "McpServerSpec"]);
   const config = decodeShape({{ api_key: TOKEN, extra_headers: {{ [NAME]: TOKEN }}, extra: {{ x: TOKEN }} }}, ["s", "ModelConfig"]);
-  for (const value of [spec, spec.env[0], config, {{ nested: [config] }}]) assert.ok(hidden(value).includes("{HIDDEN}"));
+  for (const value of [spec, spec.env[0], config, {{ nested: [config] }}, decodeShape({{ extra: {{ x: TOKEN }} }}, ["s", "ModelProvider"])]) assert.ok(hidden(value).includes("{HIDDEN}"));
   assert.ok(hidden(spec).includes(NAME) && hidden(config).includes(NAME));
   assert.equal(JSON.stringify(spec), JSON.stringify(sent));
   assert.equal(config.api_key, TOKEN);
@@ -316,7 +316,7 @@ func TestDebugTextShowsNamesAndNoSecretValue(t *testing.T) {{
 	config := types.ModelConfig{{ApiKey: &key, ExtraHeaders: &extra, Extra: map[string]any{{"x": token}}}}
 	remote := ish.RemoteAgent{{ApiKey: token}}
 	options := ish.OtelExporterOptions{{Headers: map[string]string{{name: token}}, ApiKey: new(token)}}
-	for _, value := range []any{{spec, &spec, pairs, config, &config, remote, &remote, options, exporter}} {{
+	for _, value := range []any{{spec, &spec, pairs, config, &config, remote, &remote, options, exporter, types.ModelProvider{{Extra: config.Extra}}}} {{
 		for _, verb := range []string{{"%v", "%+v", "%#v", "%s"}} {{
 			if text := fmt.Sprintf(verb, value); strings.Contains(text, token) {{
 				t.Fatalf("%s of %T shows the secret: %s", verb, value, text)
@@ -451,7 +451,7 @@ public static class GeneratedRedactionTests
         var pairs = new List<NameValue> {{ new() {{ Name = Name, Value = Token }} }};
         var spec = new McpServerSpec {{ Name = "s", Env = pairs, Headers = pairs }};
         var config = new ModelConfig {{ ApiKey = Token, ExtraHeaders = new Dictionary<string, string> {{ [Name] = Token }}, Extra = new() {{ ["x"] = System.Text.Json.JsonSerializer.SerializeToElement(Token) }} }};
-        foreach (var value in new object[] {{ spec, pairs[0], config, new RemoteAgent(apiKey: Token) }})
+        foreach (var value in new object[] {{ spec, pairs[0], config, new ModelProvider {{ Extra = config.Extra }}, new RemoteAgent(apiKey: Token) }})
         {{
             Check.That(!value.ToString()!.Contains(Token), value.ToString()!);
         }}
@@ -626,7 +626,7 @@ class GeneratedRedactionTest {{
     NameValue pair = new NameValue().withName(NAME).withValue(TOKEN);
     McpServerSpec spec = new McpServerSpec().withName("s").withEnv(List.of(pair)).withHeaders(List.of(pair));
     ModelConfig config = new ModelConfig().withApiKey(TOKEN).withExtraHeaders(Map.of(NAME, TOKEN)).withExtra(Map.of("x", com.fasterxml.jackson.databind.node.TextNode.valueOf(TOKEN)));
-    for (Object value : new Object[] {{spec, pair, config, new RemoteAgent().withApiKey(TOKEN)}}) {{
+    for (Object value : new Object[] {{spec, pair, config, new ModelProvider().withExtra(config.getExtra()), new RemoteAgent().withApiKey(TOKEN)}}) {{
       assertFalse(value.toString().contains(TOKEN), value.toString());
     }}
     for (Object value : new Object[] {{spec, config}}) {{
@@ -776,7 +776,7 @@ fn debug_text_shows_names_and_no_secret_value() {{
     let mut config = ModelConfig::new();
     (config.api_key, config.extra_headers) = (Some(TOKEN.into()), Some(json!({{NAME: TOKEN}}))); config.extra.insert("x".into(), json!(TOKEN));
     let remote = RemoteAgent {{ api_key: TOKEN.into(), ..Default::default() }};
-    for text in [format!("{{pair:?}}"), format!("{{spec:?}}"), format!("{{config:#?}}"), format!("{{remote:?}}")] {{
+    for text in [format!("{{pair:?}}"), format!("{{spec:?}}"), format!("{{config:#?}}"), format!("{{remote:?}}"), format!("{{:?}}", serde_json::from_value::<ModelProvider>(json!({{"model": "m", "extra": {{"x": TOKEN}}}})).unwrap())] {{
         assert!(!text.contains(TOKEN) && text.contains("{HIDDEN}"), "{{text}}");
     }}
     assert!(format!("{{spec:?}}").contains(NAME) && format!("{{config:?}}").contains(NAME));

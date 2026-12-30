@@ -252,7 +252,7 @@ class Emitter(ClassesMixin, AgentMixin):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
                          f"    public static {n} From{pascal(f['name'])}(string value) => new() {{ {member(f['name'], n)} = value }};\n\n")
-        if any(f.get("secret") for f in t["fields"]):
+        if t.get("secret_extra") or any(f.get("secret") for f in t["fields"]):
             lines.append(self.redacted_text(t))
         text = "".join(lines).rstrip("\n") + "\n}\n\n"
         if t.get("string_shorthand"):
