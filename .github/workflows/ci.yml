@@ -399,7 +399,28 @@ jobs:
             security list-keychains -d user -s "$keychain" "${listed[@]}"
             security default-keychain -d user -s "$keychain"
           fi
-          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key --nocapture 2>&1 | tee "$RUNNER_TEMP/system-store-test.log"
+          cargo test -p ish-code --locked --lib --no-run
+          # Should the test still run after 15 s, its keychain call hangs: record where, for this log.
+          watcher=""
+          if [ "$RUNNER_OS" = macOS ]; then
+            (
+              sleep 15
+              pid="$(pgrep -f 'out/ish_code-' | head -n 1)" || exit 0
+              echo "== the keychain call hangs"
+              security default-keychain -d user; security list-keychains -d user; security show-keychain-info "$keychain"
+              pgrep -fl 'SecurityAgent|securityd' || true
+              security add-generic-password -s ish-ci-probe -a probe -w not-a-secret "$keychain" & probe=$!
+              sleep 5
+              if kill -0 "$probe" 2>/dev/null; then echo "the security tool hangs too"; kill "$probe"; else echo "the security tool can write"; fi
+              sample "$pid" 1 || true
+              sudo sample securityd 1 || true
+            ) 2>&1 &
+            watcher=$!
+          fi
+          status=0
+          cargo test -p ish-code --locked --lib -- --ignored --exact credentials::tests::the_system_store_takes_gives_and_removes_a_key --nocapture 2>&1 | tee "$RUNNER_TEMP/system-store-test.log" || status=$?
+          if [ -n "$watcher" ]; then wait "$watcher" || true; fi
+          [ "$status" = 0 ]
           # A filter that matches no test must not pass.
           grep -Eq 'test result: ok\. 1 passed' "$RUNNER_TEMP/system-store-test.log"
       # They set up folders of a group the user is not in, which takes the runner's sudo; a plain
