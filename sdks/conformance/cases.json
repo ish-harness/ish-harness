@@ -17735,6 +17735,205 @@
       }
     },
     {
+      "id": "model_provider_normalize_extra_as_run",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "model.provider.normalize, called by a host, takes extra and extra_body of a model configuration and refuses under them what a run refuses: ish's own host and extra, a member of ModelConfig, a field the provider writes, a name set in both, and a value that is no object.",
+      "operation_sequence": [
+        {
+          "key": "kept",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "routing": "eu"
+            },
+            "extra_body": {
+              "gateway": 1
+            }
+          },
+          "fields": [
+            "model",
+            "extra",
+            "extra_body"
+          ]
+        },
+        {
+          "key": "extra_host",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "host": true
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_extra",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "extra": 1
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_member",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "timeout": 5
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_model",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "model": "other"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_written",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "messages": []
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_twice",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": {
+              "g": 1
+            },
+            "extra_body": {
+              "g": 2
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_no_object",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra": 1
+          },
+          "expect_error": true
+        },
+        {
+          "key": "extra_body_written",
+          "operation": "model.provider.normalize",
+          "payload": {
+            "provider": "openai_chat",
+            "model": "m",
+            "base_url": "http://127.0.0.1:9/v1",
+            "api_key": "k",
+            "extra_body": {
+              "model": "other"
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "kept": {
+            "model": "m",
+            "extra": {
+              "routing": "eu"
+            },
+            "extra_body": {
+              "gateway": 1
+            }
+          },
+          "extra_host": {
+            "error": "request.extra.host: 'host' is read by ish itself and is not taken under extra",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_extra": {
+            "error": "request.extra.extra: 'extra' is read by ish itself and is not taken under extra",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_member": {
+            "error": "model.provider.normalize extra member 'timeout' collides with the member 'timeout' of request",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_model": {
+            "error": "model.provider.normalize extra member 'model' collides with the member 'model' of request",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_written": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'messages'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_twice": {
+            "error": "ModelConfigurationError: extra and extra_body both set 'g'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "extra_no_object": {
+            "error": "TypeError: extra must be an object",
+            "code": "invalid_type",
+            "error_type": "InvalidType"
+          },
+          "extra_body_written": {
+            "error": "ModelConfigurationError: extra_body cannot override provider request field 'model'",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          }
+        }
+      }
+    },
+    {
       "id": "rust_owned_agent_run_configuration_error_codes",
       "kind": "basic",
       "level": "sdk",

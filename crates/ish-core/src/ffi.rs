@@ -7995,10 +7995,27 @@ fn ish_invoke_json_unmutated(
                         "unknown option 'max_tokens'; the limit of a reply is max_output_tokens",
                     ));
                 }
+                let mut result = args.as_object().cloned().unwrap_or_default();
+                // The refusals of a run's model_config under `extra`, by the code a run uses.
+                host_argument_checks::flat_model_config_extra(
+                    "model.provider.normalize",
+                    &mut result,
+                )?;
                 if let Some(error) = crate::models::extra::config_error(&args) {
                     return Err(crate::ffi::invalid_argument(error));
                 }
-                let mut result = args.as_object().cloned().unwrap_or_default();
+                if let Some(error) = args
+                    .get("extra_body")
+                    .filter(|value| !value.is_null())
+                    .and_then(|body| crate::models::extra::body_error(provider, body))
+                {
+                    // As the run's first model call answers it.
+                    return Err(typed_runner_error_text(
+                        &crate::runner::CoreRunnerError::ModelFailure(
+                            crate::models::ModelError::Configuration(error),
+                        ),
+                    ));
+                }
                 let defer_runtime_validation = args
                     .get("defer_runtime_validation")
                     .and_then(Value::as_bool)

@@ -3524,6 +3524,8 @@ field types.ModelProviderNormalizeRequest.CachedPromptCostPerMillionTokens *floa
 field types.ModelProviderNormalizeRequest.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeRequest.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelProviderNormalizeRequest.DeferRuntimeValidation *bool `json:"defer_runtime_validation,omitzero"`
+field types.ModelProviderNormalizeRequest.Extra map[string]any `json:"extra,omitzero"`
+field types.ModelProviderNormalizeRequest.ExtraBody any `json:"extra_body,omitzero"`
 field types.ModelProviderNormalizeRequest.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
 field types.ModelProviderNormalizeRequest.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
 field types.ModelProviderNormalizeRequest.Images *bool `json:"images,omitzero"`
@@ -3548,6 +3550,8 @@ field types.ModelProviderNormalizeResponse.CachedPromptCostPerMillionTokens *flo
 field types.ModelProviderNormalizeResponse.CompletionCostPerMillionTokens *float64 `json:"completion_cost_per_million_tokens,omitzero"`
 field types.ModelProviderNormalizeResponse.ConnectTimeout *float64 `json:"connect_timeout,omitzero"`
 field types.ModelProviderNormalizeResponse.DeferRuntimeValidation *bool `json:"defer_runtime_validation,omitzero"`
+field types.ModelProviderNormalizeResponse.Extra *map[string]any `json:"extra,omitzero"`
+field types.ModelProviderNormalizeResponse.ExtraBody *any `json:"extra_body,omitzero"`
 field types.ModelProviderNormalizeResponse.HeadersTimeout *float64 `json:"headers_timeout,omitzero"`
 field types.ModelProviderNormalizeResponse.IdleTimeout *float64 `json:"idle_timeout,omitzero"`
 field types.ModelProviderNormalizeResponse.Images *bool `json:"images,omitzero"`
@@ -8637,7 +8641,6 @@ func types.(ModelProvider) Format(s fmt.State, verb rune)
 func types.(ModelProvider) MarshalJSON() ([]byte, error)
 func types.(ModelProviderNormalizeRequest) Format(s fmt.State, verb rune)
 func types.(ModelProviderNormalizeResponse) Format(s fmt.State, verb rune)
-func types.(ModelProviderNormalizeResponse) MarshalJSON() ([]byte, error)
 func types.(ModelUsage) MarshalJSON() ([]byte, error)
 func types.(NameValue) Format(s fmt.State, verb rune)
 func types.(OperationResultTool) MarshalJSON() ([]byte, error)

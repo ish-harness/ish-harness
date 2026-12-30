@@ -659,3 +659,65 @@ fn a_trace_keeps_the_names_of_extra_and_none_of_its_values() {
         assert_eq!(traced, expected, "{op}");
     }
 }
+
+#[test]
+fn model_provider_normalize_takes_and_refuses_extra_as_a_run_does() {
+    let flat = |members: Value| {
+        let mut config = json!({"provider": "openai_chat", "model": "m",
+            "base_url": "http://127.0.0.1:9/v1", "api_key": "k"});
+        for (key, value) in members.as_object().unwrap() {
+            config[key] = value.clone();
+        }
+        config
+    };
+    let kept = json!({"extra": {"routing": "eu"}, "extra_body": {"gateway": 1}});
+    let out = call("model.provider.normalize", flat(kept.clone()));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["data"]["extra"], kept["extra"], "{out}");
+    assert_eq!(out["data"]["extra_body"], kept["extra_body"], "{out}");
+    let empty = call("model.provider.normalize", flat(json!({"extra": {}})));
+    assert_eq!(empty["ok"], true, "{empty}");
+    for members in [
+        json!({"extra": {"host": true}}),
+        json!({"extra": {"extra": 1}}),
+        json!({"extra": {"model": "other"}}),
+        json!({"extra": {"name": "other"}}),
+        json!({"extra": {"timeout": 5}}),
+        json!({"extra": {"base_url": "http://other"}}),
+        json!({"extra": {"max_output_tokens": 5}}),
+        json!({"extra": {"messages": []}}),
+        json!({"extra": {"g": 1}, "extra_body": {"g": 2}}),
+    ] {
+        let normalized = call("model.provider.normalize", flat(members.clone()));
+        let run = call(
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": flat(members.clone())}),
+        );
+        assert_eq!(normalized["ok"], false, "{members}: {normalized}");
+        assert_eq!(normalized["code"], run["code"], "{members}: {run}");
+        let words = |out: &Value| {
+            let error = out["error"].as_str().unwrap().to_string();
+            error
+                .replace("model.provider.normalize", "agent.run")
+                .replace("request.model_config", "request")
+                .replace("model_config.", "request.")
+        };
+        assert_eq!(words(&normalized), words(&run), "{members}");
+    }
+    let out = call("model.provider.normalize", flat(json!({"extra": 1})));
+    assert_eq!(out["code"], "invalid_type", "{out}");
+    for members in [
+        json!({"extra_body": []}),
+        json!({"extra_body": {"model": "other"}}),
+        json!({"extra_body": {"stream_options": 1}}),
+    ] {
+        let normalized = call("model.provider.normalize", flat(members.clone()));
+        let run = call(
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": flat(members.clone())}),
+        );
+        assert_eq!(normalized["ok"], false, "{members}: {normalized}");
+        assert_eq!(normalized["code"], run["code"], "{members}: {run}");
+        assert_eq!(normalized["error"], run["error"], "{members}");
+    }
+}

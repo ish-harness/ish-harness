@@ -54,7 +54,7 @@ pub(crate) struct RunChoices {
 const MAX_DROPPED_THINKING: usize = 16_384;
 
 /// The request body fields that `extra_body` may not name, whether or not a request carries them.
-fn protected_body_members(provider: &str) -> &'static [&'static str] {
+pub(crate) fn protected_body_members(provider: &str) -> &'static [&'static str] {
     match provider {
         "openai_chat" => &[
             "model",
@@ -255,40 +255,15 @@ impl ProviderModel {
         let extra_headers = extra_headers.filter(|value| !value.is_null());
         let extra_body = extra_body.filter(|value| !value.is_null());
         let headers = parse_gateway_headers(extra_headers);
-        let extra_body_error = extra_body.and_then(|body| {
-            let Some(object) = body.as_object() else {
-                return Some("ModelConfigurationError: extra_body must be a JSON object".into());
-            };
-            if object
-                .get("stream_options")
-                .is_some_and(|value| !value.is_object())
-            {
-                return Some(
-                    "ModelConfigurationError: extra_body.stream_options must be a JSON object"
-                        .into(),
-                );
-            }
-            let protected = protected_body_members(&self.provider);
-            object
-                .keys()
-                .find(|key| protected.contains(&key.as_str()))
-                .map(|key| {
-                    format!(
-                        "ModelConfigurationError: extra_body cannot override provider request field '{key}'"
-                    )
-                })
-        });
+        let extra_body_error =
+            extra_body.and_then(|body| crate::extra::body_error(&self.provider, body));
         let error = headers
             .as_ref()
             .err()
             .cloned()
             .or(extra_body_error)
             .or_else(|| {
-                if extra_body.is_some()
-                    && !matches!(self.provider.as_str(), "openai_chat" | "openai_responses")
-                {
-                    Some("ModelConfigurationError: extra_body is supported only by OpenAI-compatible providers".into())
-                } else if stream_options_include_usage.is_some() && self.provider != "openai_chat" {
+                if stream_options_include_usage.is_some() && self.provider != "openai_chat" {
                     Some("ModelConfigurationError: stream_options_include_usage is supported only by openai_chat".into())
                 } else {
                     None

@@ -1840,7 +1840,7 @@ ish.types: @dataclass(kw_only=True) class ModelConfig(_Open)
 ish.types: @dataclass(kw_only=True) class ModelConfigResponse()
 ish.types: @dataclass(kw_only=True) class ModelDecideResponse(_Open)
 ish.types: @dataclass(kw_only=True) class ModelGenerateResponse(_Open)
-ish.types: @dataclass(kw_only=True) class ModelProviderNormalizeResponse(_Open)
+ish.types: @dataclass(kw_only=True) class ModelProviderNormalizeResponse()
 ish.types: @dataclass(kw_only=True) class ModelProviderResolveResponse()
 ish.types: @dataclass(kw_only=True) class ModelResponse()
 ish.types: @dataclass(kw_only=True) class ModelSettings()
@@ -6693,6 +6693,8 @@ ish.types: field ModelProviderNormalizeRequest.cached_prompt_cost_per_million_to
 ish.types: field ModelProviderNormalizeRequest.completion_cost_per_million_tokens: float
 ish.types: field ModelProviderNormalizeRequest.connect_timeout: float
 ish.types: field ModelProviderNormalizeRequest.defer_runtime_validation: bool
+ish.types: field ModelProviderNormalizeRequest.extra: dict[str, Any]
+ish.types: field ModelProviderNormalizeRequest.extra_body: Any
 ish.types: field ModelProviderNormalizeRequest.headers_timeout: float
 ish.types: field ModelProviderNormalizeRequest.idle_timeout: float
 ish.types: field ModelProviderNormalizeRequest.images: bool
@@ -6717,6 +6719,8 @@ ish.types: field ModelProviderNormalizeResponse.cached_prompt_cost_per_million_t
 ish.types: field ModelProviderNormalizeResponse.completion_cost_per_million_tokens: float | None = None
 ish.types: field ModelProviderNormalizeResponse.connect_timeout: float | None = None
 ish.types: field ModelProviderNormalizeResponse.defer_runtime_validation: bool | None = None
+ish.types: field ModelProviderNormalizeResponse.extra: dict[str, Any] | None = None
+ish.types: field ModelProviderNormalizeResponse.extra_body: Any | None = None
 ish.types: field ModelProviderNormalizeResponse.headers_timeout: float | None = None
 ish.types: field ModelProviderNormalizeResponse.idle_timeout: float | None = None
 ish.types: field ModelProviderNormalizeResponse.images: bool | None = None

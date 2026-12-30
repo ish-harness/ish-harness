@@ -26757,6 +26757,24 @@
             ],
             "x-ish-secret": true
           },
+          "extra_body": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-ish-type": "json",
+            "x-ish-secret": true,
+            "description": "Members of the gateway's own, written into the body of every request of the model, as `extra_body` of a model configuration is."
+          },
+          "extra": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-ish-type": "json_object",
+            "x-ish-secret": true,
+            "description": "Further members, as `extra` of a model configuration: the same keys are refused."
+          },
           "max_output_tokens": {
             "type": [
               "integer",
@@ -26859,6 +26877,24 @@
             ],
             "description": "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.",
             "x-ish-secret": true
+          },
+          "extra_body": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-ish-type": "json",
+            "x-ish-secret": true,
+            "description": "Members of the gateway's own, written into the body of every request of the model, as `extra_body` of a model configuration is."
+          },
+          "extra": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "x-ish-type": "json_object",
+            "x-ish-secret": true,
+            "description": "Further members, as `extra` of a model configuration: the same keys are refused."
           },
           "connect_timeout": {
             "type": [
@@ -27008,7 +27044,7 @@
             "description": "Optional provider option; must be a boolean or null (anything else is a TypeError)."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       },
       "required_order": [
         "provider"

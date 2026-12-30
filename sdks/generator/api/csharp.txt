@@ -4787,6 +4787,7 @@ Types.g/ModelProviderKind: public static readonly ModelProviderKind OpenaiChat
 Types.g/ModelProviderKind: public static readonly ModelProviderKind OpenaiCompatible
 Types.g/ModelProviderKind: public static readonly ModelProviderKind OpenaiResponses
 Types.g/ModelProviderKind: public string Value { get; }
+Types.g/ModelProviderNormalizeRequest: public JsonObject? Extra { get; set; }
 Types.g/ModelProviderNormalizeRequest: public bool? DeferRuntimeValidation { get; set; }
 Types.g/ModelProviderNormalizeRequest: public bool? Images { get; set; }
 Types.g/ModelProviderNormalizeRequest: public bool? PreserveThinking { get; set; }
@@ -4803,6 +4804,7 @@ Types.g/ModelProviderNormalizeRequest: public long? MaxOutputTokens { get; set; 
 Types.g/ModelProviderNormalizeRequest: public long? RetryAttempts { get; set; }
 Types.g/ModelProviderNormalizeRequest: public long? SseMaxLineBytes { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? AnthropicPromptCaching { get; set; }
+Types.g/ModelProviderNormalizeRequest: public object? ExtraBody { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? Store { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? StreamOptionsIncludeUsage { get; set; }
 Types.g/ModelProviderNormalizeRequest: public object? Temperature { get; set; }
@@ -4812,6 +4814,7 @@ Types.g/ModelProviderNormalizeRequest: public string? ApiKey { get; set; }
 Types.g/ModelProviderNormalizeRequest: public string? BaseUrl { get; set; }
 Types.g/ModelProviderNormalizeRequest: public string? Model { get; set; }
 Types.g/ModelProviderNormalizeRequest: public string? ReasoningDisplay { get; set; }
+Types.g/ModelProviderNormalizeResponse: public JsonObject? Extra { get; set; }
 Types.g/ModelProviderNormalizeResponse: public bool? DeferRuntimeValidation { get; set; }
 Types.g/ModelProviderNormalizeResponse: public bool? Images { get; set; }
 Types.g/ModelProviderNormalizeResponse: public bool? PreserveThinking { get; set; }
@@ -4828,6 +4831,7 @@ Types.g/ModelProviderNormalizeResponse: public long? MaxOutputTokens { get; set;
 Types.g/ModelProviderNormalizeResponse: public long? RetryAttempts { get; set; }
 Types.g/ModelProviderNormalizeResponse: public long? SseMaxLineBytes { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? AnthropicPromptCaching { get; set; }
+Types.g/ModelProviderNormalizeResponse: public object? ExtraBody { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? Store { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? StreamOptionsIncludeUsage { get; set; }
 Types.g/ModelProviderNormalizeResponse: public object? Temperature { get; set; }

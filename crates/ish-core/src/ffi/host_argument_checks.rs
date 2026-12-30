@@ -3,7 +3,7 @@
 //! (`invalid_argument`) and one message for every SDK.
 
 use super::host_wire_shape::{self, refusal};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 pub(super) const OPERATIONS: &[&str] = &[
     "host.value.require",
@@ -86,6 +86,66 @@ pub(super) fn unknown_option(key: &str, path: &str, names: Vec<&str>) -> String 
     refusal(host_wire_shape::unknown_option(key, path, Some(&names)))
 }
 
+/// The member of a model configuration that `key` is, `extra` aside; `model` is read as `name`.
+fn declares(names: &[&str], key: &str) -> bool {
+    (key != "extra" && names.contains(&key)) || key == "model"
+}
+
+/// What `extra` of a model configuration, `object`, may not say, wherever Rust reads a configuration: `host`, `extra`,
+/// and a key that names a member. An empty `extra` says nothing and is taken out.
+fn extra_member_checks(
+    op: &str,
+    path: &str,
+    object: &mut Map<String, Value>,
+    names: &[&str],
+) -> Result<(), String> {
+    let at = path.strip_prefix("request.").unwrap_or(path);
+    // Refused under its own name. What is no object is refused for its type by the caller.
+    let filled = object
+        .get("extra")
+        .and_then(Value::as_object)
+        .is_some_and(|extra| !extra.is_empty());
+    if filled && object.get("providers").is_some_and(Value::is_array) {
+        return Err(super::invalid_argument(format!(
+            "{at}.extra is not read beside providers: set it on each member"
+        )));
+    }
+    // `extra` may not say what only ish's own members say.
+    let extra = object.get("extra").and_then(Value::as_object);
+    let smuggled = |key: &&str| extra.is_some_and(|extra| extra.contains_key(*key));
+    if let Some(key) = ["host", "extra"].iter().find(|key| smuggled(key)) {
+        return Err(super::invalid_argument(format!(
+            "{at}.extra.{key}: '{key}' is read by ish itself and is not taken under extra"
+        )));
+    }
+    // Writing `extra` out, on a copy, is what finds a key that names a member.
+    super::extra_members::flatten(op, &mut object.clone(), &|key| declares(names, key), path)?;
+    // An empty one says nothing, beside the providers of a cascade too.
+    if object
+        .get("extra")
+        .and_then(Value::as_object)
+        .is_some_and(|extra| extra.is_empty())
+    {
+        object.remove("extra");
+    }
+    Ok(())
+}
+
+/// What a run refuses under `extra` of a model configuration, for a request that is one, flat
+/// (`model.provider.normalize`). Its `defer_runtime_validation` is no member of a configuration.
+pub(super) fn flat_model_config_extra(
+    op: &str,
+    request: &mut Map<String, Value>,
+) -> Result<(), String> {
+    let names = model_config_names()?;
+    extra_member_checks(op, "request", request, &names)
+}
+
+fn model_config_names() -> Result<Vec<&'static str>, String> {
+    option_names("model_config")
+        .ok_or_else(|| "the model configuration schema is missing".to_string())
+}
+
 /// A model configuration given as a plain object, where Rust reads it: a key that is not a member is refused as the
 /// typed form refuses it (`host.options.validate` of kind `model_config`), and a key of `extra` that names a member
 /// is refused. `extra` stays a member of its own: the provider model sends what it holds in every request body.
@@ -106,8 +166,7 @@ pub(super) fn model_config_members(
         }
         return Ok(());
     };
-    let names = option_names("model_config")
-        .ok_or_else(|| "the model configuration schema is missing".to_string())?;
+    let names = model_config_names()?;
     let read = |key: &str| key == "model";
     if refuse_unknown {
         if let Some(key) = object
@@ -117,40 +176,10 @@ pub(super) fn model_config_members(
             return Err(unknown_option(key, path, names));
         }
     }
-    // Refused under its own name. What is no object is refused for its type below.
-    let extra = object.get("extra").filter(|extra| match extra {
-        Value::Object(members) => !members.is_empty(),
-        _ => false,
-    });
-    if refuse_unknown && extra.is_some() && object.get("providers").is_some_and(Value::is_array) {
-        return Err(super::invalid_argument(format!(
-            "{at}.extra is not read beside providers: set it on each member"
-        )));
-    }
-    // `extra` may not say what only ish's own members say.
     if refuse_unknown {
-        let extra = object.get("extra").and_then(Value::as_object);
-        let smuggled = |key: &&str| extra.is_some_and(|extra| extra.contains_key(*key));
-        if let Some(key) = ["host", "extra"].iter().find(|key| smuggled(key)) {
-            return Err(super::invalid_argument(format!(
-                "{at}.extra.{key}: '{key}' is read by ish itself and is not taken under extra"
-            )));
-        }
-    }
-    let declares = |key: &str| (key != "extra" && names.contains(&key)) || read(key);
-    if refuse_unknown {
-        // Writing `extra` out, on a copy, is what finds a key that names a member.
-        super::extra_members::flatten(op, &mut object.clone(), &declares, path)?;
-        // An empty one says nothing, beside the providers of a cascade too.
-        if object
-            .get("extra")
-            .and_then(Value::as_object)
-            .is_some_and(|extra| extra.is_empty())
-        {
-            object.remove("extra");
-        }
+        extra_member_checks(op, path, object, &names)?;
     } else {
-        super::extra_members::flatten(op, object, &declares, path)?;
+        super::extra_members::flatten(op, object, &|key| declares(&names, key), path)?;
     }
     if refuse_unknown {
         super::request_walk::declared("ModelConfig", object, path)?;

@@ -130,6 +130,31 @@ pub(crate) fn members_error(
     })
 }
 
+/// The refusal of the `extra_body` of a model of `provider`, if it is refused.
+pub fn body_error(provider: &str, extra_body: &Value) -> Option<String> {
+    let Some(object) = extra_body.as_object() else {
+        return Some("ModelConfigurationError: extra_body must be a JSON object".into());
+    };
+    if object
+        .get("stream_options")
+        .is_some_and(|value| !value.is_object())
+    {
+        return Some(
+            "ModelConfigurationError: extra_body.stream_options must be a JSON object".into(),
+        );
+    }
+    let protected = crate::provider::protected_body_members(provider);
+    if let Some(key) = object.keys().find(|key| protected.contains(&key.as_str())) {
+        return Some(format!(
+            "ModelConfigurationError: extra_body cannot override provider request field '{key}'"
+        ));
+    }
+    (!matches!(provider, "openai_chat" | "openai_responses")).then(|| {
+        "ModelConfigurationError: extra_body is supported only by OpenAI-compatible providers"
+            .into()
+    })
+}
+
 /// The refusal of the `extra` of a model configuration, or of a member of its cascade, by the provider each names.
 /// `None` too when no provider is found: the configuration is refused for that where the model is made.
 pub fn config_error(config: &Value) -> Option<String> {

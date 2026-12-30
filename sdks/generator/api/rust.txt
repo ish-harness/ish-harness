@@ -3962,6 +3962,8 @@ field ish.types.ModelProviderNormalizeRequest.cached_prompt_cost_per_million_tok
 field ish.types.ModelProviderNormalizeRequest.completion_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.connect_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.defer_runtime_validation: Option<bool>
+field ish.types.ModelProviderNormalizeRequest.extra: serde_json::Map<String, Json>
+field ish.types.ModelProviderNormalizeRequest.extra_body: Json
 field ish.types.ModelProviderNormalizeRequest.headers_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.idle_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeRequest.images: Option<bool>
@@ -3986,6 +3988,8 @@ field ish.types.ModelProviderNormalizeResponse.cached_prompt_cost_per_million_to
 field ish.types.ModelProviderNormalizeResponse.completion_cost_per_million_tokens: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.connect_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.defer_runtime_validation: Option<bool>
+field ish.types.ModelProviderNormalizeResponse.extra: Option<serde_json::Map<String, Json>>
+field ish.types.ModelProviderNormalizeResponse.extra_body: Option<Json>
 field ish.types.ModelProviderNormalizeResponse.headers_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.idle_timeout: Option<f64>
 field ish.types.ModelProviderNormalizeResponse.images: Option<bool>
@@ -10188,6 +10192,8 @@ fn ish.types.ModelProviderNormalizeRequest::cached_prompt_cost_per_million_token
 fn ish.types.ModelProviderNormalizeRequest::completion_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::connect_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::defer_runtime_validation(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeRequest
+fn ish.types.ModelProviderNormalizeRequest::extra(mut self, value: impl Into<serde_json::Map<String, Json>>) -> types.ModelProviderNormalizeRequest
+fn ish.types.ModelProviderNormalizeRequest::extra_body(mut self, value: impl Into<Json>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::headers_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::idle_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeRequest
 fn ish.types.ModelProviderNormalizeRequest::images(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeRequest
@@ -10213,6 +10219,8 @@ fn ish.types.ModelProviderNormalizeResponse::cached_prompt_cost_per_million_toke
 fn ish.types.ModelProviderNormalizeResponse::completion_cost_per_million_tokens(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::connect_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::defer_runtime_validation(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeResponse
+fn ish.types.ModelProviderNormalizeResponse::extra(mut self, value: impl Into<serde_json::Map<String, Json>>) -> types.ModelProviderNormalizeResponse
+fn ish.types.ModelProviderNormalizeResponse::extra_body(mut self, value: impl Into<Json>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::headers_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::idle_timeout(mut self, value: impl Into<f64>) -> types.ModelProviderNormalizeResponse
 fn ish.types.ModelProviderNormalizeResponse::images(mut self, value: impl Into<bool>) -> types.ModelProviderNormalizeResponse

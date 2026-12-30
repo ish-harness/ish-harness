@@ -2930,6 +2930,8 @@ index.types: ModelProviderNormalizeRequest.cached_prompt_cost_per_million_tokens
 index.types: ModelProviderNormalizeRequest.completion_cost_per_million_tokens?: number
 index.types: ModelProviderNormalizeRequest.connect_timeout?: number
 index.types: ModelProviderNormalizeRequest.defer_runtime_validation?: boolean
+index.types: ModelProviderNormalizeRequest.extra?: JsonObject
+index.types: ModelProviderNormalizeRequest.extra_body?: unknown
 index.types: ModelProviderNormalizeRequest.headers_timeout?: number
 index.types: ModelProviderNormalizeRequest.idle_timeout?: number
 index.types: ModelProviderNormalizeRequest.images?: boolean
@@ -2954,6 +2956,8 @@ index.types: ModelProviderNormalizeResponse.cached_prompt_cost_per_million_token
 index.types: ModelProviderNormalizeResponse.completion_cost_per_million_tokens?: number
 index.types: ModelProviderNormalizeResponse.connect_timeout?: number
 index.types: ModelProviderNormalizeResponse.defer_runtime_validation?: boolean
+index.types: ModelProviderNormalizeResponse.extra?: JsonObject
+index.types: ModelProviderNormalizeResponse.extra_body?: unknown
 index.types: ModelProviderNormalizeResponse.headers_timeout?: number
 index.types: ModelProviderNormalizeResponse.idle_timeout?: number
 index.types: ModelProviderNormalizeResponse.images?: boolean

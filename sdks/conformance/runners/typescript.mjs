@@ -13,6 +13,7 @@ import * as ish from "../../typescript/dist/index.js";
 import { IshError } from "../../typescript/dist/errors.js";
 import { fromEnvelope } from "../../typescript/dist/error-core.js";
 import { operations as typed_operations } from "../../typescript/dist/operations.js";
+import { OPERATIONS, SHAPES } from "../../typescript/dist/shapes.js";
 import { decodeShape, encode } from "../../typescript/dist/runtime.js";
 import { inspect } from "node:util";
 import { run_session_entries } from "./session_entries.mjs";
@@ -462,6 +463,15 @@ function wire(value) {
   return Object.fromEntries(Object.entries({ ...(extra ?? {}), ...extraOf(value), ...named, ...hiddenOf(value) }).map(([key, item]) => [key, wire(item)]));
 }
 
+/** The answer of `operation` as the wire has it. A closed type that declares `extra` has it as a member of its own. */
+function wire_answer(operation, value) {
+  const ref = OPERATIONS[operation];
+  const shape = Array.isArray(ref) ? SHAPES[ref[1]] : undefined;
+  if (shape === undefined || shape.open || !("extra" in shape.fields) || value?.extra === undefined) return wire(value);
+  const { extra, ...rest } = value;
+  return { ...wire(rest), extra: wire(extra) };
+}
+
 /** The typed call of one operation: the payload is the SDK's request object, the typed response comes back. Throws the SDK error. */
 function call(operation, payload = {}) {
   operation = operation_alias(operation);
@@ -470,7 +480,7 @@ function call(operation, payload = {}) {
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
   const registered = as_object(payload) ? payload.registered_handlers : undefined;
   payload = typed_payload(operation, payload);
-  if (typeof target[name] === "function") return wire(target[name](payload ?? {}));
+  if (typeof target[name] === "function") return wire_answer(operation, target[name](payload ?? {}));
   return wire(entry_only(operation, payload, false, registered));
 }
 /** What the typed call of `operation` sends: the payload as the typed request holds it; a payload the typed request
@@ -489,7 +499,7 @@ async function call_async(operation, payload = {}) {
   if (operation === "agent.run") return await run_agent_async(payload, {}, undefined);
   const registered = as_object(payload) ? payload.registered_handlers : undefined;
   payload = typed_payload(operation, payload);
-  if (typeof target[name] === "function") return wire(await target[name](payload ?? {}));
+  if (typeof target[name] === "function") return wire_answer(operation, await target[name](payload ?? {}));
   return wire(await entry_only(operation, payload, true, registered));
 }
 

@@ -352,7 +352,7 @@ mod tests {
         provider["extra"] = json!({"routing_secret": "traced-7"});
         let definition =
             json!({"name": "shown-child", "model": {"name": "shown-model", "api_key": "traced-1"}});
-        let run = json!({"prompt": "shown", "model_config": {"name": "shown-model", "api_key": "traced-1"},
+        let run = json!({"user_prompt": "shown", "model_config": {"name": "shown-model", "api_key": "traced-1"},
             "known_secrets": ["traced-3"]});
         for (op, request) in [
             ("model.config", flat.clone()),
@@ -373,7 +373,7 @@ mod tests {
                 json!({"host": "127.0.0.1", "port": 1, "webhook_url": "http://shown.invalid/traced-5?k=traced-6"}),
             ),
         ] {
-            let response = crate::ffi::ish_invoke_json(op, &request.to_string());
+            let response = crate::ffi::ish_invoke_json_from_host(op, &request.to_string());
             assert!(
                 response.contains("traced-"),
                 "{op} echoes nothing: {response}"
