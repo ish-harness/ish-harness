@@ -830,8 +830,9 @@ async fn sessions_are_listed_shown_and_forked_with_exact_matching() {
 }
 
 /// The bytes of a file of a server that is running. Windows refuses to read the bytes a lock holds, and SQLite holds
-/// locks on eight bytes of the `-shm` file of an open database, which hold nothing: those come out as zeros. Any other
-/// file, and any other error, is a failure.
+/// locks on eight bytes of the `-shm` file of an open database, which hold nothing: those come out as zeros. The mark
+/// of an open session is locked whole: it is taken only when its length says it holds nothing. Any other locked file,
+/// and any other error, is a failure.
 fn bytes_of(file: &std::path::Path) -> Vec<u8> {
     use std::io::{Read, Seek, SeekFrom};
     // ERROR_LOCK_VIOLATION
@@ -839,6 +840,7 @@ fn bytes_of(file: &std::path::Path) -> Vec<u8> {
     let shared = file.to_string_lossy().ends_with("-shm");
     match std::fs::read(file) {
         Ok(bytes) => bytes,
+        Err(error) if locked(&error) && std::fs::metadata(file).unwrap().len() == 0 => Vec::new(),
         Err(error) if shared && locked(&error) => {
             let mut open = std::fs::File::open(file).unwrap();
             let mut bytes = vec![0; open.metadata().unwrap().len() as usize];
