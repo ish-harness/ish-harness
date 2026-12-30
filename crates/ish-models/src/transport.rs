@@ -321,6 +321,36 @@ pub use ish_data_plane::http_wire::holds_a_credential;
 /// [`holds_a_credential`]) is one however short it is; the value of another header is taken for one
 /// from 8 characters on.
 pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap) -> Vec<String> {
+    request_secrets_with(base_url, api_key, extra_headers, &[])
+}
+
+/// Every text under `value` with the names that lead to it, joined as the words of a header name are.
+fn named_texts<'a>(value: &'a Value, name: &str, out: &mut Vec<(String, &'a str)>) {
+    let below = |key: &str| {
+        if name.is_empty() {
+            key.to_ascii_lowercase()
+        } else {
+            format!("{name}-{}", key.to_ascii_lowercase())
+        }
+    };
+    match value {
+        Value::String(text) => out.push((name.to_string(), text)),
+        Value::Array(items) => items.iter().for_each(|item| named_texts(item, name, out)),
+        Value::Object(members) => members
+            .iter()
+            .for_each(|(key, member)| named_texts(member, &below(key), out)),
+        _ => {}
+    }
+}
+
+/// [`request_secrets`] of a request whose body also holds `body_members` of the caller's: each of their texts is
+/// taken as the value of a header named by the members that lead to it.
+pub(crate) fn request_secrets_with(
+    base_url: &str,
+    api_key: &str,
+    extra_headers: &HeaderMap,
+    body_members: &[Option<&Value>],
+) -> Vec<String> {
     let mut secrets: Vec<String> = Vec::new();
     let mut add = |value: &str, shortest: usize| {
         let value = value.trim();
@@ -353,17 +383,18 @@ pub fn request_secrets(base_url: &str, api_key: &str, extra_headers: &HeaderMap)
             }
         }
     }
-    for (name, value) in extra_headers {
-        let Ok(value) = value.to_str() else { continue };
+    let mut values: Vec<(String, &str)> = extra_headers
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str().to_string(), value.to_str().ok()?)))
+        .collect();
+    for members in body_members.iter().flatten() {
+        named_texts(members, "", &mut values);
+    }
+    for (name, value) in values {
         let named = name
-            .as_str()
-            .split(['-', '_'])
+            .split(['-', '_', '.'])
             .any(|word| CREDENTIAL_WORDS.contains(&word));
-        let shortest = if holds_a_credential(name.as_str()) {
-            1
-        } else {
-            8
-        };
+        let shortest = if holds_a_credential(&name) { 1 } else { 8 };
         if named {
             // one part of a cookie or of a `key=value` list can be echoed alone: its value,
             // not its name, with or without quotes

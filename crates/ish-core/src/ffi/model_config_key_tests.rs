@@ -381,3 +381,281 @@ fn a_plain_configuration_takes_the_context_window_of_its_model() {
         "{error}"
     );
 }
+
+/// Every way in that reads a model configuration with the `extra` given, as a request of each operation.
+fn ways_in(config: Value, persistence: &str) -> Vec<(&'static str, Value)> {
+    let child = json!({"name": "c", "description": "d", "instructions": "i", "model": config});
+    let agent = json!({"model_config": config, "persistence_handle": persistence});
+    vec![
+        (
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": config}),
+        ),
+        (
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": good(), "subagents": [child]}),
+        ),
+        (
+            "agent.run",
+            json!({"user_prompt": "hi", "model_config": good(), "speculative_draft_model": config}),
+        ),
+        (
+            "model.generate",
+            json!({"prompt": "hi", "model_config": config}),
+        ),
+        ("model.cascade.normalize", json!({"providers": [config]})),
+        (
+            "subagent.definition.normalize",
+            json!({"definition": child}),
+        ),
+        (
+            "agent.configuration",
+            json!({"agent": {"model_config": config}}),
+        ),
+        ("session.start", json!({"agent": agent})),
+    ]
+}
+
+#[test]
+fn what_rust_writes_is_refused_where_the_configuration_is_read_and_nothing_is_sent() {
+    let dir = tempfile::tempdir().unwrap();
+    let persistence = store(&dir);
+    for (provider, extra, named) in [
+        ("openai_chat", json!({"max_tokens": 9}), "'max_tokens'"),
+        (
+            "openai_chat",
+            json!({"chat_template_kwargs": {"preserve_thinking": false}}),
+            "'chat_template_kwargs.preserve_thinking'",
+        ),
+        (
+            "openai_chat",
+            json!({"stream_options": {"include_usage": false}}),
+            "'stream_options.include_usage'",
+        ),
+        (
+            "openai_chat",
+            json!({"stream_options": "bad"}),
+            "extra.stream_options must be",
+        ),
+        ("openai_responses", json!({"reasoning": {}}), "'reasoning'"),
+        ("anthropic", json!({"thinking": {}}), "'thinking'"),
+        (
+            "gemini",
+            json!({"generationConfig": {"maxOutputTokens": 9}}),
+            "'generationConfig.maxOutputTokens'",
+        ),
+    ] {
+        let model = done();
+        let mut config = served(provider, &model);
+        config["extra"] = extra;
+        for (op, request) in ways_in(config, &persistence) {
+            let out = call(op, request);
+            assert_eq!(out["code"], "invalid_argument", "{op} {provider}: {out}");
+            let error = out["error"].as_str().unwrap();
+            assert!(error.contains(named), "{op} {provider}: {out}");
+        }
+        assert!(
+            model.requests.lock().unwrap().is_empty(),
+            "{provider} was called"
+        );
+    }
+}
+
+#[test]
+fn a_check_of_an_agents_options_leaves_its_models_extra_to_the_run() {
+    let mut config = good();
+    config["extra"] = json!({"messages": []});
+    let out = call(
+        "agent.options.validate",
+        json!({"options": {"model_config": config}}),
+    );
+    assert_eq!(out["ok"], true, "{out}");
+}
+
+#[test]
+fn the_other_protocols_send_the_options_rust_does_not_write() {
+    let model = done();
+    let mut config = served("gemini", &model);
+    config["extra"] = json!({"generationConfig": {"topK": 3}});
+    config["max_output_tokens"] = json!(64);
+    call(
+        "model.generate",
+        json!({"prompt": "hi", "model_config": config}),
+    );
+    assert_eq!(
+        sent(&model)["generationConfig"],
+        json!({"maxOutputTokens": 64, "topK": 3})
+    );
+}
+
+#[test]
+fn a_cascade_that_falls_back_sends_the_second_members_extra_in_a_streamed_run() {
+    let first = Model::scripted(vec![refusal_reply("503 Service Unavailable", "no")]);
+    let second = done();
+    let mut failing = served("openai_chat", &first);
+    failing["extra"] = json!({"x_first": 1});
+    failing["retry_attempts"] = json!(0);
+    let stream = call("agent.stream.open", json!({}))["data"]["stream"].clone();
+    let request = json!({
+        "user_prompt": "hi",
+        "stream_handle": stream,
+        "model_config": {"providers": [failing, served("openai_chat", &second)]},
+    });
+    let running = std::thread::spawn(move || call("agent.run", request));
+    let stream = stream.as_str().unwrap();
+    while !call("agent.stream.advance", super::stream::behind(stream))["data"]["event"].is_null() {}
+    let out = running.join().unwrap();
+    assert_eq!(out["ok"], true, "{out}");
+    assert_carries_extra(&sent(&second));
+    assert!(sent(&second).get("x_first").is_none());
+}
+
+#[test]
+fn a_session_that_changes_its_model_keeps_the_extra() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = done();
+    let agent = json!({
+        "model_config": served("openai_chat", &model),
+        "persistence_handle": store(&dir),
+    });
+    let session = call("session.start", json!({"agent": agent}))["data"]["handle"].clone();
+    let changed = call(
+        "session.set_config",
+        json!({"handle": session, "key": "model", "value": "gpt-4o"}),
+    );
+    assert_eq!(changed["ok"], true, "{changed}");
+    drain_turn(&session);
+    assert_eq!(sent(&model)["model"], "gpt-4o");
+    assert_carries_extra(&sent(&model));
+    call("handle.close", json!({"handle": session}));
+}
+
+#[test]
+fn a_run_that_prefetches_with_a_draft_model_sends_the_drafts_extra() {
+    let draft = done();
+    let primary = done();
+    let mut drafted = served("openai_chat", &draft);
+    drafted["extra"] = json!({"x_draft": 1});
+    let out = call(
+        "agent.run",
+        json!({
+            "user_prompt": "hi",
+            "model_config": served("openai_chat", &primary),
+            "speculative_draft_model": drafted,
+            "tools": [{"name": "digest", "description": "d", "operation": "crypto.sha256", "read_only": true}],
+        }),
+    );
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(sent(&draft)["x_draft"], 1);
+    assert!(sent(&primary).get("x_draft").is_none());
+}
+
+/// The bytes of every file under `dir`.
+fn read_all(dir: &std::path::Path, into: &mut Vec<u8>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            read_all(&path, into);
+        } else {
+            into.extend(std::fs::read(path).unwrap());
+        }
+    }
+}
+
+/// One turn of `session`, read to its end.
+fn drain_turn(session: &Value) {
+    let turn = call("session.prompt", json!({"handle": session, "text": "go"}));
+    let stream = turn["data"]["stream"].as_str().unwrap();
+    while !call("agent.stream.advance", super::stream::behind(stream))["data"]["event"].is_null() {}
+}
+
+/// A provider's refusal with `status`, whose body says `message`.
+fn refusal_reply(status: &str, message: &str) -> String {
+    let body = json!({"error": {"message": message}}).to_string();
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// Values of `extra` and `extra_body` under names that say they hold a credential, and a long one that does not.
+const HELD: [&str; 3] = [
+    "internal-token-987654321",
+    "gateway-pass-13579",
+    "tenant-routing-0246813579",
+];
+
+fn with_held(model: &Model) -> Value {
+    let mut config = served("openai_chat", model);
+    config["extra"] = json!({"routing_secret": HELD[0], "x_route": [{"to": HELD[2]}]});
+    config["extra_body"] = json!({"auth": {"password": HELD[1]}});
+    config
+}
+
+#[test]
+fn a_reply_that_repeats_a_value_of_extra_is_masked_in_the_error() {
+    let model = Model::scripted(vec![refusal_reply("400 Bad Request", &HELD.join(" "))]);
+    let out = call(
+        "model.generate",
+        json!({"prompt": "hi", "model_config": with_held(&model)}),
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    for held in HELD {
+        assert!(!out.to_string().contains(held), "{out}");
+    }
+}
+
+#[test]
+fn a_session_hides_the_values_of_extra_in_its_events_and_its_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::scripted(vec![chat_reply(&HELD.join(" "), 3, 2)]);
+    let agent = json!({"model_config": with_held(&model), "persistence_handle": store(&dir)});
+    let session = call("session.start", json!({"agent": agent}))["data"]["handle"].clone();
+    drain_turn(&session);
+    let events = call(
+        "session.events",
+        json!({"handle": session, "after_sequence": 0}),
+    );
+    assert_eq!(events["ok"], true, "{events}");
+    call("handle.close", json!({"handle": session}));
+    let mut stored = Vec::new();
+    read_all(dir.path(), &mut stored);
+    let stored = String::from_utf8_lossy(&stored);
+    assert!(
+        stored.contains("[redacted]"),
+        "nothing was stored as masked"
+    );
+    for held in HELD {
+        assert!(!events.to_string().contains(held), "{events}");
+        assert!(!stored.contains(held), "{held} is stored");
+    }
+}
+
+#[test]
+fn a_trace_keeps_the_names_of_extra_and_none_of_its_values() {
+    let model =
+        json!({"name": "m", "extra": {"a": "v1", "n": {"b": 2}}, "extra_body": {"c": "v3"}});
+    let hidden = json!({"name": "m", "extra": {"a": "<redacted>", "n": {"b": "<redacted>"}},
+                        "extra_body": {"c": "<redacted>"}});
+    for (op, mut traced, expected) in [
+        (
+            "agent.run",
+            json!({"model_config": {"providers": [model]}, "tools": [{"extra": "shown"}]}),
+            json!({"model_config": {"providers": [hidden]}, "tools": [{"extra": "shown"}]}),
+        ),
+        (
+            "agent.run",
+            json!({"subagents": [{"model": model}], "speculative_draft_model": model}),
+            json!({"subagents": [{"model": hidden}], "speculative_draft_model": hidden}),
+        ),
+        (
+            "~core:model.config",
+            json!({"ok": true, "data": {"config": model}}),
+            json!({"ok": true, "data": {"config": hidden}}),
+        ),
+        ("model.config", model.clone(), hidden.clone()),
+    ] {
+        super::mask_model_body_members(op, &mut traced);
+        assert_eq!(traced, expected, "{op}");
+    }
+}

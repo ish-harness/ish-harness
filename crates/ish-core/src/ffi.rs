@@ -6356,6 +6356,27 @@ fn order_name_sets(value: &mut Value) {
     }
 }
 
+/// A trace keeps the names of what a model adds to its request bodies (`extra`, `extra_body`) and none of the values,
+/// as the debug text of a value does.
+fn mask_model_body_members(op: &str, value: &mut Value) {
+    fn hide(value: &mut Value) {
+        match value {
+            Value::Object(members) => members.values_mut().for_each(hide),
+            Value::Array(items) => items.iter_mut().for_each(hide),
+            Value::Null => {}
+            scalar => *scalar = Value::from("<redacted>"),
+        }
+    }
+    // The members of `model.config` are those of a configuration itself, and so is what it answers.
+    let configures = op.ends_with("model.config");
+    if configures {
+        if let Some(config) = value.pointer_mut("/data/config") {
+            crate::models::extra::each_body_member(config, true, &mut hide);
+        }
+    }
+    crate::models::extra::each_body_member(value, configures, &mut hide);
+}
+
 /// Appends one `operation<TAB>compact JSON` line as a single write under a process-wide lock.
 /// Operations run on many threads at once (streams, async steps); a line written in pieces
 /// interleaves with another thread's line and leaves rows whose operation name is empty or garbled.
@@ -6365,6 +6386,7 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
     let compact = serde_json::from_str::<Value>(json)
         .map(|mut value| {
             order_name_sets(&mut value);
+            mask_model_body_members(op, &mut value);
             value.to_string()
         })
         .unwrap_or_else(|_| json.replace(['\n', '\r'], " "));
@@ -7909,6 +7931,9 @@ fn ish_invoke_json_unmutated(
                         &mut provider.clone(),
                         true,
                     )?;
+                    if let Some(error) = crate::models::extra::config_error(provider) {
+                        return Err(crate::ffi::invalid_argument(error));
+                    }
                     let mut item = provider.as_object().cloned().ok_or_else(|| {
                         crate::ffi::invalid_type("Model cascade providers must be objects")
                     })?;

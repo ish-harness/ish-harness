@@ -53,7 +53,7 @@ pub(crate) struct RunChoices {
 /// (the next request that carries one is refused once and the blocks are learned again).
 const MAX_DROPPED_THINKING: usize = 16_384;
 
-/// The request body fields that neither `extra_body` nor `extra` may name, whether or not a request carries them.
+/// The request body fields that `extra_body` may not name, whether or not a request carries them.
 fn protected_body_members(provider: &str) -> &'static [&'static str] {
     match provider {
         "openai_chat" => &[
@@ -303,40 +303,15 @@ impl ProviderModel {
     }
 
     /// The `extra` of a model configuration, whose members go into the body of every request of every protocol, as
-    /// given. They follow the rules of `extra_body` for what Rust writes itself; a member that `extra_body` sets too
-    /// is refused, as neither would win. Set after [`Self::with_gateway_options`].
+    /// given. Refused: a member or an option Rust writes itself, and one that `extra_body` sets too, as neither would
+    /// win. Set after [`Self::with_gateway_options`].
     pub fn with_extra_members(mut self, extra: Option<&Value>) -> Self {
         let Some(extra) = extra.filter(|value| !value.is_null()) else {
             return self;
         };
-        let error = match extra.as_object() {
-            None => Some("ModelConfigurationError: extra must be a JSON object".to_string()),
-            Some(members) => {
-                let protected = protected_body_members(&self.provider);
-                let gateway = self.extra_body.as_ref().and_then(Value::as_object);
-                members.iter().find_map(|(key, value)| {
-                    if protected.contains(&key.as_str()) {
-                        return Some(format!(
-                            "ModelConfigurationError: extra cannot override provider request field '{key}'"
-                        ));
-                    }
-                    let other = gateway?.get(key)?;
-                    let both = if crate::MERGED_BODY_OBJECTS.contains(&key.as_str()) {
-                        let option = value
-                            .as_object()?
-                            .keys()
-                            .find(|option| other.get(option.as_str()).is_some())?;
-                        format!("{key}.{option}")
-                    } else {
-                        key.clone()
-                    };
-                    Some(format!(
-                        "ModelConfigurationError: extra and extra_body both set '{both}'"
-                    ))
-                })
-            }
-        };
-        if let Some(error) = error {
+        if let Some(error) =
+            crate::extra::members_error(&self.provider, extra, self.extra_body.as_ref())
+        {
             self.gateway_config_error.get_or_insert(error);
         }
         self.extra_members = Some(extra.clone());
@@ -1592,7 +1567,12 @@ impl ProviderModel {
     /// An attempt's failure with the request's credentials taken out of every text that came
     /// from the reply.
     fn secrets(&self) -> Vec<String> {
-        crate::transport::request_secrets(&self.base_url, &self.api_key, &self.extra_headers)
+        crate::transport::request_secrets_with(
+            &self.base_url,
+            &self.api_key,
+            &self.extra_headers,
+            &[self.extra_body.as_ref(), self.extra_members.as_ref()],
+        )
     }
 
     fn without_secrets(&self, error: AttemptError) -> AttemptError {

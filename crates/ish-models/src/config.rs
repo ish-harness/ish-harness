@@ -207,6 +207,18 @@ pub fn secrets_in(value: &Value) -> Vec<String> {
     }
     let mut found = Vec::new();
     walk(value, &mut found);
+    // What a model adds to its request bodies, which a reply or a log of them could repeat.
+    let mut bodies = Vec::new();
+    crate::extra::each_body_member(&mut value.clone(), true, &mut |member| {
+        bodies.push(member.clone())
+    });
+    let bodies: Vec<Option<&Value>> = bodies.iter().map(Some).collect();
+    let headers = Default::default();
+    for secret in crate::transport::request_secrets_with("", "", &headers, &bodies) {
+        if !found.contains(&secret) {
+            found.push(secret);
+        }
+    }
     found
 }
 
@@ -426,6 +438,13 @@ pub(crate) fn provider_from_config(
     // Anthropic's cache breakpoints are on by default for Anthropic and unset elsewhere.
     let prompt_caching =
         optional_bool(config, "anthropic_prompt_caching")?.unwrap_or(provider == "anthropic");
+    // Refused here, where the configuration is read, and not at the first request of the model.
+    if let Some(error) = config
+        .get("extra")
+        .and_then(|extra| crate::extra::members_error(&provider, extra, config.get("extra_body")))
+    {
+        return Err(error);
+    }
     let mut backend = ProviderModel::new(provider, model, base_url, api_key, temperature)
         .with_reasoning_effort(reasoning_effort)
         .with_preserve_thinking(optional_bool(config, "preserve_thinking")?.unwrap_or(false))

@@ -358,6 +358,16 @@ pub(super) fn checked_agent(agent: &Value, host_model: bool) -> Result<Value, St
         .refused_members()
         .and_then(|()| config.refused_output_schema())
         .map_err(|error| super::typed_runner_error_text(&error))?;
+    // The run's own model is not made here; what its `extra` may not say is refused as a run refuses it. A host model
+    // provider's options are its own.
+    if !host_model {
+        if let Some(error) = prepared
+            .get("model")
+            .and_then(crate::models::extra::config_error)
+        {
+            return Err(invalid_argument(error));
+        }
+    }
     // The draft's and the sub-agents' models.
     make_subagent_models(&prepared, config.model_timeout).map_err(super::caller_mistake)?;
     if let Some(tools) = agent.get("tools").and_then(Value::as_array) {

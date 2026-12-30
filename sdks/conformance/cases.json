@@ -3998,6 +3998,172 @@
       }
     },
     {
+      "id": "provider_gemini_extra_members_reach_the_request_body",
+      "kind": "single_response",
+      "level": "sdk",
+      "provider": "gemini",
+      "root_model": "gemini-2.5-flash",
+      "temperature": null,
+      "expected": {
+        "content": "ok",
+        "model_calls": 1,
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+        "provider_request": [
+          {
+            "path_suffix": "/v1/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+            "headers": {
+              "x-goog-api-key": "conformance-test-key"
+            },
+            "body": {
+              "generationConfig": {
+                "maxOutputTokens": 64,
+                "topK": 3
+              },
+              "x_vendor_field": {
+                "a": [
+                  1,
+                  true
+                ]
+              }
+            }
+          }
+        ],
+        "request_temperatures": [
+          null
+        ]
+      },
+      "model_options": {
+        "max_output_tokens": 64,
+        "extra": {
+          "generationConfig": {
+            "topK": 3
+          },
+          "x_vendor_field": {
+            "a": [
+              1,
+              true
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "provider_chat_extra_members_reach_the_request_body",
+      "kind": "single_response",
+      "level": "sdk",
+      "provider": "openai_chat",
+      "root_model": "gpt-4o-mini",
+      "temperature": null,
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "prompt_tokens": 3,
+        "completion_tokens": 2,
+        "total_tokens": 5,
+        "provider_request": [
+          {
+            "path_suffix": "/v1/chat/completions",
+            "headers": {
+              "authorization": "Bearer conformance-test-key"
+            },
+            "body": {
+              "model": "gpt-4o-mini",
+              "stream": true,
+              "top_p": 0.5,
+              "stream_options": {
+                "include_usage": true,
+                "x_option": 1
+              }
+            }
+          }
+        ]
+      },
+      "model_options": {
+        "extra": {
+          "top_p": 0.5,
+          "stream_options": {
+            "x_option": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "provider_cascade_member_sends_its_own_extra_members",
+      "kind": "provider_cascade_fallback",
+      "level": "sdk",
+      "temperature": null,
+      "providers": [
+        {
+          "provider": "anthropic",
+          "model": "claude-primary",
+          "retry_attempts": 0,
+          "max_output_tokens": 222,
+          "extra": {
+            "x_first": 1
+          }
+        },
+        {
+          "provider": "openai_chat",
+          "model": "gpt-fallback",
+          "retry_attempts": 0,
+          "extra_headers": {
+            "x-cascade-fallback": "selected"
+          },
+          "extra_body": {
+            "service_tier": "priority"
+          },
+          "max_output_tokens": 333,
+          "extra": {
+            "x_second": 2
+          }
+        }
+      ],
+      "expected": {
+        "request_temperatures": [
+          null,
+          null
+        ],
+        "content": "ok",
+        "model_calls": 2,
+        "request_models": [
+          "claude-primary",
+          "gpt-fallback"
+        ],
+        "provider_request": [
+          {
+            "path_suffix": "/v1/messages",
+            "headers": {
+              "x-api-key": "conformance-test-key",
+              "anthropic-version": "2023-06-01"
+            },
+            "body": {
+              "model": "claude-primary",
+              "max_tokens": 222,
+              "x_first": 1,
+              "x_second": null
+            }
+          },
+          {
+            "path_suffix": "/v1/chat/completions",
+            "headers": {
+              "authorization": "Bearer conformance-test-key",
+              "x-cascade-fallback": "selected"
+            },
+            "body": {
+              "model": "gpt-fallback",
+              "service_tier": "priority",
+              "max_completion_tokens": 333,
+              "x_second": 2,
+              "x_first": null
+            }
+          }
+        ]
+      }
+    },
+    {
       "id": "anthropic_prompt_caching_override",
       "kind": "single_response",
       "level": "sdk",
@@ -76332,6 +76498,203 @@
           "cascade": {"error": "unknown option 'modle'; options are [anthropic_prompt_caching, api_key, base_url, cache_write_cost_per_million_tokens, cached_prompt_cost_per_million_tokens, completion_cost_per_million_tokens, connect_timeout, context_window_tokens, cost_rate_provenance, extra, extra_body, extra_headers, headers_timeout, idle_timeout, images, max_output_tokens, name, preserve_thinking, prompt_cost_per_million_tokens, provider, providers, reasoning_display, reasoning_effort, retry_attempts, retry_backoff_base, retry_backoff_max, sse_max_line_bytes, store, stream_options_include_usage, temperature, timeout]", "code": "invalid_argument", "error_type": "InvalidArgument"},
           "configuration": {"error": "unknown option 'modle'; options are [anthropic_prompt_caching, api_key, base_url, cache_write_cost_per_million_tokens, cached_prompt_cost_per_million_tokens, completion_cost_per_million_tokens, connect_timeout, context_window_tokens, cost_rate_provenance, extra, extra_body, extra_headers, headers_timeout, idle_timeout, images, max_output_tokens, name, preserve_thinking, prompt_cost_per_million_tokens, provider, providers, reasoning_display, reasoning_effort, retry_attempts, retry_backoff_base, retry_backoff_max, sse_max_line_bytes, store, stream_options_include_usage, temperature, timeout]", "code": "invalid_argument", "error_type": "InvalidArgument"},
           "extra_collision": {"error": "model.generate extra member 'name' collides with the member 'name' of request.model_config", "code": "invalid_argument", "error_type": "InvalidArgument"}
+        }
+      }
+    },
+    {
+      "id": "what_the_provider_writes_is_refused_under_extra_on_every_way_in",
+      "kind": "basic",
+      "level": "sdk",
+      "temperature": null,
+      "description": "A key of a model configuration's extra that names a field or option the provider writes, one that extra_body sets too, and an object written option by option that is no object are invalid_argument where the configuration is read.",
+      "operation_sequence": [
+        {
+          "key": "run",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "m",
+              "extra": {
+                "max_tokens": 9
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "draft",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "model_config": {
+              "name": "m"
+            },
+            "speculative_draft_model": {
+              "provider": "openai_chat",
+              "name": "m",
+              "extra": {
+                "parallel_tool_calls": true
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "subagent",
+          "operation": "subagent.definition.normalize",
+          "payload": {
+            "definition": {
+              "name": "c",
+              "description": "d",
+              "instructions": "i",
+              "model": {
+                "provider": "anthropic",
+                "name": "m",
+                "extra": {
+                  "thinking": {}
+                }
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "generate",
+          "operation": "model.generate",
+          "raw": true,
+          "payload": {
+            "prompt": "hi",
+            "model_config": {
+              "provider": "gemini",
+              "name": "m",
+              "extra": {
+                "generationConfig": {
+                  "maxOutputTokens": 9
+                }
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cascade",
+          "operation": "model.cascade.normalize",
+          "raw": true,
+          "payload": {
+            "providers": [
+              {
+                "provider": "openai_responses",
+                "model": "m",
+                "extra": {
+                  "reasoning": {}
+                }
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "configuration",
+          "operation": "agent.configuration",
+          "raw": true,
+          "payload": {
+            "agent": {
+              "model_config": {
+                "provider": "openai_chat",
+                "name": "m",
+                "extra": {
+                  "stream_options": {
+                    "include_usage": false
+                  }
+                }
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "not_an_object",
+          "operation": "model.generate",
+          "raw": true,
+          "payload": {
+            "prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "m",
+              "extra": {
+                "chat_template_kwargs": 1
+              }
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "both",
+          "operation": "model.generate",
+          "raw": true,
+          "payload": {
+            "prompt": "hi",
+            "model_config": {
+              "provider": "openai_chat",
+              "name": "m",
+              "extra": {
+                "x": 1
+              },
+              "extra_body": {
+                "x": 2
+              }
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": null,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "run": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'max_tokens'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "draft": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'parallel_tool_calls'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "subagent": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'thinking'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "generate": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'generationConfig.maxOutputTokens'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "cascade": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'reasoning'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "configuration": {
+            "error": "ModelConfigurationError: extra cannot override provider request field 'stream_options.include_usage'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "not_an_object": {
+            "error": "ModelConfigurationError: extra.chat_template_kwargs must be a JSON object",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          },
+          "both": {
+            "error": "ModelConfigurationError: extra and extra_body both set 'x'",
+            "code": "invalid_argument",
+            "error_type": "InvalidArgument"
+          }
         }
       }
     },

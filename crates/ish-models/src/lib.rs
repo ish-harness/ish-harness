@@ -13,6 +13,7 @@ pub mod cascade;
 pub mod config;
 pub mod decisions;
 pub mod effort;
+pub mod extra;
 pub mod gateway;
 pub mod host;
 pub mod images;
