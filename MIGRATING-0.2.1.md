@@ -160,6 +160,8 @@ Before, the string was sent to the agent's provider as a model name, a prefix in
 
 **A host draft in Rust's `RunnerConfig::from_json`** is a configuration error; it built a `gpt-4o-mini` draft of `openai_chat`.
 
+**`model.provider.normalize` keeps `extra` as a member of its answer**, and refuses what the provider writes under it, as a run does. 0.2.0 wrote the keys of `extra` beside the other members.
+
 **`model.provider.normalize` refuses `max_tokens`** (`invalid_argument`); write `max_output_tokens`. It was taken and dropped.
 
 **Smaller.** `agent.configuration` refuses a `timeout` that a run refuses, also with a host model. `subagent.definition.normalize` returns a model's whole numbers as such (`5.0` as `5`).
