@@ -6391,8 +6391,12 @@ fn append_trace_line(path: &std::path::Path, op: &str, json: &str) {
 #[doc(hidden)]
 pub fn trace_abi_response(op: &str, response_json: &str) {
     if let Some(path) = response_trace_file() {
-        append_trace_line(path, op, response_json);
+        trace_response_to(path, op, response_json);
     }
+}
+
+fn trace_response_to(path: &std::path::Path, op: &str, response_json: &str) {
+    append_trace_line(path, op, &trace_mask::response(op, response_json));
 }
 
 fn response_trace_file() -> Option<&'static std::path::PathBuf> {

@@ -1,5 +1,5 @@
-//! What the ABI trace writes of a request: the names of every secret member and none of its values, as the debug
-//! text of a value does. A member is secret where the request schema of its operation marks it `x-ish-secret`.
+//! What the ABI traces write of a request and of an answer: the names of every secret member and none of its values,
+//! as the debug text of a value does. A member is secret where the schema of its operation marks it `x-ish-secret`.
 
 use super::extra_members::resolve;
 use serde_json::{Map, Value};
@@ -35,6 +35,19 @@ pub(super) fn request(op: &str, payload: &str) -> String {
     value.to_string()
 }
 
+/// The line the response trace writes for the answer of `op`: its data, against the response schema.
+pub(super) fn response(op: &str, envelope: &str) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(envelope) else {
+        return Value::from(HIDDEN).to_string();
+    };
+    let operations = &super::abi_operation_schemas()["operations"];
+    let schema = &operations[op.trim_start_matches("~core:")]["response_schema"];
+    if let Some(data) = value.get_mut("data") {
+        members(schema, schema, data, 0);
+    }
+    value.to_string()
+}
+
 const HIDDEN: &str = "<redacted>";
 
 fn hide(value: &mut Value) {
@@ -64,6 +77,11 @@ fn member(root: &Value, schema: &Value, name: &str, value: &mut Value, depth: us
             // where a request goes is no secret: what its path, query and user name may hold is
             Value::String(url) if name.ends_with("url") => {
                 *url = ish_data_plane::http_wire::redact_url_to_origin(url)
+            }
+            // as long as the schema wants it, so a traced answer still holds its schema
+            Value::String(text) => {
+                let least = resolve(root, schema)["minLength"].as_u64().unwrap_or(0) as usize;
+                *text = format!("{HIDDEN:*<least$}");
             }
             value => hide(value),
         }
@@ -223,6 +241,21 @@ mod tests {
         }
     }
 
+    /// A message with a secret at `path`.
+    fn nested(path: &[String]) -> Value {
+        // A string as `model` is a model's name: the secrets of one are in its configuration.
+        let secret = match path.last().map(String::as_str) {
+            Some("model" | "speculative_draft_model") => json!({"api_key": "traced-secret"}),
+            _ => json!("traced-secret"),
+        };
+        path.iter()
+            .rev()
+            .fold(secret, |inner, step| match step.as_str() {
+                "[]" => json!([inner]),
+                name => json!({ name: inner }),
+            })
+    }
+
     #[test]
     fn every_secret_member_of_every_request_is_hidden() {
         let operations = super::super::abi_operation_schemas()["operations"]
@@ -234,20 +267,7 @@ mod tests {
             let mut paths = Vec::new();
             leaves(schema, schema, Vec::new(), &mut paths);
             for path in paths {
-                // A string as `model` is a model's name: the secrets of one are in its configuration.
-                let secret = match path.last().map(String::as_str) {
-                    Some("model" | "speculative_draft_model") => {
-                        json!({"api_key": "traced-secret"})
-                    }
-                    _ => json!("traced-secret"),
-                };
-                let request = path
-                    .iter()
-                    .rev()
-                    .fold(secret, |inner, step| match step.as_str() {
-                        "[]" => json!([inner]),
-                        name => json!({ name: inner }),
-                    });
+                let request = nested(&path);
                 let line = traced(op, &request);
                 assert!(!line.contains("traced-secret"), "{op} {path:?}: {line}");
                 seen += 1;
@@ -277,6 +297,85 @@ mod tests {
             assert!(!line.contains("traced-"), "{op}: {line}");
             assert!(line.contains("shown-"), "{op}: {line}");
         }
+    }
+
+    /// The line the response trace file takes for an answer.
+    fn answered(op: &str, response: &str) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace");
+        super::super::trace_response_to(&path, op, response);
+        std::fs::read_to_string(&path).unwrap()
+    }
+
+    #[test]
+    fn every_secret_member_of_every_response_is_hidden() {
+        let operations = super::super::abi_operation_schemas()["operations"]
+            .as_object()
+            .unwrap();
+        let mut seen = 0;
+        for (op, entry) in operations {
+            let schema = &entry["response_schema"];
+            let mut paths = Vec::new();
+            leaves(schema, schema, Vec::new(), &mut paths);
+            for path in paths {
+                let response = json!({"ok": true, "data": nested(&path)});
+                let line = answered(op, &response.to_string());
+                assert!(!line.contains("traced-secret"), "{op} {path:?}: {line}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 10, "{seen}");
+    }
+
+    #[test]
+    fn what_an_operation_answers_with_is_traced_without_its_secrets() {
+        let model = json!({"provider": "openai_chat", "name": "shown-model", "model": "shown-model",
+            "base_url": "http://127.0.0.1:9/v1", "api_key": "traced-1", "extra_headers": {"x-shown": "traced-2"}});
+        let flat =
+            json!({"provider": "openai_chat", "model": "shown-model", "api_key": "traced-1"});
+        let definition =
+            json!({"name": "shown-child", "model": {"name": "shown-model", "api_key": "traced-1"}});
+        let run = json!({"prompt": "shown", "model_config": {"name": "shown-model", "api_key": "traced-1"},
+            "known_secrets": ["traced-3"]});
+        for (op, request) in [
+            ("model.config", flat.clone()),
+            ("model.provider.normalize", flat),
+            ("model.cascade.normalize", json!({"providers": [model]})),
+            ("agent.request.compose", json!({"request": run})),
+            ("agent.request.layer", json!({"layers": [run]})),
+            (
+                "subagent.definition.normalize",
+                json!({"definition": definition}),
+            ),
+            (
+                "otel.resolve_exporter",
+                json!({"endpoint": "http://shown.invalid", "headers": {"x-shown": "traced-4"}}),
+            ),
+            (
+                "server.validate_bind",
+                json!({"host": "127.0.0.1", "port": 1, "webhook_url": "http://shown.invalid/traced-5?k=traced-6"}),
+            ),
+        ] {
+            let response = crate::ffi::ish_invoke_json(op, &request.to_string());
+            assert!(
+                response.contains("traced-"),
+                "{op} echoes nothing: {response}"
+            );
+            let line = answered(op, &response);
+            assert!(!line.contains("traced-"), "{op}: {line}");
+            assert!(line.contains("\"ok\":true"), "{op}: {line}");
+        }
+    }
+
+    #[test]
+    fn a_hidden_text_is_as_long_as_its_schema_wants() {
+        let response = json!({"ok": true, "data": {"admin_api_key": "traced-".repeat(8)}});
+        let line = answered("control_plane.start", &response.to_string());
+        assert!(!line.contains("traced-"), "{line}");
+        assert!(
+            line.contains(&format!("<redacted>{}\"", "*".repeat(22))),
+            "{line}"
+        );
     }
 
     #[test]
