@@ -438,7 +438,7 @@ def _render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description)
     runtime = (HERE / "typescript" / "runtime.ts").read_text(encoding="utf-8")
     close_op = description["handle_kinds"]["persistence"]["close"]
-    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@REQUIRE_OP@@", "host.state.require").replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"])).replace("@@MAX_DEPTH@@", str(description["runtime"]["json_codec"]["max_depth"])).replace("@@REDACTED@@", description["runtime"]["debug_text"]["placeholder"])
+    runtime = runtime.replace("@@CLOSE_OP@@", close_op).replace("@@RELEASE_OP@@", description["runtime"]["finalizers"]["operation"]).replace("@@BLOCKING_MASK@@", str(description["runtime"]["session"]["blocking_call_mask"])).replace("@@MAX_DEPTH@@", str(description["runtime"]["json_codec"]["max_depth"])).replace("@@REDACTED@@", description["runtime"]["debug_text"]["placeholder"])
     return {
         "src/native.ts": native_ts(description, header_text),
         "src/runtime.ts": BANNER + runtime,

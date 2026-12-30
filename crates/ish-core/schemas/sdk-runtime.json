@@ -511,14 +511,19 @@
     ]
   },
   "runtime_operations": {
-    "description": "The operations the runtime of every SDK calls itself: no method of a class names them, so the operation gate (sdks/conformance/generated_sdks.py) takes them from here.",
+    "description": "An SDK calls an operation only when it is public (a method, constructor or close of a public class), the finalizers' release, or listed here: the operations the runtime of every SDK calls itself, and under unchecked_types those the named SDKs call to have Rust check what their language does not check before it runs. No SDK calls any other operation (one that no class names, or that only an internal class or internal method names): Rust keeps it for its own layers and for hosts of the C ABI. The operation gate (sdks/conformance/generated_sdks.py) holds each SDK to exactly this.",
     "operations": [
       "agent.request.compose",
       "agent.request.layer",
       "agent.stream.advance",
       "agent.stream.demand",
-      "agent.stream.result"
-    ]
+      "agent.stream.result",
+      "session.events.advance"
+    ],
+    "unchecked_types": {
+      "sdks": ["python", "typescript"],
+      "operations": ["host.options.validate", "host.value.require"]
+    }
   },
   "finalizers": {
     "operation": "handle.release",

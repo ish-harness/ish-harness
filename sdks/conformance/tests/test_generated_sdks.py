@@ -49,7 +49,7 @@ def _tokens(sdk: str) -> re.Pattern[str]:
 TYPED_LAYER = {"_operations.py", "operations.ts", "shapes.ts", "ops.go", "Operations.g.cs", "Operations.java", "operations.rs"}
 
 
-def _without(tmp_path: Path, monkeypatch, sdk: str, take_out) -> list[str]:
+def _without(tmp_path: Path, monkeypatch, sdk: str, take_out, added: dict[str, str] | None = None) -> list[str]:
     """The gate's problems on a copy of the SDK's code after `take_out` (path, text -> text) ran over all but its typed layer."""
     root, glob = generated_sdks.CODE_SOURCES[sdk]
     copy = tmp_path / "copy"
@@ -63,7 +63,10 @@ def _without(tmp_path: Path, monkeypatch, sdk: str, take_out) -> list[str]:
         changed |= altered != text
         (copy / relative).parent.mkdir(parents=True, exist_ok=True)
         (copy / relative).write_text(altered, encoding="utf-8")
-    assert changed
+    assert changed or added
+    for name, text in (added or {}).items():
+        (copy / name).parent.mkdir(parents=True, exist_ok=True)
+        (copy / name).write_text(text, encoding="utf-8")
     monkeypatch.setitem(generated_sdks.CODE_SOURCES, sdk, (str(copy), glob))
     return generated_sdks.operation_problems()
 
@@ -140,5 +143,94 @@ def test_a_lost_stream_opening_fails_the_gate(sdk: str, tmp_path: Path, monkeypa
         altered = opening.sub('action": "none"', text)
         # An action of the same name that no host stream command takes, far from any.
         return altered if altered == text else altered + "\n" * 600 + 'unrelated = {"action": "start"}\n'
+
+    assert _without(tmp_path, monkeypatch, sdk, take_out) == _lost(sdk, "agent.stream.open")
+
+
+def _taken(tmp_path: Path, monkeypatch, sdk: str, operation: str, added: dict[str, str] | None = None) -> list[str]:
+    return _without(tmp_path, monkeypatch, sdk, _unnamed(sdk, operation), added)
+
+
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_a_lost_pull_of_the_session_events_fails_the_gate(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    assert _taken(tmp_path, monkeypatch, sdk, "session.events.advance") == _lost(sdk, "session.events.advance")
+
+
+@pytest.mark.parametrize("operation", ["host.options.validate", "host.value.require"])
+@pytest.mark.parametrize("sdk", ["python", "typescript"])
+def test_a_lost_check_of_a_host_without_compiled_types_fails_the_gate(sdk: str, operation: str, tmp_path: Path, monkeypatch) -> None:
+    assert _taken(tmp_path, monkeypatch, sdk, operation) == _lost(sdk, operation)
+
+
+# A call of each SDK's own helper, as its generated code writes it.
+HELPER = {
+    "python": 'native_call("{op}", "{{}}")\n',
+    "typescript": 'callOp("{op}", {{}});\n',
+    "go": 'core.Call("{op}", nil)\n',
+    "csharp": 'Core.Call<object>("{op}", null);\n',
+    "java": 'Ish.call("{op}", null);\n',
+    "rust": 'crate::runtime::native_call("{op}", "{{}}")\n',
+}
+EXTENSION = {"python": "py", "typescript": "ts", "go": "go", "csharp": "cs", "java": "java", "rust": "rs"}
+
+
+@pytest.mark.parametrize("operation", ["a2a.message.create", "abi.validate", "host.state.require"])
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_a_call_of_an_operation_no_sdk_is_meant_to_call_fails_the_gate(sdk: str, operation: str, tmp_path: Path, monkeypatch) -> None:
+    added = {f"zz_added.{EXTENSION[sdk]}": HELPER[sdk].format(op=operation)}
+    assert _without(tmp_path, monkeypatch, sdk, lambda _path, text: text, added) == [
+        f"{sdk}: operation '{operation}' is called, but the description says this SDK does not call it"]
+
+
+# The same name called on something that is not the SDK's helper.
+NOT_A_HELPER = {
+    "typescript": 'handler.call("a2a.clear");\nhandler.callAsync("a2a.clear");\n',
+    "go": 'Call("a2a.clear")\n',
+    "java": 'call("a2a.clear");\n',
+}
+
+
+@pytest.mark.parametrize("sdk", sorted(NOT_A_HELPER))
+def test_a_call_that_is_not_the_sdks_helper_is_no_call(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    added = {f"zz_added.{EXTENSION[sdk]}": NOT_A_HELPER[sdk]}
+    assert _taken(tmp_path, monkeypatch, sdk, "a2a.clear", added) == _lost(sdk, "a2a.clear")
+
+
+DECLARED = {
+    "python": 'SHARED = "a2a.clear"\n',
+    "typescript": 'const SHARED = "a2a.clear";\n',
+    "go": 'const SHARED = "a2a.clear"\n',
+    "csharp": 'const string SHARED = "a2a.clear";\n',
+    "java": 'static final String SHARED = "a2a.clear";\n',
+    "rust": 'const SHARED: &str = "a2a.clear";\n',
+}
+
+
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_a_constant_stands_for_its_operation_only_where_it_is_that_constant(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    # Another file passes a name of its own that only happens to be spelled like the constant.
+    own = HELPER[sdk].format(op="a2a.clear").replace('"a2a.clear"', "SHARED")
+    added = {f"zz_first/declares.{EXTENSION[sdk]}": DECLARED[sdk], f"zz_second/uses.{EXTENSION[sdk]}": own}
+    assert _taken(tmp_path, monkeypatch, sdk, "a2a.clear", added) == _lost(sdk, "a2a.clear")
+
+
+@pytest.mark.parametrize("sdk", sorted(generated_sdks.SOURCES))
+def test_another_command_beside_the_stream_is_not_its_opening(sdk: str, tmp_path: Path, monkeypatch) -> None:
+    opening = re.compile(generated_sdks.OPENING)
+    host_stream = re.compile(r'''["']HostStream["']|\bPulls\.Cursor\(''')
+
+    def take_out(_path: Path, text: str) -> str:
+        altered = opening.sub('action": "none"', text)
+        if altered == text:
+            return text
+        # An unrelated command opens something right after each statement that uses the host stream command.
+        lines, used = [], False
+        for line in altered.splitlines(True):
+            used = used or bool(host_stream.search(line))
+            lines.append(line)
+            if used and line.rstrip().endswith((";", ")", "}")):
+                lines.append('\nother({"action": "open"});\n')
+                used = False
+        return "".join(lines)
 
     assert _without(tmp_path, monkeypatch, sdk, take_out) == _lost(sdk, "agent.stream.open")

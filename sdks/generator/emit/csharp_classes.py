@@ -602,8 +602,8 @@ class ClassesMixin:
             out.append("\n")
         if any(p.get("stored") for mm in c["methods"] for p in mm["params"]):
             out.append("    private readonly Dictionary<string, Route> _nodes = new();\n\n    /// <summary>The functions the host serves as the nodes of the graph, by node name.</summary>\n    internal Dictionary<string, Route> Nodes() => _nodes;\n\n")
-        eager = ckind in ("operation", "entry") and c.get("constructible") is not False
-        if c.get("constructible") is not False:
+        eager = (buildable := c.get("constructible") is not False and not c.get("internal")) and ckind in ("operation", "entry")  # nothing builds an internal class: it has no creator
+        if buildable:
             out.append(self.ctor_cs(name, c, names, create=eager))
         if has_handle and ckind != "borrowed":
             if adopted:
@@ -636,7 +636,7 @@ class ClassesMixin:
             hf = next(f for f in self.T[cr["response"]]["fields"] if f["key"] == cr.get("handle_response_field", "handle"))
             hm = member(hf["name"], cr["response"])
             keep = ""
-            if c.get("constructible") is False:
+            if not buildable:
                 out.append("    internal HandleCell Cell() => _cell!;\n\n    internal string Handle() => Cell().Id();\n\n")
             else:
               alt = ""
@@ -647,7 +647,7 @@ class ClassesMixin:
                        f"        var response = Core.Call<{rs}>({lit(cr['op'])}, body);\n{keep}"
                        f"        return new HandleCell(Runtime.HandleOf(response.{hm}), true, {lit(name)}, response);\n    }}\n\n"
                        f"    internal string Handle() => Cell().Id();\n\n")
-        elif ckind == "entry":
+        elif ckind == "entry" and buildable:
             out.append(self.entry_creator_cs(name, c, names))
         elif pulled:
             out.append("    internal HandleCell Cell() => _cell;\n\n")
