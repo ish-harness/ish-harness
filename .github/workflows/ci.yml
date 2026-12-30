@@ -312,6 +312,8 @@ jobs:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
       CARGO_INCREMENTAL: "0"
+      # Line numbers in backtraces only: full debug data for every test binary of both builds fills the runner's disk.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       ISH_PORTABLE_SUPERVISOR: ${{ contains(matrix.os, 'ubuntu') && '1' || '0' }}
       # Linux and macOS runners confine commands: a test that finds one that does not fails instead of passing empty.
       ISH_REQUIRE_CONFINEMENT: ${{ contains(matrix.os, 'windows') && '0' || '1' }}
@@ -412,8 +414,10 @@ jobs:
           grep -q "test result: ok. 3 passed" "$RUNNER_TEMP/groups.log"
       - name: Test the ABI test hooks, which only a build with their feature has
         timeout-minutes: 30
+        shell: bash
         run: |
           set -o pipefail
+          df -h .
           python scripts/own_home.py --refuse -- cargo test -p ish-core --locked --features abi-mutation-hook --test abi_hooks_tests --test abi_trace_origin_tests
           python scripts/own_home.py --refuse -- cargo test -p ish-harness --locked --features ish-core/abi-mutation-hook --lib follow_fault -- --ignored | tee "$RUNNER_TEMP/follow.log"
           grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/follow.log"
